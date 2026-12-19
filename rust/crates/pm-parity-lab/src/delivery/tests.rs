@@ -15,7 +15,9 @@ impl Temp {
     }
 
     fn only_run(&self) -> PathBuf {
-        let mut dirs = fs::read_dir(&self.0).unwrap();
+        let mut dirs = fs::read_dir(&self.0)
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name() != ".requests");
         let dir = dirs.next().unwrap().unwrap().path();
         assert!(dirs.next().is_none());
         dir
@@ -187,4 +189,83 @@ fn competing_caller_never_executes_a_second_probe() {
         first,
         prepare(&work, &claim, "r1", &root.0, cannot_run).unwrap()
     );
+}
+
+fn revision(version: i64, holder: &str) -> (Json, Json) {
+    let (mut work, mut claim) = inputs();
+    for input in [&mut work, &mut claim] {
+        input.set("work_version", Json::Int(version));
+        input.set("lease_epoch", Json::Int(version));
+        input.set("holder_id", string(holder));
+    }
+    (work, claim)
+}
+
+#[test]
+fn request_conflict_preserves_revision_budget_and_is_scoped_to_author() {
+    let root = Temp::new();
+    let (work, claim) = inputs();
+    let first = prepare(&work, &claim, "r1", &root.0, probe).unwrap();
+    let (second, second_claim) = revision(2, "Author");
+    let err = prepare(&second, &second_claim, "r1", &root.0, cannot_run).unwrap_err();
+    assert!(err.to_string().contains("request_id"));
+    root.only_run();
+    let revised = prepare(&second, &second_claim, "r2", &root.0, probe).unwrap();
+    assert_eq!(
+        prepare(&second, &second_claim, "r2", &root.0, cannot_run).unwrap(),
+        revised
+    );
+    assert_eq!(
+        prepare(&work, &claim, "r1", &root.0, cannot_run).unwrap(),
+        first
+    );
+
+    let (third, third_claim) = revision(3, "Ada");
+    prepare(&third, &third_claim, "r1", &root.0, probe).unwrap();
+}
+
+#[test]
+fn legacy_intent_is_indexed_once_and_replayed_byte_for_byte() {
+    let root = Temp::new();
+    let (work, claim) = inputs();
+    let first = prepare(&work, &claim, "r1", &root.0, probe).unwrap();
+    let path = root.only_run().join("input.json");
+    let mut input = read_json(&path).unwrap();
+    input.set("runner_sha256", string(LEGACY_RUNNER));
+    let legacy = encode(&input);
+    fs::write(&path, &legacy).unwrap();
+    fs::remove_dir_all(root.0.join(".requests")).unwrap();
+
+    let (next, next_claim) = revision(i64::MAX, "Author");
+    assert!(prepare(&next, &next_claim, "r1", &root.0, cannot_run).is_err());
+    assert_eq!(
+        prepare(&work, &claim, "r1", &root.0, cannot_run).unwrap(),
+        first
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+    // A new reservation consults the index without rereading unrelated files.
+    fs::write(&path, "damaged").unwrap();
+    assert!(prepare(&work, &claim, "r1", &root.0, cannot_run).is_err());
+    prepare(&next, &next_claim, "r2", &root.0, probe).unwrap();
+}
+
+#[test]
+fn simultaneous_revisions_can_only_reserve_one_budget_for_a_request() {
+    use std::sync::Barrier;
+    let root = Temp::new();
+    let start = Barrier::new(2);
+    let run = |version| {
+        let (work, claim) = revision(version, "Author");
+        start.wait();
+        prepare(&work, &claim, "shared", &root.0, probe)
+    };
+    let (first, second) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| run(1));
+        let b = scope.spawn(|| run(2));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert_ne!(first.is_ok(), second.is_ok());
+    root.only_run();
+    let (loser, claim) = revision(if first.is_err() { 1 } else { 2 }, "Author");
+    prepare(&loser, &claim, "new", &root.0, probe).unwrap();
 }
