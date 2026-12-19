@@ -376,6 +376,62 @@ pub fn append_event(layout: &StateLayout, event: Value) -> Result<(), String> {
         .map_err(|error| format!("append campaign event failed: {error}"))
 }
 
+/// Read `campaign_events.jsonl`, failing closed on any corrupted non-final line.
+///
+/// If a mid-append crash left a torn final line (truncated JSON or missing
+/// trailing newline), that incomplete tail is stripped atomically so subsequent
+/// appends remain valid JSONL. Returns `(valid_events, repaired_torn_tail)`.
+pub fn read_and_repair_events(layout: &StateLayout) -> Result<(Vec<Value>, bool), String> {
+    let path = layout.events();
+    if !path.exists() {
+        return Ok((Vec::new(), false));
+    }
+    let raw = fs::read(&path)
+        .map_err(|error| format!("read {} failed: {error}", path.display()))?;
+    let text = std::str::from_utf8(&raw)
+        .map_err(|error| format!("{} is not valid UTF-8: {error}", path.display()))?;
+    let non_empty: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let mut events = Vec::with_capacity(non_empty.len());
+    let mut valid_lines = Vec::with_capacity(non_empty.len());
+    let mut repaired_torn_tail = false;
+
+    for (idx, line) in non_empty.iter().enumerate() {
+        let is_last = idx + 1 == non_empty.len();
+        match serde_json::from_str::<Value>(line) {
+            Ok(parsed) => {
+                events.push(parsed);
+                valid_lines.push(*line);
+            }
+            Err(_) if is_last => {
+                repaired_torn_tail = true;
+            }
+            Err(error) => {
+                return Err(format!(
+                    "corrupted campaign_events.jsonl line {}: {error}",
+                    idx + 1
+                ));
+            }
+        }
+    }
+
+    let missing_trailing_nl = !raw.is_empty() && !raw.ends_with(b"\n");
+    if repaired_torn_tail || missing_trailing_nl {
+        let mut rebuilt = String::new();
+        for line in valid_lines {
+            rebuilt.push_str(line);
+            rebuilt.push('\n');
+        }
+        atomic_write(&path, rebuilt.as_bytes())
+            .map_err(|error| format!("repair {} failed: {error}", path.display()))?;
+    }
+
+    Ok((events, repaired_torn_tail))
+}
+
 pub fn event(run_id: &str, name: &str, fields: Value) -> Value {
     let mut object = serde_json::Map::new();
     object.insert("ts_unix_ms".to_string(), json!(now_unix_ms()));

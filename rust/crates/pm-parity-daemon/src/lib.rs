@@ -23,6 +23,7 @@
 //! database or Python.  It is a scheduling layer, not a research engine.
 
 pub mod closeout_eval;
+pub mod delivery;
 pub mod engine;
 pub mod fsio;
 pub mod gap_campaign;

@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -27,4 +27,7 @@ jobs:
           assert req['bench_id'] == bench['bench_id']
           assert req['manifest_version'] == bench['version']
           assert req['capability'] in {d['auto_verify_capability'] for d in bench['delivery_kinds'].values()}
+          assert 1 <= len(bench['work_kinds']) <= 64
+          assert 1 <= len(bench['delivery_kinds']) <= 64
+          assert all(d.get('auto_accept_on_verify_pass') in (False, None) for d in bench['delivery_kinds'].values())
           PY
