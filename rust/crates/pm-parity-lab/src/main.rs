@@ -4,6 +4,8 @@
 //! single candidate runs, batch runs with an `index.json`, pinned toolkit
 //! catalog export, and a segmented-sieve benchmark command.
 
+mod delivery;
+
 use pm_parity_lab::anti_cheat::{run_anti_cheat_suite, write_anti_cheat_artifacts};
 use pm_parity_lab::benchmarks_v11::write_v11_benchmark_artifacts;
 use pm_parity_lab::calibration::{validate_split_config, FrozenHoldout};
@@ -33,6 +35,7 @@ pm-parity-lab — dependency-free offline parity research engine (#725)
 
 USAGE:
   pm-parity-lab <candidate.json> [FLAGS]
+  pm-parity-lab prepare WORK.json CLAIM.json REQUEST_ID STATE_DIR
   pm-parity-lab run <candidate.json> [FLAGS]
   pm-parity-lab --batch-dir <DIR> --out-dir <DIR> [FLAGS]
   pm-parity-lab bench [--n <LIMIT>] [--max-n <LIMIT>] [--timeout-secs <SECS>]
@@ -1054,6 +1057,7 @@ fn run() -> LabResult<()> {
         return Ok(());
     }
     match args[0].as_str() {
+        "prepare" => return delivery::run(&args[1..]),
         "bench" => return run_bench(&args[1..]),
         "run-loop" => return run_loop_cli(&args[1..]),
         "run-experiment-b" => return run_experiment_b_cli(&args[1..]),

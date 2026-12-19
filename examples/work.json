@@ -1,0 +1,35 @@
+{
+  "project_id": "alpha",
+  "work_id": "probe",
+  "bench_id": "parity-725",
+  "manifest_version": "0.1.0",
+  "work_version": 1,
+  "holder_id": "Author",
+  "lease_epoch": 1,
+  "expires_at": "2099-01-01T00:00:00+00:00",
+  "manifest": {
+    "schema_version": 1,
+    "bench_id": "parity-725",
+    "display_name": "725 实验研究台",
+    "version": "0.1.0",
+    "work_kinds": {
+      "hypothesis_probe": {
+        "label": "hypothesis_probe"
+      }
+    },
+    "delivery_kinds": {
+      "probe_report": {
+        "auto_verify_capability": "lab725:holdout-check",
+        "auto_accept_on_verify_pass": false
+      }
+    }
+  },
+  "enabled": false,
+  "kind": "hypothesis_probe",
+  "status": "LEASED",
+  "spec": {
+    "max_n": 1006,
+    "split": "explore",
+    "config_sha256": "820f66619a2f0fdf94a934d4c3fd8c2aa7caa6f56d21c855d893798a18db3ad3"
+  }
+}
