@@ -616,13 +616,13 @@ fn mid_run_truncation_then_resume_is_idempotent() {
                         .unwrap_or_default()
                         .lines()
                         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-                        .any(|e| e["event"] == "subtask_completed" && e["subtask_id"] == "dual-first");
-                    if !logged {
-                        std::thread::sleep(Duration::from_millis(10));
-                        continue;
+                        .any(|e| {
+                            e["event"] == "subtask_completed" && e["subtask_id"] == "dual-first"
+                        });
+                    if logged {
+                        caught_mid_run = true;
+                        break;
                     }
-                    caught_mid_run = true;
-                    break;
                 }
             }
         }
