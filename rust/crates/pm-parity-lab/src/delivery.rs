@@ -10,11 +10,13 @@ use pm_parity_lab::sieve::Deadline;
 use pm_parity_lab::{DataSplit, LabError, LabResult};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = include_str!("../../../../bench.json");
 const CONFIG: &[u8] = include_bytes!("../tests/fixtures/reflection_small.v02.json");
 const BASELINE: &str = "86e38ff78014d2fa58d3cff36f1db1d92acf30df";
+// 7e0e11a wrote the same artifacts before request indexing was introduced.
+const LEGACY_RUNNER: &str = "6ad5510c177f5f5b71945dd6776aa68c114e305b9bef071e21a02bb9eca77fb6";
 const MAX_N: u32 = 1006;
 const TIMEOUT: u64 = 10;
 const REPORT_PIN: &str = "8e75d81f666469bf9bef0a2d605094e681310cce349cfc5ee815964553a58890";
@@ -190,6 +192,86 @@ fn artifact(dir: &Path, name: &str, bytes: &[u8], replay: bool) -> LabResult<()>
     }
 }
 
+// Unlike a probe budget, the Host's request identity spans work versions.
+fn request_path(index: &Path, input: &Json) -> LabResult<PathBuf> {
+    let claim = field(input, "claim")?;
+    let key = Json::Array(vec![
+        field(claim, "project_id")?.clone(),
+        field(claim, "work_id")?.clone(),
+        field(claim, "holder_id")?.clone(),
+        field(input, "request_id")?.clone(),
+    ]);
+    Ok(index.join(sha256_hex(key.to_compact_string().as_bytes())))
+}
+
+// Upgrade an existing state directory once. Iterate actual archives, never
+// 1..work_version. Concurrent initializers add the same markers idempotently.
+fn request_index(root: &Path) -> LabResult<PathBuf> {
+    let index = root.join(".requests");
+    let ready = index.join("ready");
+    if !ready.try_exists()? {
+        fs::create_dir_all(&index)?;
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            if !entry
+                .file_name()
+                .to_str()
+                .is_some_and(pm_parity_lab::sha256::is_sha256_hex)
+                || !entry.file_type()?.is_dir()
+                || !entry.path().join("intent.json").try_exists()?
+            {
+                continue;
+            }
+            let input = read_json(&entry.path().join("input.json"))?;
+            fs::create_dir_all(request_path(&index, &input)?)?;
+        }
+        #[cfg(unix)]
+        File::open(&index)?.sync_all()?;
+        fs::create_dir_all(ready)?;
+        #[cfg(unix)]
+        File::open(root)?.sync_all()?;
+    }
+    Ok(index)
+}
+
+// Reserve the request before the budget. Two versions racing with one ID
+// cannot both start. If another request wins this version, release ours.
+fn reserve(root: &Path, dir: &Path, input: &Json) -> LabResult<bool> {
+    if dir.try_exists()? {
+        return Ok(true);
+    }
+    let index = request_index(root)?;
+    let request = request_path(&index, input)?;
+    match fs::create_dir(&request) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            require(
+                dir.try_exists()?,
+                "request_id already reserved for this author and work",
+            )?;
+            return Ok(true);
+        }
+        Err(e) => return Err(e.into()),
+    }
+    #[cfg(unix)]
+    File::open(index)?.sync_all()?;
+    match fs::create_dir(dir) {
+        Ok(()) => {
+            #[cfg(unix)]
+            File::open(root)?.sync_all()?;
+            Ok(false)
+        }
+        Err(e) => {
+            fs::remove_dir(request)?;
+            if e.kind() == ErrorKind::AlreadyExists {
+                Ok(true)
+            } else {
+                Err(e.into())
+            }
+        }
+    }
+}
+
 fn prepare(
     work: &Json,
     claim: &Json,
@@ -200,7 +282,7 @@ fn prepare(
     let candidate = normalize_crlf(CONFIG);
     let spec = load_candidate_bytes(&candidate)?;
     let config = &spec.config_sha256;
-    let frozen = freeze(work, claim, request, config)?;
+    let mut frozen = freeze(work, claim, request, config)?;
     let key = Json::Array(vec![
         field(work, "project_id")?.clone(),
         field(work, "work_id")?.clone(),
@@ -208,15 +290,12 @@ fn prepare(
     ]);
     let dir = root.join(sha256_hex(key.to_compact_string().as_bytes()));
     fs::create_dir_all(root)?;
-    let replay = match fs::create_dir(&dir) {
-        Ok(()) => {
-            #[cfg(unix)]
-            File::open(root)?.sync_all()?;
-            false
-        }
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => true,
-        Err(e) => return Err(e.into()),
-    };
+    let replay = reserve(root, &dir, &frozen)?;
+    if replay
+        && read_json(&dir.join("input.json"))?.get("runner_sha256") == Some(&string(LEGACY_RUNNER))
+    {
+        frozen.set("runner_sha256", string(LEGACY_RUNNER));
+    }
     artifact(&dir, "input.json", encode(&frozen).as_bytes(), replay)?;
     artifact(&dir, "candidate.json", &candidate, replay)?;
     let result = (|| {
