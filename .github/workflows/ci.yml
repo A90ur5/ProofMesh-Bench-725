@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - run: cargo test --locked --manifest-path rust/Cargo.toml --workspace
+      - name: Check workbench example
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          bench = json.loads(Path('bench.json').read_text())
+          req = json.loads(Path('examples/request.json').read_text())
+          assert req['schema_version'] == bench['schema_version'] == 1
+          assert req['bench_id'] == bench['bench_id']
+          assert req['manifest_version'] == bench['version']
+          assert req['capability'] in {d['auto_verify_capability'] for d in bench['delivery_kinds'].values()}
+          PY

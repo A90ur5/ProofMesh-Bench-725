@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pm-barrier-ledger",
+    "crates/pm-parity-lab",
+    "crates/pm-parity-daemon",
+    "crates/pm-success-miner",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88.0"
+license = "MIT"
+
+[workspace.dependencies]
+pm-barrier-ledger = { path = "crates/pm-barrier-ledger" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+sha2 = "0.10"
