@@ -967,3 +967,140 @@ fn crash_point_2_mid_next_subtask_resumes_without_recompute_or_double_charge() {
         assert_eq!(digest, actual, "hash mismatch for {rel}");
     }
 }
+
+#[test]
+fn hardening_report_digest_tamper_handoff_guards_outbox_invariants_and_multibyte_utf8_tail() {
+    // 1. Tampering raw_report fields without recomputing report_sha256 fails closed.
+    let fixture_path = lab_fixture("reflection_small.v02.json");
+    let raw_bytes = read_candidate_bytes(&fixture_path).unwrap();
+    let spec = load_candidate_file(&fixture_path).unwrap();
+    let report = run_probe_with_source(
+        &spec,
+        1006,
+        DataSplit::Explore,
+        &engine_source_sha256(),
+        &Deadline::from_secs(30),
+    )
+    .unwrap();
+    let mut tampered_report = lab_json_to_value(&report);
+    tampered_report["rough_control_verdict"] = json!("positive_finding");
+    assert!(matches!(
+        build_probe_delivery_excerpt(&raw_bytes, &tampered_report),
+        Err(DeliveryError::DigestMismatch(_))
+    ));
+
+    // 2. prepare_handoff_resubmission rejects non-StaleLease states and work_version regression.
+    let dir = ScratchDir::new("harden-725");
+    let outbox = DeliveryOutbox::new(dir.join("outbox"));
+    let excerpt = run_pinned_reflection_excerpt();
+    let binding = default_binding();
+    let lease_v2 = default_lease("Alice", 2, 2);
+    let budget = Budget {
+        max_calls: 10,
+        max_tokens: 10_000,
+        max_cost_micros: 1_000_000,
+    };
+    let reserve = TokenCostUsage {
+        tokens: 100,
+        cost_micros: 100,
+    };
+    let ledger = Ledger::default();
+
+    // Windows reserved device name rejected.
+    assert!(matches!(
+        outbox.stage_submission(
+            StageSubmission {
+                binding: &binding,
+                lease: &lease_v2,
+                expected_work_version: 2,
+                request_id: "CON",
+                run_id: "run-1",
+                delivery_kind: DEFAULT_DELIVERY_KIND,
+                excerpt: &excerpt,
+            },
+            &ledger,
+            &budget,
+            reserve,
+        ),
+        Err(DeliveryError::InvalidInput(_))
+    ));
+
+    outbox
+        .stage_submission(
+            StageSubmission {
+                binding: &binding,
+                lease: &lease_v2,
+                expected_work_version: 2,
+                request_id: "req-v2",
+                run_id: "run-1",
+                delivery_kind: DEFAULT_DELIVERY_KIND,
+                excerpt: &excerpt,
+            },
+            &ledger,
+            &budget,
+            reserve,
+        )
+        .unwrap();
+    // PendingSend cannot be handed off before lease revocation.
+    assert!(matches!(
+        outbox.prepare_handoff_resubmission(
+            "req-v2",
+            "req-v2-handoff",
+            &binding,
+            &default_lease("Bob", 3, 2),
+            2,
+            &ledger,
+            &budget,
+            reserve,
+        ),
+        Err(DeliveryError::StaleWorkOrLease(_))
+    ));
+
+    // Revoke lease so entry enters StaleLease, then reject work_version regression (2 -> 1).
+    let mut transport = MockPmTransport::new("Bob", 3, 2);
+    assert!(matches!(
+        outbox.submit_or_reconcile("req-v2", &mut transport),
+        Err(DeliveryError::StaleWorkOrLease(_))
+    ));
+    assert!(matches!(
+        outbox.prepare_handoff_resubmission(
+            "req-v2",
+            "req-v2-regress",
+            &binding,
+            &default_lease("Bob", 3, 1),
+            1,
+            &ledger,
+            &budget,
+            reserve,
+        ),
+        Err(DeliveryError::StaleWorkOrLease(_))
+    ));
+
+    // 3. Tampered outbox JSON (upgraded evidence_level) fails load().
+    let path = outbox.entry_path("req-v2").unwrap();
+    let mut on_disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    on_disk["evidence_level"] = json!("formal");
+    fs::write(&path, serde_json::to_vec_pretty(&on_disk).unwrap()).unwrap();
+    assert!(matches!(
+        outbox.load("req-v2"),
+        Err(DeliveryError::EvidenceUpgradeForbidden(_))
+    ));
+
+    // 4. Torn multi-byte UTF-8 trailing line in campaign_events.jsonl is cleanly repaired.
+    let ev_dir = ScratchDir::new("utf8-tail");
+    let layout = StateLayout::new(&ev_dir.path);
+    let mut raw_events = b"{\"event\":\"campaign_started\",\"ok\":true}\n{\"note\":\"".to_vec();
+    raw_events.extend_from_slice(&[0xE4, 0xB8]); // Truncated 3-byte UTF-8 sequence.
+    fs::write(layout.events(), &raw_events).unwrap();
+    let (repaired_events, repaired) =
+        pm_parity_daemon::state::read_and_repair_events(&layout).expect("repair torn UTF-8 tail");
+    assert!(repaired);
+    assert_eq!(repaired_events.len(), 1);
+    assert_eq!(repaired_events[0]["event"], "campaign_started");
+
+    // 5. manifest_has_pm_service_dep catches renamed & table-form dependencies.
+    assert!(manifest_has_pm_service_dep(
+        "srv = { package = \"pm-service\", path = \"../pm-service\" }"
+    ));
+    assert!(manifest_has_pm_service_dep("[dependencies.pm-service]\npath = \"../pm-service\""));
+}
