@@ -8,9 +8,12 @@
 
 use pm_math_core::adversary::{build_weight_vector, ControlKind, Normalization};
 use pm_math_core::arithmetic::{vaughan_decomposition, ArithmeticBasis};
+use pm_math_core::cegis::evaluate_cegis;
 use pm_math_core::correlate::{compute_minor_arc_energy, evaluate_parity_spectrum};
+use pm_math_core::dual_rep::evaluate_dual_representations;
 use pm_math_core::exact::{verify_farkas_separator, Rational};
 use pm_math_core::harman::evaluate_harman_region;
+use pm_math_core::tensor_sandbox::evaluate_tensor_sandbox;
 use pm_math_core::{sha256_hex, CoreError, CoreResult, Deadline};
 use serde::Deserialize;
 use serde_json::json;
@@ -205,6 +208,57 @@ fn run_cli(args: &[String]) -> CoreResult<()> {
                     "schema_version": 1,
                     "engine": "pm-math-core",
                     "mode": "harman_eval",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "cegis-eval" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let rough_z = parse_u32(rest, "--rough-z", Some(10))?;
+            let u = parse_u32(rest, "--u", Some(20))?;
+            let v = parse_u32(rest, "--v", Some(25))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = evaluate_cegis(&basis, rough_z, u, v, &deadline)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "cegis_eval",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "dual-rep-eval" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let u = parse_u32(rest, "--u", Some(15))?;
+            let v = parse_u32(rest, "--v", Some(20))?;
+            let q_max = parse_u32(rest, "--q-max", Some(12))?;
+            let rough_z = parse_u32(rest, "--rough-z", Some(10))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = evaluate_dual_representations(&basis, n, u, v, q_max, rough_z, &deadline)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "dual_rep_eval",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "tensor-sandbox" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let dim = parse_u32(rest, "--dim", Some(32))? as usize;
+            let rough_z = parse_u32(rest, "--rough-z", Some(10))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = evaluate_tensor_sandbox(&basis, n, dim, rough_z, &deadline)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "tensor_sandbox",
                     "summary": rep,
                 }),
                 out,

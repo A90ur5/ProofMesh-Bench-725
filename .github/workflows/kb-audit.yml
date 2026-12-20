@@ -1,0 +1,16 @@
+name: KB Audit (Read-Only)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run read-only #830 KB audit and emit derived index
+        run: python3 kb/scripts/audit_kb.py --kb-root kb --emit-index /tmp/kb-index.json --strict
