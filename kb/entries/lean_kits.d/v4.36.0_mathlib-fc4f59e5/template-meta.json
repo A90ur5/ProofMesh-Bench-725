@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "kit_name": "TEMPLATE-vaughan-consumer-e3-pattern",
+  "status": "machine_verified_statement_pending",
+  "upstream_repo": "CGandGameEngineLearner/goldbach-proofs",
+  "commit_sha": "f4f4a470852636753212dc4012a21667b3eeb4d5",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "reference_pattern": "ProofMesh#828 (contracts/e3/vaughan-consumer.json)",
+  "declaration": null,
+  "statement_sha256": null,
+  "dependency_tier": "unconditional",
+  "checks_required": {
+    "downstream_import_and_call": false,
+    "print_axioms_standard_only": false,
+    "constant_reachability_check": false,
+    "consumer_receipt_sha256": null,
+    "statement_scope_audit_ref": null
+  },
+  "forbidden_conditional_constants": [
+    "EffectiveABC",
+    "ClassicalABC",
+    "SharpHigherABC",
+    "ERH"
+  ]
+}

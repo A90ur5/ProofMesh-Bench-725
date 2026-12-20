@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "canonical_id": "seed:2026-12-19/b2-w16-small-counterexample",
+  "kind": "counterexample",
+  "status": "expert_reviewed",
+  "supersedes": "seed:2026-12-19/b1-w15-c5-muz-negative",
+  "dependency_tier": "unconditional",
+  "depends_on": [],
+  "dataset_split": "regression_seed",
+  "evidence_level": "numerical",
+  "created_at": "2026-12-19T18:00:00Z",
+  "author": "public-test-2026-12-19-b2",
+  "author_self_check": {
+    "passed": true,
+    "command": "archived from 2026-12-19 public test w16",
+    "notes": "2/2 accepted (M2); explicit small counterexample falsifying B1 candidate lemma."
+  },
+  "independent_review": {
+    "reviewer": "ClaydenPyridine",
+    "verdict": "approved",
+    "reviewed_at": "2026-12-20T13:35:00Z",
+    "notes": "Canonical Track-F falsification audit seed."
+  },
+  "summary": "12-19 公测 B2（w16）专职证伪审计种子：以显式小反例直接否定 B1 候选假引理，确立 Track-F 制度化证伪模板。",
+  "evidence_refs": [
+    "https://github.com/ProofMesh-org/ProofMesh-Bench-725/issues/9"
+  ]
+}
