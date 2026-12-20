@@ -98,6 +98,42 @@ class RunnerAdapterTests(unittest.TestCase):
             v1 = self._run_adapter("--validate-result", str(out1))
             self.assertEqual(v1.returncode, 0, v1.stderr)
 
+    def test_math_core_dry_run_and_deterministic_execution(self) -> None:
+        job_path = REPO_ROOT / "contracts" / "runner-v1" / "examples" / "mathcore-parity-job.json"
+        val = self._run_adapter("--validate-job", str(job_path))
+        self.assertEqual(val.returncode, 0, val.stderr)
+        with tempfile.TemporaryDirectory() as td:
+            dry = Path(td) / "dry.json"
+            pdry = self._run_adapter("--job", str(job_path), "--out", str(dry), "--dry-run")
+            self.assertEqual(pdry.returncode, 0, pdry.stderr)
+            dres = json.loads(dry.read_text(encoding="utf-8"))
+            self.assertEqual(dres["verdict"], "not_run")
+            self.assertIs(dres["trusted_execution"], False)
+
+            mc_bin = os.environ.get("PM_MATH_CORE_BIN")
+            if not mc_bin or not Path(mc_bin).is_file():
+                return
+            o1 = Path(td) / "mc1.json"
+            o2 = Path(td) / "mc2.json"
+            a1 = Path(td) / "a1"
+            a2 = Path(td) / "a2"
+            p1 = self._run_adapter(
+                "--job", str(job_path), "--out", str(o1),
+                "--artifacts-dir", str(a1), "--math-core-bin", mc_bin,
+            )
+            p2 = self._run_adapter(
+                "--job", str(job_path), "--out", str(o2),
+                "--artifacts-dir", str(a2), "--math-core-bin", mc_bin,
+            )
+            self.assertEqual(p1.returncode, 0, p1.stderr)
+            self.assertEqual(p2.returncode, 0, p2.stderr)
+            r1 = json.loads(o1.read_text(encoding="utf-8"))
+            r2 = json.loads(o2.read_text(encoding="utf-8"))
+            self.assertEqual(r1["verdict"], "passed")
+            self.assertEqual(r1["config_sha256"], r2["config_sha256"])
+            self.assertEqual(r1["result_sha256"], r2["result_sha256"])
+            self.assertEqual(self._run_adapter("--validate-result", str(o1)).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

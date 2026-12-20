@@ -12,10 +12,12 @@
 | `rust/crates/pm-parity-daemon` | 实验编排、检查点恢复与本地 `DeliveryOutbox` | 主仓联调运行 `delivery_recovery` 测试 |
 | `rust/crates/pm-barrier-ledger` | 障碍记录快照与晋级规则库 | 被 `pm-parity-lab` 与 `daemon` 依赖 |
 | `rust/crates/pm-success-miner` | 成功案例索引与检索 | 独立研究工具 |
-| `contracts/runner-v1/` | 零外部依赖 Python `runner-v1` 薄适配层与黄金夹具 | 对齐 ProofMesh `LAB_RUNNER_CONTRACT.md` |
+| `rust/crates/pm-math-core` | **新 725 数学引擎核心算核**：分段算术基、Vaughan 分解、门 1 对抗族、FFT 反射卷积/次弧能量谱、精确 Farkas 验证器 | 零新增外部依赖，供上层模块复用 |
+| `contracts/runner-v1/` | 零外部依赖 Python `runner-v1` 双模式薄适配层（`parity_725` / `math_core`） | 对齐 ProofMesh `LAB_RUNNER_CONTRACT.md` |
+| `contracts/pm-bridge/` | 零外部依赖 `/api/v4/projects` 薄 HTTP 客户端（预写 outbox、幂等重放、禁自审） | 对齐 ProofMesh `PROJECT_WORKBENCHES.md` |
 | `kb/` | 零冲突分片知识协作台（Phase 1a 仓内先行，后续可 `subtree` 拆出） | `auto_data.d/` 纯数据与 `reviewed.d/` 人工审隔离 |
 | `research/` | 轻量 Python 数学研究原型入口 | 统一走 `runner-v1` JSON 契约，不侵入 L0/L1 |
-| `docs/` | 契约边界、存量原型审计与留出集命名规范 | 文档基线 |
+| `docs/` | 契约边界、底层架构说明（[FOUNDATION_ARCHITECTURE.md](docs/FOUNDATION_ARCHITECTURE.md)）、存量原型审计 | 文档基线 |
 
 `bench.json` 当前锁定 `0.1.0`：`schema_version=1`、`bench_id=parity-725`、`work_kinds` 仅含 `hypothesis_probe`、`delivery_kinds` 仅含 `probe_report`（`auto_verify_capability=lab725:holdout-check`，`auto_accept_on_verify_pass=false`）。`examples/request.json` 是合成请求，`content_sha256` 取 `bench_id` 的 UTF-8 字节 SHA-256。清单不会自动注册或授权。
 

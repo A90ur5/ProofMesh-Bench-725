@@ -284,6 +284,29 @@ def validate_job(job: Any) -> list[str]:
                 te = params["tokens_estimated"]
                 if isinstance(te, bool) or not isinstance(te, (int, float)) or te < 0:
                     errs.append("params.tokens_estimated must be non-negative number")
+        elif runner_kind == "math_core":
+            mode = params.get("mode")
+            if mode not in ("vaughan_check", "parity_spectrum", "minor_arc_energy"):
+                errs.append("params.mode must be 'vaughan_check', 'parity_spectrum', or 'minor_arc_energy'")
+            tier = params.get("compute_tier", "lite")
+            if tier not in COMPUTE_TIER_MAX_N:
+                errs.append(f"params.compute_tier must be one of {sorted(COMPUTE_TIER_MAX_N)}")
+            n = params.get("n")
+            if not is_strict_int(n) or n < 100:
+                errs.append("params.n must be integer >= 100")
+            elif tier in COMPUTE_TIER_MAX_N and n > COMPUTE_TIER_MAX_N[tier]:
+                errs.append(
+                    f"params.n={n} exceeds compute_tier={tier!r} cap ({COMPUTE_TIER_MAX_N[tier]})"
+                )
+            if mode == "vaughan_check":
+                for k in ("u", "v"):
+                    if not is_strict_int(params.get(k)) or params[k] < 1:
+                        errs.append(f"params.{k} must be integer >= 1")
+            if mode == "minor_arc_energy":
+                if not is_strict_int(params.get("q_max")) or params["q_max"] < 1:
+                    errs.append("params.q_max must be integer >= 1")
+                if not is_strict_int(params.get("shift_len")) or not (1 <= params["shift_len"] <= 30):
+                    errs.append("params.shift_len must be integer in [1, 30]")
 
     for key in (
         "project_id",
@@ -504,6 +527,214 @@ def extract_extra_metrics(params: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def find_math_core_binary(explicit: str | None) -> list[str] | None:
+    if explicit:
+        p = Path(explicit)
+        if p.is_file():
+            return [str(p.resolve())]
+        return None
+    env_bin = os.environ.get("PM_MATH_CORE_BIN")
+    if env_bin:
+        p = Path(env_bin)
+        if p.is_file():
+            return [str(p.resolve())]
+        return None
+    found = shutil.which("pm-math-core")
+    if found:
+        return [found]
+    return None
+
+
+def run_math_core_job(
+    job: dict[str, Any],
+    raw_sha: str,
+    out_path: Path,
+    artifacts_dir: Path | None,
+    dry_run: bool,
+    math_core_bin: str | None,
+    repo_root: Path,
+    start: float,
+) -> int:
+    params = job["params"]
+    mode = params["mode"]
+    n = params["n"]
+    compute_tier = params.get("compute_tier", "lite")
+    track = params.get("track", "B")
+    extra_metrics = extract_extra_metrics(params)
+
+    cli_args: list[str]
+    if mode == "vaughan_check":
+        cli_args = ["vaughan-check", "--n", str(n), "--u", str(params["u"]), "--v", str(params["v"])]
+    elif mode == "parity_spectrum":
+        cli_args = [
+            "parity-spectrum",
+            "--n",
+            str(n),
+            "--rough-z",
+            str(params.get("rough_z", 10)),
+            "--small-cutoff",
+            str(params.get("small_cutoff", 7)),
+        ]
+    else:
+        cli_args = [
+            "minor-arc-energy",
+            "--n",
+            str(n),
+            "--q-max",
+            str(params["q_max"]),
+            "--shift-len",
+            str(params["shift_len"]),
+        ]
+        if "rough_z" in params:
+            cli_args.extend(["--rough-z", str(params["rough_z"])])
+    cli_args.extend(["--timeout-secs", str(job["timeout_secs"])])
+    repro_cmd = "pm-math-core " + " ".join(cli_args)
+
+    if dry_run:
+        elapsed = int((time.monotonic() - start) * 1000)
+        res = build_result(
+            job=job,
+            raw_input_sha=raw_sha,
+            verdict="not_run",
+            failure_class=None,
+            trusted_execution=False,
+            duration_ms=elapsed,
+            diagnostics="dry-run validated math_core job contract without executing pm-math-core",
+            summary={
+                "evidence_level": "numerical",
+                "compute_tier": compute_tier,
+                "track": track,
+                "mode": mode,
+                "n": n,
+                "repro_command": repro_cmd,
+            },
+            extra_metrics=extra_metrics,
+        )
+        atomic_write_json(out_path, res)
+        return 0
+
+    cmd_prefix = find_math_core_binary(math_core_bin)
+    if cmd_prefix is None:
+        elapsed = int((time.monotonic() - start) * 1000)
+        res = build_result(
+            job=job,
+            raw_input_sha=raw_sha,
+            verdict="infra_fault",
+            failure_class="environment",
+            trusted_execution=False,
+            duration_ms=elapsed,
+            diagnostics="pm-math-core binary not found; pass --math-core-bin or set PM_MATH_CORE_BIN",
+        )
+        atomic_write_json(out_path, res)
+        return 3
+
+    with tempfile.TemporaryDirectory(prefix="pm725-mcore-") as work_dir:
+        report_tmp = Path(work_dir) / "math-core-report.json"
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("DATABASE_URL")
+            and not k.startswith("PROOFMESH_DATABASE_URL")
+            and not k.startswith("PG")
+        }
+        try:
+            proc = subprocess.run(
+                [*cmd_prefix, *cli_args, "--out", str(report_tmp)],
+                cwd=str(repo_root),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=job["timeout_secs"] + 5,
+            )
+        except subprocess.TimeoutExpired:
+            elapsed = int((time.monotonic() - start) * 1000)
+            res = build_result(
+                job=job,
+                raw_input_sha=raw_sha,
+                verdict="infra_fault",
+                failure_class="timeout",
+                trusted_execution=True,
+                duration_ms=elapsed,
+                diagnostics=f"pm-math-core exceeded timeout_secs={job['timeout_secs']}",
+            )
+            atomic_write_json(out_path, res)
+            return 124
+
+        if proc.returncode != 0 or not report_tmp.is_file():
+            elapsed = int((time.monotonic() - start) * 1000)
+            err_tail = (proc.stderr or proc.stdout or "").strip()[-2000:]
+            res = build_result(
+                job=job,
+                raw_input_sha=raw_sha,
+                verdict="infra_fault",
+                failure_class="environment",
+                trusted_execution=True,
+                duration_ms=elapsed,
+                diagnostics=f"pm-math-core exited with {proc.returncode}: {err_tail}",
+            )
+            atomic_write_json(out_path, res)
+            return 3
+
+        report_bytes = report_tmp.read_bytes().replace(b"\r\n", b"\n")
+        max_out = job["resource_limits"]["max_output_bytes"]
+        if len(report_bytes) > max_out:
+            elapsed = int((time.monotonic() - start) * 1000)
+            res = build_result(
+                job=job,
+                raw_input_sha=raw_sha,
+                verdict="infra_fault",
+                failure_class="resource_limit",
+                trusted_execution=True,
+                duration_ms=elapsed,
+                diagnostics=f"report bytes {len(report_bytes)} exceeds max_output_bytes={max_out}",
+            )
+            atomic_write_json(out_path, res)
+            return 3
+
+        report_obj = json.loads(report_bytes.decode("utf-8"))
+        report_sha = sha256_bytes(report_bytes)
+        artifacts: list[dict[str, Any]] = []
+        if artifacts_dir is not None:
+            art_name = "math-core-report.json"
+            atomic_write_bytes(artifacts_dir / art_name, report_bytes)
+            artifacts.append(
+                {
+                    "name": art_name,
+                    "sha256": report_sha,
+                    "bytes": len(report_bytes),
+                    "media_type": "application/json",
+                }
+            )
+        summary = {
+            "evidence_level": "numerical",
+            "compute_tier": compute_tier,
+            "track": track,
+            "mode": mode,
+            "n": n,
+            "report_content_sha256": report_obj.get("content_sha256"),
+            "repro_command": repro_cmd,
+        }
+        elapsed = int((time.monotonic() - start) * 1000)
+        res = build_result(
+            job=job,
+            raw_input_sha=raw_sha,
+            verdict="passed",
+            failure_class=None,
+            trusted_execution=True,
+            duration_ms=elapsed,
+            diagnostics=(
+                f"pm-math-core executed mode={mode} n={n} "
+                "(execution-only; does not set PM verification_status=verified)"
+            ),
+            artifacts=artifacts,
+            summary=summary,
+            extra_metrics=extra_metrics,
+        )
+        atomic_write_json(out_path, res)
+        return 0
+
+
 def run_job(
     job_path: Path,
     out_path: Path,
@@ -511,6 +742,7 @@ def run_job(
     dry_run: bool,
     lab_bin: str | None,
     repo_root: Path,
+    math_core_bin: str | None = None,
 ) -> int:
     start = time.monotonic()
     raw_sha = "0" * 64
@@ -550,6 +782,17 @@ def run_job(
         return 2
 
     assert job is not None
+    if job["runner_kind"] == "math_core":
+        return run_math_core_job(
+            job=job,
+            raw_sha=raw_sha,
+            out_path=out_path,
+            artifacts_dir=artifacts_dir,
+            dry_run=dry_run,
+            math_core_bin=math_core_bin,
+            repo_root=repo_root,
+            start=start,
+        )
     if job["runner_kind"] != "parity_725":
         elapsed = int((time.monotonic() - start) * 1000)
         res = build_result(
@@ -559,7 +802,7 @@ def run_job(
             failure_class="environment",
             trusted_execution=False,
             duration_ms=elapsed,
-            diagnostics=f"unsupported runner_kind={job['runner_kind']!r} (expected 'parity_725')",
+            diagnostics=f"unsupported runner_kind={job['runner_kind']!r} (expected 'parity_725' or 'math_core')",
         )
         atomic_write_json(out_path, res)
         return 3
@@ -798,6 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifacts-dir", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--lab-bin", default=None, help="Path to pm-parity-lab binary")
+    parser.add_argument("--math-core-bin", default=None, help="Path to pm-math-core binary")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--validate-job", type=Path, help="Validate a job JSON file and exit")
     parser.add_argument("--validate-result", type=Path, help="Validate a result JSON file and exit")
@@ -840,6 +1084,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         lab_bin=args.lab_bin,
         repo_root=args.repo_root,
+        math_core_bin=args.math_core_bin,
     )
 
 
