@@ -289,8 +289,18 @@ def validate_job(job: Any) -> list[str]:
                     errs.append("params.tokens_estimated must be non-negative number")
         elif runner_kind == "math_core":
             mode = params.get("mode")
-            if mode not in ("vaughan_check", "parity_spectrum", "minor_arc_energy", "harman_eval"):
-                errs.append("params.mode must be 'vaughan_check', 'parity_spectrum', 'minor_arc_energy', or 'harman_eval'")
+            if mode not in (
+                "vaughan_check",
+                "parity_spectrum",
+                "minor_arc_energy",
+                "harman_eval",
+                "cegis_eval",
+                "dual_rep_eval",
+                "tensor_sandbox",
+            ):
+                errs.append(
+                    "params.mode must be 'vaughan_check', 'parity_spectrum', 'minor_arc_energy', 'harman_eval', 'cegis_eval', 'dual_rep_eval', or 'tensor_sandbox'"
+                )
             tier = params.get("compute_tier", "lite")
             if tier not in COMPUTE_TIER_MAX_N:
                 errs.append(f"params.compute_tier must be one of {sorted(COMPUTE_TIER_MAX_N)}")
@@ -318,6 +328,14 @@ def validate_job(job: Any) -> list[str]:
                     val = params.get(k)
                     if isinstance(val, bool) or not isinstance(val, (int, float)) or not (0.0 < float(val) < 1.0):
                         errs.append(f"params.{k} must be number in (0, 1)")
+            if mode == "tensor_sandbox":
+                dim = params.get("dim", 32)
+                if not is_strict_int(dim) or not (8 <= dim <= 128):
+                    errs.append("params.dim must be integer in [8, 128]")
+            if mode == "dual_rep_eval":
+                qm = params.get("q_max", 12)
+                if not is_strict_int(qm) or qm < 1:
+                    errs.append("params.q_max must be integer >= 1")
         elif runner_kind == "swarm_check":
             for k in ("candidate_path", "witness_path"):
                 p = params.get(k)
@@ -600,6 +618,42 @@ def run_math_core_job(
             str(params["beta"]),
             "--grid",
             str(params.get("grid", 256)),
+        ]
+    elif mode == "cegis_eval":
+        cli_args = [
+            "cegis-eval",
+            "--n",
+            str(n),
+            "--rough-z",
+            str(params.get("rough_z", 10)),
+            "--u",
+            str(params.get("u", 20)),
+            "--v",
+            str(params.get("v", 25)),
+        ]
+    elif mode == "dual_rep_eval":
+        cli_args = [
+            "dual-rep-eval",
+            "--n",
+            str(n),
+            "--u",
+            str(params.get("u", 15)),
+            "--v",
+            str(params.get("v", 20)),
+            "--q-max",
+            str(params.get("q_max", 12)),
+            "--rough-z",
+            str(params.get("rough_z", 10)),
+        ]
+    elif mode == "tensor_sandbox":
+        cli_args = [
+            "tensor-sandbox",
+            "--n",
+            str(n),
+            "--dim",
+            str(params.get("dim", 32)),
+            "--rough-z",
+            str(params.get("rough_z", 10)),
         ]
     else:
         cli_args = [
