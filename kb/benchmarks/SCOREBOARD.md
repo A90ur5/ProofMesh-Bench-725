@@ -24,3 +24,6 @@
 | 2026-12-20 | Track-I / `pm-math-core::harman` | `regression_seed` | `α=0.25, β=0.4` | `N/A`（纯本地 Rust） | `8bcc841a0df4e56ab10b648b70b102e43c0550f68b59b165a612f35febba778d` | `ω(10)` 误差 `7.69e-8`，确定性 Buchstab 积分基线 |
 | 2026-12-20 | Track-F / `research/swarm` 案例包 | `regression_seed` | `4/4` 步骤回放 | `N/A`（离线确定性） | `4339c16ca0ad75266dfbee4b3d1764d6eb2df5e48eb6481c1347067d8479b46b` | `v1 strict_counterexample → v2 inapplicable → ablation strict_counterexample` |
 | 2026-12-20 | 受控 A/B 试点协议 (`pilot_6.json`) | `val` | `6` 题（`2/2/2`） | 待实测分列 | `protocol: ab-pilot-6-v1` | 描述性试点就绪（严禁混入 12-19 种子） |
+| 2026-12-20 | Track-B / `front2_cegis` (`selberg_9cell`) | `regression_seed` | `1/4` 可采纳（拦 `1` Goodhart + `1` Gate-3） | `N/A`（精确有理数） | `48acbbc061162f914278f49acfcef676c09699b27a55ea7f204fdb7b3c55cc06` | 有限投影精确 Farkas/RREF 证书冒烟（非解析证明） |
+| 2026-12-20 | Track-R / `front2_dual_rep` (`lichtman`) | `regression_seed` | $\mathbb{F}_q[T]$ `3/5` vs $\mathbb{Z}$ `9/10` | `N/A`（精确有理数） | `2c543c63157bcaee63c7a3f2b106d57fbf0253919e1a6de2e0bb777fc654ad5a` | 已知答案函数域回归 + 定位整数域 3 条缺失定理（缺口 `3/10`） |
+| 2026-12-20 | Track-B / `front2_tensor_sandbox` (`lite`) | `explore` | `worst_sep=0.081989 < 0.15` | `N/A`（纯本地 Python） | `13fcfb1d1deeaece078600dd4aa8c4cbd4b15055fbc6b497b9f8cf6d29482951` | 诚实阴性结项（`negative_result`，`382-1/382-2` 反射切片未破奇偶对抗） |
