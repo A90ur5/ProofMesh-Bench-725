@@ -23,10 +23,10 @@ from typing import Any
 MAX_DELIVERY_CONTENT_BYTES = 65_536
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
 MAX_ERROR_BYTES = 4_096  # 4 KiB
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
-_SECRET_TOKEN_RE = re.compile(r"(?:pmt_|pm_web_|Bearer\s+)[A-Za-z0-9._\-]+")
+_SECRET_TOKEN_RE = re.compile(r"(?:pmt_|pm_web_|Bearer\s+)[A-Za-z0-9._+/=-]+")
 
 
 class BridgeError(RuntimeError):
@@ -84,10 +84,10 @@ _HARDENED_OPENER = _build_hardened_opener()
 
 
 def _redact_secrets(text: str, token: str | None = None) -> str:
-    redacted = _SECRET_TOKEN_RE.sub("[REDACTED]", text)
+    redacted = text
     if token:
         redacted = redacted.replace(token, "[REDACTED]")
-    return redacted
+    return _SECRET_TOKEN_RE.sub("[REDACTED]", redacted)
 
 
 def _validate_base_url(base_url: str) -> str:
@@ -104,7 +104,7 @@ def _validate_base_url(base_url: str) -> str:
         )
     if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
         raise BridgeError("base_url must not contain userinfo credentials", error_code="invalid_base_url")
-    if parsed.query or parsed.fragment:
+    if "?" in base_url or "#" in base_url or parsed.query or parsed.fragment:
         raise BridgeError("base_url must not contain query or fragment", error_code="invalid_base_url")
     try:
         _ = parsed.port

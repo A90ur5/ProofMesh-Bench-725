@@ -114,6 +114,30 @@ class Phase2KitsAndAbTests(unittest.TestCase):
             tpl_path.write_text(json.dumps(tpl_ok), encoding="utf-8")
             self.assertEqual(check_lean_kit.check_meta_and_consumer(tpl_path), [])
 
+            # 6. Lean 4 char literals ('"') and French-quoted identifiers («/-») must not desync scanner.
+            (d / "CharDesync.lean").write_text(
+                'def q : Char := \'"\'\n'
+                'def s : String := "/-"\n'
+                'def «/-» : Nat := 1\n'
+                'theorem sneaky : True := by\n'
+                '  have := EffectiveABC\n'
+                '  trivial\n',
+                encoding="utf-8",
+            )
+            char_meta = dict(meta, kit_name="char-desync", consumer_file="CharDesync.lean")
+            char_path = d / "char-desync-meta.json"
+            char_path.write_text(json.dumps(char_meta), encoding="utf-8")
+            errs_c = check_lean_kit.check_meta_and_consumer(char_path)
+            self.assertTrue(any("EffectiveABC" in e for e in errs_c), errs_c)
+
+            # 7. Unterminated comment or string literal must fail closed.
+            (d / "Unterm.lean").write_text("/- unterminated comment\nhave := EffectiveABC\n", encoding="utf-8")
+            unterm_meta = dict(meta, kit_name="unterm-test", consumer_file="Unterm.lean")
+            unterm_path = d / "unterm-meta.json"
+            unterm_path.write_text(json.dumps(unterm_meta), encoding="utf-8")
+            errs_u = check_lean_kit.check_meta_and_consumer(unterm_path)
+            self.assertTrue(any("unterminated Lean comment or string literal" in e for e in errs_u), errs_u)
+
     def test_e6_handoff_real_stage_rejects_cleartext_http_and_oversized_report(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             rep = Path(td) / "rep.json"

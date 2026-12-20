@@ -113,9 +113,10 @@ def _resolve_safe_consumer_path(meta_dir: Path, consumer_rel: Any) -> Path:
 def _strip_lean_comments(source: str) -> str:
     """Strip Lean 4 line (`-- ...`) and nested block (`/- ... -/`) comments safely.
 
-    Single-pass scanner that respects string literals and Lean 4 nesting rules
-    so `-- /-` cannot start a fake block comment and nested `/- /- -/ -/`
-    comments cannot hide active code.
+    Single-pass scanner that respects string literals, char literals (`'"'`, `'\\'`),
+    French-quoted identifiers (`«...»`), and Lean 4 comment nesting rules so `-- /-`,
+    char literals, or `«/-»` cannot desync string/comment state, and fails closed
+    on unterminated comments, strings, or quoted identifiers.
     """
     out: list[str] = []
     i = 0
@@ -156,6 +157,40 @@ def _strip_lean_comments(source: str) -> str:
             elif source[i : i + 2] == "/-":
                 block_depth = 1
                 i += 2
+            elif source[i] == "«":
+                end = source.find("»", i + 1)
+                if end == -1 or "\n" in source[i + 1 : end]:
+                    raise ValueError("unterminated Lean comment or string literal")
+                out.append(source[i : end + 1])
+                i = end + 1
+            elif source[i] == "'":
+                prev_is_ident = i > 0 and (
+                    source[i - 1].isalnum() or source[i - 1] in ("_", "'", "»")
+                )
+                if not prev_is_ident:
+                    if i + 3 < n and source[i + 1] == "\\" and source[i + 2] != "\n":
+                        if source[i + 2] == "x" and i + 5 < n and source[i + 5] == "'":
+                            out.append(source[i : i + 6])
+                            i += 6
+                            continue
+                        if source[i + 2] == "u" and i + 7 < n and source[i + 7] == "'":
+                            out.append(source[i : i + 8])
+                            i += 8
+                            continue
+                        if source[i + 3] == "'":
+                            out.append(source[i : i + 4])
+                            i += 4
+                            continue
+                    elif (
+                        i + 2 < n
+                        and source[i + 1] not in ("'", "\\", "\n")
+                        and source[i + 2] == "'"
+                    ):
+                        out.append(source[i : i + 3])
+                        i += 3
+                        continue
+                out.append("'")
+                i += 1
             elif source[i] == '"':
                 in_string = True
                 out.append('"')
@@ -163,6 +198,9 @@ def _strip_lean_comments(source: str) -> str:
             else:
                 out.append(source[i])
                 i += 1
+
+    if block_depth != 0 or in_string:
+        raise ValueError("unterminated Lean comment or string literal")
 
     return "".join(out)
 

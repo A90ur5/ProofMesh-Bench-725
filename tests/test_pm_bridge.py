@@ -59,7 +59,7 @@ def _make_handler(state: _MockPMState):
                 self.end_headers()
                 self.wfile.write(blob)
             elif parsed.path == "/api/v4/projects/error-secret-test":
-                self._send_json(500, {"error": "boom", "leak": "pmt_live123 pm_web_abc tok-secret-999"})
+                self._send_json(500, {"error": "boom", "leak": "pmt_live123 pm_web_abc tok-secret-999 pmt_abc/def=123"})
             else:
                 self._send_json(404, {"error": "project_resource_not_found"})
 
@@ -242,6 +242,8 @@ class PMBridgeTests(unittest.TestCase):
             "http://169.254.169.254",
             "https://user:pass@example.com",
             "https://example.com?x=1",
+            "https://example.com?",
+            "https://example.com#",
             "https://example.com\r\nX-Injected: 1",
         ):
             with self.subTest(url=bad_url):
@@ -285,14 +287,22 @@ class PMBridgeTests(unittest.TestCase):
                 c.get_project("oversized-test")
             self.assertEqual(octx.exception.error_code, "response_too_large")
 
-            # Error bodies must redact tokens.
+            # Error bodies must redact tokens (including base64-like +/= suffixes).
             with self.assertRaises(pm_bridge.BridgeError) as ectx:
                 c.get_project("error-secret-test")
             msg = str(ectx.exception)
             self.assertNotIn("pmt_live123", msg)
             self.assertNotIn("pm_web_abc", msg)
             self.assertNotIn("tok-secret-999", msg)
+            self.assertNotIn("pmt_abc/def=123", msg)
+            self.assertNotIn("def=123", msg)
             self.assertIn("[REDACTED]", msg)
+
+            # Exact token redaction runs before regex so non-regex token with +/= never leaks suffixes.
+            self.assertEqual(
+                pm_bridge._redact_secrets("err pmt_abc/def=123+xyz tail", token="pmt_abc/def=123+xyz"),
+                "err [REDACTED] tail",
+            )
         finally:
             if old_proxy is None:
                 os.environ.pop("HTTP_PROXY", None)
@@ -301,8 +311,8 @@ class PMBridgeTests(unittest.TestCase):
 
     def test_submit_delivery_validates_record_ids_and_requires_receipt_sha256(self) -> None:
         c = pm_bridge.PMBridgeClient(base_url=self.base_url, token="tok-1")
-        # Reject path traversal / colon NTFS ADS in record IDs.
-        for bad_id in ("../escape", "proj:ads", "a/b"):
+        # Reject path traversal / colon NTFS ADS / trailing newline in record IDs & sha256.
+        for bad_id in ("../escape", "proj:ads", "a/b", "alpha\n"):
             bad_rec = {
                 "project_id": bad_id,
                 "work_id": "w1",
@@ -312,6 +322,8 @@ class PMBridgeTests(unittest.TestCase):
             }
             with self.assertRaises(pm_bridge.BridgeError):
                 c.submit_delivery(bad_rec)
+        self.assertIsNone(pm_bridge.SHA256_RE.match(("a" * 64) + "\n"))
+        self.assertIsNone(pm_bridge.ID_RE.match("alpha\n"))
 
         # Receipt omitting content_sha256 must be rejected.
         rec = c.prepare_delivery(
