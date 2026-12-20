@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "job_id": "job-front2-tensor-sandbox-lite",
+  "runner_kind": "front2_tensor_sandbox",
+  "project_id": "demo",
+  "work_id": "work-front2-tensor-sandbox-smoke",
+  "work_version": 1,
+  "bench_id": "parity-725",
+  "manifest_version": "0.1.0",
+  "request_id": "req-front2-tensor-sandbox-lite",
+  "capability": "lab725:holdout-check",
+  "environment_id": "python-front2-v1",
+  "timeout_secs": 30,
+  "resource_limits": {
+    "max_memory_mb": 256,
+    "max_cpus": 1,
+    "max_output_bytes": 1048576,
+    "network": "none"
+  },
+  "params": {
+    "track": "B",
+    "compute_tier": "lite"
+  }
+}

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -111,6 +112,20 @@ COMPUTE_TIER_MAX_N = {
 }
 
 MAX_DIAGNOSTICS_LEN = 16_384
+
+
+def _load_front2_dispatch() -> Any:
+    path = Path(__file__).resolve().parent / "front2_dispatch.py"
+    spec = importlib.util.spec_from_file_location("_front2_dispatch", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"unable to load front2_dispatch from {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_FRONT2_DISPATCH = _load_front2_dispatch()
+FRONT2_RUNNER_KINDS = _FRONT2_DISPATCH.FRONT2_RUNNER_KINDS
 
 
 def canonical_json_bytes(obj: Any) -> bytes:
@@ -341,6 +356,8 @@ def validate_job(job: Any) -> list[str]:
                 p = params.get(k)
                 if not isinstance(p, str) or not is_safe_relative_path(p):
                     errs.append(f"params.{k} must be a safe relative path")
+        elif runner_kind in FRONT2_RUNNER_KINDS:
+            errs.extend(_FRONT2_DISPATCH.validate_front2_params(runner_kind, params, is_safe_relative_path))
 
     for key in (
         "project_id",
@@ -1028,6 +1045,17 @@ def run_job(
             repo_root=repo_root,
             start=start,
         )
+    if job["runner_kind"] in FRONT2_RUNNER_KINDS:
+        return _FRONT2_DISPATCH.run_front2_job(
+            job=job,
+            raw_sha=raw_sha,
+            out_path=out_path,
+            artifacts_dir=artifacts_dir,
+            dry_run=dry_run,
+            repo_root=repo_root,
+            start=start,
+            adapter_mod=sys.modules[__name__],
+        )
     if job["runner_kind"] != "parity_725":
         elapsed = int((time.monotonic() - start) * 1000)
         res = build_result(
@@ -1037,7 +1065,11 @@ def run_job(
             failure_class="environment",
             trusted_execution=False,
             duration_ms=elapsed,
-            diagnostics=f"unsupported runner_kind={job['runner_kind']!r} (expected 'parity_725', 'math_core', or 'swarm_check')",
+            diagnostics=(
+                f"unsupported runner_kind={job['runner_kind']!r} "
+                "(expected 'parity_725', 'math_core', 'swarm_check', "
+                "'front2_cegis', 'front2_dual_rep', or 'front2_tensor_sandbox')"
+            ),
         )
         atomic_write_json(out_path, res)
         return 3

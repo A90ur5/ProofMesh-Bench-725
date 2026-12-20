@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "canonical_id": "attempt:2026-12-20/front2-tensor-sandbox-lite-smoke",
+  "kind": "attempt",
+  "status": "machine_checked",
+  "supersedes": null,
+  "dependency_tier": "unconditional",
+  "depends_on": [],
+  "dataset_split": "explore",
+  "evidence_level": "numerical",
+  "created_at": "2026-12-20T14:20:00Z",
+  "author": "Crescent12138",
+  "author_self_check": {
+    "passed": true,
+    "command": "python contracts/runner-v1/adapter.py --job contracts/runner-v1/examples/front2-tensor-sandbox-job.json --out <result.json>",
+    "notes": "Phase 3 Front II tensor sandbox lite smoke run via runner-v1; honest negative_result (worst_reflection_separation=0.081989 < 0.15)."
+  },
+  "independent_review": null,
+  "summary": "Phase 3 战线 II 算术张量刚性沙盒（lite 档，382-1 robust-cut-rank + 382-2 T=diag(1,p^m)）runner-v1 冒烟分片：在两个正交奇偶对抗模型与跨尺度窗口下如实报告 negative_result（有效阴性结项）。",
+  "evidence_refs": [
+    "contracts/runner-v1/examples/front2-tensor-sandbox-job.json",
+    "research/front2/tensor_sandbox.py"
+  ],
+  "metrics": {
+    "runner_result_sha256": "13fcfb1d1deeaece078600dd4aa8c4cbd4b15055fbc6b497b9f8cf6d29482951",
+    "engine_result_sha256": "64609eddc6b705d5a77630ee137d359cf443f835e7c3cf97c9f0f477a78f6025",
+    "sandbox_status": "negative_result",
+    "worst_reflection_separation": 0.081989,
+    "compute_tier": "lite"
+  }
+}
