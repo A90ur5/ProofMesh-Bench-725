@@ -1,0 +1,12 @@
+{
+  "id": "b1-b2-case-v2-revised",
+  "statement": "Revised candidate: raise explicit threshold to N >= 40 (old small-n counterexample N=12 becomes inapplicable).",
+  "quantifiers": "forall even N in [40, 10000]",
+  "hypotheses_used": ["type1_distribution_half", "small_n_threshold_40"],
+  "n0_kind": "explicit",
+  "n0": 40,
+  "parameter_domain": { "lower": 40, "upper": 10000 },
+  "required_saving": "min_pairs >= 4",
+  "predicate": { "kind": "even_goldbach_lower_bound", "min_pairs": 4 },
+  "parent_digest": null
+}

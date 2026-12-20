@@ -23,6 +23,7 @@ pub mod adversary;
 pub mod arithmetic;
 pub mod correlate;
 pub mod exact;
+pub mod harman;
 
 use sha2::{Digest, Sha256};
 use std::fmt;

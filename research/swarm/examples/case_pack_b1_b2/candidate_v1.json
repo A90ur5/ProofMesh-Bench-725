@@ -1,0 +1,12 @@
+{
+  "id": "b1-b2-case-v1-unrestricted",
+  "statement": "Claimed lower bound: every even N >= 10 has at least 4 distinct Goldbach prime pairs p + q = N (p <= q).",
+  "quantifiers": "forall even N in [10, 10000]",
+  "hypotheses_used": ["type1_distribution_half"],
+  "n0_kind": "explicit",
+  "n0": 10,
+  "parameter_domain": { "lower": 10, "upper": 10000 },
+  "required_saving": "min_pairs >= 4",
+  "predicate": { "kind": "even_goldbach_lower_bound", "min_pairs": 4 },
+  "parent_digest": null
+}

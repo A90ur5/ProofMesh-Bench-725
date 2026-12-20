@@ -35,5 +35,7 @@ jobs:
           PY
       - name: Validate KB shards (offline, zero-execution)
         run: python3 kb/scripts/validate_kb.py
+      - name: Check Lean kit constant reachability (offline, zero-execution)
+        run: python3 kb/scripts/check_lean_kit.py
       - name: Run runner-v1 adapter and KB validator tests
         run: python3 -m unittest discover -s tests -p "test_*.py" -v

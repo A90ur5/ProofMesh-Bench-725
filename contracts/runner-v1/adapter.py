@@ -103,6 +103,7 @@ OPTIONAL_ECHO_KEYS = (
     "source_version",
 )
 
+ALLOWED_TRACKS = {"R", "B", "F"}
 COMPUTE_TIER_MAX_N = {
     "lite": 1_000_000,
     "standard": 10_000_000,
@@ -252,6 +253,8 @@ def validate_job(job: Any) -> list[str]:
     if not isinstance(params, dict):
         errs.append("params must be an object")
     else:
+        if "track" in params and params["track"] not in ALLOWED_TRACKS:
+            errs.append(f"params.track must be one of {sorted(ALLOWED_TRACKS)}")
         if runner_kind == "parity_725":
             has_path = "candidate_path" in params
             has_inline = "candidate" in params
@@ -286,27 +289,40 @@ def validate_job(job: Any) -> list[str]:
                     errs.append("params.tokens_estimated must be non-negative number")
         elif runner_kind == "math_core":
             mode = params.get("mode")
-            if mode not in ("vaughan_check", "parity_spectrum", "minor_arc_energy"):
-                errs.append("params.mode must be 'vaughan_check', 'parity_spectrum', or 'minor_arc_energy'")
+            if mode not in ("vaughan_check", "parity_spectrum", "minor_arc_energy", "harman_eval"):
+                errs.append("params.mode must be 'vaughan_check', 'parity_spectrum', 'minor_arc_energy', or 'harman_eval'")
             tier = params.get("compute_tier", "lite")
             if tier not in COMPUTE_TIER_MAX_N:
                 errs.append(f"params.compute_tier must be one of {sorted(COMPUTE_TIER_MAX_N)}")
             n = params.get("n")
-            if not is_strict_int(n) or n < 100:
-                errs.append("params.n must be integer >= 100")
-            elif tier in COMPUTE_TIER_MAX_N and n > COMPUTE_TIER_MAX_N[tier]:
-                errs.append(
-                    f"params.n={n} exceeds compute_tier={tier!r} cap ({COMPUTE_TIER_MAX_N[tier]})"
-                )
+            if mode != "harman_eval":
+                if not is_strict_int(n) or n < 100:
+                    errs.append("params.n must be integer >= 100")
+                elif tier in COMPUTE_TIER_MAX_N and n > COMPUTE_TIER_MAX_N[tier]:
+                    errs.append(
+                        f"params.n={n} exceeds compute_tier={tier!r} cap ({COMPUTE_TIER_MAX_N[tier]})"
+                    )
             if mode == "vaughan_check":
                 for k in ("u", "v"):
                     if not is_strict_int(params.get(k)) or params[k] < 1:
                         errs.append(f"params.{k} must be integer >= 1")
+            if mode == "harman_eval":
+                pass
             if mode == "minor_arc_energy":
                 if not is_strict_int(params.get("q_max")) or params["q_max"] < 1:
                     errs.append("params.q_max must be integer >= 1")
                 if not is_strict_int(params.get("shift_len")) or not (1 <= params["shift_len"] <= 30):
                     errs.append("params.shift_len must be integer in [1, 30]")
+            if mode == "harman_eval":
+                for k in ("alpha", "beta"):
+                    val = params.get(k)
+                    if isinstance(val, bool) or not isinstance(val, (int, float)) or not (0.0 < float(val) < 1.0):
+                        errs.append(f"params.{k} must be number in (0, 1)")
+        elif runner_kind == "swarm_check":
+            for k in ("candidate_path", "witness_path"):
+                p = params.get(k)
+                if not isinstance(p, str) or not is_safe_relative_path(p):
+                    errs.append(f"params.{k} must be a safe relative path")
 
     for key in (
         "project_id",
@@ -557,7 +573,7 @@ def run_math_core_job(
 ) -> int:
     params = job["params"]
     mode = params["mode"]
-    n = params["n"]
+    n = params.get("n")
     compute_tier = params.get("compute_tier", "lite")
     track = params.get("track", "B")
     extra_metrics = extract_extra_metrics(params)
@@ -574,6 +590,16 @@ def run_math_core_job(
             str(params.get("rough_z", 10)),
             "--small-cutoff",
             str(params.get("small_cutoff", 7)),
+        ]
+    elif mode == "harman_eval":
+        cli_args = [
+            "harman-eval",
+            "--alpha",
+            str(params["alpha"]),
+            "--beta",
+            str(params["beta"]),
+            "--grid",
+            str(params.get("grid", 256)),
         ]
     else:
         cli_args = [
@@ -735,6 +761,151 @@ def run_math_core_job(
         return 0
 
 
+def run_swarm_check_job(
+    job: dict[str, Any],
+    raw_sha: str,
+    out_path: Path,
+    artifacts_dir: Path | None,
+    dry_run: bool,
+    repo_root: Path,
+    start: float,
+) -> int:
+    params = job["params"]
+    cand_rel = params["candidate_path"]
+    wit_rel = params["witness_path"]
+    try:
+        cand_path = resolve_repo_relative(cand_rel, repo_root)
+        wit_path = resolve_repo_relative(wit_rel, repo_root)
+    except ValueError as exc:
+        elapsed = int((time.monotonic() - start) * 1000)
+        res = build_result(
+            job=job,
+            raw_input_sha=raw_sha,
+            verdict="infra_fault",
+            failure_class="invalid_input",
+            trusted_execution=False,
+            duration_ms=elapsed,
+            diagnostics=str(exc),
+        )
+        atomic_write_json(out_path, res)
+        return 2
+
+    repro_cmd = f"python3 research/swarm/swarm_cli.py check-witness --candidate {cand_rel} --witness {wit_rel}"
+    if dry_run:
+        elapsed = int((time.monotonic() - start) * 1000)
+        res = build_result(
+            job=job,
+            raw_input_sha=raw_sha,
+            verdict="not_run",
+            failure_class=None,
+            trusted_execution=False,
+            duration_ms=elapsed,
+            diagnostics="dry-run validated swarm_check contract without running witness checker",
+            summary={
+                "evidence_level": "numerical",
+                "track": params.get("track", "F"),
+                "candidate_path": cand_rel,
+                "witness_path": wit_rel,
+                "repro_command": repro_cmd,
+            },
+        )
+        atomic_write_json(out_path, res)
+        return 0
+
+    swarm_cli = repo_root / "research" / "swarm" / "swarm_cli.py"
+    if not swarm_cli.is_file():
+        elapsed = int((time.monotonic() - start) * 1000)
+        res = build_result(
+            job=job,
+            raw_input_sha=raw_sha,
+            verdict="infra_fault",
+            failure_class="environment",
+            trusted_execution=False,
+            duration_ms=elapsed,
+            diagnostics="research/swarm/swarm_cli.py not installed (optional submod disabled)",
+        )
+        atomic_write_json(out_path, res)
+        return 3
+
+    with tempfile.TemporaryDirectory(prefix="pm725-swarm-") as work_dir:
+        rep_tmp = Path(work_dir) / "swarm-verdict.json"
+        cmd = [
+            sys.executable,
+            str(swarm_cli),
+            "check-witness",
+            "--candidate",
+            str(cand_path),
+            "--witness",
+            str(wit_path),
+            "--out",
+            str(rep_tmp),
+        ]
+        if "model_path" in params:
+            try:
+                model_path = resolve_repo_relative(params["model_path"], repo_root)
+            except ValueError as exc:
+                elapsed = int((time.monotonic() - start) * 1000)
+                res = build_result(
+                    job=job,
+                    raw_input_sha=raw_sha,
+                    verdict="infra_fault",
+                    failure_class="invalid_input",
+                    trusted_execution=False,
+                    duration_ms=elapsed,
+                    diagnostics=str(exc),
+                )
+                atomic_write_json(out_path, res)
+                return 2
+            cmd.extend(["--model", str(model_path)])
+        proc = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, encoding="utf-8", timeout=job["timeout_secs"] + 5)
+        if proc.returncode != 0 or not rep_tmp.is_file():
+            elapsed = int((time.monotonic() - start) * 1000)
+            res = build_result(
+                job=job,
+                raw_input_sha=raw_sha,
+                verdict="infra_fault",
+                failure_class="environment",
+                trusted_execution=True,
+                duration_ms=elapsed,
+                diagnostics=f"swarm_cli exited with {proc.returncode}: {(proc.stderr or proc.stdout).strip()[-2000:]}",
+            )
+            atomic_write_json(out_path, res)
+            return 3
+        rep_bytes = rep_tmp.read_bytes().replace(b"\r\n", b"\n")
+        rep_obj = json.loads(rep_bytes.decode("utf-8"))
+        artifacts: list[dict[str, Any]] = []
+        if artifacts_dir is not None:
+            atomic_write_bytes(artifacts_dir / "swarm-verdict.json", rep_bytes)
+            artifacts.append(
+                {
+                    "name": "swarm-verdict.json",
+                    "sha256": sha256_bytes(rep_bytes),
+                    "bytes": len(rep_bytes),
+                    "media_type": "application/json",
+                }
+            )
+        elapsed = int((time.monotonic() - start) * 1000)
+        res = build_result(
+            job=job,
+            raw_input_sha=raw_sha,
+            verdict="passed",
+            failure_class=None,
+            trusted_execution=True,
+            duration_ms=elapsed,
+            diagnostics=f"swarm_check completed (verdict={rep_obj.get('verdict')}; pure-data checker; not PM verified)",
+            artifacts=artifacts,
+            summary={
+                "evidence_level": "numerical",
+                "track": params.get("track", "F"),
+                "swarm_verdict": rep_obj.get("verdict"),
+                "candidate_digest": rep_obj.get("candidate_digest"),
+                "repro_command": repro_cmd,
+            },
+        )
+        atomic_write_json(out_path, res)
+        return 0
+
+
 def run_job(
     job_path: Path,
     out_path: Path,
@@ -782,6 +953,16 @@ def run_job(
         return 2
 
     assert job is not None
+    if job["runner_kind"] == "swarm_check":
+        return run_swarm_check_job(
+            job=job,
+            raw_sha=raw_sha,
+            out_path=out_path,
+            artifacts_dir=artifacts_dir,
+            dry_run=dry_run,
+            repo_root=repo_root,
+            start=start,
+        )
     if job["runner_kind"] == "math_core":
         return run_math_core_job(
             job=job,
@@ -802,7 +983,7 @@ def run_job(
             failure_class="environment",
             trusted_execution=False,
             duration_ms=elapsed,
-            diagnostics=f"unsupported runner_kind={job['runner_kind']!r} (expected 'parity_725' or 'math_core')",
+            diagnostics=f"unsupported runner_kind={job['runner_kind']!r} (expected 'parity_725', 'math_core', or 'swarm_check')",
         )
         atomic_write_json(out_path, res)
         return 3

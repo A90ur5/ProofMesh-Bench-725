@@ -134,6 +134,38 @@ class RunnerAdapterTests(unittest.TestCase):
             self.assertEqual(r1["result_sha256"], r2["result_sha256"])
             self.assertEqual(self._run_adapter("--validate-result", str(o1)).returncode, 0)
 
+    def test_rejects_invalid_track_and_runs_swarm_check(self) -> None:
+        base = json.loads(JOB_FIXTURE.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as td:
+            bad = json.loads(json.dumps(base))
+            bad["params"]["track"] = "Z"
+            jp = Path(td) / "bad-track.json"
+            op = Path(td) / "bad-track-res.json"
+            jp.write_text(json.dumps(bad), encoding="utf-8")
+            proc = self._run_adapter("--job", str(jp), "--out", str(op), "--dry-run")
+            self.assertEqual(proc.returncode, 2)
+
+            swarm_job = {
+                "schema_version": 1,
+                "job_id": "job-swarm-check-b1b2",
+                "runner_kind": "swarm_check",
+                "timeout_secs": 15,
+                "resource_limits": {"max_memory_mb": 128, "max_cpus": 1, "max_output_bytes": 262144, "network": "none"},
+                "params": {
+                    "track": "F",
+                    "candidate_path": "research/swarm/examples/case_pack_b1_b2/candidate_v1.json",
+                    "witness_path": "research/swarm/examples/case_pack_b1_b2/witness_small.json",
+                },
+            }
+            sj = Path(td) / "swarm-job.json"
+            so = Path(td) / "swarm-out.json"
+            sj.write_text(json.dumps(swarm_job), encoding="utf-8")
+            ps = self._run_adapter("--job", str(sj), "--out", str(so))
+            self.assertEqual(ps.returncode, 0, ps.stderr)
+            sres = json.loads(so.read_text(encoding="utf-8"))
+            self.assertEqual(sres["verdict"], "passed")
+            self.assertEqual(sres["summary"]["swarm_verdict"], "strict_counterexample")
+
 
 if __name__ == "__main__":
     unittest.main()

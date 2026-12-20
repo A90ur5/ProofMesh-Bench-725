@@ -135,6 +135,31 @@ class KbValidatorTests(unittest.TestCase):
             errs = validate_kb.validate_kb(kb)
             self.assertTrue(any("hash8 mismatch" in e for e in errs), errs)
 
+    def test_rejects_dangling_ref_and_excluded_reviewer(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            kb = self._make_minimal_kb(td)
+            _write_hashed(
+                kb / "entries" / "reviewed.d",
+                "2026-12-20",
+                "dangling-ref",
+                _base_entry(
+                    canonical_id="counterexample:2026-12-20/dangling",
+                    kind="counterexample",
+                    status="expert_reviewed",
+                    refutes="seed:does-not-exist",
+                    independent_review={
+                        "reviewer": "bob",
+                        "verdict": "approved",
+                        "reviewed_at": "2026-12-20T12:05:00Z",
+                        "notes": "bad recusal",
+                        "excluded_parties": ["bob"],
+                    },
+                ),
+            )
+            errs = validate_kb.validate_kb(kb)
+            self.assertTrue(any("dangling refutes" in e for e in errs), errs)
+            self.assertTrue(any("excluded_parties" in e for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()
