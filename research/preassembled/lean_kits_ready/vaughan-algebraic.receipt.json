@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "kit_name": "vaughan-algebraic-consumer-v436",
+  "lean_version": "Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+  "source_file": "VaughanAlgebraicConsumer.lean",
+  "source_sha256": "c8d8dfc5a6c5a8c81cdb63f965d0b041b9d5607540b04e6ddbd0c762d0f6032a",
+  "compile_exit_code": 0,
+  "sorry_free": true,
+  "custom_axiom_free": true,
+  "axioms_by_theorem": {
+    "Parity725.VaughanAlgebraic.split_reconstruct": [
+      "propext",
+      "Quot.sound"
+    ],
+    "Parity725.VaughanAlgebraic.vaughan_four_term_algebra": [
+      "propext",
+      "Quot.sound"
+    ],
+    "Parity725.VaughanAlgebraic.vaughan_consumer_check": []
+  },
+  "axioms_observed": [
+    "Quot.sound",
+    "propext"
+  ],
+  "receipt_sha256": "50e6172f938f149134267e0ecd8c435778f78a4c220601178e62aecc6936e8de"
+}
