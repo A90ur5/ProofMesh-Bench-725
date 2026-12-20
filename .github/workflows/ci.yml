@@ -33,3 +33,7 @@ jobs:
           assert 1 <= len(bench['delivery_kinds']) <= 64
           assert all(d.get('auto_accept_on_verify_pass') in (False, None) for d in bench['delivery_kinds'].values())
           PY
+      - name: Validate KB shards (offline, zero-execution)
+        run: python3 kb/scripts/validate_kb.py
+      - name: Run runner-v1 adapter and KB validator tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v

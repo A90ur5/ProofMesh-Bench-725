@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "source_id": "goldbach-proofs",
+  "repo": "CGandGameEngineLearner/goldbach-proofs",
+  "commit": "f4f4a470852636753212dc4012a21667b3eeb4d5",
+  "license": "Apache-2.0",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "lean_toolchain_blob_sha": "00f848359b1cdaf7c12cd6b7acc5b4364752e154",
+  "lakefile_path": "lean/lakefile.toml",
+  "lakefile_blob_sha": "c7644ee3f6b68976e533e8bc9ef25c6a98e494e3",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "scope_note": "Phase 1a minimal single-directory snapshot (lean/ResearchSupport) — sparse fetch by blob SHA, never mirror all 47k+ files.",
+  "captured_at": "2026-12-20T13:30:00Z",
+  "files": [
+    {
+      "path": "lean/ResearchSupport/Defs.lean",
+      "blob_sha": "550f4f207e15bf5ef6facc3ae445f83c5431e551",
+      "size": 206
+    },
+    {
+      "path": "lean/ResearchSupport/Defs/LiLiu.lean",
+      "blob_sha": "9bb357e46e77b81d7efdab45815198e757942f4d",
+      "size": 938
+    },
+    {
+      "path": "lean/ResearchSupport/GRH.lean",
+      "blob_sha": "9946f4397b86cc95fd11f6be964dbe5a65ecacbf",
+      "size": 203
+    },
+    {
+      "path": "lean/ResearchSupport/LiLiuGRH.lean",
+      "blob_sha": "ca0953f967207795340a4cc2648274e032976f7d",
+      "size": 363
+    }
+  ]
+}

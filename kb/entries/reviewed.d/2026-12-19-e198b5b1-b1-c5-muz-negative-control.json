@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "canonical_id": "seed:2026-12-19/b1-w15-c5-muz-negative",
+  "kind": "counterexample",
+  "status": "expert_reviewed",
+  "supersedes": null,
+  "dependency_tier": "unconditional",
+  "depends_on": [],
+  "dataset_split": "regression_seed",
+  "evidence_level": "numerical",
+  "created_at": "2026-12-19T18:00:00Z",
+  "author": "public-test-2026-12-19-b1",
+  "author_self_check": {
+    "passed": true,
+    "command": "archived from 2026-12-19 public test w15",
+    "notes": "Reproduced negative control C5-μz; 0 accepted in free exploration."
+  },
+  "independent_review": {
+    "reviewer": "ClaydenPyridine",
+    "verdict": "approved",
+    "reviewed_at": "2026-12-20T13:35:00Z",
+    "notes": "High-value negative control archived as regression_seed to prevent repeating dead ends."
+  },
+  "summary": "12-19 公测 B1（w15）已复现阴性对照 C5-μz：作为防重复踩坑回归种子归档（禁止混充盲留出集）。",
+  "evidence_refs": [
+    "https://github.com/ProofMesh-org/ProofMesh-Bench-725/issues/9"
+  ]
+}

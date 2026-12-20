@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "canonical_id": "attempt:2026-12-20/reflection-small-smoke",
+  "kind": "attempt",
+  "status": "machine_checked",
+  "supersedes": null,
+  "dependency_tier": "unconditional",
+  "depends_on": [],
+  "dataset_split": "regression_seed",
+  "evidence_level": "numerical",
+  "created_at": "2026-12-20T13:35:00Z",
+  "author": "ClaydenPyridine",
+  "author_self_check": {
+    "passed": true,
+    "command": "python contracts/runner-v1/adapter.py --job contracts/runner-v1/examples/parity725-job.json --out <result.json>",
+    "notes": "Smoke run via runner-v1 adapter against pm-parity-lab; rough_control_verdict=negative_finding."
+  },
+  "independent_review": null,
+  "summary": "Phase 1a runner-v1 最小闭环冒烟样本（reflection_small.v02.json, max_n=1006, lite 档位）。仅验证工程链路与确定性摘要，不构成数学突破。",
+  "evidence_refs": [
+    "contracts/runner-v1/examples/parity725-job.json",
+    "rust/crates/pm-parity-lab/tests/fixtures/reflection_small.v02.json"
+  ],
+  "metrics": {
+    "runner_result_sha256": "5577ae35cdafec6c18e965824e52661ddabf81afe867a93613b1661c2c98cc73",
+    "parity_report_sha256": "8e75d81f666469bf9bef0a2d605094e681310cce349cfc5ee815964553a58890",
+    "rough_control_verdict": "negative_finding",
+    "compute_tier": "lite"
+  }
+}

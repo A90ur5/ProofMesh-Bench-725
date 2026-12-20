@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://proofmesh.org/parity-725/kb/entry.schema.json",
+  "title": "ProofMesh 725 Parity KB Entry (v4.2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "canonical_id",
+    "kind",
+    "status",
+    "supersedes",
+    "dependency_tier",
+    "depends_on",
+    "dataset_split",
+    "evidence_level",
+    "created_at",
+    "author",
+    "author_self_check",
+    "independent_review",
+    "summary",
+    "evidence_refs"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "canonical_id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/@-]{2,159}$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "attempt",
+        "upstream_index_note",
+        "gap",
+        "barrier",
+        "operator",
+        "counterexample",
+        "statement_scope_audit"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "machine_checked",
+        "expert_reviewed",
+        "disputed",
+        "refuted",
+        "retracted",
+        "machine_verified_statement_pending"
+      ]
+    },
+    "supersedes": {
+      "type": ["string", "null"],
+      "description": "Tombstone or upgrade link to a previous canonical_id (never hard-delete history)."
+    },
+    "dependency_tier": {
+      "type": "string",
+      "enum": ["unconditional", "conditional_strong_theorem", "conjectural"]
+    },
+    "depends_on": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 3, "maxLength": 160 },
+      "uniqueItems": true
+    },
+    "dataset_split": {
+      "type": "string",
+      "enum": ["explore", "val", "blind_holdout", "regression_seed"]
+    },
+    "evidence_level": {
+      "type": "string",
+      "enum": ["metadata", "numerical", "heuristic", "formal_pending", "formal_verified"]
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "author": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "author_self_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passed", "command", "notes"],
+      "properties": {
+        "passed": { "type": "boolean" },
+        "command": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    },
+    "independent_review": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["reviewer", "verdict", "reviewed_at", "notes"],
+      "properties": {
+        "reviewer": { "type": "string", "minLength": 1 },
+        "verdict": { "type": "string", "enum": ["approved", "changes_requested", "rejected"] },
+        "reviewed_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "evidence_refs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
+    "gap_bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "normalization": { "type": "string" },
+        "n0": { "type": ["string", "integer", "null"] },
+        "delta_min": { "type": ["string", "number", "null"] },
+        "max_attempts": { "type": ["integer", "null"], "minimum": 1 },
+        "baseline_script_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["open", "candidate_attached", "verified", "refuted", "parked"]
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
