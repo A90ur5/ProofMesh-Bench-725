@@ -387,8 +387,8 @@ pub fn read_and_repair_events(layout: &StateLayout) -> Result<(Vec<Value>, bool)
     if !path.exists() {
         return Ok((Vec::new(), false));
     }
-    let raw = fs::read(&path)
-        .map_err(|error| format!("read {} failed: {error}", path.display()))?;
+    let raw =
+        fs::read(&path).map_err(|error| format!("read {} failed: {error}", path.display()))?;
     let non_empty: Vec<&[u8]> = raw
         .split(|&b| b == b'\n')
         .map(|slice| {

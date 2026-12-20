@@ -22,7 +22,6 @@
 //! This crate deliberately does not depend on `pm-service`, the network, a
 //! database or Python.  It is a scheduling layer, not a research engine.
 
-pub mod closeout_eval;
 pub mod delivery;
 pub mod engine;
 pub mod fsio;

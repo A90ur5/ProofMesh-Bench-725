@@ -94,7 +94,10 @@ impl fmt::Display for DeliveryError {
             Self::BindingPaused(msg) => write!(f, "project binding is paused: {msg}"),
             Self::SubtreeOutOfBounds(msg) => write!(f, "subtree out of bounds: {msg}"),
             Self::WorkVersionMismatch { expected, actual } => {
-                write!(f, "work_version mismatch: expected {expected}, got {actual}")
+                write!(
+                    f,
+                    "work_version mismatch: expected {expected}, got {actual}"
+                )
             }
             Self::BudgetExhausted(msg) => write!(f, "budget exhausted: {msg}"),
             Self::RequestIdConflict(msg) => write!(f, "request_id conflict: {msg}"),
@@ -167,8 +170,9 @@ fn is_safe_subtree_path(path: &str) -> bool {
     if path.is_empty() || path.starts_with('/') || path.ends_with('/') || path.contains('\\') {
         return false;
     }
-    path.split('/')
-        .all(|segment| !segment.is_empty() && segment != "." && segment != ".." && is_safe_id(segment))
+    path.split('/').all(|segment| {
+        !segment.is_empty() && segment != "." && segment != ".." && is_safe_id(segment)
+    })
 }
 
 /// Verified 11-key `probe_report` delivery excerpt with three distinct digests.
@@ -217,12 +221,14 @@ pub fn build_probe_delivery_excerpt(
             "report_sha256 must be 64 lowercase hex characters".into(),
         ));
     }
-    let raw_report_text = serde_json::to_string(raw_report)
-        .map_err(|err| DeliveryError::InvalidInput(format!("serialize raw_report failed: {err}")))?;
+    let raw_report_text = serde_json::to_string(raw_report).map_err(|err| {
+        DeliveryError::InvalidInput(format!("serialize raw_report failed: {err}"))
+    })?;
     let lab_report = LabJson::parse(&raw_report_text)
         .map_err(|err| DeliveryError::InvalidInput(format!("parse raw_report failed: {err}")))?;
-    let computed_report_sha = lab_report_sha256(&lab_report)
-        .map_err(|err| DeliveryError::InvalidInput(format!("compute report_sha256 failed: {err}")))?;
+    let computed_report_sha = lab_report_sha256(&lab_report).map_err(|err| {
+        DeliveryError::InvalidInput(format!("compute report_sha256 failed: {err}"))
+    })?;
     if computed_report_sha != report_sha256 {
         return Err(DeliveryError::DigestMismatch(format!(
             "report_sha256 expected {computed_report_sha}, report has {report_sha256}"
@@ -279,10 +285,9 @@ pub fn build_probe_delivery_excerpt(
     let samples: Vec<u64> = if let Some(rows) = report_obj.get("rows").and_then(Value::as_array) {
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let n = row
-                .get("N")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| DeliveryError::InvalidInput("report row missing integer N".into()))?;
+            let n = row.get("N").and_then(Value::as_u64).ok_or_else(|| {
+                DeliveryError::InvalidInput("report row missing integer N".into())
+            })?;
             out.push(n);
         }
         out
@@ -714,10 +719,10 @@ impl OutboxLockGuard {
         let Ok(meta) = fs::metadata(lock_path) else {
             return false;
         };
-        let Ok(elapsed) = meta.modified().and_then(|m| {
-            m.elapsed()
-                .map_err(|err| io::Error::other(err.to_string()))
-        }) else {
+        let Ok(elapsed) = meta
+            .modified()
+            .and_then(|m| m.elapsed().map_err(|err| io::Error::other(err.to_string())))
+        else {
             return false;
         };
         if elapsed < OUTBOX_STALE_LOCK_AGE {
@@ -740,8 +745,9 @@ impl OutboxLockGuard {
     }
 
     fn acquire(root: &Path) -> Result<Self, DeliveryError> {
-        fs::create_dir_all(root)
-            .map_err(|err| DeliveryError::Io(format!("create outbox dir {}: {err}", root.display())))?;
+        fs::create_dir_all(root).map_err(|err| {
+            DeliveryError::Io(format!("create outbox dir {}: {err}", root.display()))
+        })?;
         let lock_path = root.join(".outbox.lock");
         let deadline = Instant::now() + OUTBOX_LOCK_TIMEOUT;
         loop {

@@ -232,9 +232,7 @@ fn default_lease(holder: &str, lease_epoch: i64, work_version: i64) -> WorkLease
 #[test]
 fn b3f60d0e_fixture_parity_probe_barrier_and_three_digests() {
     // 1. Standalone workspace must have zero compile-time pm-service dependency.
-    let rust_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..");
+    let rust_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     for rel in [
         "Cargo.toml",
         "crates/pm-barrier-ledger/Cargo.toml",
@@ -1102,5 +1100,7 @@ fn hardening_report_digest_tamper_handoff_guards_outbox_invariants_and_multibyte
     assert!(manifest_has_pm_service_dep(
         "srv = { package = \"pm-service\", path = \"../pm-service\" }"
     ));
-    assert!(manifest_has_pm_service_dep("[dependencies.pm-service]\npath = \"../pm-service\""));
+    assert!(manifest_has_pm_service_dep(
+        "[dependencies.pm-service]\npath = \"../pm-service\""
+    ));
 }

@@ -399,7 +399,8 @@ impl Runtime {
                 }
             }
 
-            if task.state == STATUS_BARRIER_SKIPPED && !logged_task_skipped.contains(&task.task_id) {
+            if task.state == STATUS_BARRIER_SKIPPED && !logged_task_skipped.contains(&task.task_id)
+            {
                 let hit_ids = task
                     .barrier
                     .as_ref()
