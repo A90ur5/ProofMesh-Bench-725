@@ -12,7 +12,13 @@ use pm_math_core::cegis::evaluate_cegis;
 use pm_math_core::correlate::{compute_minor_arc_energy, evaluate_parity_spectrum};
 use pm_math_core::dual_rep::evaluate_dual_representations;
 use pm_math_core::exact::{verify_farkas_separator, Rational};
+use pm_math_core::expander_dispersion::{
+    evaluate_expander_and_dispersion, ExpanderDispersionParams,
+};
 use pm_math_core::harman::evaluate_harman_region;
+use pm_math_core::identity_synth::synthesize_identity_and_obstruction;
+use pm_math_core::inequality_engine::evaluate_inequality_audit;
+use pm_math_core::sieve_integral::evaluate_harman_parity_deficit;
 use pm_math_core::tensor_sandbox::evaluate_tensor_sandbox;
 use pm_math_core::{sha256_hex, CoreError, CoreResult, Deadline};
 use serde::Deserialize;
@@ -259,6 +265,91 @@ fn run_cli(args: &[String]) -> CoreResult<()> {
                     "schema_version": 1,
                     "engine": "pm-math-core",
                     "mode": "tensor_sandbox",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "sieve-deficit" => {
+            let theta = take_opt(rest, "--theta")?
+                .unwrap_or("0.5")
+                .parse::<f64>()
+                .map_err(|e| CoreError::Invalid(format!("invalid --theta: {e}")))?;
+            let type2_lo = take_opt(rest, "--type2-lo")?
+                .unwrap_or("0.35")
+                .parse::<f64>()
+                .map_err(|e| CoreError::Invalid(format!("invalid --type2-lo: {e}")))?;
+            let type2_hi = take_opt(rest, "--type2-hi")?
+                .unwrap_or("0.65")
+                .parse::<f64>()
+                .map_err(|e| CoreError::Invalid(format!("invalid --type2-hi: {e}")))?;
+            let rep = evaluate_harman_parity_deficit(theta, type2_lo, type2_hi)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "sieve_deficit",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "identity-synth" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let z = parse_u32(rest, "--z", Some(10))?;
+            let k = parse_u32(rest, "--k", Some(3))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = synthesize_identity_and_obstruction(&basis, n, z, k, &deadline)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "identity_synth",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "expander-dispersion" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let p_min = parse_u32(rest, "--p-min", Some(2))?;
+            let p_max = parse_u32(rest, "--p-max", Some(29))?;
+            let q_max = parse_u32(rest, "--q-max", Some(24))?;
+            let u = parse_u32(rest, "--u", Some(15))?;
+            let v = parse_u32(rest, "--v", Some(20))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = evaluate_expander_and_dispersion(
+                &basis,
+                ExpanderDispersionParams {
+                    n,
+                    p_min,
+                    p_max,
+                    q_max,
+                    u,
+                    v,
+                },
+                &deadline,
+            )?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "expander_dispersion",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "inequality-audit" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let q_max = parse_u32(rest, "--q-max", Some(16))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = evaluate_inequality_audit(&basis, n, q_max, &deadline)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "inequality_audit",
                     "summary": rep,
                 }),
                 out,
