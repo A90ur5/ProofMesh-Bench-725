@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "job_id": "job-mathcore-parity-spectrum",
+  "runner_kind": "math_core",
+  "project_id": "demo",
+  "work_id": "work-math-core-smoke",
+  "work_version": 1,
+  "bench_id": "parity-725",
+  "manifest_version": "0.1.0",
+  "request_id": "req-mathcore-parity-spectrum",
+  "capability": "lab725:holdout-check",
+  "environment_id": "rust-math-core-v1",
+  "timeout_secs": 30,
+  "resource_limits": {
+    "max_memory_mb": 256,
+    "max_cpus": 1,
+    "max_output_bytes": 1048576,
+    "network": "none"
+  },
+  "params": {
+    "mode": "parity_spectrum",
+    "compute_tier": "lite",
+    "track": "B",
+    "n": 4000,
+    "rough_z": 10,
+    "small_cutoff": 7
+  }
+}
