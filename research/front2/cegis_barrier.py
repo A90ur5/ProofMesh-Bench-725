@@ -52,6 +52,33 @@ DEFAULT_ANTI_CHEAT = {
     "reject_bookkeeping_only": True,
 }
 
+MAX_SPEC_BYTES = 256 * 1024
+MAX_DIM = 64
+MAX_DICTIONARY = 128
+MAX_CANDIDATES = 128
+MAX_RATIONAL_STR_LEN = 128
+MAX_RATIONAL_BITS = 256
+
+
+def _reject_nonstandard_json_constant(const: str) -> Any:
+    raise ValueError(f"non-standard JSON constant forbidden: {const}")
+
+
+def load_safe_spec(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        raise ValueError(f"symlink spec file forbidden: {path}")
+    st = path.lstat()
+    if st.st_size > MAX_SPEC_BYTES:
+        raise ValueError(f"spec file exceeds {MAX_SPEC_BYTES} bytes: {path}")
+    with path.open("rb") as f:
+        raw = f.read(MAX_SPEC_BYTES + 1)
+    if len(raw) > MAX_SPEC_BYTES:
+        raise ValueError(f"spec file exceeds {MAX_SPEC_BYTES} bytes: {path}")
+    data = json.loads(raw.decode("utf-8"), parse_constant=_reject_nonstandard_json_constant)
+    if not isinstance(data, dict):
+        raise ValueError("spec JSON root must be an object")
+    return data
+
 
 def canonical_json_bytes(obj: Any) -> bytes:
     return json.dumps(
@@ -67,6 +94,12 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _check_rational_bounds(val: Fraction) -> Fraction:
+    if val.numerator.bit_length() > MAX_RATIONAL_BITS or val.denominator.bit_length() > MAX_RATIONAL_BITS:
+        raise ValueError(f"rational exceeds {MAX_RATIONAL_BITS}-bit bound")
+    return val
+
+
 def parse_fraction(val: Any) -> Fraction:
     """Parse an exact rational from int, string ('p/q' or 'k'), or {'num','den'}.
 
@@ -75,14 +108,16 @@ def parse_fraction(val: Any) -> Fraction:
     if isinstance(val, bool):
         raise ValueError("boolean cannot be parsed as exact rational")
     if isinstance(val, Fraction):
-        return val
+        return _check_rational_bounds(val)
     if isinstance(val, int):
-        return Fraction(val, 1)
+        return _check_rational_bounds(Fraction(val, 1))
     if isinstance(val, str):
         s = val.strip()
+        if len(s) > MAX_RATIONAL_STR_LEN:
+            raise ValueError(f"rational string length {len(s)} exceeds cap {MAX_RATIONAL_STR_LEN}")
         if not s or "." in s or "e" in s.lower():
             raise ValueError(f"decimal/float string forbidden for exact rational: {val!r}")
-        return Fraction(s)
+        return _check_rational_bounds(Fraction(s))
     if isinstance(val, dict) and set(val.keys()) == {"num", "den"}:
         num = val["num"]
         den = val["den"]
@@ -90,7 +125,7 @@ def parse_fraction(val: Any) -> Fraction:
             raise ValueError(f"num/den must be ints: {val!r}")
         if den == 0:
             raise ValueError("zero denominator")
-        return Fraction(num, den)
+        return _check_rational_bounds(Fraction(num, den))
     raise ValueError(f"unsupported rational value (floats forbidden): {val!r}")
 
 
@@ -373,10 +408,30 @@ def verify_barrier_certificate(
 ) -> dict[str, Any]:
     """Independent deterministic exact-rational verifier for barrier or primal witness."""
     errors: list[str] = []
+    if mode not in ("equality", "cone"):
+        return {
+            "verified": False,
+            "certificate_kind": "invalid",
+            "mode": mode,
+            "errors": [f"invalid mode {mode!r} (expected 'equality' or 'cone')"],
+        }
+    if not all(isinstance(v, Fraction) for v in target):
+        errors.append("target entries must be exact Fraction instances")
+    if not all(isinstance(row, list) and all(isinstance(v, Fraction) for v in row) for row in dictionary):
+        errors.append("dictionary entries must be exact Fraction instances")
+    if separator is not None and not all(isinstance(v, Fraction) for v in separator):
+        errors.append("separator entries must be exact Fraction instances")
+    if primal_witness is not None and not all(isinstance(v, Fraction) for v in primal_witness):
+        errors.append("primal_witness entries must be exact Fraction instances")
     if separator is not None and primal_witness is not None:
         errors.append("certificate cannot supply both separator and primal_witness")
     if separator is None and primal_witness is None:
         errors.append("certificate must supply either separator or primal_witness")
+    if errors:
+        kind = "dual_barrier" if separator is not None and primal_witness is None else (
+            "primal_witness" if primal_witness is not None and separator is None else "invalid"
+        )
+        return {"verified": False, "certificate_kind": kind, "mode": mode, "errors": errors}
 
     if separator is not None:
         if len(separator) != len(target):
@@ -542,17 +597,20 @@ def evaluate_candidate_operator(
 
 def run_cegis_analysis(spec: dict[str, Any]) -> dict[str, Any]:
     """Execute full CEGIS dual barrier synthesis, verification, candidate screening, and closure."""
-    mode = str(spec.get("mode", "equality"))
-    if mode not in ("equality", "cone"):
+    if not isinstance(spec, dict):
+        raise ValueError("spec must be a JSON object")
+    mode = spec.get("mode", "equality")
+    if not isinstance(mode, str) or mode not in ("equality", "cone"):
         raise ValueError(f"mode must be 'equality' or 'cone', got {mode!r}")
 
     dict_entries = spec.get("dictionary")
-    if not isinstance(dict_entries, list) or not dict_entries:
-        raise ValueError("spec.dictionary must be a non-empty list")
-    target = [parse_fraction(v) for v in spec["target"]]
+    if not isinstance(dict_entries, list) or not (1 <= len(dict_entries) <= MAX_DICTIONARY):
+        raise ValueError(f"spec.dictionary must be a list of 1..{MAX_DICTIONARY} entries")
+    raw_target = spec.get("target")
+    if not isinstance(raw_target, list) or not (1 <= len(raw_target) <= MAX_DIM):
+        raise ValueError(f"spec.target must be a list of 1..{MAX_DIM} rationals")
+    target = [parse_fraction(v) for v in raw_target]
     dim = len(target)
-    if dim == 0:
-        raise ValueError("spec.target must be non-empty")
 
     dict_vecs: list[list[Fraction]] = []
     dict_tiers: list[str] = [str(spec.get("dependency_tier", "unconditional"))]
@@ -584,6 +642,8 @@ def run_cegis_analysis(spec: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError(f"internal certificate verification failed: {verification['errors']}")
 
     candidates = spec.get("candidates", [])
+    if not isinstance(candidates, list) or len(candidates) > MAX_CANDIDATES:
+        raise ValueError(f"spec.candidates must be a list of <= {MAX_CANDIDATES} entries")
     evaluations: list[dict[str, Any]] = []
     admissible_vecs: list[list[Fraction]] = []
     all_sep_vecs: list[list[Fraction]] = []
@@ -615,6 +675,8 @@ def run_cegis_analysis(spec: dict[str, Any]) -> dict[str, Any]:
             mode,
         )
         closure_verified = ver_after["verified"]
+        if not closure_verified:
+            raise RuntimeError(f"closure certificate verification failed: {ver_after['errors']}")
         closure_cert = {
             "status": after_adm["status"],
             "separator": [fmt_fraction(v) for v in after_adm["separator"]] if after_adm["separator"] is not None else None,
@@ -809,7 +871,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.spec:
-        spec = json.loads(args.spec.read_text(encoding="utf-8"))
+        spec = load_safe_spec(args.spec)
     else:
         spec = built_in_preset(args.preset)
 

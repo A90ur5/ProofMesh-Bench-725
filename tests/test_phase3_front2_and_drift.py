@@ -93,6 +93,50 @@ class CegisDualBarrierTests(unittest.TestCase):
         rep = cegis_mod.run_cegis_analysis(spec)
         self.assertEqual(rep["dependency_tier"], "conditional_strong_theorem")
 
+    def test_cegis_bounds_verifier_mode_type_and_safe_spec_loader(self) -> None:
+        # Invalid mode and non-Fraction elements must fail verification cleanly.
+        bad_mode = cegis_mod.verify_barrier_certificate(
+            dictionary=[[Fraction(1)]],
+            target=[Fraction(1)],
+            separator=[Fraction(1)],
+            primal_witness=None,
+            mode="bogus_mode",
+        )
+        self.assertFalse(bad_mode["verified"])
+        bad_types = cegis_mod.verify_barrier_certificate(
+            dictionary=[[1.0]],  # type: ignore[list-item]
+            target=[Fraction(1)],
+            separator=[Fraction(1)],
+            primal_witness=None,
+            mode="equality",
+        )
+        self.assertFalse(bad_types["verified"])
+
+        # Dimension, dictionary, candidates, string-length, and bit-length caps.
+        with self.assertRaises(ValueError):
+            cegis_mod.parse_fraction("1" + "0" * 130)
+        with self.assertRaises(ValueError):
+            cegis_mod.parse_fraction(1 << 300)
+        with self.assertRaises(ValueError):
+            cegis_mod.run_cegis_analysis({"target": [1] * 65, "dictionary": [{"id": "a", "profile": [1] * 65}]})
+        with self.assertRaises(ValueError):
+            cegis_mod.run_cegis_analysis({"target": [1], "dictionary": [{"id": f"a{i}", "profile": [1]} for i in range(129)]})
+        with self.assertRaises(ValueError):
+            cegis_mod.run_cegis_analysis({
+                "target": [1],
+                "dictionary": [{"id": "a", "profile": [1]}],
+                "candidates": [{"id": f"c{i}", "profile": [1]} for i in range(129)],
+            })
+        with tempfile.TemporaryDirectory() as td:
+            nan_p = Path(td) / "nan.json"
+            nan_p.write_text('{"target": [NaN]}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                cegis_mod.load_safe_spec(nan_p)
+            big_p = Path(td) / "big.json"
+            big_p.write_bytes(b" " * (cegis_mod.MAX_SPEC_BYTES + 10))
+            with self.assertRaises(ValueError):
+                cegis_mod.load_safe_spec(big_p)
+
 
 class DualRepLossTrackerTests(unittest.TestCase):
     def test_lichtman_fixture_sha_and_function_field_to_integer_gap(self) -> None:
@@ -145,6 +189,62 @@ class DualRepLossTrackerTests(unittest.TestCase):
         self.assertEqual(tr["steps"][1]["status"], "parity_blocked")
         self.assertEqual(tr["final_theta"], "3/4")
 
+    def test_dual_rep_blocked_arm_does_not_hijack_log_power_and_caps(self) -> None:
+        # Arm 1 (spectral_trace) is blocked in integers with low log_power=0,
+        # while arm 2 (bilinear_matrix) is complete with theta=9/10 and log_power=3.
+        # Blocked arm must NOT lower joint_log_power or change joint_source.
+        spec = {
+            "spec_id": "blocked-arm-log-guard",
+            "target_theta": "3/5",
+            "complementary_synergy_saving": "1/5",
+            "representations": [
+                {
+                    "rep": "spectral_trace",
+                    "controls": ["max_entry_size"],
+                    "initial_theta": "9/10",
+                    "initial_log_power": 0,
+                    "steps": ["poincare_sheaf_trace"],
+                },
+                {
+                    "rep": "bilinear_matrix",
+                    "controls": ["total_multiplicity"],
+                    "initial_theta": "1",
+                    "initial_log_power": 2,
+                    "steps": ["bilinear_matrix_completion"],
+                },
+            ],
+            "equivalence_edges": [
+                {"from": "spectral_trace", "to": "bilinear_matrix", "strict_equivalence_verified": True}
+            ],
+            "complementary_control_pairs": [["max_entry_size", "total_multiplicity"]],
+        }
+        rep = dual_mod.run_dual_rep_analysis(spec)
+        int_env = rep["domains"]["integers"]["envelope"]
+        self.assertEqual(int_env["joint_theta"], "9/10")
+        self.assertEqual(int_env["joint_log_power"], "3")
+        self.assertEqual(int_env["joint_source"], "single:bilinear_matrix")
+        self.assertEqual(int_env["verified_complementary_pairs"][0]["pair_joint_log_power"], "3")
+
+        # Caps on representations, steps, edges, pairs, and rational string length.
+        with self.assertRaises(ValueError):
+            dual_mod.parse_fraction("1" + "0" * 130)
+        with self.assertRaises(ValueError):
+            dual_mod.run_dual_rep_analysis({"target_theta": "1/2", "representations": [{"rep": "fourier", "initial_theta": "1"}] * 33})
+        with self.assertRaises(ValueError):
+            dual_mod.trace_representation_chain({"rep": "fourier", "initial_theta": "1", "steps": ["vaughan_split"] * 65}, "integers")
+        with self.assertRaises(ValueError):
+            dual_mod.run_dual_rep_analysis({
+                "target_theta": "1/2",
+                "representations": [{"rep": "fourier", "initial_theta": "1"}],
+                "equivalence_edges": [{}] * 129,
+            })
+        with self.assertRaises(ValueError):
+            dual_mod.run_dual_rep_analysis({
+                "target_theta": "1/2",
+                "representations": [{"rep": "fourier", "initial_theta": "1"}],
+                "complementary_control_pairs": [["a", "b"]] * 65,
+            })
+
 
 class TensorRigiditySandboxTests(unittest.TestCase):
     def test_lite_sandbox_deterministic_honest_negative_result(self) -> None:
@@ -170,6 +270,30 @@ class TensorRigiditySandboxTests(unittest.TestCase):
             tensor_mod.run_tensor_sandbox({"compute_tier": "lite", "n_values": [2_000_000]})
         with self.assertRaises(ValueError):
             tensor_mod.run_tensor_sandbox({"compute_tier": "lite", "rough_z1": 11, "rough_z2": 7})
+
+    def test_tensor_sandbox_strict_bounds_bool_rejection_and_zero_mass_guard(self) -> None:
+        # Reject booleans in integer/threshold fields.
+        for bad_spec in [
+            {"compute_tier": "lite", "window": True},
+            {"compute_tier": "lite", "n_values": [True]},
+            {"compute_tier": "lite", "primes": [True]},
+            {"compute_tier": "lite", "exponents": [True]},
+            {"compute_tier": "lite", "shift_h": False},
+            {"compute_tier": "lite", "min_separation_threshold": True},
+            {"compute_tier": "lite", "primes": [101]},
+            {"compute_tier": "lite", "primes": [2] * 9},
+            {"compute_tier": "lite", "exponents": [0]},
+            {"compute_tier": "lite", "exponents": [-1]},
+            {"compute_tier": "lite", "exponents": [7]},
+            {"compute_tier": "lite", "shift_h": 10_001},
+            {"compute_tier": "lite", "n_values": [200] * 9},
+            # Derived sieve_limit = (100+2)*(97^2)*(100+2) >> 1_000_000 lite cap!
+            {"compute_tier": "lite", "window": 100, "primes": [97], "exponents": [2]},
+            # Degenerate zero-mass adversary (rough_z2 exceeds max possible prime factor).
+            {"compute_tier": "lite", "n_values": [200], "window": 6, "primes": [2], "exponents": [1], "rough_z1": 7, "rough_z2": 500},
+        ]:
+            with self.assertRaises(ValueError, msg=f"expected ValueError for {bad_spec!r}"):
+                tensor_mod.run_tensor_sandbox(bad_spec)
 
 
 class SnapshotDriftAuditTests(unittest.TestCase):
@@ -287,6 +411,62 @@ class SnapshotDriftAuditTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 1)
 
+    def test_auditor_handles_malformed_files_non_dict_nan_and_missing_source_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            kb = Path(td) / "kb"
+            shutil.copytree(REPO_ROOT / "kb", kb)
+
+            # Malformed JSON, NaN JSON, oversized file, non-dict root, non-list files, non-string status.
+            (kb / "entries" / "auto_data.d" / "bad-json.json").write_text("{broken", encoding="utf-8")
+            (kb / "entries" / "auto_data.d" / "bad-nan.json").write_text('{"x": NaN}', encoding="utf-8")
+            (kb / "entries" / "auto_data.d" / "bad-list.json").write_text("[1, 2, 3]", encoding="utf-8")
+            (kb / "entries" / "auto_data.d" / "bad-big.json").write_bytes(b" " * (drift_mod.MAX_FILE_BYTES + 16))
+            (kb / "entries" / "auto_data.d" / "bad-status.json").write_text(
+                json.dumps({"canonical_id": "test:weird-status", "status": ["retracted"]}),
+                encoding="utf-8",
+            )
+            # Snapshot without source_id (only repo) and non-list files to verify safe fallback.
+            (kb / "snapshots" / "no-source-id.json").write_text(
+                json.dumps({"repo": "org/no-sid", "commit": "1" * 40, "slot_id": "v4.36.0_mathlib-11111111", "files": "not-a-list"}),
+                encoding="utf-8",
+            )
+            kit_dir = kb / "entries" / "lean_kits.d" / "v4.36.0_mathlib-11111111"
+            kit_dir.mkdir(parents=True, exist_ok=True)
+            (kit_dir / "nosid-meta.json").write_text(
+                json.dumps({
+                    "kit_name": "nosid-kit",
+                    "upstream_repo": "org/no-sid",
+                    "commit_sha": "2" * 40,
+                    "slot_id": "v4.36.0_mathlib-11111111",
+                }),
+                encoding="utf-8",
+            )
+
+            rep = drift_mod.audit_kb(kb)
+            self.assertTrue(rep["has_findings"])
+            cats = {f["category"] for f in rep["findings"]}
+            self.assertIn("malformed_kb_file", cats)
+            self.assertIn("upstream_commit_drift", cats)
+
+            # Intermediate symlink component detection check.
+            fake_root = Path(td) / "sym_kb"
+            fake_sub = fake_root / "entries" / "auto_data.d"
+            fake_sub.mkdir(parents=True)
+            fake_file = fake_sub / "x.json"
+            fake_file.write_text("{}", encoding="utf-8")
+            orig_is_symlink = Path.is_symlink
+
+            def _mock_symlink(self_p: Path) -> bool:
+                if self_p == fake_root / "entries":
+                    return True
+                return orig_is_symlink(self_p)
+
+            from unittest.mock import patch
+
+            with patch.object(Path, "is_symlink", _mock_symlink):
+                with self.assertRaises(ValueError):
+                    drift_mod._read_safe_json(fake_file, fake_root)
+
 
 class Front2RunnerAdapterTests(unittest.TestCase):
     def _run_adapter(self, *extra: str) -> subprocess.CompletedProcess[str]:
@@ -350,6 +530,49 @@ class Front2RunnerAdapterTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 2)
             res = json.loads(op.read_text(encoding="utf-8"))
             self.assertEqual(res["failure_class"], "invalid_input")
+
+    def test_front2_rejects_unhashable_params_and_nan_or_oversized_spec(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            # Unhashable preset (list) and compute_tier (dict) must return clean invalid_input, not TypeError.
+            for runner_kind, params in [
+                ("front2_cegis", {"track": "B", "preset": ["selberg_9cell"]}),
+                ("front2_tensor_sandbox", {"track": "B", "compute_tier": {"tier": "lite"}}),
+            ]:
+                job = {
+                    "schema_version": 1,
+                    "job_id": f"job-unhashable-{runner_kind}",
+                    "runner_kind": runner_kind,
+                    "timeout_secs": 15,
+                    "resource_limits": {"max_memory_mb": 128, "max_cpus": 1, "max_output_bytes": 65536, "network": "none"},
+                    "params": params,
+                }
+                jp = Path(td) / f"{runner_kind}.json"
+                op = Path(td) / f"{runner_kind}.out.json"
+                jp.write_text(json.dumps(job), encoding="utf-8")
+                proc = self._run_adapter("--job", str(jp), "--out", str(op))
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                res = json.loads(op.read_text(encoding="utf-8"))
+                self.assertEqual(res["failure_class"], "invalid_input")
+
+            # NaN spec file inside temp repo root rejected pre-execution.
+            fake_repo = Path(td) / "repo"
+            fake_repo.mkdir()
+            (fake_repo / "bad_nan_spec.json").write_text('{"compute_tier": "lite", "shift_h": NaN}', encoding="utf-8")
+            nan_job = {
+                "schema_version": 1,
+                "job_id": "job-nan-spec",
+                "runner_kind": "front2_tensor_sandbox",
+                "timeout_secs": 15,
+                "resource_limits": {"max_memory_mb": 128, "max_cpus": 1, "max_output_bytes": 65536, "network": "none"},
+                "params": {"track": "B", "spec_path": "bad_nan_spec.json"},
+            }
+            njp = Path(td) / "nan-job.json"
+            nop = Path(td) / "nan-out.json"
+            njp.write_text(json.dumps(nan_job), encoding="utf-8")
+            pnan = self._run_adapter("--job", str(njp), "--out", str(nop), "--repo-root", str(fake_repo))
+            self.assertEqual(pnan.returncode, 2, pnan.stderr)
+            nres = json.loads(nop.read_text(encoding="utf-8"))
+            self.assertEqual(nres["failure_class"], "invalid_input")
 
 
 if __name__ == "__main__":

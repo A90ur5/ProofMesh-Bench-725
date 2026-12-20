@@ -48,17 +48,38 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _reject_nonstandard_json_constant(const: str) -> Any:
+    raise ValueError(f"non-standard JSON constant forbidden: {const}")
+
+
+def _check_no_symlink_components(path: Path, root: Path) -> None:
+    try:
+        rel_parts = path.relative_to(root).parts
+    except ValueError as exc:
+        raise ValueError(f"path escapes kb_root: {path}") from exc
+    cur = root
+    for part in rel_parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"symlink component forbidden: {cur}")
+
+
 def _read_safe_json(path: Path, root: Path) -> Any:
+    _check_no_symlink_components(path, root)
     if path.is_symlink():
         raise ValueError(f"symlink forbidden: {path}")
     resolved_root = root.resolve()
     resolved_path = path.resolve()
     if resolved_root not in resolved_path.parents:
         raise ValueError(f"path escapes kb_root: {path}")
-    raw = resolved_path.read_bytes()
+    st = path.lstat()
+    if st.st_size > MAX_FILE_BYTES:
+        raise ValueError(f"file exceeds {MAX_FILE_BYTES} bytes: {path}")
+    with resolved_path.open("rb") as f:
+        raw = f.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError(f"file exceeds {MAX_FILE_BYTES} bytes: {path}")
-    return json.loads(raw.decode("utf-8"))
+    return json.loads(raw.decode("utf-8"), parse_constant=_reject_nonstandard_json_constant)
 
 
 def _make_finding(
@@ -88,7 +109,10 @@ def _make_finding(
     }
 
 
-def load_snapshots(kb_root: Path) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+def load_snapshots(
+    kb_root: Path,
+    malformed_findings: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Load `kb/snapshots/*.json` indexed by both `source_id` and `repo`."""
     snap_dir = kb_root / "snapshots"
     by_source_id: dict[str, dict[str, Any]] = {}
@@ -98,13 +122,58 @@ def load_snapshots(kb_root: Path) -> tuple[dict[str, dict[str, Any]], dict[str, 
     for p in sorted(snap_dir.iterdir()):
         if p.suffix != ".json" or p.name.startswith("."):
             continue
-        data = _read_safe_json(p, kb_root)
+        rel = f"snapshots/{p.name}"
+        try:
+            data = _read_safe_json(p, kb_root)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            if malformed_findings is not None:
+                malformed_findings.append(
+                    _make_finding(
+                        category="malformed_kb_file",
+                        severity="high",
+                        target_id=f"file:{rel}",
+                        target_path=rel,
+                        source_ref=rel,
+                        reason=f"failed to parse snapshot JSON: {exc}",
+                        labels=["malformed-file", "snapshot-drift"],
+                        issue_title=f"[#830 Audit] Malformed snapshot file {rel}",
+                    )
+                )
+            continue
         if not isinstance(data, dict):
+            if malformed_findings is not None:
+                malformed_findings.append(
+                    _make_finding(
+                        category="malformed_kb_file",
+                        severity="high",
+                        target_id=f"file:{rel}",
+                        target_path=rel,
+                        source_ref=rel,
+                        reason="snapshot JSON root must be an object",
+                        labels=["malformed-file", "snapshot-drift"],
+                        issue_title=f"[#830 Audit] Non-object snapshot file {rel}",
+                    )
+                )
             continue
         files_by_path: dict[str, str] = {}
-        for item in data.get("files", []):
-            if isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("blob_sha"), str):
-                files_by_path[item["path"]] = item["blob_sha"]
+        files_raw = data.get("files")
+        if isinstance(files_raw, list):
+            for item in files_raw:
+                if isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("blob_sha"), str):
+                    files_by_path[item["path"]] = item["blob_sha"]
+        elif files_raw is not None and malformed_findings is not None:
+            malformed_findings.append(
+                _make_finding(
+                    category="malformed_kb_file",
+                    severity="medium",
+                    target_id=f"file:{rel}",
+                    target_path=rel,
+                    source_ref=rel,
+                    reason="snapshot 'files' field must be a list",
+                    labels=["malformed-file", "snapshot-drift"],
+                    issue_title=f"[#830 Audit] Malformed 'files' list in {rel}",
+                )
+            )
         enriched = dict(data)
         enriched["_filename"] = p.name
         enriched["_files_by_path"] = files_by_path
@@ -124,10 +193,15 @@ def _path_in_snapshot(rel_path: str, files_by_path: dict[str, str]) -> bool:
     return any(fp.startswith(prefix) for fp in files_by_path)
 
 
+def _is_tombstone_status(data: dict[str, Any]) -> bool:
+    st = data.get("status")
+    return isinstance(st, str) and st in TOMBSTONE_STATUSES
+
+
 def audit_kb(kb_root: Path) -> dict[str, Any]:
     """Run read-only snapshot drift and tombstone invalidation audit on `kb_root`."""
-    by_source_id, by_repo = load_snapshots(kb_root)
     findings: list[dict[str, Any]] = []
+    by_source_id, by_repo = load_snapshots(kb_root, malformed_findings=findings)
 
     entries_by_id: dict[str, dict[str, Any]] = {}
     entry_paths: dict[str, str] = {}
@@ -142,8 +216,35 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
             if p.suffix != ".json" or p.name.startswith("."):
                 continue
             rel = f"entries/{bucket}/{p.name}"
-            data = _read_safe_json(p, kb_root)
+            try:
+                data = _read_safe_json(p, kb_root)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                findings.append(
+                    _make_finding(
+                        category="malformed_kb_file",
+                        severity="high",
+                        target_id=f"file:{rel}",
+                        target_path=rel,
+                        source_ref=rel,
+                        reason=f"failed to parse KB shard JSON: {exc}",
+                        labels=["malformed-file"],
+                        issue_title=f"[#830 Audit] Malformed KB shard {rel}",
+                    )
+                )
+                continue
             if not isinstance(data, dict):
+                findings.append(
+                    _make_finding(
+                        category="malformed_kb_file",
+                        severity="high",
+                        target_id=f"file:{rel}",
+                        target_path=rel,
+                        source_ref=rel,
+                        reason="KB shard JSON root must be an object",
+                        labels=["malformed-file"],
+                        issue_title=f"[#830 Audit] Non-object KB shard {rel}",
+                    )
+                )
                 continue
             entries_checked += 1
             cid = str(data.get("canonical_id", rel))
@@ -154,7 +255,7 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
     for cid in sorted(entries_by_id.keys()):
         data = entries_by_id[cid]
         rel = entry_paths[cid]
-        if data.get("status") in TOMBSTONE_STATUSES:
+        if _is_tombstone_status(data):
             continue
 
         # Scan depends_on, references (if present), and evidence_refs for upstream:<source>@<rev>/...
@@ -293,8 +394,35 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
     if kits_root.is_dir():
         for meta_path in sorted(kits_root.rglob("*meta.json")):
             rel = str(meta_path.relative_to(kb_root).as_posix())
-            meta = _read_safe_json(meta_path, kb_root)
+            try:
+                meta = _read_safe_json(meta_path, kb_root)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                findings.append(
+                    _make_finding(
+                        category="malformed_kb_file",
+                        severity="high",
+                        target_id=f"file:{rel}",
+                        target_path=rel,
+                        source_ref=rel,
+                        reason=f"failed to parse Lean kit meta JSON: {exc}",
+                        labels=["malformed-file", "lean-kit-review"],
+                        issue_title=f"[#830 Audit] Malformed Lean kit metadata {rel}",
+                    )
+                )
+                continue
             if not isinstance(meta, dict):
+                findings.append(
+                    _make_finding(
+                        category="malformed_kb_file",
+                        severity="high",
+                        target_id=f"file:{rel}",
+                        target_path=rel,
+                        source_ref=rel,
+                        reason="Lean kit meta JSON root must be an object",
+                        labels=["malformed-file", "lean-kit-review"],
+                        issue_title=f"[#830 Audit] Non-object Lean kit metadata {rel}",
+                    )
+                )
                 continue
             kit_name = str(meta.get("kit_name", rel))
             if kit_name.startswith("TEMPLATE-"):
@@ -336,6 +464,7 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
                     )
                 )
             else:
+                snap_label = str(snap.get("source_id") or snap.get("repo") or "<unknown>")
                 snap_commit = str(snap.get("commit", ""))
                 if commit_sha and commit_sha != snap_commit:
                     findings.append(
@@ -344,13 +473,13 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
                             severity="high",
                             target_id=kit_id,
                             target_path=rel,
-                            source_ref=f"snapshot:{snap['source_id']}",
+                            source_ref=f"snapshot:{snap_label}",
                             reason=(
                                 f"lean kit commit_sha={commit_sha[:12]} != "
                                 f"snapshot commit={snap_commit[:12]}"
                             ),
                             labels=["snapshot-drift", "upstream-upgrade"],
-                            issue_title=f"[#830 Drift] Re-verify Lean kit {kit_name} after {snap['source_id']} commit update",
+                            issue_title=f"[#830 Drift] Re-verify Lean kit {kit_name} after {snap_label} commit update",
                         )
                     )
                 if meta_slot and meta_slot != snap.get("slot_id"):
@@ -360,10 +489,10 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
                             severity="high",
                             target_id=kit_id,
                             target_path=rel,
-                            source_ref=f"snapshot:{snap['source_id']}",
+                            source_ref=f"snapshot:{snap_label}",
                             reason=f"lean kit slot_id={meta_slot!r} != snapshot slot_id={snap.get('slot_id')!r}",
                             labels=["snapshot-drift", "slot-mismatch"],
-                            issue_title=f"[#830 Drift] Lean kit {kit_name} slot_id differs from snapshot {snap['source_id']}",
+                            issue_title=f"[#830 Drift] Lean kit {kit_name} slot_id differs from snapshot {snap_label}",
                         )
                     )
                 if meta.get("mathlib_rev") and meta["mathlib_rev"] != snap.get("mathlib_rev"):
@@ -373,7 +502,7 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
                             severity="high",
                             target_id=kit_id,
                             target_path=rel,
-                            source_ref=f"snapshot:{snap['source_id']}",
+                            source_ref=f"snapshot:{snap_label}",
                             reason=(
                                 f"lean kit mathlib_rev={str(meta['mathlib_rev'])[:12]} != "
                                 f"snapshot mathlib_rev={str(snap.get('mathlib_rev', ''))[:12]}"
@@ -400,7 +529,7 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
                                     severity="medium",
                                     target_id=kit_id,
                                     target_path=rel,
-                                    source_ref=f"snapshot:{snap['source_id']}:{fpath}",
+                                    source_ref=f"snapshot:{snap_label}:{fpath}",
                                     reason=f"pinned upstream file {fpath!r} missing from snapshot {snap['_filename']}",
                                     labels=["snapshot-drift"],
                                     issue_title=f"[#830 Drift] Upstream file {fpath} removed from snapshot for {kit_name}",
@@ -413,7 +542,7 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
                                     severity="high",
                                     target_id=kit_id,
                                     target_path=rel,
-                                    source_ref=f"snapshot:{snap['source_id']}:{fpath}",
+                                    source_ref=f"snapshot:{snap_label}:{fpath}",
                                     reason=(
                                         f"blob_sha drift for {fpath}: kit={fblob[:12]} vs snapshot={snap_blob[:12]}"
                                     ),
@@ -430,10 +559,10 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
     # Map invalidated_cid -> (tombstone_cid, reason_kind)
     invalidated_roots: dict[str, tuple[str, str]] = {}
     for cid, data in sorted(entries_by_id.items()):
-        status = str(data.get("status", ""))
+        status = data.get("status")
         sup = data.get("supersedes")
         ref = data.get("refutes")
-        if status in TOMBSTONE_STATUSES:
+        if isinstance(status, str) and status in TOMBSTONE_STATUSES:
             invalidated_roots[cid] = (cid, f"status={status}")
             if isinstance(sup, str):
                 invalidated_roots[sup] = (cid, f"superseded_by_{status}_tombstone")
@@ -473,7 +602,7 @@ def audit_kb(kb_root: Path) -> dict[str, Any]:
     # Emit findings for every ACTIVE entry transitively invalidated (and Lean kits referencing one).
     for cid in sorted(entries_by_id.keys()):
         data = entries_by_id[cid]
-        if data.get("status") in TOMBSTONE_STATUSES:
+        if _is_tombstone_status(data):
             continue
         if cid in taint_source:
             tomb_cid, kind, chain = taint_source[cid]

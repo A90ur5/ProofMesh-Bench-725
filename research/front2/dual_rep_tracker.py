@@ -28,6 +28,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 LICHTMAN_FIXTURE_REL = "rust/crates/pm-parity-lab/tests/fixtures/lichtman_2612_01398v1.json"
 LICHTMAN_FIXTURE_SHA256 = "ca64653c62a6608cda227a95f3fbba4181abd30e42c9ebcfcb3b02e31a53b2e3"
 
+MAX_SPEC_BYTES = 256 * 1024
+MAX_REPRESENTATIONS = 32
+MAX_STEPS_PER_REP = 64
+MAX_EQUIV_EDGES = 128
+MAX_COMP_PAIRS = 64
+MAX_RATIONAL_STR_LEN = 128
+MAX_RATIONAL_BITS = 256
+
 DEPENDENCY_TIER_RANK = {
     "unconditional": 0,
     "conditional_strong_theorem": 1,
@@ -199,18 +207,46 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _reject_nonstandard_json_constant(const: str) -> Any:
+    raise ValueError(f"non-standard JSON constant forbidden: {const}")
+
+
+def load_safe_spec(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        raise ValueError(f"symlink spec file forbidden: {path}")
+    st = path.lstat()
+    if st.st_size > MAX_SPEC_BYTES:
+        raise ValueError(f"spec file exceeds {MAX_SPEC_BYTES} bytes: {path}")
+    with path.open("rb") as f:
+        raw = f.read(MAX_SPEC_BYTES + 1)
+    if len(raw) > MAX_SPEC_BYTES:
+        raise ValueError(f"spec file exceeds {MAX_SPEC_BYTES} bytes: {path}")
+    data = json.loads(raw.decode("utf-8"), parse_constant=_reject_nonstandard_json_constant)
+    if not isinstance(data, dict):
+        raise ValueError("spec JSON root must be an object")
+    return data
+
+
+def _check_rational_bounds(val: Fraction) -> Fraction:
+    if val.numerator.bit_length() > MAX_RATIONAL_BITS or val.denominator.bit_length() > MAX_RATIONAL_BITS:
+        raise ValueError(f"rational exceeds {MAX_RATIONAL_BITS}-bit bound")
+    return val
+
+
 def parse_fraction(val: Any) -> Fraction:
     if isinstance(val, bool):
         raise ValueError("boolean cannot be parsed as exact rational")
     if isinstance(val, Fraction):
-        return val
+        return _check_rational_bounds(val)
     if isinstance(val, int):
-        return Fraction(val, 1)
+        return _check_rational_bounds(Fraction(val, 1))
     if isinstance(val, str):
         s = val.strip()
+        if len(s) > MAX_RATIONAL_STR_LEN:
+            raise ValueError(f"rational string length {len(s)} exceeds cap {MAX_RATIONAL_STR_LEN}")
         if not s or "." in s or "e" in s.lower():
             raise ValueError(f"decimal/float string forbidden for exact rational: {val!r}")
-        return Fraction(s)
+        return _check_rational_bounds(Fraction(s))
     raise ValueError(f"unsupported rational value (floats forbidden): {val!r}")
 
 
@@ -242,7 +278,10 @@ def trace_representation_chain(
     theta = parse_fraction(rep_spec["initial_theta"])
     log_power = parse_fraction(rep_spec.get("initial_log_power", 0))
     controls = list(rep_spec.get("controls", []))
-    steps = list(rep_spec.get("steps", []))
+    raw_steps = rep_spec.get("steps", [])
+    if not isinstance(raw_steps, list) or len(raw_steps) > MAX_STEPS_PER_REP:
+        raise ValueError(f"representation {rep_kind!r} steps must be a list of <= {MAX_STEPS_PER_REP}")
+    steps = list(raw_steps)
 
     trace: list[dict[str, Any]] = []
     total_loss = Fraction(0, 1)
@@ -352,7 +391,12 @@ def compute_joint_envelope(
         raise ValueError("at least one representation trace required")
 
     by_rep = {r["rep"]: r for r in rep_traces}
-    best_single = min(rep_traces, key=lambda r: parse_fraction(r["final_theta"]))
+    complete_traces = [r for r in rep_traces if r.get("complete")]
+    pool = complete_traces if complete_traces else rep_traces
+    best_single = min(
+        pool,
+        key=lambda r: (parse_fraction(r["final_theta"]), parse_fraction(r["final_log_power"])),
+    )
     best_single_theta = parse_fraction(best_single["final_theta"])
     best_single_log = parse_fraction(best_single["final_log_power"])
 
@@ -396,9 +440,16 @@ def compute_joint_envelope(
                 pair_log = Fraction(0, 1)
         else:
             # If either arm is blocked in the target domain, complementary cancellation
-            # CANNOT be claimed; fall back honestly to the unblocked individual bound.
-            pair_theta = min(t1, t2)
-            pair_log = min(parse_fraction(r1["final_log_power"]), parse_fraction(r2["final_log_power"]))
+            # CANNOT be claimed; report fallback strictly without borrowing log_power from a blocked arm.
+            if r1["complete"] and not r2["complete"]:
+                pair_theta = t1
+                pair_log = parse_fraction(r1["final_log_power"])
+            elif r2["complete"] and not r1["complete"]:
+                pair_theta = t2
+                pair_log = parse_fraction(r2["final_log_power"])
+            else:
+                pair_theta = min(t1, t2)
+                pair_log = parse_fraction(r1["final_log_power"]) if t1 <= t2 else parse_fraction(r2["final_log_power"])
 
         pair_rec = {
             "from": src,
@@ -410,7 +461,7 @@ def compute_joint_envelope(
             "transform": edge.get("transform", ""),
         }
         verified_pairs.append(pair_rec)
-        if pair_theta < joint_theta or (pair_theta == joint_theta and pair_log < joint_log):
+        if both_complete and (pair_theta < joint_theta or (pair_theta == joint_theta and pair_log < joint_log)):
             joint_theta = pair_theta
             joint_log = pair_log
             joint_source = f"complementary:{src}+{dst}"
@@ -486,9 +537,20 @@ def build_lichtman_spec(repo_root: Path = REPO_ROOT) -> tuple[dict[str, Any], st
 
 def run_dual_rep_analysis(spec: dict[str, Any], fixture_sha256: str | None = None) -> dict[str, Any]:
     """Run exact-rational exponent-loss tracking across function_field and integers."""
-    dep_tier = str(spec.get("dependency_tier", "unconditional"))
-    if dep_tier not in DEPENDENCY_TIER_RANK:
+    if not isinstance(spec, dict):
+        raise ValueError("spec must be a JSON object")
+    dep_tier = spec.get("dependency_tier", "unconditional")
+    if not isinstance(dep_tier, str) or dep_tier not in DEPENDENCY_TIER_RANK:
         raise ValueError(f"invalid dependency_tier: {dep_tier!r}")
+    reps = spec.get("representations")
+    if not isinstance(reps, list) or not (1 <= len(reps) <= MAX_REPRESENTATIONS):
+        raise ValueError(f"spec.representations must be a list of 1..{MAX_REPRESENTATIONS} entries")
+    equiv_edges = spec.get("equivalence_edges", [])
+    if not isinstance(equiv_edges, list) or len(equiv_edges) > MAX_EQUIV_EDGES:
+        raise ValueError(f"spec.equivalence_edges must be a list of <= {MAX_EQUIV_EDGES} entries")
+    comp_pairs = spec.get("complementary_control_pairs", [])
+    if not isinstance(comp_pairs, list) or len(comp_pairs) > MAX_COMP_PAIRS:
+        raise ValueError(f"spec.complementary_control_pairs must be a list of <= {MAX_COMP_PAIRS} entries")
     target_theta = parse_fraction(spec["target_theta"])
     synergy = parse_fraction(spec.get("complementary_synergy_saving", "1/5"))
 
@@ -583,7 +645,7 @@ def main(argv: list[str] | None = None) -> int:
         spec, fx_sha = build_lichtman_spec(repo_root=args.repo_root)
         report = run_dual_rep_analysis(spec, fixture_sha256=fx_sha)
     else:
-        spec = json.loads(args.spec.read_text(encoding="utf-8"))
+        spec = load_safe_spec(args.spec)
         report = run_dual_rep_analysis(spec, fixture_sha256=None)
 
     text = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n"

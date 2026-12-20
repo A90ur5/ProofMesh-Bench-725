@@ -57,6 +57,39 @@ COMPUTE_TIER_MAX_N = {
 MIN_SEPARATION_THRESHOLD = 0.15
 MIN_SCALE_RETENTION_RATIO = 0.70
 RANK_MOD_PRIME = 1_000_003
+MAX_SPEC_BYTES = 256 * 1024
+MAX_N_VALUES = 8
+MAX_PRIMES = 8
+MAX_PRIME_VAL = 97
+MAX_EXPONENTS = 6
+MAX_EXPONENT_VAL = 6
+MAX_SHIFT_H = 10_000
+
+
+def _strict_int(val: Any, name: str) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"{name} must be an integer (bool forbidden), got {val!r}")
+    return val
+
+
+def _reject_nonstandard_json_constant(const: str) -> Any:
+    raise ValueError(f"non-standard JSON constant forbidden: {const}")
+
+
+def load_safe_spec(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        raise ValueError(f"symlink spec file forbidden: {path}")
+    st = path.lstat()
+    if st.st_size > MAX_SPEC_BYTES:
+        raise ValueError(f"spec file exceeds {MAX_SPEC_BYTES} bytes: {path}")
+    with path.open("rb") as f:
+        raw = f.read(MAX_SPEC_BYTES + 1)
+    if len(raw) > MAX_SPEC_BYTES:
+        raise ValueError(f"spec file exceeds {MAX_SPEC_BYTES} bytes: {path}")
+    data = json.loads(raw.decode("utf-8"), parse_constant=_reject_nonstandard_json_constant)
+    if not isinstance(data, dict):
+        raise ValueError("spec JSON root must be an object")
+    return data
 
 
 def canonical_json_bytes(obj: Any) -> bytes:
@@ -128,8 +161,15 @@ def build_arithmetic_weights(limit: int, rough_z1: int, rough_z2: int) -> dict[s
     mass_lam = sum(lam)
     mass_1 = sum(adv1_raw)
     mass_2 = sum(adv2_raw)
-    scale_1 = (mass_lam / mass_1) if mass_1 > 0.0 else 1.0
-    scale_2 = (mass_lam / mass_2) if mass_2 > 0.0 else 1.0
+    if mass_lam <= 0.0:
+        raise ValueError(f"degenerate von Mangoldt mass on [2, {limit}]")
+    if mass_1 <= 0.0 or mass_2 <= 0.0:
+        raise ValueError(
+            f"degenerate adversary has zero mass on [2, {limit}] "
+            f"(rough_z1={rough_z1}, mass_1={mass_1}; rough_z2={rough_z2}, mass_2={mass_2})"
+        )
+    scale_1 = mass_lam / mass_1
+    scale_2 = mass_lam / mass_2
 
     return {
         "lambda_true": lam,
@@ -286,11 +326,17 @@ def run_scale_experiment(
     primes: list[int],
     exponents: list[int],
     shift_h: int,
+    max_sieve_limit: int = COMPUTE_TIER_MAX_N["standard"],
 ) -> dict[str, Any]:
     """Run 382-1 cut-rank + 382-2 T=diag(1, p^m) local gap comparison at a fixed scale N."""
     max_scale = max((p**m for p in primes for m in exponents), default=1)
     max_add_mul_idx = (window + 2) * (max_scale * (window + 2)) + abs(shift_h) + 5
     sieve_limit = max(n_target + 10, max_add_mul_idx)
+    if sieve_limit > max_sieve_limit:
+        raise ValueError(
+            f"derived sieve_limit={sieve_limit} (max_add_mul_idx={max_add_mul_idx}) "
+            f"exceeds compute_tier cap ({max_sieve_limit})"
+        )
     weight_map = build_arithmetic_weights(sieve_limit, rough_z1=rough_z1, rough_z2=rough_z2)
 
     # 1. Unscaled (T = I) robust cut-rank metrics for reflection vs add-mul across all weight models.
@@ -385,30 +431,65 @@ def run_scale_experiment(
 
 def run_tensor_sandbox(spec: dict[str, Any]) -> dict[str, Any]:
     """Run full multi-scale tensor rigidity sandbox and emit deterministic SHA-256 receipt."""
-    tier = str(spec.get("compute_tier", "lite"))
-    if tier not in COMPUTE_TIER_DEFAULTS:
+    if not isinstance(spec, dict):
+        raise ValueError("spec must be a JSON object")
+    tier = spec.get("compute_tier", "lite")
+    if not isinstance(tier, str) or tier not in COMPUTE_TIER_DEFAULTS:
         raise ValueError(f"compute_tier must be 'lite' or 'standard', got {tier!r}")
     defaults = COMPUTE_TIER_DEFAULTS[tier]
 
-    n_values = [int(v) for v in spec.get("n_values", defaults["n_values"])]
-    if not n_values or any(v < 100 for v in n_values):
+    raw_n_values = spec.get("n_values", defaults["n_values"])
+    if not isinstance(raw_n_values, list) or not (1 <= len(raw_n_values) <= MAX_N_VALUES):
+        raise ValueError(f"n_values must be a list of 1..{MAX_N_VALUES} integers")
+    n_values = [_strict_int(v, "n_values[]") for v in raw_n_values]
+    if any(v < 100 for v in n_values):
         raise ValueError("n_values must be non-empty list of ints >= 100")
     cap = COMPUTE_TIER_MAX_N[tier]
     if any(v > cap for v in n_values):
         raise ValueError(f"n_values exceeds compute_tier={tier!r} cap ({cap})")
     n_values = sorted(n_values)
 
-    window = int(spec.get("window", defaults["window"]))
+    window = _strict_int(spec.get("window", defaults["window"]), "window")
     if not (4 <= window <= 128):
         raise ValueError("window must be in [4, 128]")
-    rough_z1 = int(spec.get("rough_z1", defaults["rough_z1"]))
-    rough_z2 = int(spec.get("rough_z2", defaults["rough_z2"]))
+    rough_z1 = _strict_int(spec.get("rough_z1", defaults["rough_z1"]), "rough_z1")
+    rough_z2 = _strict_int(spec.get("rough_z2", defaults["rough_z2"]), "rough_z2")
     if rough_z1 < 3 or rough_z2 <= rough_z1:
         raise ValueError("require 3 <= rough_z1 < rough_z2 for orthogonal adversaries")
-    primes = [int(p) for p in spec.get("primes", defaults["primes"])]
-    exponents = [int(m) for m in spec.get("exponents", defaults["exponents"])]
-    shift_h = int(spec.get("shift_h", defaults["shift_h"]))
-    min_sep_thresh = float(spec.get("min_separation_threshold", MIN_SEPARATION_THRESHOLD))
+
+    raw_primes = spec.get("primes", defaults["primes"])
+    if not isinstance(raw_primes, list) or not (1 <= len(raw_primes) <= MAX_PRIMES):
+        raise ValueError(f"primes must be a list of 1..{MAX_PRIMES} integers")
+    primes = [_strict_int(p, "primes[]") for p in raw_primes]
+    if any(not (2 <= p <= MAX_PRIME_VAL) for p in primes):
+        raise ValueError(f"each prime must be in [2, {MAX_PRIME_VAL}]")
+
+    raw_exponents = spec.get("exponents", defaults["exponents"])
+    if not isinstance(raw_exponents, list) or not (1 <= len(raw_exponents) <= MAX_EXPONENTS):
+        raise ValueError(f"exponents must be a list of 1..{MAX_EXPONENTS} integers")
+    exponents = [_strict_int(m, "exponents[]") for m in raw_exponents]
+    if any(not (1 <= m <= MAX_EXPONENT_VAL) for m in exponents):
+        raise ValueError(f"each exponent must be in [1, {MAX_EXPONENT_VAL}]")
+
+    shift_h = _strict_int(spec.get("shift_h", defaults["shift_h"]), "shift_h")
+    if abs(shift_h) > MAX_SHIFT_H:
+        raise ValueError(f"abs(shift_h) must be <= {MAX_SHIFT_H}")
+
+    raw_thresh = spec.get("min_separation_threshold", MIN_SEPARATION_THRESHOLD)
+    if isinstance(raw_thresh, bool) or not isinstance(raw_thresh, (int, float)):
+        raise ValueError("min_separation_threshold must be a finite number")
+    min_sep_thresh = float(raw_thresh)
+    if not math.isfinite(min_sep_thresh) or min_sep_thresh < 0.0:
+        raise ValueError("min_separation_threshold must be a finite non-negative number")
+
+    # Pre-check derived sieve_limit against compute_tier cap before running any scale.
+    max_scale = max(p**m for p in primes for m in exponents)
+    max_add_mul_idx = (window + 2) * (max_scale * (window + 2)) + abs(shift_h) + 5
+    if max(max(n_values) + 10, max_add_mul_idx) > cap:
+        raise ValueError(
+            f"derived sieve_limit={max(max(n_values) + 10, max_add_mul_idx)} "
+            f"exceeds compute_tier={tier!r} cap ({cap})"
+        )
 
     canonical_config = {
         "spec_id": str(spec.get("spec_id", f"tensor-sandbox-{tier}")),
@@ -432,6 +513,7 @@ def run_tensor_sandbox(spec: dict[str, Any]) -> dict[str, Any]:
             primes=primes,
             exponents=exponents,
             shift_h=shift_h,
+            max_sieve_limit=cap,
         )
         for n_val in n_values
     ]
@@ -499,7 +581,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.spec:
-        spec = json.loads(args.spec.read_text(encoding="utf-8"))
+        spec = load_safe_spec(args.spec)
     else:
         spec = {"compute_tier": args.tier}
 

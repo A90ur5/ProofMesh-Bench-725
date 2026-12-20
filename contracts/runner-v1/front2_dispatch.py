@@ -25,6 +25,29 @@ FRONT2_RUNNER_KINDS = {
 
 CEGIS_PRESETS = {"selberg_9cell", "farkas_cone"}
 SANDBOX_TIERS = {"lite", "standard"}
+MAX_SPEC_BYTES = 256 * 1024
+
+
+def _reject_nonstandard_json_constant(const: str) -> Any:
+    raise ValueError(f"non-standard JSON constant forbidden: {const}")
+
+
+def _validate_spec_file_pre_exec(spec_path: Path) -> None:
+    if spec_path.is_symlink():
+        raise ValueError(f"symlink spec file forbidden: {spec_path.name}")
+    st = spec_path.lstat()
+    if st.st_size > MAX_SPEC_BYTES:
+        raise ValueError(f"spec_path exceeds {MAX_SPEC_BYTES} bytes limit")
+    with spec_path.open("rb") as f:
+        raw = f.read(MAX_SPEC_BYTES + 1)
+    if len(raw) > MAX_SPEC_BYTES:
+        raise ValueError(f"spec_path exceeds {MAX_SPEC_BYTES} bytes limit")
+    try:
+        parsed = json.loads(raw.decode("utf-8"), parse_constant=_reject_nonstandard_json_constant)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ValueError(f"invalid spec JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("spec JSON root must be an object")
 
 
 def validate_front2_params(
@@ -38,8 +61,10 @@ def validate_front2_params(
         has_spec = "spec_path" in params
         if has_preset == has_spec:
             errs.append("front2_cegis params must specify exactly one of 'preset' or 'spec_path'")
-        if has_preset and params["preset"] not in CEGIS_PRESETS:
-            errs.append(f"params.preset must be one of {sorted(CEGIS_PRESETS)}")
+        if has_preset:
+            preset_val = params["preset"]
+            if not isinstance(preset_val, str) or preset_val not in CEGIS_PRESETS:
+                errs.append(f"params.preset must be one of {sorted(CEGIS_PRESETS)}")
         if has_spec:
             sp = params["spec_path"]
             if not isinstance(sp, str) or not is_safe_relative_path(sp):
@@ -57,7 +82,7 @@ def validate_front2_params(
                 errs.append("params.spec_path must be a safe relative path")
     elif runner_kind == "front2_tensor_sandbox":
         tier = params.get("compute_tier", "lite")
-        if tier not in SANDBOX_TIERS:
+        if not isinstance(tier, str) or tier not in SANDBOX_TIERS:
             errs.append(f"front2_tensor_sandbox params.compute_tier must be one of {sorted(SANDBOX_TIERS)}")
         if "spec_path" in params:
             sp = params["spec_path"]
@@ -101,6 +126,7 @@ def run_front2_job(
                 sp = adapter_mod.resolve_repo_relative(params["spec_path"], repo_root)
                 if not sp.is_file():
                     raise ValueError(f"spec_path not found: {params['spec_path']}")
+                _validate_spec_file_pre_exec(sp)
                 cli_args = ["--spec", str(sp)]
                 repro_parts.extend(["--spec", params["spec_path"]])
         elif runner_kind == "front2_dual_rep":
@@ -111,6 +137,7 @@ def run_front2_job(
                 sp = adapter_mod.resolve_repo_relative(params["spec_path"], repo_root)
                 if not sp.is_file():
                     raise ValueError(f"spec_path not found: {params['spec_path']}")
+                _validate_spec_file_pre_exec(sp)
                 cli_args = ["--spec", str(sp)]
                 repro_parts.extend(["--spec", params["spec_path"]])
         else:
@@ -118,6 +145,7 @@ def run_front2_job(
                 sp = adapter_mod.resolve_repo_relative(params["spec_path"], repo_root)
                 if not sp.is_file():
                     raise ValueError(f"spec_path not found: {params['spec_path']}")
+                _validate_spec_file_pre_exec(sp)
                 cli_args = ["--spec", str(sp)]
                 repro_parts.extend(["--spec", params["spec_path"]])
             else:
