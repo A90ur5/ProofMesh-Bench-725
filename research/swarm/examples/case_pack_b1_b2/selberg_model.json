@@ -1,0 +1,12 @@
+{
+  "model_id": "selberg-parity-model-v1",
+  "conclusion_fails": true,
+  "verified_hypotheses": [
+    {
+      "name": "type1_distribution_half",
+      "evidence_level": "theorem_ref",
+      "dependency_tier": "unconditional",
+      "ref": "upstream:selberg-parity-obstruction"
+    }
+  ]
+}

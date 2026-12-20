@@ -34,7 +34,7 @@ CANONICAL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/@-]{2,159}$")
 ISO_UTC_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
-SLOT_ID_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+_mathlib-[0-9a-f]{8}$")
+SLOT_ID_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+_[a-z0-9]+-[0-9a-f]{8}$")
 
 AUTO_DATA_KINDS = {"attempt", "upstream_index_note"}
 AUTO_DATA_STATUSES = {"draft", "machine_checked"}
@@ -85,7 +85,9 @@ REQUIRED_ENTRY_KEYS = {
     "summary",
     "evidence_refs",
 }
-ALLOWED_ENTRY_KEYS = REQUIRED_ENTRY_KEYS | {"gap_bounds", "metrics"}
+ALLOWED_ENTRY_KEYS = REQUIRED_ENTRY_KEYS | {"gap_bounds", "metrics", "refutes"}
+ALLOWED_EXTERNAL_PREFIXES = ("ext:", "upstream:")
+ALLOWED_N0_KINDS = {"explicit", "effective_unspecified", "ineffective"}
 
 
 def validate_no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -187,6 +189,10 @@ def validate_entry_object(label: str, bucket: str, data: Any) -> list[str]:
         not isinstance(data.get("supersedes"), str) or not CANONICAL_ID_RE.match(data["supersedes"])
     ):
         errs.append(f"{label}: supersedes must be null or valid canonical_id")
+    if data.get("refutes") is not None and (
+        not isinstance(data.get("refutes"), str) or not CANONICAL_ID_RE.match(data["refutes"])
+    ):
+        errs.append(f"{label}: refutes must be null or valid canonical_id")
     if status in {"retracted", "refuted"} and data.get("supersedes") is None and kind != "counterexample":
         errs.append(f"{label}: tombstone status {status!r} requires non-null supersedes (except counterexample)")
     if data.get("dependency_tier") not in DEPENDENCY_TIER_RANK:
@@ -211,8 +217,20 @@ def validate_entry_object(label: str, bucket: str, data: Any) -> list[str]:
     if rev is not None:
         if not isinstance(rev, dict) or not {"reviewer", "verdict", "reviewed_at", "notes"}.issubset(rev.keys()):
             errs.append(f"{label}: invalid independent_review")
-        elif rev.get("reviewer") == data.get("author"):
-            errs.append(f"{label}: independent_review.reviewer must differ from author")
+        else:
+            reviewer = rev.get("reviewer")
+            if reviewer == data.get("author"):
+                errs.append(f"{label}: independent_review.reviewer must differ from author")
+            excluded = rev.get("excluded_parties")
+            if excluded is not None:
+                if not isinstance(excluded, list) or not all(isinstance(x, str) and x.strip() for x in excluded):
+                    errs.append(f"{label}: independent_review.excluded_parties must be a list of non-empty strings")
+                elif reviewer in excluded:
+                    errs.append(f"{label}: independent_review.reviewer {reviewer!r} is in excluded_parties")
+            a_holder = rev.get("author_holder")
+            r_holder = rev.get("reviewer_holder")
+            if a_holder and r_holder and a_holder == r_holder:
+                errs.append(f"{label}: independent_review reviewer_holder must differ from author_holder")
     if status == "expert_reviewed" and (not isinstance(rev, dict) or rev.get("verdict") != "approved"):
         errs.append(f"{label}: status='expert_reviewed' requires approved independent_review")
     if not isinstance(data.get("summary"), str) or not data["summary"].strip():
@@ -223,9 +241,17 @@ def validate_entry_object(label: str, bucket: str, data: Any) -> list[str]:
     if gb is not None:
         if not isinstance(gb, dict):
             errs.append(f"{label}: gap_bounds must be an object")
-        elif gb.get("baseline_script_sha256") is not None:
-            if not isinstance(gb["baseline_script_sha256"], str) or not SHA256_RE.match(gb["baseline_script_sha256"]):
-                errs.append(f"{label}: gap_bounds.baseline_script_sha256 invalid")
+        else:
+            if gb.get("baseline_script_sha256") is not None:
+                if not isinstance(gb["baseline_script_sha256"], str) or not SHA256_RE.match(gb["baseline_script_sha256"]):
+                    errs.append(f"{label}: gap_bounds.baseline_script_sha256 invalid")
+            if gb.get("n0_kind") is not None and gb["n0_kind"] not in ALLOWED_N0_KINDS:
+                errs.append(f"{label}: gap_bounds.n0_kind invalid: {gb['n0_kind']!r}")
+            if gb.get("hypotheses_used") is not None and (
+                not isinstance(gb["hypotheses_used"], list)
+                or not all(isinstance(h, str) and h.strip() for h in gb["hypotheses_used"])
+            ):
+                errs.append(f"{label}: gap_bounds.hypotheses_used must be list of non-empty strings")
     return errs
 
 
@@ -270,19 +296,26 @@ def validate_kb(kb_root: Path) -> list[str]:
                 else:
                     entries_by_id[cid] = (label, data)
 
-    # Monotonic dependency_tier propagation check across known entries.
+    # Dangling reference checks & monotonic dependency_tier propagation.
     for cid, (label, data) in entries_by_id.items():
         tier = data.get("dependency_tier")
-        if tier not in DEPENDENCY_TIER_RANK:
-            continue
-        node_rank = DEPENDENCY_TIER_RANK[tier]
+        node_rank = DEPENDENCY_TIER_RANK.get(tier)
+        for ref_key in ("supersedes", "refutes"):
+            target = data.get(ref_key)
+            if isinstance(target, str) and not target.startswith(ALLOWED_EXTERNAL_PREFIXES):
+                if target not in entries_by_id:
+                    errs.append(f"{label}: dangling {ref_key} reference {target!r}")
         for dep in data.get("depends_on", []):
-            if dep in entries_by_id:
-                dep_tier = entries_by_id[dep][1].get("dependency_tier")
-                if dep_tier in DEPENDENCY_TIER_RANK and DEPENDENCY_TIER_RANK[dep_tier] > node_rank:
-                    errs.append(
-                        f"{label}: dependency_tier downgrade forbidden ({cid}={tier} depends on {dep}={dep_tier})"
-                    )
+            if dep.startswith(ALLOWED_EXTERNAL_PREFIXES):
+                continue
+            if dep not in entries_by_id:
+                errs.append(f"{label}: dangling depends_on reference {dep!r}")
+                continue
+            dep_tier = entries_by_id[dep][1].get("dependency_tier")
+            if node_rank is not None and dep_tier in DEPENDENCY_TIER_RANK and DEPENDENCY_TIER_RANK[dep_tier] > node_rank:
+                errs.append(
+                    f"{label}: dependency_tier downgrade forbidden ({cid}={tier} depends on {dep}={dep_tier})"
+                )
     return errs
 
 

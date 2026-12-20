@@ -10,6 +10,7 @@ use pm_math_core::adversary::{build_weight_vector, ControlKind, Normalization};
 use pm_math_core::arithmetic::{vaughan_decomposition, ArithmeticBasis};
 use pm_math_core::correlate::{compute_minor_arc_energy, evaluate_parity_spectrum};
 use pm_math_core::exact::{verify_farkas_separator, Rational};
+use pm_math_core::harman::evaluate_harman_region;
 use pm_math_core::{sha256_hex, CoreError, CoreResult, Deadline};
 use serde::Deserialize;
 use serde_json::json;
@@ -184,6 +185,27 @@ fn run_cli(args: &[String]) -> CoreResult<()> {
                     "engine": "pm-math-core",
                     "mode": "verify_farkas",
                     "certificate": cert,
+                }),
+                out,
+            )
+        }
+        "harman-eval" => {
+            let alpha = take_opt(rest, "--alpha")?
+                .ok_or_else(|| CoreError::Invalid("missing required flag --alpha".into()))?
+                .parse::<f64>()
+                .map_err(|e| CoreError::Invalid(format!("invalid --alpha: {e}")))?;
+            let beta = take_opt(rest, "--beta")?
+                .ok_or_else(|| CoreError::Invalid("missing required flag --beta".into()))?
+                .parse::<f64>()
+                .map_err(|e| CoreError::Invalid(format!("invalid --beta: {e}")))?;
+            let grid = parse_u32(rest, "--grid", Some(256))? as usize;
+            let rep = evaluate_harman_region(alpha, beta, grid)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "harman_eval",
+                    "summary": rep,
                 }),
                 out,
             )

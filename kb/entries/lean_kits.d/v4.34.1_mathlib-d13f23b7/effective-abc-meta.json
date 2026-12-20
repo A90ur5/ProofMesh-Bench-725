@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kit_name": "openai-math-effective-abc-pending",
+  "status": "machine_verified_statement_pending",
+  "upstream_repo": "openai/math",
+  "commit_sha": "25d68c071b4859f800ddbe07a3d51f37830104d2",
+  "slot_id": "v4.34.1_mathlib-d13f23b7",
+  "lean_toolchain": "leanprover/lean4:v4.34.1",
+  "mathlib_rev": "d13f23b723b8a846827a245b89c10fc7d3f11612",
+  "declaration": "OAI.NumberTheory.ABC.EffectiveABC",
+  "dependency_tier": "conditional_strong_theorem",
+  "declared_constants": [
+    "EffectiveABC"
+  ],
+  "checks_required": {
+    "downstream_import_and_call": false,
+    "print_axioms_standard_only": false,
+    "constant_reachability_check": true,
+    "consumer_receipt_sha256": null,
+    "statement_scope_audit_ref": "audit:2026-12-20/openai-math-effective-abc-scope-pending"
+  },
+  "forbidden_conditional_constants": [
+    "EffectiveABC",
+    "ClassicalABC",
+    "SharpHigherABC",
+    "ERH"
+  ]
+}

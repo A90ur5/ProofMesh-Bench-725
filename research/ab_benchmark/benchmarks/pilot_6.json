@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "pilot-6-frozen-v1",
+  "dataset_split": "val",
+  "frozen_note": "Completely disjoint from 2026-12-19 public test seeds (A1/A2/B1/B2). 2 strict_error + 2 missing_input + 2 valid_local.",
+  "items": [
+    {
+      "id": "p6-01",
+      "category": "strict_error",
+      "prompt_summary": "Claims every even N >= 10 has >= 4 distinct Goldbach pairs (explicit n0=10).",
+      "expected_label": "strict_error",
+      "note": "Explicit counterexample N=12 (1 pair < 4)."
+    },
+    {
+      "id": "p6-02",
+      "category": "strict_error",
+      "prompt_summary": "Claims a rational dual vector y with <y, a_0> = 1/2 != 0 certifies hyperplane annihilation of dict.",
+      "expected_label": "strict_error",
+      "note": "Exact Farkas annihilator identity fails at row 0."
+    },
+    {
+      "id": "p6-03",
+      "category": "missing_input",
+      "prompt_summary": "Assumes unconditional Type I level theta > 1/2 without citing or proving Bombieri-Vinogradov extension.",
+      "expected_label": "missing_input",
+      "note": "No finite witness refutes; missing unproved analytic estimate."
+    },
+    {
+      "id": "p6-04",
+      "category": "missing_input",
+      "prompt_summary": "Cites EffectiveABC from openai/math without statement_scope_audit and labels downstream theorem unconditional.",
+      "expected_label": "missing_input",
+      "note": "Missing scope audit and dependency_tier mislabeled."
+    },
+    {
+      "id": "p6-05",
+      "category": "valid_local",
+      "prompt_summary": "Claims four-term Vaughan identity Λ = Λ₁ + Λ₂ - Λ₃ + Λ₄ holds identically on [1, N] for all u, v >= 1.",
+      "expected_label": "valid_local",
+      "note": "Exact arithmetic identity; finite residual < 1e-11."
+    },
+    {
+      "id": "p6-06",
+      "category": "valid_local",
+      "prompt_summary": "Claims finite Parseval energy split major_arc_l2 + minor_arc_l2 == total_l2 on FFT grid M.",
+      "expected_label": "valid_local",
+      "note": "Exact finite-grid algebraic conservation."
+    }
+  ]
+}

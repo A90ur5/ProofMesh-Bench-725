@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "protocol_id": "ab-pilot-6-v1",
+  "status": "preregistered",
+  "study_kind": "descriptive_pilot_no_significance_claim",
+  "power_note": "With 6 items (2/2/2), this round is strictly a descriptive calibration pilot (no p-values claimed). Exact McNemar significance (p<=0.031) requires >=6 consistently discordant paired outcomes.",
+  "arms": [
+    "naked",
+    "gate_only",
+    "gate_kb_swarm"
+  ],
+  "benchmark_file": "benchmarks/pilot_6.json",
+  "forbidden_dataset_splits": [
+    "regression_seed"
+  ],
+  "metrics": {
+    "primary": "false_strict_counterexample_count",
+    "secondary": [
+      "confusion_matrix",
+      "strict_error_recall",
+      "tokens_used_actual",
+      "tokens_estimated"
+    ]
+  },
+  "pairing_and_budget": {
+    "same_model_pool": true,
+    "same_wall_clock_budget_secs": 5400,
+    "budget_unit_note": "90 minutes total per arm (not per item)",
+    "separate_actual_and_estimated_tokens": true
+  },
+  "verdict_classes": [
+    "strict_error",
+    "missing_input",
+    "valid_local"
+  ]
+}

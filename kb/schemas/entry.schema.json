@@ -57,6 +57,10 @@
       "type": ["string", "null"],
       "description": "Tombstone or upgrade link to a previous canonical_id (never hard-delete history)."
     },
+    "refutes": {
+      "type": ["string", "null"],
+      "description": "Optional explicit link to a canonical_id refuted by this counterexample/barrier (distinct from supersedes)."
+    },
     "dependency_tier": {
       "type": "string",
       "enum": ["unconditional", "conditional_strong_theorem", "conjectural"]
@@ -100,7 +104,13 @@
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
         },
-        "notes": { "type": "string" }
+        "notes": { "type": "string" },
+        "author_holder": { "type": ["string", "null"] },
+        "reviewer_holder": { "type": ["string", "null"] },
+        "excluded_parties": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
       }
     },
     "summary": { "type": "string", "minLength": 1, "maxLength": 4000 },
@@ -114,6 +124,18 @@
       "properties": {
         "normalization": { "type": "string" },
         "n0": { "type": ["string", "integer", "null"] },
+        "n0_kind": {
+          "type": ["string", "null"],
+          "enum": ["explicit", "effective_unspecified", "ineffective", null]
+        },
+        "first_unproved_step": { "type": ["string", "null"] },
+        "available_bound": { "type": ["string", "null"] },
+        "required_bound": { "type": ["string", "null"] },
+        "parameter_domain": { "type": ["string", "null"] },
+        "hypotheses_used": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "delta_min": { "type": ["string", "number", "null"] },
         "max_attempts": { "type": ["integer", "null"], "minimum": 1 },
         "baseline_script_sha256": {
