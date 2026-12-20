@@ -24,3 +24,6 @@
 | 2026-12-20 | Track-I / `pm-math-core::harman` | `regression_seed` | `α=0.25, β=0.4` | `N/A`（纯本地 Rust） | `8bcc841a0df4e56ab10b648b70b102e43c0550f68b59b165a612f35febba778d` | `ω(10)` 误差 `7.69e-8`，确定性 Buchstab 积分基线 |
 | 2026-12-20 | Track-F / `research/swarm` 案例包 | `regression_seed` | `4/4` 步骤回放 | `N/A`（离线确定性） | `4339c16ca0ad75266dfbee4b3d1764d6eb2df5e48eb6481c1347067d8479b46b` | `v1 strict_counterexample → v2 inapplicable → ablation strict_counterexample` |
 | 2026-12-20 | 受控 A/B 试点协议 (`pilot_6.json`) | `val` | `6` 题（`2/2/2`） | 待实测分列 | `protocol: ab-pilot-6-v1` | 描述性试点就绪（严禁混入 12-19 种子） |
+| 2026-12-20 | 战线 II / `cegis-eval` | `regression_seed` | `n=4000, z=10` | `N/A`（纯本地 Rust） | `2b4f7f6bf5e93ebbcf039c93a979216fbe15419bb963a87466e8b9bc0d27d7cf` | 认证障碍 `3` / 拦截 Goodhart `3` |
+| 2026-12-20 | 战线 II / `dual-rep-eval` | `regression_seed` | `n=2000, q<=12` | `N/A`（纯本地 Rust） | `bd96036d98ca87b1530e882ef07ec9a80b141c68be39e5eb32f01372a805fdd5` | 三套等价误差 `<1e-8`，瓶颈 `fourier_major_minor_cs` |
+| 2026-12-20 | 战线 II / `tensor-sandbox` | `regression_seed` | `n=4096, d=48` | `N/A`（纯本地 Rust） | `143292a0c3efe8f6892022ad40456546adce9ae42b79085f697852d89d8aeda7` | Hankel 秩差 `0.7855` / Bilinear `0.1579` |

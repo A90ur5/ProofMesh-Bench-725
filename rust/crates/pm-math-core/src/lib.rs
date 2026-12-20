@@ -21,9 +21,12 @@
 
 pub mod adversary;
 pub mod arithmetic;
+pub mod cegis;
 pub mod correlate;
+pub mod dual_rep;
 pub mod exact;
 pub mod harman;
+pub mod tensor_sandbox;
 
 use sha2::{Digest, Sha256};
 use std::fmt;
