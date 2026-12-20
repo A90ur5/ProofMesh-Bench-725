@@ -166,6 +166,91 @@ class RunnerAdapterTests(unittest.TestCase):
             self.assertEqual(sres["verdict"], "passed")
             self.assertEqual(sres["summary"]["swarm_verdict"], "strict_counterexample")
 
+    def test_security_hardening_missing_schema_env_strip_model_path_and_qmax(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "contracts" / "runner-v1"))
+        import adapter as runner_adapter  # noqa: E402
+
+        # 1. Missing schema_version on malformed job must not crash with KeyError.
+        with tempfile.TemporaryDirectory() as td:
+            bad_job = {
+                "job_id": "job-no-schema",
+                "runner_kind": "parity_725",
+                "timeout_secs": 10,
+                "resource_limits": {"max_memory_mb": 64, "max_cpus": 1, "max_output_bytes": 4096},
+                "params": {"candidate_path": "examples/request.json", "max_n": 100},
+            }
+            jp = Path(td) / "no-schema.json"
+            op = Path(td) / "no-schema-out.json"
+            jp.write_text(json.dumps(bad_job), encoding="utf-8")
+            proc = self._run_adapter("--job", str(jp), "--out", str(op), "--dry-run")
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            res = json.loads(op.read_text(encoding="utf-8"))
+            self.assertEqual(res["failure_class"], "invalid_input")
+
+            # 2. swarm_check non-string model_path rejected cleanly.
+            bad_swarm = {
+                "schema_version": 1,
+                "job_id": "job-swarm-bad-model",
+                "runner_kind": "swarm_check",
+                "timeout_secs": 10,
+                "resource_limits": {"max_memory_mb": 64, "max_cpus": 1, "max_output_bytes": 4096},
+                "params": {
+                    "candidate_path": "research/swarm/examples/case_pack_b1_b2/candidate_v1.json",
+                    "witness_path": "research/swarm/examples/case_pack_b1_b2/witness_small.json",
+                    "model_path": 12345,
+                },
+            }
+            sj = Path(td) / "bad-model.json"
+            so = Path(td) / "bad-model-out.json"
+            sj.write_text(json.dumps(bad_swarm), encoding="utf-8")
+            ps = self._run_adapter("--job", str(sj), "--out", str(so))
+            self.assertEqual(ps.returncode, 2, ps.stderr)
+            sres = json.loads(so.read_text(encoding="utf-8"))
+            self.assertEqual(sres["failure_class"], "invalid_input")
+
+            # 3. math_core q_max > 10_000 rejected cleanly.
+            bad_q = {
+                "schema_version": 1,
+                "job_id": "job-bad-qmax",
+                "runner_kind": "math_core",
+                "timeout_secs": 10,
+                "resource_limits": {"max_memory_mb": 64, "max_cpus": 1, "max_output_bytes": 4096},
+                "params": {"mode": "minor_arc_energy", "n": 200, "q_max": 50_000, "shift_len": 4},
+            }
+            self.assertTrue(any("q_max" in e for e in runner_adapter.validate_job(bad_q)))
+
+            # 4. read_bounded_report rejects oversized file before loading full bytes.
+            big_rep = Path(td) / "big-rep.json"
+            big_rep.write_bytes(b"x" * 2048)
+            data, err = runner_adapter.read_bounded_report(big_rep, 1024)
+            self.assertIsNone(data)
+            self.assertIn("exceeds max_output_bytes", err or "")
+
+        # 5. build_clean_env strips sensitive bridge, GitHub, and LLM API secrets.
+        secret_vars = (
+            "PM_BRIDGE_TOKEN",
+            "GITHUB_TOKEN",
+            "PROOFMESH_TOKEN",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "GEMINI_API_KEY",
+            "DATABASE_URL",
+            "PGPASSWORD",
+        )
+        saved = {k: os.environ.get(k) for k in secret_vars}
+        try:
+            for k in secret_vars:
+                os.environ[k] = "dummy-secret"
+            cleaned = runner_adapter.build_clean_env()
+            for k in secret_vars:
+                self.assertNotIn(k, cleaned)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
 
 if __name__ == "__main__":
     unittest.main()

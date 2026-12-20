@@ -12,7 +12,7 @@ use pm_math_core::cegis::evaluate_cegis;
 use pm_math_core::correlate::{compute_minor_arc_energy, evaluate_parity_spectrum};
 use pm_math_core::dual_rep::evaluate_dual_representations;
 use pm_math_core::exact::{verify_farkas_separator, Rational};
-use pm_math_core::harman::evaluate_harman_region;
+use pm_math_core::harman::evaluate_harman_region_with_deadline;
 use pm_math_core::tensor_sandbox::evaluate_tensor_sandbox;
 use pm_math_core::{sha256_hex, CoreError, CoreResult, Deadline};
 use serde::Deserialize;
@@ -202,7 +202,8 @@ fn run_cli(args: &[String]) -> CoreResult<()> {
                 .parse::<f64>()
                 .map_err(|e| CoreError::Invalid(format!("invalid --beta: {e}")))?;
             let grid = parse_u32(rest, "--grid", Some(256))? as usize;
-            let rep = evaluate_harman_region(alpha, beta, grid)?;
+            deadline.check("harman-eval")?;
+            let rep = evaluate_harman_region_with_deadline(alpha, beta, grid, &deadline)?;
             emit_json(
                 json!({
                     "schema_version": 1,

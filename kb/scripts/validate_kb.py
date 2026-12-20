@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -102,7 +103,13 @@ def validate_no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def read_strict_lf_json(path: Path) -> tuple[bytes, Any]:
     if path.is_symlink():
         raise ValueError("symlink files are forbidden")
-    raw = path.read_bytes()
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("only regular files are allowed")
+    if st.st_size > MAX_FILE_BYTES:
+        raise ValueError(f"file size {st.st_size} exceeds limit {MAX_FILE_BYTES} bytes")
+    with path.open("rb") as f:
+        raw = f.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError(f"file size {len(raw)} exceeds limit {MAX_FILE_BYTES} bytes")
     if b"\r" in raw:
@@ -120,11 +127,23 @@ def read_strict_lf_json(path: Path) -> tuple[bytes, Any]:
 def validate_snapshots(kb_root: Path) -> list[str]:
     errs: list[str] = []
     snap_dir = kb_root / "snapshots"
+    if snap_dir.is_symlink():
+        return ["kb/snapshots/ must not be a symlink"]
     if not snap_dir.is_dir():
         return ["missing kb/snapshots/ directory"]
-    files = sorted(p for p in snap_dir.iterdir() if p.suffix == ".json")
+    files: list[Path] = []
+    for p in sorted(snap_dir.iterdir()):
+        if p.name.startswith("."):
+            errs.append(f"snapshots/{p.name}: hidden dotfiles are forbidden")
+            continue
+        if p.is_symlink() or not p.is_file():
+            errs.append(f"snapshots/{p.name}: only regular files allowed")
+            continue
+        if p.suffix == ".json":
+            files.append(p)
     if not files:
-        return ["kb/snapshots/ contains no snapshot JSON files"]
+        errs.append("kb/snapshots/ contains no snapshot JSON files")
+        return errs
     for p in files:
         try:
             _, data = read_strict_lf_json(p)
@@ -257,21 +276,38 @@ def validate_entry_object(label: str, bucket: str, data: Any) -> list[str]:
 
 def validate_kb(kb_root: Path) -> list[str]:
     errs: list[str] = []
+    if kb_root.is_symlink():
+        return [f"KB root must not be a symlink: {kb_root}"]
     if not kb_root.is_dir():
         return [f"KB root not found: {kb_root}"]
     errs.extend(validate_snapshots(kb_root))
 
+    entries_dir = kb_root / "entries"
+    if entries_dir.is_symlink():
+        errs.append("kb/entries/ must not be a symlink")
+        return errs
+    if not entries_dir.is_dir():
+        errs.append("missing kb/entries/ directory")
+        return errs
+
     entries_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
     for bucket in ("auto_data.d", "reviewed.d"):
-        bucket_dir = kb_root / "entries" / bucket
+        bucket_dir = entries_dir / bucket
+        if bucket_dir.is_symlink():
+            errs.append(f"kb/entries/{bucket}/ must not be a symlink")
+            continue
         if not bucket_dir.is_dir():
             errs.append(f"missing kb/entries/{bucket}/ directory")
             continue
         for p in sorted(bucket_dir.iterdir()):
-            if p.name.startswith("."):
-                continue
             label = f"entries/{bucket}/{p.name}"
-            if p.is_symlink() or not p.is_file():
+            if p.is_symlink():
+                errs.append(f"{label}: symlinks are forbidden")
+                continue
+            if p.name.startswith("."):
+                errs.append(f"{label}: hidden dotfiles are forbidden")
+                continue
+            if not p.is_file():
                 errs.append(f"{label}: only regular files allowed")
                 continue
             m = FILENAME_RE.match(p.name)
@@ -305,28 +341,54 @@ def validate_kb(kb_root: Path) -> list[str]:
             if isinstance(target, str) and not target.startswith(ALLOWED_EXTERNAL_PREFIXES):
                 if target not in entries_by_id:
                     errs.append(f"{label}: dangling {ref_key} reference {target!r}")
-        for dep in data.get("depends_on", []):
-            if dep.startswith(ALLOWED_EXTERNAL_PREFIXES):
-                continue
-            if dep not in entries_by_id:
-                errs.append(f"{label}: dangling depends_on reference {dep!r}")
-                continue
-            dep_tier = entries_by_id[dep][1].get("dependency_tier")
-            if node_rank is not None and dep_tier in DEPENDENCY_TIER_RANK and DEPENDENCY_TIER_RANK[dep_tier] > node_rank:
-                errs.append(
-                    f"{label}: dependency_tier downgrade forbidden ({cid}={tier} depends on {dep}={dep_tier})"
-                )
+        raw_deps = data.get("depends_on", [])
+        if isinstance(raw_deps, list):
+            for dep in raw_deps:
+                if not isinstance(dep, str):
+                    continue
+                if dep.startswith(ALLOWED_EXTERNAL_PREFIXES):
+                    continue
+                if dep not in entries_by_id:
+                    errs.append(f"{label}: dangling depends_on reference {dep!r}")
+                    continue
+                dep_tier = entries_by_id[dep][1].get("dependency_tier")
+                if node_rank is not None and dep_tier in DEPENDENCY_TIER_RANK and DEPENDENCY_TIER_RANK[dep_tier] > node_rank:
+                    errs.append(
+                        f"{label}: dependency_tier downgrade forbidden ({cid}={tier} depends on {dep}={dep_tier})"
+                    )
     return errs
 
 
 def check_append_only(repo_root: Path, git_base: str) -> list[str]:
     errs: list[str] = []
-    proc = subprocess.run(
-        ["git", "-C", str(repo_root), "diff", "--name-status", f"{git_base}...HEAD", "--", "kb/entries/"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
+    if (
+        not isinstance(git_base, str)
+        or not git_base
+        or git_base.startswith("-")
+        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in git_base)
+        or ".." in git_base
+    ):
+        return [f"invalid git_base ref: {git_base!r}"]
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "diff",
+                "--name-status",
+                "--end-of-options",
+                f"{git_base}...HEAD",
+                "--",
+                "kb/entries/",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return ["git diff --name-status timed out after 30s"]
     if proc.returncode != 0:
         return [f"git diff --name-status failed: {proc.stderr.strip()}"]
     for line in proc.stdout.splitlines():

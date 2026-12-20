@@ -91,6 +91,35 @@ class MathSwarmTests(unittest.TestCase):
         self.assertEqual(r1["v2_ablation_verdict"], "strict_counterexample")
         self.assertEqual(r1["selberg_model_verdict"], "strict_counterexample")
 
+    def test_f3_witness_n_bounds_and_load_json_bounded_guards(self) -> None:
+        import tempfile
+
+        cand = {
+            "id": "bound-test",
+            "n0_kind": "explicit",
+            "n0": 4,
+            "hypotheses_used": ["h1"],
+            "parameter_domain": {"lower": 4, "upper": 10_000_000},
+            "predicate": {"kind": "even_goldbach_lower_bound", "min_pairs": 1},
+        }
+        # n > MAX_WITNESS_N must be rejected immediately (no O(n^{3/2}) DoS).
+        res_huge = swarm_cli.check_witness(cand, {"n": swarm_cli.MAX_WITNESS_N + 2})
+        self.assertEqual(res_huge["verdict"], "incomplete_input")
+        # n < 2 and bool n rejected.
+        self.assertEqual(swarm_cli.check_witness(cand, {"n": 1})["verdict"], "incomplete_input")
+        self.assertEqual(swarm_cli.check_witness(cand, {"n": True})["verdict"], "incomplete_input")
+
+        with tempfile.TemporaryDirectory() as td:
+            nan_p = Path(td) / "nan.json"
+            nan_p.write_text('{"x": NaN}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                swarm_cli.load_json_bounded(nan_p)
+
+            big_p = Path(td) / "big.json"
+            big_p.write_bytes(b"{" + b" " * (swarm_cli.MAX_DATA_BYTES + 32) + b"}")
+            with self.assertRaises(ValueError):
+                swarm_cli.load_json_bounded(big_p)
+
 
 if __name__ == "__main__":
     unittest.main()
