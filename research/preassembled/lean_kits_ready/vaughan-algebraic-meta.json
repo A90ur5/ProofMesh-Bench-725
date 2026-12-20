@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "kit_name": "vaughan-algebraic-consumer-v436",
+  "status": "machine_verified_statement_pending",
+  "upstream_repo": "ProofMesh-org/ProofMesh-Bench-725",
+  "commit_sha": "032b9eb000000000000000000000000000000000",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "consumer_file": "VaughanAlgebraicConsumer.lean",
+  "declaration": "Parity725.VaughanAlgebraic.vaughan_four_term_algebra",
+  "dependency_tier": "unconditional",
+  "declared_constants": [
+    "Parity725.VaughanAlgebraic.split_reconstruct",
+    "Parity725.VaughanAlgebraic.vaughan_four_term_algebra",
+    "Parity725.VaughanAlgebraic.vaughan_consumer_check"
+  ],
+  "axioms_observed": [
+    "Quot.sound",
+    "propext"
+  ],
+  "checks_required": {
+    "downstream_import_and_call": true,
+    "print_axioms_standard_only": true,
+    "constant_reachability_check": true,
+    "consumer_receipt_sha256": "50e6172f938f149134267e0ecd8c435778f78a4c220601178e62aecc6936e8de",
+    "statement_scope_audit_ref": null
+  },
+  "forbidden_conditional_constants": [
+    "EffectiveABC",
+    "ClassicalABC",
+    "SharpHigherABC",
+    "ERH"
+  ]
+}

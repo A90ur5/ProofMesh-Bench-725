@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "module": "harman_evo_preassembled",
+  "normalization": "buchstab_e_minus_gamma_v1",
+  "config": {
+    "seed": 42,
+    "generations": 20,
+    "mu": 8,
+    "lam": 12,
+    "normalization": "buchstab_e_minus_gamma_v1"
+  },
+  "config_sha256": "bd589f6f18ad969372ec5587231623364f06a93fd64fb42d720073f47db99ebc",
+  "omega_at_10": 0.5614594067052747,
+  "omega_10_abs_err": 7.686161029862859e-08,
+  "baseline": {
+    "params": {
+      "alpha": 0.25,
+      "beta": 0.4,
+      "beta1": 0.3,
+      "beta2": 0.48,
+      "g1": 0.18,
+      "g2": 0.48
+    },
+    "score_1d": 0.39645345,
+    "score_2d": 0.09939047,
+    "score_3d": 0.01334095,
+    "total_score": 0.4074806
+  },
+  "best": {
+    "params": {
+      "alpha": 0.1,
+      "beta": 0.56287,
+      "beta1": 0.36836,
+      "beta2": 0.50104,
+      "g1": 0.15222,
+      "g2": 0.44179
+    },
+    "score_1d": 1.48230915,
+    "score_2d": 0.33132358,
+    "score_3d": 0.0111327,
+    "total_score": 1.53757403
+  },
+  "delta_vs_baseline": 1.13009343,
+  "history": [
+    {
+      "generation": 1,
+      "best_total_score": 0.64529607
+    },
+    {
+      "generation": 10,
+      "best_total_score": 1.45350872
+    },
+    {
+      "generation": 20,
+      "best_total_score": 1.53757403
+    }
+  ],
+  "evidence_level": "numerical",
+  "note": "Surrogate region-integral optimization only; analytic theorem proof still requires Lean 4 formalization.",
+  "certificate_sha256": "accd6a18e63703a0c74b4667ef96547b6a524c48fd493bbe63af37c9f419fec0"
+}
