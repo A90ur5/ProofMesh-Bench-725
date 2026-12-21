@@ -14,11 +14,13 @@ import argparse
 import hashlib
 import json
 import math
+import stat
 import sys
 from pathlib import Path
 from typing import Any
 
 MAX_DATA_BYTES = 256 * 1024
+MAX_WITNESS_N = 1_000_000
 
 # Deterministic merge precedence (highest index wins).
 VERDICT_PRECEDENCE = {
@@ -62,20 +64,34 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _reject_nonstandard_json_constant(const: str) -> Any:
+    raise ValueError(f"non-standard JSON constant forbidden: {const}")
+
+
+def _is_strict_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
 def load_json_bounded(path: Path) -> dict[str, Any]:
-    if path.is_symlink() or not path.is_file():
+    if path.is_symlink():
         raise ValueError(f"must be a regular non-symlink file: {path}")
-    raw = path.read_bytes()
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"must be a regular non-symlink file: {path}")
+    if st.st_size > MAX_DATA_BYTES:
+        raise ValueError(f"file exceeds {MAX_DATA_BYTES} bytes: {path}")
+    with path.open("rb") as f:
+        raw = f.read(MAX_DATA_BYTES + 1)
     if len(raw) > MAX_DATA_BYTES:
         raise ValueError(f"file exceeds {MAX_DATA_BYTES} bytes: {path}")
-    data = json.loads(raw.decode("utf-8"))
+    data = json.loads(raw.decode("utf-8"), parse_constant=_reject_nonstandard_json_constant)
     if not isinstance(data, dict):
         raise ValueError(f"expected JSON object in {path}")
     return data
 
 
 def write_output(obj: dict[str, Any], out_path: Path | None) -> None:
-    text = json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    text = json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False) + "\n"
     if out_path is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(text.encode("utf-8"))
@@ -273,7 +289,7 @@ def check_witness(
     pred = frozen.get("predicate") or {}
     pred_kind = pred.get("kind")
     w_n = witness.get("n")
-    if not isinstance(w_n, int) or isinstance(w_n, bool):
+    if not _is_strict_int(w_n):
         return {
             "schema_version": 1,
             "checker": "swarm-f3-pure-data-v1",
@@ -282,9 +298,21 @@ def check_witness(
             "verdict": "incomplete_input",
             "reason": "witness.n must be an integer",
         }
+    if w_n < 2 or w_n > MAX_WITNESS_N:
+        return {
+            "schema_version": 1,
+            "checker": "swarm-f3-pure-data-v1",
+            "candidate_id": frozen.get("id"),
+            "candidate_digest": digest,
+            "witness_n": w_n,
+            "verdict": "incomplete_input",
+            "reason": f"witness.n={w_n} must be in [2, {MAX_WITNESS_N}]",
+        }
 
     # Check domain bounds first (prevents endpoint cheating / out-of-domain falsification).
-    if (lower is not None and w_n < lower) or (upper is not None and w_n > upper):
+    if (lower is not None and not isinstance(lower, bool) and w_n < lower) or (
+        upper is not None and not isinstance(upper, bool) and w_n > upper
+    ):
         return {
             "schema_version": 1,
             "checker": "swarm-f3-pure-data-v1",
@@ -295,7 +323,7 @@ def check_witness(
             "reason": f"witness n={w_n} is outside declared parameter_domain [{lower}, {upper}]",
         }
 
-    if n0_kind == "explicit" and isinstance(frozen.get("n0"), int) and w_n < frozen["n0"]:
+    if n0_kind == "explicit" and _is_strict_int(frozen.get("n0")) and w_n < frozen["n0"]:
         return {
             "schema_version": 1,
             "checker": "swarm-f3-pure-data-v1",
@@ -332,16 +360,16 @@ def check_witness(
         violated = observed > expected_bound
     elif pred_kind == "explicit_point_ineq":
         # Pure-data rational comparison: witness supplies (lhs_num, lhs_den) vs pred (rhs_num, rhs_den).
-        ln, ld = witness["lhs_num"], witness["lhs_den"]
-        rn, rd = pred["rhs_num"], pred["rhs_den"]
-        if ld <= 0 or rd <= 0:
+        ln, ld = witness.get("lhs_num"), witness.get("lhs_den")
+        rn, rd = pred.get("rhs_num"), pred.get("rhs_den")
+        if not all(_is_strict_int(x) for x in (ln, ld, rn, rd)) or ld <= 0 or rd <= 0:
             return {
                 "schema_version": 1,
                 "checker": "swarm-f3-pure-data-v1",
                 "candidate_id": frozen.get("id"),
                 "candidate_digest": digest,
                 "verdict": "incomplete_input",
-                "reason": "denominators must be positive integers",
+                "reason": "rational numerators/denominators must be integers with positive denominators",
             }
         violated = (ln * rd) < (rn * ld)
         observed = ln / ld

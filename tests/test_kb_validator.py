@@ -160,6 +160,33 @@ class KbValidatorTests(unittest.TestCase):
             self.assertTrue(any("dangling refutes" in e for e in errs), errs)
             self.assertTrue(any("excluded_parties" in e for e in errs), errs)
 
+    def test_rejects_malformed_depends_on_dotfiles_oversize_and_git_flag_injection(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            kb = self._make_minimal_kb(td)
+            # Non-string depends_on must produce clean validation error instead of AttributeError.
+            _write_hashed(
+                kb / "entries" / "auto_data.d",
+                "2026-12-20",
+                "bad-deps",
+                _base_entry(canonical_id="attempt:2026-12-20/bad-deps", depends_on=[123, None]),
+            )
+            # Hidden dotfile in entries/ must be rejected, not silently skipped.
+            (kb / "entries" / "auto_data.d" / ".sneaky.json").write_bytes(b"{}\n")
+            # Oversized entry (>256 KiB) must be rejected before loading full bytes.
+            big_raw = b"{" + b" " * (validate_kb.MAX_FILE_BYTES + 32) + b"}\n"
+            big_h8 = hashlib.sha256(big_raw).hexdigest()[:8]
+            (kb / "entries" / "auto_data.d" / f"2026-12-20-{big_h8}-oversized.json").write_bytes(big_raw)
+
+            errs = validate_kb.validate_kb(kb)
+            self.assertTrue(any("depends_on must be a list" in e for e in errs), errs)
+            self.assertTrue(any("hidden dotfiles are forbidden" in e for e in errs), errs)
+            self.assertTrue(any("exceeds limit" in e for e in errs), errs)
+
+        # git_base flag injection must be rejected before invoking git.
+        for bad_ref in ("--output=/tmp/pwn", "-p", "main..HEAD", ""):
+            g_errs = validate_kb.check_append_only(REPO_ROOT, bad_ref)
+            self.assertTrue(any("invalid git_base" in e for e in g_errs), (bad_ref, g_errs))
+
 
 if __name__ == "__main__":
     unittest.main()

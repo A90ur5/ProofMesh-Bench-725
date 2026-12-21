@@ -16,13 +16,17 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 MAX_DELIVERY_CONTENT_BYTES = 65_536
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
+MAX_ERROR_BYTES = 4_096  # 4 KiB
+SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+_SECRET_TOKEN_RE = re.compile(r"(?:pmt_|pm_web_|Bearer\s+)[A-Za-z0-9._+/=-]+")
 
 
 class BridgeError(RuntimeError):
@@ -32,6 +36,101 @@ class BridgeError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.error_code = error_code
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse all 3xx redirects so Bearer credentials are never forwarded."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        if fp is not None:
+            try:
+                fp.close()
+            except Exception:
+                pass
+        raise BridgeError(
+            f"HTTP {code} redirect forbidden to prevent credential leakage",
+            status_code=code,
+            error_code="redirect_forbidden",
+        )
+
+    def http_error_302(self, req, fp, code, msg, headers):  # type: ignore[override]
+        if fp is not None:
+            try:
+                fp.close()
+            except Exception:
+                pass
+        raise BridgeError(
+            f"HTTP {code} redirect forbidden to prevent credential leakage",
+            status_code=code,
+            error_code="redirect_forbidden",
+        )
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _build_hardened_opener() -> urllib.request.OpenerDirector:
+    """Build an HTTP/HTTPS opener with ambient proxies and redirects disabled."""
+    opener = urllib.request.OpenerDirector()
+    opener.add_handler(urllib.request.ProxyHandler({}))
+    opener.add_handler(urllib.request.HTTPHandler())
+    opener.add_handler(urllib.request.HTTPSHandler())
+    opener.add_handler(_NoRedirectHandler())
+    opener.add_handler(urllib.request.HTTPErrorProcessor())
+    opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
+    return opener
+
+
+_HARDENED_OPENER = _build_hardened_opener()
+
+
+def _redact_secrets(text: str, token: str | None = None) -> str:
+    redacted = text
+    if token:
+        redacted = redacted.replace(token, "[REDACTED]")
+    return _SECRET_TOKEN_RE.sub("[REDACTED]", redacted)
+
+
+def _validate_base_url(base_url: str) -> str:
+    if not isinstance(base_url, str) or not base_url:
+        raise BridgeError("base_url must be a non-empty string", error_code="invalid_base_url")
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in base_url):
+        raise BridgeError("base_url contains forbidden whitespace or control characters", error_code="invalid_base_url")
+    parsed = urllib.parse.urlsplit(base_url)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("https", "http"):
+        raise BridgeError(
+            f"unsupported base_url scheme {scheme!r}; only https:// or loopback http:// allowed",
+            error_code="invalid_base_url",
+        )
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise BridgeError("base_url must not contain userinfo credentials", error_code="invalid_base_url")
+    if "?" in base_url or "#" in base_url or parsed.query or parsed.fragment:
+        raise BridgeError("base_url must not contain query or fragment", error_code="invalid_base_url")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise BridgeError(f"invalid port in base_url: {exc}", error_code="invalid_base_url") from exc
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise BridgeError("base_url missing hostname", error_code="invalid_base_url")
+    if scheme == "http" and host not in LOOPBACK_HOSTS:
+        raise BridgeError(
+            f"cleartext http:// forbidden for non-loopback host {host!r}; use https://",
+            error_code="invalid_base_url",
+        )
+    return base_url
+
+
+def _validate_token(token: str | None) -> None:
+    if token is None:
+        return
+    if not isinstance(token, str) or not token:
+        raise BridgeError("token must be a non-empty string", error_code="invalid_token")
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in token):
+        raise BridgeError(
+            "token must not contain CR, LF, whitespace, or control characters",
+            error_code="invalid_token",
+        )
 
 
 def _sha256_hex(data: bytes) -> str:
@@ -56,8 +155,8 @@ def _atomic_write_json(path: Path, obj: dict[str, Any]) -> None:
         raise
 
 
-def _validate_id(name: str, value: str) -> None:
-    if not isinstance(value, str) or not ID_RE.match(value):
+def _validate_id(name: str, value: Any) -> None:
+    if not isinstance(value, str) or not ID_RE.match(value) or ".." in value:
         raise BridgeError(f"invalid {name}: {value!r}")
 
 
@@ -66,10 +165,14 @@ class PMBridgeClient:
     """Thin client for ProofMesh `/api/v4/projects`."""
 
     base_url: str
-    token: str | None = None
+    token: str | None = field(default=None, repr=False)
     outbox_dir: Path | None = None
     timeout_secs: float = 15.0
     dry_run: bool = False
+
+    def __post_init__(self) -> None:
+        _validate_base_url(self.base_url)
+        _validate_token(self.token)
 
     def _request(
         self,
@@ -78,6 +181,8 @@ class PMBridgeClient:
         query: dict[str, str | int] | None = None,
         body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        _validate_base_url(self.base_url)
+        _validate_token(self.token)
         url = self.base_url.rstrip("/") + "/api/v4/projects" + path
         if query:
             url += "?" + urllib.parse.urlencode(query)
@@ -101,11 +206,26 @@ class PMBridgeClient:
 
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_secs) as resp:
-                raw = resp.read().decode("utf-8")
+            with _HARDENED_OPENER.open(req, timeout=self.timeout_secs) as resp:
+                status = getattr(resp, "status", None)
+                if isinstance(status, int) and 300 <= status < 400:
+                    raise BridgeError(
+                        f"HTTP {status} redirect forbidden to prevent credential leakage",
+                        status_code=status,
+                        error_code="redirect_forbidden",
+                    )
+                raw_bytes = resp.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw_bytes) > MAX_RESPONSE_BYTES:
+                    raise BridgeError(
+                        f"response body exceeds {MAX_RESPONSE_BYTES} bytes limit on {method} {path}",
+                        error_code="response_too_large",
+                    )
+                raw = raw_bytes.decode("utf-8")
                 return json.loads(raw) if raw else {}
+        except BridgeError:
+            raise
         except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
+            err_body = exc.read(MAX_ERROR_BYTES).decode("utf-8", errors="replace")
             err_code = None
             try:
                 parsed = json.loads(err_body)
@@ -113,13 +233,14 @@ class PMBridgeClient:
                     err_code = parsed.get("error")
             except Exception:
                 pass
+            safe_body = _redact_secrets(err_body, self.token)
             raise BridgeError(
-                f"HTTP {exc.code} on {method} {path}: {err_body}",
+                f"HTTP {exc.code} on {method} {path}: {safe_body}",
                 status_code=exc.code,
                 error_code=err_code,
             ) from exc
         except (urllib.error.URLError, OSError) as exc:
-            reason = getattr(exc, "reason", str(exc))
+            reason = _redact_secrets(str(getattr(exc, "reason", str(exc))), self.token)
             raise BridgeError(f"network error on {method} {path}: {reason}") from exc
 
     def list_projects(self, limit: int = 20, after: str | None = None) -> dict[str, Any]:
@@ -170,8 +291,18 @@ class PMBridgeClient:
     def _outbox_path(self, project_id: str, work_id: str, request_id: str) -> Path:
         if self.outbox_dir is None:
             raise BridgeError("outbox_dir must be configured for durable delivery")
+        _validate_id("project_id", project_id)
+        _validate_id("work_id", work_id)
+        _validate_id("request_id", request_id)
         safe_key = f"{project_id}__{work_id}__{request_id}.json"
-        return self.outbox_dir / safe_key
+        base = self.outbox_dir.resolve()
+        candidate = self.outbox_dir / safe_key
+        if candidate.is_symlink():
+            raise BridgeError(f"outbox path must not be a symlink: {safe_key}")
+        resolved = candidate.resolve()
+        if resolved.parent != base:
+            raise BridgeError(f"outbox path escapes outbox_dir: {safe_key}")
+        return candidate
 
     def prepare_delivery(
         self,
@@ -240,17 +371,29 @@ class PMBridgeClient:
 
     def submit_delivery(self, record: dict[str, Any]) -> dict[str, Any]:
         """Submit or idempotently replay a prepared outbox record."""
-        project_id = record["project_id"]
-        work_id = record["work_id"]
-        request_id = record["request_id"]
-        payload = record["payload"]
+        if not isinstance(record, dict):
+            raise BridgeError("delivery record must be a dict", error_code="invalid_record")
+        project_id = record.get("project_id")
+        work_id = record.get("work_id")
+        request_id = record.get("request_id")
+        _validate_id("project_id", project_id)
+        _validate_id("work_id", work_id)
+        _validate_id("request_id", request_id)
+        payload = record.get("payload")
+        if not isinstance(payload, dict):
+            raise BridgeError("delivery record missing dict payload", error_code="invalid_record")
+        expected_sha = record.get("expected_content_sha256")
+        if not isinstance(expected_sha, str) or not SHA256_RE.match(expected_sha):
+            raise BridgeError(
+                "delivery record missing valid expected_content_sha256",
+                error_code="invalid_record",
+            )
         resp = self._request("POST", f"/{project_id}/work/{work_id}/deliveries", body=payload)
         if not self.dry_run:
-            expected_sha = record["expected_content_sha256"]
             got_sha = resp.get("content_sha256")
-            if got_sha is not None and got_sha != expected_sha:
+            if not isinstance(got_sha, str) or not got_sha or got_sha != expected_sha:
                 raise BridgeError(
-                    f"receipt content_sha256 mismatch: expected {expected_sha}, got {got_sha}",
+                    f"receipt content_sha256 mismatch: expected {expected_sha}, got {got_sha!r}",
                     error_code="receipt_mismatch",
                 )
             updated = dict(record)

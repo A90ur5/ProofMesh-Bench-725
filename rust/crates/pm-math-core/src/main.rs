@@ -16,7 +16,7 @@ use pm_math_core::exceptional_set::{evaluate_exceptional_set, ExceptionalSetConf
 use pm_math_core::expander_dispersion::{
     evaluate_expander_and_dispersion, ExpanderDispersionParams,
 };
-use pm_math_core::harman::evaluate_harman_region;
+use pm_math_core::harman::evaluate_harman_region_with_deadline;
 use pm_math_core::harman_optimizer::{run_harman_optimizer, HarmanOptimizeConfig};
 use pm_math_core::identity_synth::synthesize_identity_and_obstruction;
 use pm_math_core::inequality_engine::evaluate_inequality_audit;
@@ -212,7 +212,8 @@ fn run_cli(args: &[String]) -> CoreResult<()> {
                 .parse::<f64>()
                 .map_err(|e| CoreError::Invalid(format!("invalid --beta: {e}")))?;
             let grid = parse_u32(rest, "--grid", Some(256))? as usize;
-            let rep = evaluate_harman_region(alpha, beta, grid)?;
+            deadline.check("harman-eval")?;
+            let rep = evaluate_harman_region_with_deadline(alpha, beta, grid, &deadline)?;
             emit_json(
                 json!({
                     "schema_version": 1,

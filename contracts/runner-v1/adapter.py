@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,51 @@ COMPUTE_TIER_MAX_N = {
 }
 
 MAX_DIAGNOSTICS_LEN = 16_384
+MAX_MAJOR_ARC_Q = 10_000
+
+SENSITIVE_ENV_EXACT = frozenset({
+    "PM_BRIDGE_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "PROOFMESH_TOKEN",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+})
+SENSITIVE_ENV_PREFIXES = (
+    "DATABASE_URL",
+    "PROOFMESH_DATABASE_URL",
+    "PG",
+)
+
+
+def build_clean_env() -> dict[str, str]:
+    """Return environment dict with DB, bridge, GitHub, and LLM API secrets stripped."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k not in SENSITIVE_ENV_EXACT and not k.startswith(SENSITIVE_ENV_PREFIXES)
+    }
+
+
+def read_bounded_report(report_path: Path, max_out: int) -> tuple[bytes | None, str | None]:
+    """Check symlink & stat().st_size <= max_out BEFORE reading report bytes into RAM."""
+    if report_path.is_symlink():
+        return None, f"report output must not be a symlink: {report_path.name}"
+    st = report_path.lstat()
+    if not stat.S_ISREG(st.st_mode):
+        return None, f"report output must be a regular file: {report_path.name}"
+    if st.st_size > max_out:
+        return None, f"report bytes {st.st_size} exceeds max_output_bytes={max_out}"
+    with report_path.open("rb") as f:
+        raw = f.read(max_out + 1)
+    if len(raw) > max_out:
+        return None, f"report bytes {len(raw)} exceeds max_output_bytes={max_out}"
+    normalized = raw.replace(b"\r\n", b"\n")
+    if len(normalized) > max_out:
+        return None, f"report bytes {len(normalized)} exceeds max_output_bytes={max_out}"
+    return normalized, None
 
 
 def _load_front2_dispatch() -> Any:
@@ -334,8 +380,9 @@ def validate_job(job: Any) -> list[str]:
             if mode == "harman_eval":
                 pass
             if mode == "minor_arc_energy":
-                if not is_strict_int(params.get("q_max")) or params["q_max"] < 1:
-                    errs.append("params.q_max must be integer >= 1")
+                qm = params.get("q_max")
+                if not is_strict_int(qm) or not (1 <= qm <= MAX_MAJOR_ARC_Q):
+                    errs.append(f"params.q_max must be integer in [1, {MAX_MAJOR_ARC_Q}]")
                 if not is_strict_int(params.get("shift_len")) or not (1 <= params["shift_len"] <= 30):
                     errs.append("params.shift_len must be integer in [1, 30]")
             if mode == "harman_eval":
@@ -349,13 +396,17 @@ def validate_job(job: Any) -> list[str]:
                     errs.append("params.dim must be integer in [8, 128]")
             if mode == "dual_rep_eval":
                 qm = params.get("q_max", 12)
-                if not is_strict_int(qm) or qm < 1:
-                    errs.append("params.q_max must be integer >= 1")
+                if not is_strict_int(qm) or not (1 <= qm <= MAX_MAJOR_ARC_Q):
+                    errs.append(f"params.q_max must be integer in [1, {MAX_MAJOR_ARC_Q}]")
         elif runner_kind == "swarm_check":
             for k in ("candidate_path", "witness_path"):
                 p = params.get(k)
                 if not isinstance(p, str) or not is_safe_relative_path(p):
                     errs.append(f"params.{k} must be a safe relative path")
+            if "model_path" in params:
+                mp = params["model_path"]
+                if not isinstance(mp, str) or not is_safe_relative_path(mp):
+                    errs.append("params.model_path must be a safe relative path")
         elif runner_kind in FRONT2_RUNNER_KINDS:
             errs.extend(_FRONT2_DISPATCH.validate_front2_params(runner_kind, params, is_safe_relative_path))
 
@@ -522,7 +573,11 @@ def build_result(
     summary: dict[str, Any] | None = None,
     extra_metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    config_sha = compute_config_sha256(job) if job and "params" in job and "runner_kind" in job else raw_input_sha
+    config_sha = (
+        compute_config_sha256(job)
+        if job and "schema_version" in job and "params" in job and "runner_kind" in job
+        else raw_input_sha
+    )
     job_id = str(job["job_id"]) if job and isinstance(job.get("job_id"), str) and IDENTIFIER_RE.match(job["job_id"]) else "invalid-job"
     runner_kind = str(job["runner_kind"]) if job and isinstance(job.get("runner_kind"), str) and RUNNER_KIND_RE.match(job["runner_kind"]) else "parity_725"
     metrics: dict[str, Any] = {"duration_ms": max(0, int(duration_ms))}
@@ -727,13 +782,7 @@ def run_math_core_job(
 
     with tempfile.TemporaryDirectory(prefix="pm725-mcore-") as work_dir:
         report_tmp = Path(work_dir) / "math-core-report.json"
-        clean_env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith("DATABASE_URL")
-            and not k.startswith("PROOFMESH_DATABASE_URL")
-            and not k.startswith("PG")
-        }
+        clean_env = build_clean_env()
         try:
             proc = subprocess.run(
                 [*cmd_prefix, *cli_args, "--out", str(report_tmp)],
@@ -773,9 +822,9 @@ def run_math_core_job(
             atomic_write_json(out_path, res)
             return 3
 
-        report_bytes = report_tmp.read_bytes().replace(b"\r\n", b"\n")
         max_out = job["resource_limits"]["max_output_bytes"]
-        if len(report_bytes) > max_out:
+        report_bytes, read_err = read_bounded_report(report_tmp, max_out)
+        if report_bytes is None:
             elapsed = int((time.monotonic() - start) * 1000)
             res = build_result(
                 job=job,
@@ -784,7 +833,7 @@ def run_math_core_job(
                 failure_class="resource_limit",
                 trusted_execution=True,
                 duration_ms=elapsed,
-                diagnostics=f"report bytes {len(report_bytes)} exceeds max_output_bytes={max_out}",
+                diagnostics=read_err or f"report exceeded max_output_bytes={max_out}",
             )
             atomic_write_json(out_path, res)
             return 3
@@ -913,7 +962,10 @@ def run_swarm_check_job(
         ]
         if "model_path" in params:
             try:
-                model_path = resolve_repo_relative(params["model_path"], repo_root)
+                mp = params["model_path"]
+                if not isinstance(mp, str):
+                    raise ValueError("params.model_path must be a string")
+                model_path = resolve_repo_relative(mp, repo_root)
             except ValueError as exc:
                 elapsed = int((time.monotonic() - start) * 1000)
                 res = build_result(
@@ -928,7 +980,30 @@ def run_swarm_check_job(
                 atomic_write_json(out_path, res)
                 return 2
             cmd.extend(["--model", str(model_path)])
-        proc = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, encoding="utf-8", timeout=job["timeout_secs"] + 5)
+        clean_env = build_clean_env()
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(repo_root),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=job["timeout_secs"] + 5,
+            )
+        except subprocess.TimeoutExpired:
+            elapsed = int((time.monotonic() - start) * 1000)
+            res = build_result(
+                job=job,
+                raw_input_sha=raw_sha,
+                verdict="infra_fault",
+                failure_class="timeout",
+                trusted_execution=True,
+                duration_ms=elapsed,
+                diagnostics=f"swarm_cli exceeded timeout_secs={job['timeout_secs']}",
+            )
+            atomic_write_json(out_path, res)
+            return 124
         if proc.returncode != 0 or not rep_tmp.is_file():
             elapsed = int((time.monotonic() - start) * 1000)
             res = build_result(
@@ -942,7 +1017,21 @@ def run_swarm_check_job(
             )
             atomic_write_json(out_path, res)
             return 3
-        rep_bytes = rep_tmp.read_bytes().replace(b"\r\n", b"\n")
+        max_out = job["resource_limits"]["max_output_bytes"]
+        rep_bytes, read_err = read_bounded_report(rep_tmp, max_out)
+        if rep_bytes is None:
+            elapsed = int((time.monotonic() - start) * 1000)
+            res = build_result(
+                job=job,
+                raw_input_sha=raw_sha,
+                verdict="infra_fault",
+                failure_class="resource_limit",
+                trusted_execution=True,
+                duration_ms=elapsed,
+                diagnostics=read_err or f"report exceeded max_output_bytes={max_out}",
+            )
+            atomic_write_json(out_path, res)
+            return 3
         rep_obj = json.loads(rep_bytes.decode("utf-8"))
         artifacts: list[dict[str, Any]] = []
         if artifacts_dir is not None:
@@ -1177,14 +1266,8 @@ def run_job(
                 "--out",
                 str(report_tmp),
             ]
-            # Strip DB / host credentials from runner environment.
-            clean_env = {
-                k: v
-                for k, v in os.environ.items()
-                if not k.startswith("DATABASE_URL")
-                and not k.startswith("PROOFMESH_DATABASE_URL")
-                and not k.startswith("PG")
-            }
+            # Strip DB / host / bridge / LLM credentials from runner environment.
+            clean_env = build_clean_env()
             try:
                 proc = subprocess.run(
                     cmd,
@@ -1224,9 +1307,9 @@ def run_job(
                 atomic_write_json(out_path, res)
                 return 3
 
-            report_bytes = report_tmp.read_bytes().replace(b"\r\n", b"\n")
             max_out = job["resource_limits"]["max_output_bytes"]
-            if len(report_bytes) > max_out:
+            report_bytes, read_err = read_bounded_report(report_tmp, max_out)
+            if report_bytes is None:
                 elapsed = int((time.monotonic() - start) * 1000)
                 res = build_result(
                     job=job,
@@ -1235,7 +1318,7 @@ def run_job(
                     failure_class="resource_limit",
                     trusted_execution=True,
                     duration_ms=elapsed,
-                    diagnostics=f"report bytes {len(report_bytes)} exceeds max_output_bytes={max_out}",
+                    diagnostics=read_err or f"report exceeded max_output_bytes={max_out}",
                 )
                 atomic_write_json(out_path, res)
                 return 3

@@ -371,13 +371,27 @@ impl ArithmeticBasis {
 
 /// Exact Dirichlet convolution `(f * g)(n) = Σ_{d | n} f(d) g(n/d)` on `[0, limit]`.
 pub fn dirichlet_conv_f64(f: &[f64], g: &[f64], limit: usize) -> CoreResult<Vec<f64>> {
+    dirichlet_conv_f64_with_deadline(f, g, limit, &Deadline::none())
+}
+
+/// Deadline-aware variant of [`dirichlet_conv_f64`] with periodic cooperative timeout checks.
+pub fn dirichlet_conv_f64_with_deadline(
+    f: &[f64],
+    g: &[f64],
+    limit: usize,
+    deadline: &Deadline,
+) -> CoreResult<Vec<f64>> {
     if f.len() <= limit || g.len() <= limit {
         return Err(CoreError::Invalid(format!(
             "dirichlet_conv_f64 slices too short for limit={limit}"
         )));
     }
+    deadline.check("dirichlet_conv_f64")?;
     let mut out = vec![0.0f64; limit + 1];
     for d in 1..=limit {
+        if d & 0x0fff == 0 {
+            deadline.check("dirichlet_conv_f64")?;
+        }
         let fd = f[d];
         if fd == 0.0 {
             continue;
@@ -508,11 +522,11 @@ pub fn vaughan_decomposition(
     deadline.check("vaughan vectors")?;
 
     let t1 = lam_le_u.clone();
-    let t2 = dirichlet_conv_f64(&mu_le_v, &log_vec, n_max)?;
-    let lam_u_mu_v = dirichlet_conv_f64(&lam_le_u, &mu_le_v, n_max)?;
-    let t3 = dirichlet_conv_f64(&lam_u_mu_v, &ones, n_max)?;
-    let mu_gt_v_ones = dirichlet_conv_f64(&mu_gt_v, &ones, n_max)?;
-    let t4 = dirichlet_conv_f64(&lam_gt_u, &mu_gt_v_ones, n_max)?;
+    let t2 = dirichlet_conv_f64_with_deadline(&mu_le_v, &log_vec, n_max, deadline)?;
+    let lam_u_mu_v = dirichlet_conv_f64_with_deadline(&lam_le_u, &mu_le_v, n_max, deadline)?;
+    let t3 = dirichlet_conv_f64_with_deadline(&lam_u_mu_v, &ones, n_max, deadline)?;
+    let mu_gt_v_ones = dirichlet_conv_f64_with_deadline(&mu_gt_v, &ones, n_max, deadline)?;
+    let t4 = dirichlet_conv_f64_with_deadline(&lam_gt_u, &mu_gt_v_ones, n_max, deadline)?;
     deadline.check("vaughan convolutions")?;
 
     let mut max_abs = 0.0f64;
@@ -629,5 +643,14 @@ mod tests {
             );
             assert!(dec.summary.max_abs_residual < 1e-11);
         }
+    }
+
+    #[test]
+    fn dirichlet_conv_respects_expired_deadline() {
+        let f = vec![1.0f64; 65];
+        let g = vec![1.0f64; 65];
+        let expired = Deadline::from_duration(std::time::Duration::ZERO);
+        let err = dirichlet_conv_f64_with_deadline(&f, &g, 64, &expired).unwrap_err();
+        assert!(matches!(err, CoreError::Timeout(_)), "unexpected: {err:?}");
     }
 }
