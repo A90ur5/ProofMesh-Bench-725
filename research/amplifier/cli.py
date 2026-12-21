@@ -21,7 +21,7 @@ from .circuit_breaker import (
 )
 from .decision_brief import render_decision_brief
 from .discovery import TheoremNode, discover_routes
-from .ir import load_json_bounded, validate_goldbach_route_ir
+from .ir import load_json_bounded, validate_goldbach_route_ir, validate_theorem_node_fields
 from .replay_bench import run_replay_suite
 from .tier2_audit import check_cross_slot_bridge
 from .tool_discovery import arbitrate_obstacle, discover_new_tools
@@ -187,21 +187,31 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "discover":
         spec = load_json_bounded(args.spec)
+        raw_nodes = spec.get("nodes", []) if isinstance(spec, dict) else None
+        if not isinstance(raw_nodes, list):
+            print("discover: spec.nodes must be a list", file=sys.stderr)
+            return 2
+        try:
+            # 形状校验：node_id 非空 str、premises 为 str 列表（不把字符串静默拆成字符）、conclusion 为 str。
+            checked = [validate_theorem_node_fields(n) for n in raw_nodes]
+        except ValueError as exc:
+            print(f"discover: invalid theorem node: {exc}", file=sys.stderr)
+            return 2
         nodes = [
             TheoremNode(
-                node_id=str(n["node_id"]),
+                node_id=nid,
                 slot_id=str(n.get("slot_id", "default")),
-                qualified_name=str(n.get("qualified_name", n["node_id"])),
-                premises=tuple(str(p) for p in n.get("premises", [])),
-                conclusion=str(n["conclusion"]),
+                qualified_name=str(n.get("qualified_name", nid)),
+                premises=tuple(prem),
+                conclusion=conc,
                 assumptions=tuple(str(a) for a in n.get("assumptions", [])),
                 primitive_only=bool(n.get("primitive_only", True)),
                 cost=float(n.get("cost", 1.0)),
                 tactic_tag=str(n.get("tactic_tag", "CUSTOM")),
                 # 未标注关系按 "unspecified"（fail-closed）处理；正例须显式写 "relation": "implication"。
-                relation=str(n.get("relation", "unspecified")),
+                relation=rel,
             )
-            for n in spec.get("nodes", [])
+            for n, (nid, prem, conc, rel) in zip(raw_nodes, checked)
         ]
         res = discover_routes(
             available_facts=[str(f) for f in spec.get("available_facts", [])],

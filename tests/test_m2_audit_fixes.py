@@ -42,7 +42,8 @@ from research.amplifier.operator_synthesis import (  # noqa: E402
 from research.amplifier import replay_bench  # noqa: E402
 from research.amplifier.circuit_breaker import lock_fd_matches_path, router_state_lock  # noqa: E402
 from research.amplifier.derivation_check import conservative_statement_key, verify_derivation  # noqa: E402
-from research.amplifier.discovery import derive_closure  # noqa: E402
+from research.amplifier.discovery import derive_closure, effective_relations  # noqa: E402
+from research.amplifier.ir import is_structural_weakening, theorem_index_from_nodes  # noqa: E402
 from research.amplifier.core_metrics import METRIC_KEYS, measure_cross_theorem_composition  # noqa: E402
 from research.front2 import cegis_barrier  # noqa: E402
 
@@ -551,6 +552,121 @@ class TestRound4Hardening(unittest.TestCase):
             self.assertTrue(lock.is_file())
             with router_state_lock(state, timeout_s=5):
                 pass
+
+
+class TestRound5Hardening(unittest.TestCase):
+    """第五轮复审：∧-消去加强版子目标、结构性弱化不计降难、回推 AND 语义、保守判等记号别名。"""
+
+    G = "forall n : nat, even n -> n > 2 -> goldbach n"
+    U = "forall n : nat, even n -> n > 2 -> exists p q, prime p /\\ prime q /\\ p + q = n"
+
+    def _bridge(self, nodes: list, facts: tuple = ("A",)) -> bool:
+        return discover_routes(available_facts=list(facts), goal=self.G, nodes=nodes, max_depth=3, max_bridges=10)[
+            "has_nontrivial_bridge"
+        ]
+
+    def test_and_elimination_strengthened_subgoal_is_blocked(self) -> None:
+        sub = "(" + self.U + ") /\\ extra_hard_claim"
+        nodes = [
+            TheoremNode("f0", "s", "F0", ("A",), "F", relation="implication"),
+            TheoremNode("e", "s", "And.left", (sub,), self.U, relation="implication"),
+            TheoremNode("u", "s", "Goldbach.of_witness", (self.U,), self.G),
+        ]
+        res = discover_routes(available_facts=["A"], goal=self.G, nodes=nodes, max_depth=3, max_bridges=10)
+        self.assertFalse(res["has_nontrivial_bridge"])
+        self.assertIn("equivalence_only_reduction", {c for r in res["routes"] for c in r.get("v4_reason_codes", [])})
+        # 合取项 U 只经未标注步骤到 G：即便 ∧-消去步骤换个不像弱化的写法，也被合取项判定拦截。
+        honest = [
+            TheoremNode("f0", "s", "F0", ("A",), "F", relation="implication"),
+            TheoremNode("c", "s", "Circle.close", ("minor_arc_bound",), self.G, relation="implication"),
+        ]
+        self.assertTrue(self._bridge(honest))
+
+    def test_structural_weakening_detector(self) -> None:
+        self.assertTrue(is_structural_weakening(["P /\\ Q"], "P"))  # ∧-消去
+        self.assertTrue(is_structural_weakening(["P"], "P \\/ Q"))  # ∨-引入
+        self.assertTrue(is_structural_weakening(["forall n, goldbach n"], "goldbach 4"))  # 全称特化（原子不增）
+        self.assertFalse(is_structural_weakening(["minor_arc_bound"], self.G))
+        self.assertFalse(is_structural_weakening(["type1_controlled"], "bilinear_form_ready"))
+        self.assertFalse(is_structural_weakening(["eigenvalue_size_bound", "eigenvalue_multiplicity_bound"], "joint_spectral_bound"))
+
+    def test_self_reported_implication_on_weakening_step_is_downgraded(self) -> None:
+        nodes = [
+            TheoremNode("e", "s", "Lemma.x", ("P /\\ Q",), "P", relation="implication"),
+            TheoremNode("h", "s", "Lemma.y", ("minor_arc_bound",), "G", relation="implication"),
+        ]
+        rels = effective_relations(nodes)
+        self.assertEqual(rels["e"], "unspecified")
+        self.assertEqual(rels["h"], "implication")
+        idx = theorem_index_from_nodes([n.to_dict() for n in nodes])
+        self.assertEqual(idx["entries"]["e"]["relation"], "unspecified")
+        self.assertEqual(idx["entries"]["h"]["relation"], "implication")
+
+    def test_back_path_uses_and_semantics(self) -> None:
+        base = [
+            TheoremNode("f0", "s", "F0", ("A",), "F", relation="implication"),
+            TheoremNode("c", "s", "Circle.close", ("minor_arc_bound",), self.G, relation="implication"),
+        ]
+        cor = TheoremNode("z", "s", "Cor", (self.G, "Hard_extra"), "minor_arc_bound", relation="implication")
+        # (G, Hard_extra) ⇒ sub 不构成 G ⇒ sub：诚实子目标仍放行。
+        self.assertTrue(self._bridge(base + [cor]))
+        # Hard_extra 为已知事实时 G ⇒ sub 成立，sub ⇔ G，拦截。
+        self.assertFalse(self._bridge(base + [cor], facts=("A", "Hard_extra")))
+
+    def test_conservative_key_symbol_aliases_and_negatives(self) -> None:
+        same = [("A → B", "A -> B"), ("A ⟶ B", "A -> B"), ("(A)", "A"), ("((A ∧ B))", "A /\\ B"),
+                ("A ∨ B", "A \\/ B"), ("¬ A", "~ A"), ("a ≤ b", "a <= b"), ("a ≥ b", "a >= b"),
+                ("a ≠ b", "a != b"), ("∀ n : ℕ, P n", "forall n : Nat, P n"), ("x : ℤ", "x : Int")]
+        for a, b in same:
+            self.assertEqual(conservative_statement_key(a), conservative_statement_key(b), (a, b))
+        different = [("a <= b", "a < b"), ("x < 4", "x <= 3"), ("a < = b", "a <= b"), ("A /\\ B", "B /\\ A"),
+                     ("forall x, P x", "forall y, P y"), ("x > 2", "2 < x"), ("(A) /\\ (B)", "A /\\ B"),
+                     ("(A) -> (B)", "A")]
+        for a, b in different:
+            self.assertNotEqual(conservative_statement_key(a), conservative_statement_key(b), (a, b))
+
+    def test_symbol_alias_rewrites_close_but_reorderings_do_not(self) -> None:
+        def closed(fact: str, prem: str) -> bool:
+            node = TheoremNode("t", "s", "T", (prem,), "G", relation="implication")
+            return discover_routes(available_facts=[fact], goal="G", nodes=[node])["has_closed_route"]
+
+        self.assertTrue(closed("A → B", "A -> B"))
+        self.assertTrue(closed("(A)", "A"))
+        self.assertTrue(closed("∀ n : ℕ, 2 < n → P n", "forall n : Nat, 2 < n -> P n"))
+        self.assertFalse(closed("A /\\ B", "B /\\ A"))  # 交换律：保守判等不认，fail-closed
+        self.assertFalse(closed("x < 4", "x <= 3"))
+
+    def test_malformed_theorem_nodes_raise_value_error(self) -> None:
+        good = {"node_id": "b1", "premises": ["B"], "conclusion": "G", "relation": "implication"}
+        bad_nodes = [
+            {"premises": ["B"], "conclusion": "G"},  # 缺 node_id
+            {**good, "node_id": ""},
+            {**good, "node_id": 7},
+            {**good, "premises": "ab"},  # 字符串不得被静默拆成 ["a", "b"]
+            {**good, "premises": ["B", 3]},
+            {**good, "conclusion": None},
+            {**good, "relation": "proof_by_assertion"},
+            None,
+            "b1",
+        ]
+        for bad in bad_nodes:
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                theorem_index_from_nodes([bad])
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                detect_trivial_bridge_reduction(goal_statement="G", bridge_lemmas=[], theorem_nodes=[bad])
+            chk = verify_derivation({"conclusion": "G", "steps": [
+                {"step_id": 0, "fact": "B", "source": "available_fact", "node_id": None, "premise_step_ids": []}]},
+                goal="G", available_facts=["B"], nodes=[bad])
+            self.assertFalse(chk["ok"])
+        with self.assertRaises(ValueError):
+            discover_routes(available_facts=["A"], goal="G", nodes=[TheoremNode("t", "s", "T", "ab", "G")])
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "spec.json"
+            spec.write_text(json.dumps({"available_facts": ["A"], "goal": "G", "nodes": [{**good, "premises": "ab"}]}),
+                            encoding="utf-8")
+            proc = _cli(["discover", "--spec", str(spec)])
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn("invalid theorem node", proc.stderr)
 
 
 class TestFiveCoreMetrics(unittest.TestCase):

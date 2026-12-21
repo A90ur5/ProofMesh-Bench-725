@@ -35,6 +35,7 @@ from .ir import (
     build_drop_evidence,
     build_theorem_index,
     canonical_json_bytes,
+    is_structural_weakening,
     normalize_statement_strict,
     sha256_hex,
     statement_contains_goal,
@@ -269,6 +270,7 @@ def backward_expand(
 def effective_relations(nodes: list[TheoremNode]) -> dict[str, str]:
     """推断每个节点的关系类别：显式 iff/定义展开保持不变；显式 implication 与未标注节点在名称像
     定义展开/iff 方向，或图中存在单前提反向节点（P ⇒ C 与 C ⇒ P 同在）时降为等价改写；
+    显式 implication 但属结构性弱化（`ir.is_structural_weakening`）的降为 `unspecified`；
     其余未标注节点保持 `unspecified`（fail-closed：不能单独构成非平凡降难，不依赖名称启发式放行）。"""
     single: set[tuple[str, str]] = set()
     for n in nodes:
@@ -282,6 +284,9 @@ def effective_relations(nodes: list[TheoremNode]) -> dict[str, str]:
                 rel = "definitional_unfolding"
             elif len(n.premises) == 1 and (_norm_fact(n.conclusion), _norm_fact(n.premises[0])) in single:
                 rel = "iff"
+            elif rel == "implication" and is_structural_weakening(list(n.premises), n.conclusion):
+                # 自报 implication 的结构性弱化步骤（∧-消去/∨-引入/原子不增）降为 unspecified。
+                rel = RELATION_UNSPECIFIED
         out[n.node_id] = rel
     return out
 

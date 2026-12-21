@@ -22,20 +22,46 @@ import unicodedata
 from collections import Counter
 from typing import Any
 
-from .ir import REQUIRE_NONEMPTY_PREMISES, normalize_statement_strict
+from .ir import REQUIRE_NONEMPTY_PREMISES, normalize_statement_strict, validate_theorem_node_fields
 
 MAX_DERIVATION_STEPS = 100_000
 
 
-_CONSERVATIVE_TOKEN_RE = re.compile(r"\w+|[^\w\s]")
+# 多字符 ASCII 记号优先整体切分（`<=` 不拆成 `<` + `=`，因此 `a < = b` 与 `a <= b` 不等）。
+_CONSERVATIVE_TOKEN_RE = re.compile(r"<->|<=>|->|=>|<=|>=|!=|/\\|\\/|:=|\w+|[^\w\s]")
+# 纯记号别名（本模块独立维护，不与 ir 的严格归一化共用）：只统一同一记号的不同写法，
+# 不做 α-改名、交换律、比较方向翻转或整数边界合并。
+_CONSERVATIVE_ALIASES = {
+    "→": "->", "⟶": "->", "=>": "->",
+    "↔": "<->", "<=>": "<->", "⟷": "<->",
+    "∧": "/\\", "∨": "\\/",
+    "¬": "~",
+    "≤": "<=", "≥": ">=", "≠": "!=",
+    "∀": "forall", "∃": "exists",
+    "ℕ": "Nat", "ℤ": "Int", "ℚ": "Rat", "ℝ": "Real", "ℂ": "Complex",
+}
+
+
+def _strip_outer_parens(toks: list[str]) -> list[str]:
+    while len(toks) >= 2 and toks[0] == "(" and toks[-1] == ")":
+        depth = 0
+        for i, tok in enumerate(toks):
+            depth += tok == "("
+            depth -= tok == ")"
+            if depth == 0 and i < len(toks) - 1:
+                return toks  # 首个括号在末尾之前就闭合：不是包裹整体的冗余括号
+        toks = toks[1:-1]
+    return toks
 
 
 def conservative_statement_key(text: str) -> tuple[str, ...]:
-    """独立于 `ir` 的保守判等键：NFC + 剔除控制/格式字符 + 逐记号精确（大小写、下标、括号均保留）。"""
+    """独立于 `ir` 的保守判等键：NFC + 剔除控制/格式字符 + 纯记号别名 + 剥最外层冗余括号后逐记号精确比较
+    （大小写、下标、绑定变量名、操作数顺序、比较方向均保留）。"""
     s = unicodedata.normalize("NFC", str(text))
     s = "".join(" " if ch.isspace() else ch for ch in s if unicodedata.category(ch) not in ("Cc", "Cf", "Co", "Cs", "Cn"))
     s = s.strip().rstrip(".;, ")
-    return tuple(_CONSERVATIVE_TOKEN_RE.findall(s))
+    toks = [_CONSERVATIVE_ALIASES.get(t, t) for t in _CONSERVATIVE_TOKEN_RE.findall(s)]
+    return tuple(_strip_outer_parens(toks))
 
 
 def _key(text: str) -> tuple[str, tuple[str, ...]]:
@@ -49,9 +75,8 @@ def duplicate_node_ids(nodes: list[Any]) -> list[str]:
 
 
 def _node_view(node: Any) -> tuple[str, list[str], str]:
-    if isinstance(node, dict):
-        return str(node["node_id"]), [str(p) for p in node.get("premises", [])], str(node["conclusion"])
-    return str(node.node_id), [str(p) for p in node.premises], str(node.conclusion)
+    nid, prem, conc, _ = validate_theorem_node_fields(node)  # 畸形节点统一抛 ValueError
+    return nid, prem, conc
 
 
 def verify_derivation(
@@ -71,7 +96,7 @@ def verify_derivation(
 
     try:
         dups = duplicate_node_ids(nodes)
-    except (KeyError, AttributeError, TypeError) as exc:
+    except (ValueError, KeyError, AttributeError, TypeError) as exc:
         return {"ok": False, "errors": [f"图谱节点结构无效: {exc!r}"], "leaf_facts": [], "theorem_node_ids": []}
     if dups:
         return {

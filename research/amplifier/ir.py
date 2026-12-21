@@ -866,6 +866,35 @@ def _content_atoms(node: Any) -> set[str]:
     return out
 
 
+def is_structural_weakening(premises: list[str], conclusion: str) -> bool:
+    """结构性弱化步骤（即使标注 implication 也不构成降难）：
+    ∧-消去（结论是某前提或其合取项）、∨-引入（某前提是结论的析取项）、
+    以及结论的非逻辑原子全部来自前提（全称特化、改写/重排等，原子集合不增）。无法解析时返回 False。
+    """
+    concl = parse_statement(conclusion)
+    prems = [parse_statement(p) for p in premises]
+    if concl is None or not prems or any(p is None for p in prems):
+        return False
+    for p in prems:
+        if concl == p or (p[0] == "and" and concl in p[1]):
+            return True
+        if concl[0] == "or" and p in concl[1]:
+            return True
+    c_atoms = _content_atoms(concl)
+    p_atoms: set[str] = set()
+    for p in prems:
+        p_atoms |= _content_atoms(p)
+    return bool(c_atoms) and c_atoms <= p_atoms
+
+
+def _strict_conjunct_norms(text: str) -> list[str]:
+    """陈述顶层合取项的严格归一化（非合取式返回空列表）。"""
+    node = parse_statement(str(text).strip(), strict=True)
+    if node is None or node[0] != "and":
+        return []
+    return [_render(x) for x in node[1]]
+
+
 def statement_resembles_goal(statement: str, goal_statement: str) -> bool:
     """保守“弱改写”嫌疑判定：陈述的非逻辑原子（去命名空间/尾部撇号与编号）覆盖 G 的全部原子，
     或任一方无法解析。命中者必须给出与桥接绑定的证据才可能放行。"""
@@ -912,16 +941,40 @@ def unwrap_theorem_index(index: Any, *, require_sealed: bool = False) -> dict[st
     return index
 
 
-def _theorem_node_entry(node: Any) -> tuple[str, dict[str, Any]]:
+def validate_theorem_node_fields(node: Any) -> tuple[str, list[str], str, str]:
+    """校验图谱节点形状，返回 `(node_id, premises, conclusion, relation)`；任何畸形一律抛 `ValueError`。
+
+    接受 `TheoremNode` 式对象或 dict：`node_id` 为非空 str，`premises` 为 str 的 list/tuple
+    （字符串本身不会被静默拆成字符），`conclusion` 为 str，`relation` 缺省为 `unspecified`。
+    """
     if isinstance(node, dict):
-        nid, prem, conc, rel = node["node_id"], node.get("premises", []), node["conclusion"], node.get("relation")
+        fields = node
+    elif node is not None and not isinstance(node, (str, bytes)) and hasattr(node, "node_id"):
+        fields = {k: getattr(node, k, None) for k in ("node_id", "premises", "conclusion", "relation")}
+        if fields["premises"] is None:
+            fields["premises"] = ()
     else:
-        nid, prem, conc, rel = node.node_id, node.premises, node.conclusion, getattr(node, "relation", None)
-    return str(nid), {
-        "premises": [str(p) for p in prem],
-        "conclusion": str(conc),
-        "relation": str(rel or RELATION_UNSPECIFIED),
-    }
+        raise ValueError(f"theorem node must be an object with node_id/premises/conclusion, got {type(node).__name__}")
+    nid = fields.get("node_id")
+    if not isinstance(nid, str) or not nid.strip():
+        raise ValueError("theorem node_id must be a non-empty string")
+    prem = fields.get("premises", [])
+    if not isinstance(prem, (list, tuple)) or not all(isinstance(p, str) for p in prem):
+        raise ValueError(f"theorem node {nid!r}: premises must be a list of strings")
+    conc = fields.get("conclusion")
+    if not isinstance(conc, str):
+        raise ValueError(f"theorem node {nid!r}: conclusion must be a string")
+    rel = fields.get("relation")
+    if rel is None:
+        rel = RELATION_UNSPECIFIED
+    if not isinstance(rel, str) or rel not in THEOREM_RELATIONS:
+        raise ValueError(f"theorem node {nid!r}: invalid relation {rel!r}")
+    return nid, list(prem), conc, rel
+
+
+def _theorem_node_entry(node: Any) -> tuple[str, dict[str, Any]]:
+    nid, prem, conc, rel = validate_theorem_node_fields(node)
+    return nid, {"premises": prem, "conclusion": conc, "relation": rel}
 
 
 def theorem_index_from_nodes(theorem_nodes: list[Any]) -> dict[str, Any]:
@@ -932,6 +985,9 @@ def theorem_index_from_nodes(theorem_nodes: list[Any]) -> dict[str, Any]:
     entries: dict[str, dict[str, Any]] = {}
     for node in theorem_nodes:
         nid, entry = _theorem_node_entry(node)
+        # 轻量约束自报标签：结构性弱化步骤标 implication 时降为 unspecified。
+        if entry["relation"] == "implication" and is_structural_weakening(entry["premises"], entry["conclusion"]):
+            entry["relation"] = RELATION_UNSPECIFIED
         if nid in entries:
             raise ValueError(f"duplicate theorem node_id {nid!r} in graph source")
         entries[nid] = entry
@@ -1033,6 +1089,7 @@ def _verify_drop_evidence(
     known = {normalize_statement_strict(f) for f in (known_facts or [])}
     goal_strict = normalize_statement_strict(goal_statement)
     relations: list[str] = []
+    drop_steps = 0  # 显式 implication 且非结构性弱化的步骤数
 
     current = normalize_statement_strict(sub)
     for pos, step in enumerate(steps):
@@ -1049,7 +1106,10 @@ def _verify_drop_evidence(
         ref_conc = normalize_statement_strict(str(ref.get("conclusion", "")))
         step_prem = [normalize_statement_strict(str(p)) for p in step.get("premises", [])]
         step_conc = normalize_statement_strict(str(step.get("conclusion", "")))
-        relations.append(str(ref.get("relation") or RELATION_UNSPECIFIED))
+        rel = str(ref.get("relation") or RELATION_UNSPECIFIED)
+        relations.append(rel)
+        if rel == "implication" and not is_structural_weakening(ref_prem_raw, str(ref.get("conclusion", ""))):
+            drop_steps += 1
         if step_prem != ref_prem or step_conc != ref_conc:
             errors.append(f"reduction_steps[{pos}] 与图谱定理 {nid} 的前提/结论不一致")
             return errors
@@ -1066,24 +1126,46 @@ def _verify_drop_evidence(
         current = ref_conc
     if current != goal_strict:
         errors.append("reduction_steps 末端结论不等价于原目标 G")
-    if relations and all(r in POSSIBLY_EQUIVALENT_RELATIONS for r in relations):
+    if relations and drop_steps == 0:
         errors.append(
-            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduction_steps 中没有显式标注 relation=implication 的步骤"
-            f"（{relations}；未标注按可能的改名/定义展开 fail-closed），reduced_subgoal 可能只是 G 的改写，不构成降难"
+            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduction_steps 中没有“显式 relation=implication 且非结构性弱化”的步骤"
+            f"（{relations}；未标注按可能的改名/定义展开 fail-closed，∧-消去/∨-引入/原子不增的步骤不计降难），"
+            "reduced_subgoal 可能只是 G 的改写或加强版，不构成降难"
         )
     # 结构判定：若图谱中能从 G 回推到 reduced_subgoal（G ⇒ … ⇒ sub），则 sub ⇔ G，只是改写。
     sub_strict = normalize_statement_strict(sub)
+    edges: list[tuple[list[str], str, bool]] = []
+    for e in entries.values():
+        if not isinstance(e, dict):
+            continue
+        prem_raw = [str(p) for p in e.get("premises", [])]
+        conc_raw = str(e.get("conclusion", ""))
+        trivial_edge = str(e.get("relation") or RELATION_UNSPECIFIED) in POSSIBLY_EQUIVALENT_RELATIONS or (
+            is_structural_weakening(prem_raw, conc_raw)
+        )
+        edges.append(([normalize_statement_strict(p) for p in prem_raw], normalize_statement_strict(conc_raw), trivial_edge))
+    # 子目标（或其任一合取项）只经“可能等价/结构弱化”步骤（其余前提须为已知事实）即可到达 G：
+    # 子目标只是 G 的改写或加强版（如 (G 的定义展开) ∧ extra），拦截。
+    weak_reached = {sub_strict, *_strict_conjunct_norms(sub)}
+    changed = True
+    while changed and goal_strict not in weak_reached:
+        changed = False
+        for prem, conc, trivial_edge in edges:
+            if trivial_edge and conc not in weak_reached and prem and all(p in weak_reached or p in known for p in prem):
+                weak_reached.add(conc)
+                changed = True
+    if goal_strict in weak_reached:
+        errors.append(
+            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduced_subgoal（或其合取项）仅经可能等价/结构弱化步骤即可到达 G，"
+            "只是 G 的改写或加强版"
+        )
     reached = {goal_strict}
-    edges = [
-        ([normalize_statement_strict(str(p)) for p in e.get("premises", [])], normalize_statement_strict(str(e.get("conclusion", ""))))
-        for e in entries.values()
-        if isinstance(e, dict)
-    ]
     changed = True
     while changed and sub_strict not in reached:
         changed = False
-        for prem, conc in edges:
-            if conc not in reached and any(p in reached for p in prem):
+        for prem, conc, _ in edges:
+            # AND 语义：全部前提都须由 G 推出或为已知事实（例如 (G, Hard_extra) ⇒ sub 不构成 G ⇒ sub）。
+            if conc not in reached and prem and all(p in reached or p in known for p in prem):
                 reached.add(conc)
                 changed = True
     if sub_strict in reached:
