@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "source_id": "proofmesh-bench-725",
+  "repo": "ProofMesh-org/ProofMesh-Bench-725",
+  "commit": "f6e5c15f5346f7752667002b376e76f48df41314",
+  "license": "Apache-2.0",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "scope_note": "Self-hosted unconditional algebraic kit verified locally with Lean 4.36.0 (zero Mathlib cold build dependency).",
+  "captured_at": "2026-12-21T07:32:00Z",
+  "files": [
+    {
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+      "blob_sha": "94a43263f1f41d222f23363cf3adebf70a085c11",
+      "size": 17781
+    }
+  ]
+}

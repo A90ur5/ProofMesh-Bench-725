@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "job_id": "mathv2-sieve-golden-001",
+  "runner_kind": "math_v2_sieve_deficit",
+  "timeout_secs": 30,
+  "resource_limits": {
+    "max_memory_mb": 256,
+    "max_cpus": 1,
+    "max_output_bytes": 262144,
+    "network": false
+  },
+  "params": {
+    "compute_tier": "lite",
+    "theta": 0.5,
+    "type2_lo": 0.25,
+    "type2_hi": 0.75
+  }
+}
