@@ -1672,5 +1672,22 @@ class TestRound8Hardening(unittest.TestCase):
             self.assertIn("事实 ⇒ ∀ x, P x", out["available_facts"])
 
 
+    def test_long_statements_bypass_parse_cache_with_identical_result(self) -> None:
+        from research.amplifier import ir
+
+        # 长标识符让文本超过 16 KB，同时记号数仍在解析上限内
+        big = " ∧ ".join(f"(f{i}_{'a' * 400} x = k{i})" for i in range(60))
+        self.assertGreater(len(big), ir.PARSE_CACHE_MAX_TEXT_CHARS)
+        ir._parse_statement_cached.cache_clear()
+        direct = ir.parse_statement(big, strict=True)
+        self.assertIsNotNone(direct)
+        self.assertEqual(ir._parse_statement_cached.cache_info().currsize, 0)
+        self.assertEqual(direct, ir._parse_statement_cached(big, True))  # 与进缓存时结果一致
+        ir._parse_statement_cached.cache_clear()
+        ir.parse_statement("forall n, P n", strict=True)
+        self.assertEqual(ir._parse_statement_cached.cache_info().currsize, 1)
+        self.assertEqual(ir._parse_statement_cached.cache_info().maxsize, 1024)
+
+
 if __name__ == "__main__":
     unittest.main()

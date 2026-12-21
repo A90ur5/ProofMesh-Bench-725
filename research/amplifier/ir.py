@@ -750,12 +750,24 @@ class _Parser:
 def parse_statement(text: str, strict: bool = False) -> Any | None:
     """把陈述解析为规范 AST；无法解析时返回 `None`（调用方须按保守路径处理）。
 
-    AST 由不可变元组构成，按 (文本, 模式) 做有界 LRU 缓存，避免同一陈述在一次审计中被反复解析。"""
-    return _parse_statement_cached(str(text), bool(strict))
+    AST 由不可变元组构成，按 (文本, 模式) 做有界 LRU 缓存，避免同一陈述在一次审计中被反复解析；
+    超过 `PARSE_CACHE_MAX_TEXT_CHARS` 的长文本不进缓存（直接解析），限制长驻进程的缓存内存。"""
+    text = str(text)
+    if len(text) > PARSE_CACHE_MAX_TEXT_CHARS:
+        return _parse_statement_uncached(text, bool(strict))
+    return _parse_statement_cached(text, bool(strict))
 
 
-@functools.lru_cache(maxsize=4096)
+PARSE_CACHE_MAX_TEXT_CHARS = 16 * 1024
+PARSE_CACHE_MAX_ENTRIES = 1024
+
+
+@functools.lru_cache(maxsize=PARSE_CACHE_MAX_ENTRIES)
 def _parse_statement_cached(text: str, strict: bool) -> Any | None:
+    return _parse_statement_uncached(text, strict)
+
+
+def _parse_statement_uncached(text: str, strict: bool) -> Any | None:
     tokens = _equiv_tokens(text, strict)
     if not tokens:
         return None
