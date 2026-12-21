@@ -198,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
                 primitive_only=bool(n.get("primitive_only", True)),
                 cost=float(n.get("cost", 1.0)),
                 tactic_tag=str(n.get("tactic_tag", "CUSTOM")),
+                # 未标注关系按 "unspecified"（fail-closed）处理；正例须显式写 "relation": "implication"。
+                relation=str(n.get("relation", "unspecified")),
             )
             for n in spec.get("nodes", [])
         ]

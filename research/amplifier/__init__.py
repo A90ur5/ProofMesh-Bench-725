@@ -1,6 +1,7 @@
 """ProofMesh-Bench-725 #26 v2.1 人机多智能体科研放大器模块（M1 + M2，零第三方依赖）。"""
 
 from .circuit_breaker import (
+    lock_fd_matches_path,
     CircuitBreakerRouter,
     RouterStateError,
     check_state_path_chain,
@@ -14,7 +15,7 @@ from .core_metrics import (
     measure_valuable_route_recall,
 )
 from .decision_brief import render_decision_brief
-from .derivation_check import verify_derivation
+from .derivation_check import conservative_statement_key, duplicate_node_ids, verify_derivation
 from .discovery import (
     TheoremNode,
     backward_expand,
@@ -34,7 +35,9 @@ from .ir import (
     canonical_json_bytes,
     compute_structure_fingerprint,
     audit_bridge_lemmas,
+    bind_theorem_index,
     build_drop_evidence,
+    theorem_index_from_nodes,
     build_theorem_index,
     detect_trivial_bridge_reduction,
     evaluate_autonomy_gate,
@@ -84,6 +87,11 @@ __all__ = [
     "arbitrate_obstacle",
     "audit_bridge_lemmas",
     "audit_reasoning_trajectory",
+    "bind_theorem_index",
+    "theorem_index_from_nodes",
+    "conservative_statement_key",
+    "duplicate_node_ids",
+    "lock_fd_matches_path",
     "backward_expand",
     "build_drop_evidence",
     "build_theorem_index",

@@ -40,6 +40,9 @@ from research.amplifier.operator_synthesis import (  # noqa: E402
     verify_synthesized_operator,
 )
 from research.amplifier import replay_bench  # noqa: E402
+from research.amplifier.circuit_breaker import lock_fd_matches_path, router_state_lock  # noqa: E402
+from research.amplifier.derivation_check import conservative_statement_key, verify_derivation  # noqa: E402
+from research.amplifier.discovery import derive_closure  # noqa: E402
 from research.amplifier.core_metrics import METRIC_KEYS, measure_cross_theorem_composition  # noqa: E402
 from research.front2 import cegis_barrier  # noqa: E402
 
@@ -89,8 +92,8 @@ class TestV4TrivialBridge(unittest.TestCase):
 
     def test_backward_reduction_to_strictly_weaker_subgoal_passes(self) -> None:
         nodes = [
-            TheoremNode("f1", "s", "AtoF", ("A",), "F", cost=1.0),
-            TheoremNode("b1", "s", "BtoG", ("B",), "G", cost=1.0),
+            TheoremNode("f1", "s", "AtoF", ("A",), "F", cost=1.0, relation="implication"),
+            TheoremNode("b1", "s", "BtoG", ("B",), "G", cost=1.0, relation="implication"),
         ]
         res = discover_routes(available_facts=["A"], goal="G", nodes=nodes, max_depth=3, max_bridges=10)
         self.assertTrue(res["has_nontrivial_bridge"])
@@ -158,6 +161,8 @@ class TestV4TrivialBridge(unittest.TestCase):
             "wrap": {"premises": ["B /\\ True"], "conclusion": "G"},
             "mix": {"premises": ["B", "Unproved"], "conclusion": "G"},
         }
+        # 图谱源节点（显式单向蕴含）；索引由 audit_bridge_lemmas 内部重算，不信任调用方自报索引。
+        graph = [{"node_id": k, **v, "relation": "implication"} for k, v in index.items()]
         good = build_drop_evidence(
             kind="dimension_reduced",
             reduced_subgoal="B",
@@ -173,7 +178,7 @@ class TestV4TrivialBridge(unittest.TestCase):
             "forward_steps": 1,
         }
         ok = audit_bridge_lemmas(
-            goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": good}], theorem_index=index
+            goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": good}], theorem_nodes=graph
         )
         self.assertFalse(ok[0]["trivial"], ok)
 
@@ -200,19 +205,25 @@ class TestV4TrivialBridge(unittest.TestCase):
         }
         for name, e in forged_cases.items():
             res = audit_bridge_lemmas(
-                goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": e}], theorem_index=index
+                goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": e}], theorem_nodes=graph
             )
             self.assertTrue(res[0]["trivial"], name)
             self.assertIn("missing_drop_evidence", res[0]["reason_codes"], name)
-        # 没有 theorem_index 时 fail-closed。
+        # 没有图谱源时 fail-closed；只给（哪怕摘要自洽的）封装索引而不给图谱源同样 fail-closed。
         res = audit_bridge_lemmas(goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": good}])
+        self.assertTrue(res[0]["trivial"])
+        res = audit_bridge_lemmas(
+            goal_statement="G",
+            bridge_lemmas=[{**base, "difficulty_drop_evidence": good}],
+            theorem_index=build_theorem_index({k: {**v, "relation": "implication"} for k, v in index.items()}),
+        )
         self.assertTrue(res[0]["trivial"])
         # 结论仍为 G 的桥接：即使附带结构完全合法的证据也一律拦截（证据不能为 F ⇒ G 背书）。
         for e in (good, ev("S", "s1", ["S"]), ev("B /\\ True", "wrap", ["B /\\ True"])):
             res = audit_bridge_lemmas(
                 goal_statement="G",
                 bridge_lemmas=[{**base, "statement": "F => G", "conclusion": "G", "difficulty_drop_evidence": e}],
-                theorem_index=index,
+                theorem_nodes=graph,
             )
             self.assertTrue(res[0]["trivial"])
             self.assertIn("unreduced_forward_chain_to_goal", res[0]["reason_codes"])
@@ -361,32 +372,185 @@ class TestRound3BridgeHardening(unittest.TestCase):
         self.assertIn("unreduced_forward_chain_to_goal", res[0]["reason_codes"])
 
     def test_vacuous_mechanism_phrases_rejected_even_with_valid_evidence(self) -> None:
-        index = build_theorem_index({"b1": {"premises": ["B"], "conclusion": "G"}})
+        graph = [{"node_id": "b1", "premises": ["B"], "conclusion": "G", "relation": "implication"}]
         good = build_drop_evidence(kind="dimension_reduced", reduced_subgoal="B",
                                    reduction_steps=[{"node_id": "b1", "premises": ["B"], "conclusion": "G"}])
         base = {"id": "L", "statement": "F => B", "premise": "F", "conclusion": "B",
                 "difficulty_drop_kind": "dimension_reduced", "difficulty_drop_evidence": good, "forward_steps": 1}
-        ok = audit_bridge_lemmas(goal_statement="G", theorem_index=index, bridge_lemmas=[
+        ok = audit_bridge_lemmas(goal_statement="G", theorem_nodes=graph, bridge_lemmas=[
             {**base, "difficulty_drop_mechanism": "bilinear dispersion estimate reduces dimension of the sum"}])
         self.assertFalse(ok[0]["trivial"], ok)
         for mech in ("trivially follows", "see above", "n/a here ok", "显然成立", "同上", "obviously true"):
-            res = audit_bridge_lemmas(goal_statement="G", theorem_index=index,
+            res = audit_bridge_lemmas(goal_statement="G", theorem_nodes=graph,
                                       bridge_lemmas=[{**base, "difficulty_drop_mechanism": mech}])
             self.assertTrue(res[0]["trivial"], mech)
 
     def test_route_ir_accepts_only_sealed_theorem_index(self) -> None:
         kwargs = dict(route_id="r", proposal_id="p", tactic_tag="T2", goal_statement="G", explicit_assumptions=[],
                       theorem_triples=[], bridge_lemmas=[], arbiter_state="MISSING_BRIDGE_LEMMA")
-        raw = {"b1": {"premises": ["B"], "conclusion": "G"}}
+        raw = {"b1": {"premises": ["B"], "conclusion": "G", "relation": "implication"}}
+        graph = [{"node_id": "b1", **raw["b1"]}]
         with self.assertRaises(ValueError):
-            build_goldbach_route_ir(**kwargs, theorem_index=raw)
+            build_goldbach_route_ir(**kwargs, theorem_index=raw, theorem_nodes=graph)
         sealed = build_theorem_index(raw)
-        route = build_goldbach_route_ir(**kwargs, theorem_index=sealed)
-        self.assertEqual(route["claim"]["theorem_index_sha256"], sealed["index_sha256"])
-        forged = json.loads(json.dumps(sealed))
-        forged["entries"]["b1"]["conclusion"] = "H"
+        # 只给（摘要自洽的）封装索引、不给图谱源：拒绝——无密钥摘要不能证明来源。
         with self.assertRaises(ValueError):
-            build_goldbach_route_ir(**kwargs, theorem_index=forged)
+            build_goldbach_route_ir(**kwargs, theorem_index=sealed)
+        route = build_goldbach_route_ir(**kwargs, theorem_nodes=graph)
+        self.assertEqual(route["claim"]["theorem_index_sha256"], sealed["index_sha256"])
+        route = build_goldbach_route_ir(**kwargs, theorem_index=sealed, theorem_nodes=graph)
+        self.assertEqual(route["claim"]["theorem_index_sha256"], sealed["index_sha256"])
+        # 攻击者自建并重新封装的索引（摘要自洽）与图谱源不一致：拒绝。
+        forged = build_theorem_index({"b1": {**raw["b1"], "conclusion": "H"}})
+        with self.assertRaises(ValueError):
+            build_goldbach_route_ir(**kwargs, theorem_index=forged, theorem_nodes=graph)
+        corrupted = json.loads(json.dumps(sealed))
+        corrupted["entries"]["b1"]["conclusion"] = "H"
+        with self.assertRaises(ValueError):
+            build_goldbach_route_ir(**kwargs, theorem_index=corrupted, theorem_nodes=graph)
+
+
+class TestRound4Hardening(unittest.TestCase):
+    """第四轮复审：α-捕获、未标注关系 fail-closed、无前提/重复节点、索引须由图谱源重算、锁 inode 比对。"""
+
+    UNFOLDED = "forall n, even n -> n > 2 -> exists p q, prime p /\\ prime q /\\ p + q = n"
+    G = "forall n : nat, even n -> n > 2 -> goldbach n"
+
+    @staticmethod
+    def _forged(goal: str, fact: str, node_id: str) -> dict:
+        return {
+            "conclusion": goal,
+            "steps": [
+                {"step_id": 0, "fact": fact, "source": "available_fact", "node_id": None, "premise_step_ids": []},
+                {"step_id": 1, "fact": goal, "source": "theorem", "node_id": node_id, "premise_step_ids": [0]},
+            ],
+        }
+
+    def test_alpha_capture_of_free_v0_variable_does_not_close(self) -> None:
+        fact = "forall x, R x _v0"
+        prem = "forall y, R y y"
+        self.assertNotEqual(normalize_statement_strict(fact), normalize_statement_strict(prem))
+        self.assertNotEqual(normalize_statement_for_equivalence(fact), normalize_statement_for_equivalence(prem))
+        # 仍保持真正的 α-等价。
+        self.assertEqual(normalize_statement_strict("forall x, R x x"), normalize_statement_strict(prem))
+        nodes = [TheoremNode("t", "s", "T", (prem,), "G", relation="implication")]
+        res = discover_routes(available_facts=[fact], goal="G", nodes=nodes)
+        self.assertFalse(res["has_closed_route"])
+        self.assertNotIn(normalize_statement_strict("G"), derive_closure([fact], nodes))
+        chk = verify_derivation(self._forged("G", fact, "t"), goal="G", available_facts=[fact], nodes=nodes)
+        self.assertFalse(chk["ok"], chk)
+
+    def test_verifier_uses_independent_conservative_comparison(self) -> None:
+        # 独立比较不做 α-重命名/比较式改写：与严格归一化不一致时 fail-closed。
+        self.assertNotEqual(conservative_statement_key("forall x, R x x"), conservative_statement_key("forall y, R y y"))
+        self.assertEqual(conservative_statement_key("  A   ∧ B "), conservative_statement_key("A ∧ B"))
+        nodes = [TheoremNode("t", "s", "T", ("forall y, R y y",), "G", relation="implication")]
+        chk = verify_derivation(
+            self._forged("G", "forall x, R x x", "t"), goal="G", available_facts=["forall x, R x x"], nodes=nodes
+        )
+        self.assertFalse(chk["ok"])
+        res = discover_routes(available_facts=["forall x, R x x"], goal="G", nodes=nodes)
+        self.assertFalse(res["has_closed_route"])
+        self.assertTrue(any(m.get("verifier_errors") for m in res["rejected_meets"]))
+
+    def test_premiseless_theorem_rejected_by_verifier_and_closure(self) -> None:
+        nodes = [TheoremNode("ax", "s", "Ax", (), "G", relation="implication")]
+        forged = {
+            "conclusion": "G",
+            "steps": [{"step_id": 0, "fact": "G", "source": "theorem", "node_id": "ax", "premise_step_ids": []}],
+        }
+        chk = verify_derivation(forged, goal="G", available_facts=[], nodes=nodes)
+        self.assertFalse(chk["ok"])
+        self.assertTrue(any("无前提" in e for e in chk["errors"]), chk)
+        self.assertFalse(discover_routes(available_facts=[], goal="G", nodes=nodes)["has_closed_route"])
+
+    def test_duplicate_node_id_rejected_explicitly(self) -> None:
+        nodes = [
+            TheoremNode("dup", "s", "Good", ("A",), "G", relation="implication"),
+            TheoremNode("dup", "s", "Bogus", ("Z",), "G", relation="implication"),
+        ]
+        with self.assertRaisesRegex(ValueError, "duplicate theorem node_id"):
+            discover_routes(available_facts=["A"], goal="G", nodes=nodes)
+        with self.assertRaisesRegex(ValueError, "duplicate theorem node_id"):
+            derive_closure(["A"], nodes)
+        for order in (nodes, list(reversed(nodes))):
+            chk = verify_derivation(self._forged("G", "A", "dup"), goal="G", available_facts=["A"], nodes=order)
+            self.assertFalse(chk["ok"])
+            self.assertTrue(any("重复" in e for e in chk["errors"]), chk)
+
+    def test_unlabelled_neutral_named_rename_or_unfold_is_not_nontrivial(self) -> None:
+        for name in ("Goldbach.of_witness", "goldbachOfWitness", "Bridge.lift", "Plain"):
+            for unfolded in (self.UNFOLDED, "forall n, even n -> n > 2 -> goldbach_v2 n"):
+                nodes = [
+                    TheoremNode("f", "s", "AtoF", ("A",), "F", relation="implication"),
+                    TheoremNode("u", "s", name, (unfolded,), self.G),
+                ]
+                res = discover_routes(available_facts=["A"], goal=self.G, nodes=nodes, max_bridges=10)
+                self.assertFalse(res["has_nontrivial_bridge"], (name, unfolded))
+        # 同一结构显式标注 relation="implication"（且图中无 G ⇒ … ⇒ U 回推路径）才可放行。
+        ok_nodes = [
+            TheoremNode("f", "s", "AtoF", ("A",), "F", relation="implication"),
+            TheoremNode("u", "s", "Bridge.lift", ("B",), self.G, relation="implication"),
+        ]
+        self.assertTrue(discover_routes(available_facts=["A"], goal=self.G, nodes=ok_nodes)["has_nontrivial_bridge"])
+
+    def test_structural_back_path_marks_explicit_implication_as_rewrite(self) -> None:
+        # 即便两条都标了 implication：图中存在 G ⇒ U，则 U ⇔ G 只是改写。
+        nodes = [
+            TheoremNode("f", "s", "AtoF", ("A",), "F", relation="implication"),
+            TheoremNode("u", "s", "Fwd", ("U",), "G", relation="implication"),
+            TheoremNode("w", "s", "Back", ("G", "Aux"), "U", relation="implication"),
+        ]
+        res = discover_routes(available_facts=["A", "Aux"], goal="G", nodes=nodes, max_bridges=10)
+        self.assertFalse(res["has_nontrivial_bridge"])
+        codes = {c for r in res["routes"] for c in r.get("v4_reason_codes", [])}
+        self.assertIn("equivalence_only_reduction", codes)
+
+    def test_self_sealed_index_without_graph_source_is_not_trusted(self) -> None:
+        g = "G"
+        idx = build_theorem_index({"X": {"premises": ["Hard"], "conclusion": g, "relation": "implication"}})
+        ev = build_drop_evidence(kind="parity_eliminated", reduced_subgoal="Hard",
+                                 reduction_steps=[{"node_id": "X", "premises": ["Hard"], "conclusion": g}])
+        lem = {"id": "f", "statement": "F => Hard", "premise": "F", "conclusion": "Hard",
+               "difficulty_drop_kind": "parity_eliminated",
+               "difficulty_drop_mechanism": "Selberg sieve weights bilinear dispersion estimate",
+               "difficulty_drop_evidence": ev}
+        hit, _ = detect_trivial_bridge_reduction(goal_statement=g, bridge_lemmas=[lem], theorem_index=idx)
+        self.assertTrue(hit)
+        graph = [{"node_id": "X", "premises": ["Hard"], "conclusion": g, "relation": "implication"}]
+        hit, reasons = detect_trivial_bridge_reduction(goal_statement=g, bridge_lemmas=[lem], theorem_nodes=graph)
+        self.assertFalse(hit, reasons)
+        # 未标注关系的同一图谱源：fail-closed。
+        hit, _ = detect_trivial_bridge_reduction(
+            goal_statement=g, bridge_lemmas=[lem], theorem_nodes=[{k: v for k, v in graph[0].items() if k != "relation"}]
+        )
+        self.assertTrue(hit)
+        # 与图谱源不一致的（自洽封装）索引：拒绝。
+        bad = build_theorem_index({"X": {"premises": ["Easy"], "conclusion": g, "relation": "implication"}})
+        with self.assertRaises(ValueError):
+            detect_trivial_bridge_reduction(goal_statement=g, bridge_lemmas=[lem], theorem_index=bad, theorem_nodes=graph)
+
+    def test_lock_identity_check_detects_replaced_lock_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            state = base / "router.json"
+            lock = base / "router.json.lock"
+            other = base / "other.lock"
+            other.write_bytes(b"")
+            with router_state_lock(state, timeout_s=5):
+                self.assertTrue(lock.is_file())
+                fd = os.open(lock, os.O_RDONLY)
+                try:
+                    self.assertTrue(lock_fd_matches_path(fd, lock))
+                    # 描述符指向的 inode 与路径上的文件不同（模拟锁文件被删除/替换）。
+                    self.assertFalse(lock_fd_matches_path(fd, other))
+                    self.assertFalse(lock_fd_matches_path(fd, base / "missing.lock"))
+                finally:
+                    os.close(fd)
+            # 锁文件在释放后仍保留，且可再次获取。
+            self.assertTrue(lock.is_file())
+            with router_state_lock(state, timeout_s=5):
+                pass
 
 
 class TestFiveCoreMetrics(unittest.TestCase):

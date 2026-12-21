@@ -99,8 +99,8 @@ def _gap_graph(tag: str) -> dict[str, Any]:
         "facts": [f"{tag}_start"],
         "goal": f"{tag}_goal",
         "nodes": [
-            TheoremNode(f"{tag}-f1", "s", f"{tag}.Forward", (f"{tag}_start",), f"{tag}_bilinear_ready", cost=1.0, tactic_tag="T2"),
-            TheoremNode(f"{tag}-b1", "s", f"{tag}.Backward", (f"{tag}_dispersion_saving",), f"{tag}_goal", cost=1.0, tactic_tag="T2"),
+            TheoremNode(f"{tag}-f1", "s", f"{tag}.Forward", (f"{tag}_start",), f"{tag}_bilinear_ready", cost=1.0, tactic_tag="T2", relation="implication"),
+            TheoremNode(f"{tag}-b1", "s", f"{tag}.Backward", (f"{tag}_dispersion_saving",), f"{tag}_goal", cost=1.0, tactic_tag="T2", relation="implication"),
         ],
     }
 

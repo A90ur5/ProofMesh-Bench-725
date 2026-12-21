@@ -25,12 +25,16 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
+from .derivation_check import duplicate_node_ids, verify_derivation
 from .ir import (
     EQUIVALENCE_RELATIONS,
+    RELATION_UNSPECIFIED,
+    REQUIRE_NONEMPTY_PREMISES,
+    THEOREM_RELATIONS,
+    audit_bridge_lemmas_trusted_index,
     build_drop_evidence,
     build_theorem_index,
     canonical_json_bytes,
-    detect_trivial_bridge_reduction,
     normalize_statement_strict,
     sha256_hex,
     statement_contains_goal,
@@ -89,8 +93,9 @@ class TheoremNode:
     difficulty_drop_kind: str = "classical_tool_reducible"
     difficulty_drop_mechanism: str = ""
     triple: dict[str, Any] = field(default_factory=dict)
-    # "implication"（默认）| "iff"（等价的一个方向）| "definitional_unfolding"（定义展开）。
-    relation: str = "implication"
+    # "implication"（显式单向蕴含，唯一可构成非平凡降难的关系）| "iff"（等价的一个方向）|
+    # "definitional_unfolding"（定义展开）| "unspecified"（默认：未标注，按可能的改名/展开 fail-closed）。
+    relation: str = RELATION_UNSPECIFIED
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -262,16 +267,17 @@ def backward_expand(
 
 
 def effective_relations(nodes: list[TheoremNode]) -> dict[str, str]:
-    """推断每个节点的关系类别：显式标注优先；否则名称像定义展开/iff 方向，或图中存在
-    单前提的反向节点（P ⇒ C 与 C ⇒ P 同在）时视为等价改写步骤。"""
+    """推断每个节点的关系类别：显式 iff/定义展开保持不变；显式 implication 与未标注节点在名称像
+    定义展开/iff 方向，或图中存在单前提反向节点（P ⇒ C 与 C ⇒ P 同在）时降为等价改写；
+    其余未标注节点保持 `unspecified`（fail-closed：不能单独构成非平凡降难，不依赖名称启发式放行）。"""
     single: set[tuple[str, str]] = set()
     for n in nodes:
         if len(n.premises) == 1:
             single.add((_norm_fact(n.premises[0]), _norm_fact(n.conclusion)))
     out: dict[str, str] = {}
     for n in nodes:
-        rel = n.relation if n.relation in ("implication", "iff", "definitional_unfolding") else "implication"
-        if rel == "implication":
+        rel = n.relation if n.relation in THEOREM_RELATIONS else RELATION_UNSPECIFIED
+        if rel in ("implication", RELATION_UNSPECIFIED):
             if _name_suggests_equivalence(n.qualified_name or ""):
                 rel = "definitional_unfolding"
             elif len(n.premises) == 1 and (_norm_fact(n.conclusion), _norm_fact(n.premises[0])) in single:
@@ -298,6 +304,9 @@ def derive_closure(available_facts: list[str], nodes: list[TheoremNode]) -> dict
     因此每个事实的推导都良基（前提轮次严格更小），循环依赖（B ⇒ C、C ⇒ B）无法自证。
     无前提节点与正向搜索一致不自动视为已证事实。
     """
+    dups = duplicate_node_ids(nodes)
+    if dups:
+        raise ValueError(f"duplicate theorem node_id(s) in graph: {dups}")
     closure: dict[str, dict[str, Any]] = {}
     for fact in available_facts:
         nf = _norm_fact(fact)
@@ -306,7 +315,7 @@ def derive_closure(available_facts: list[str], nodes: list[TheoremNode]) -> dict
     prepared = [
         (n, [_norm_fact(p) for p in n.premises], _norm_fact(n.conclusion))
         for n in sorted(nodes, key=lambda n: (n.cost, n.node_id))
-        if n.premises
+        if n.premises or not REQUIRE_NONEMPTY_PREMISES
     ]
     rank = 0
     while True:
@@ -637,6 +646,9 @@ def discover_routes(
     known_barrier_tokens: set[str] | None = None,
 ) -> dict[str, Any]:
     """执行双向组合搜索：输出闭合证明链、通过 V4 校验的非平凡桥接缺口与断点反馈。"""
+    dups = duplicate_node_ids(nodes)
+    if dups:
+        raise ValueError(f"duplicate theorem node_id(s) in graph: {dups}")
     goal_norm = _norm_fact(goal)
     node_by_id = {n.node_id: n for n in nodes}
     relations = effective_relations(nodes)
@@ -699,6 +711,17 @@ def discover_routes(
         builder = _DerivationBuilder(closure, node_by_id)
         builder.emit(goal_norm)
         closed_routes.append(_route_from_derivation({"kind": "closed_fixpoint"}, builder.derivation(goal), goal.strip()))
+    # 1b. 每条闭合路线都交给独立验真器（双重判等）复核；搜索与验真不一致时 fail-closed（不计闭合）。
+    verified_closed: list[dict[str, Any]] = []
+    for route in closed_routes:
+        check = verify_derivation(route["derivation"], goal=goal, available_facts=available_facts, nodes=nodes)
+        if check["ok"]:
+            verified_closed.append(route)
+        else:
+            rejected_meets.append(
+                {"meet_fact": route["meet_fact"], "missing_premises": [], "verifier_errors": check["errors"]}
+            )
+    closed_routes = verified_closed
 
     # 2. 若未直接闭合，在正/反向前沿中合成有实质推进的桥接引理并运行 V4 反退化校验。
     bridge_routes: list[dict[str, Any]] = []
@@ -733,12 +756,15 @@ def discover_routes(
             closes_if_proved = bool(
                 bs["norm"] != goal_norm and not _chain_missing(bs, derivable | {bs["norm"]}, node_by_id)
             )
-            v4_hit, reasons = detect_trivial_bridge_reduction(
+            # 索引由本函数从图谱节点自行生成（可信来源），走内部入口。
+            audit = audit_bridge_lemmas_trusted_index(
                 goal_statement=goal,
                 bridge_lemmas=[lemma],
                 theorem_index=theorem_index,
                 known_facts=known_facts,
             )
+            v4_hit = any(a["trivial"] for a in audit)
+            reasons = [r for a in audit for r in a["reasons"]]
             trivial = bool(meta["v4_trivial_bridge"] or v4_hit)
             path_ids = []
             for nid in fs["path"] + bs["path"]:
@@ -782,7 +808,7 @@ def discover_routes(
         "schema_version": 1,
         "goal": goal.strip(),
         "available_facts": [f.strip() for f in available_facts],
-        "has_closed_route": goal_norm in derivable,
+        "has_closed_route": bool(closed_routes),
         "has_nontrivial_bridge": any(
             (not r["closed"]) and (not r["v4_trivial_bridge"]) and (not r.get("bridge_rhs_goal_equivalent"))
             for r in all_routes

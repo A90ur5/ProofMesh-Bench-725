@@ -182,9 +182,14 @@ V4_REASON_EQUIVALENCE_ONLY = "equivalence_only_reduction"
 
 # 图谱定理索引：由图谱节点生成并带摘要封装，V4 复核与 GoldbachRoute IR 只接受该形态。
 THEOREM_INDEX_KIND = "pm725.theorem_index.v1"
-THEOREM_RELATIONS = frozenset({"implication", "iff", "definitional_unfolding"})
+THEOREM_RELATIONS = frozenset({"implication", "iff", "definitional_unfolding", "unspecified"})
 # 只是把陈述换一种写法（iff 的一个方向 / 定义展开）的步骤不构成降难。
 EQUIVALENCE_RELATIONS = frozenset({"iff", "definitional_unfolding"})
+# 未标注关系的节点按 fail-closed 处理：可能是单向改名/定义展开，不能单独构成非平凡降难。
+RELATION_UNSPECIFIED = "unspecified"
+POSSIBLY_EQUIVALENT_RELATIONS = EQUIVALENCE_RELATIONS | {RELATION_UNSPECIFIED}
+# 搜索（derive_closure）与验真（verify_derivation）共用：无前提定理不视为已证。
+REQUIRE_NONEMPTY_PREMISES = True
 
 # 结论侧仍等价于原目标 G 时，仅允许下列“非平凡”降难类别配合可核验证据放行；
 # `classical_tool_reducible` 语义过泛，不足以单独支撑“F ⇒ G”型桥接。
@@ -280,6 +285,9 @@ _BINDER_GUARD_TOKENS = frozenset({"∈", "∉", "in", "<", ">", "<=", ">=", "!="
 # 大型算子绑定：`∑ i in range n, f i`、`∏ p ∈ P, p`。
 _BIGOP_TOKENS = frozenset({"∑", "∏"})
 _MAX_PARSE_TOKENS = 4096
+# 绑定变量的规范名使用输入中不可能出现的名字空间：`_clean_text` 会剔除全部控制字符（含 NUL），
+# 因此任何自由变量（包括字面量 `_v0`）都不可能与 `\x00v0` 相撞，杜绝 α-捕获。
+_BOUND_VAR_PREFIX = "\x00v"
 _MAX_PARSE_DEPTH = 200
 
 
@@ -626,7 +634,7 @@ class _Parser:
         for names, typ, guard in groups:
             typ_r = " ".join(self.lookup(t) for t in typ.split())
             for name in names:
-                canon = f"_v{self.bound}"
+                canon = f"{_BOUND_VAR_PREFIX}{self.bound}"
                 self.bound += 1
                 scope[name] = canon
                 binders.append((canon, typ_r))
@@ -678,7 +686,7 @@ class _Parser:
         scope: dict[str, str] = {}
         binders: list[tuple[str, str]] = []
         for name in names:
-            canon = f"_v{self.bound}"
+            canon = f"{_BOUND_VAR_PREFIX}{self.bound}"
             self.bound += 1
             scope[name] = canon
             binders.append((canon, typ_r))
@@ -850,7 +858,7 @@ def _content_atoms(node: Any) -> set[str]:
         if cur[0] == "term":
             for it in cur[1]:
                 if isinstance(it, str):
-                    if re.fullmatch(r"[a-z_][a-z0-9_.'!?]*", it) and not re.fullmatch(r"_v\d+", it) and it not in _LOGIC_WORDS:
+                    if re.fullmatch(r"[a-z_][a-z0-9_.'!?]*", it) and not it.startswith(_BOUND_VAR_PREFIX) and it not in _LOGIC_WORDS:
                         key = _atom_key(it)
                         if key:
                             out.add(key)
@@ -873,7 +881,7 @@ def build_theorem_index(entries: dict[str, dict[str, Any]]) -> dict[str, Any]:
     canon: dict[str, dict[str, Any]] = {}
     for nid in sorted(entries):
         e = entries[nid]
-        relation = str(e.get("relation") or "implication")
+        relation = str(e.get("relation") or RELATION_UNSPECIFIED)
         if relation not in THEOREM_RELATIONS:
             raise ValueError(f"invalid theorem relation for {nid!r}: {relation!r}")
         canon[str(nid)] = {
@@ -896,11 +904,55 @@ def unwrap_theorem_index(index: Any, *, require_sealed: bool = False) -> dict[st
             raise ValueError("sealed theorem_index has unexpected structure")
         body = {"index_kind": index["index_kind"], "entries": index["entries"]}
         if index["index_kind"] != THEOREM_INDEX_KIND or sha256_hex(canonical_json_bytes(body)) != index["index_sha256"]:
-            raise ValueError("theorem_index digest mismatch (tampered or forged index)")
+            # 无密钥摘要只能发现损坏/不一致，不能防伪造（任何人都能对自建索引重算摘要）。
+            raise ValueError("theorem_index digest mismatch (corrupted or inconsistent index)")
         return index["entries"]
     if require_sealed:
         raise ValueError("theorem_index must be produced by build_theorem_index (sealed with index_sha256)")
     return index
+
+
+def _theorem_node_entry(node: Any) -> tuple[str, dict[str, Any]]:
+    if isinstance(node, dict):
+        nid, prem, conc, rel = node["node_id"], node.get("premises", []), node["conclusion"], node.get("relation")
+    else:
+        nid, prem, conc, rel = node.node_id, node.premises, node.conclusion, getattr(node, "relation", None)
+    return str(nid), {
+        "premises": [str(p) for p in prem],
+        "conclusion": str(conc),
+        "relation": str(rel or RELATION_UNSPECIFIED),
+    }
+
+
+def theorem_index_from_nodes(theorem_nodes: list[Any]) -> dict[str, Any]:
+    """由图谱源节点（`TheoremNode` 或 `{node_id, premises, conclusion, relation}`）内部重算封装索引。
+
+    `node_id` 重复即拒绝；缺省 `relation` 记为 `unspecified`（fail-closed，见 `POSSIBLY_EQUIVALENT_RELATIONS`）。
+    """
+    entries: dict[str, dict[str, Any]] = {}
+    for node in theorem_nodes:
+        nid, entry = _theorem_node_entry(node)
+        if nid in entries:
+            raise ValueError(f"duplicate theorem node_id {nid!r} in graph source")
+        entries[nid] = entry
+    return build_theorem_index(entries)
+
+
+def bind_theorem_index(theorem_index: Any, theorem_nodes: list[Any] | None) -> dict[str, Any] | None:
+    """不信任调用方自报的索引摘要：只用图谱源节点重算索引；若同时给出索引则必须与重算结果一致。
+
+    - 未给 `theorem_nodes`：返回 `None`（下游证据核验 fail-closed）；
+    - 给了 `theorem_nodes`：返回重算的封装索引；调用方另给的 `theorem_index` 摘要不一致即抛 `ValueError`。
+    注意：这只把索引绑定到调用方提供的图谱源，不能证明图谱源本身可信（无密钥，非防伪造）。
+    """
+    if theorem_nodes is None:
+        return None
+    recomputed = theorem_index_from_nodes(list(theorem_nodes))
+    if theorem_index is not None:
+        unwrap_theorem_index(theorem_index, require_sealed=True)
+        if theorem_index["index_sha256"] != recomputed["index_sha256"]:
+            raise ValueError("theorem_index is inconsistent with the supplied theorem_nodes graph source")
+    return recomputed
 
 
 def build_drop_evidence(
@@ -975,7 +1027,7 @@ def _verify_drop_evidence(
     except ValueError as exc:
         return errors + [f"theorem_index 无效: {exc}"]
     if entries is None:
-        errors.append("缺少 theorem_index，无法独立复核 reduction_steps（fail-closed）")
+        errors.append("缺少与图谱源绑定的 theorem_index（须提供 theorem_nodes 由内部重算），无法独立复核 reduction_steps（fail-closed）")
         return errors
     # 链条逐环匹配用严格归一化（不合并整数边界、不折叠大小写），避免宽松判等虚构“已知前提”。
     known = {normalize_statement_strict(f) for f in (known_facts or [])}
@@ -997,7 +1049,7 @@ def _verify_drop_evidence(
         ref_conc = normalize_statement_strict(str(ref.get("conclusion", "")))
         step_prem = [normalize_statement_strict(str(p)) for p in step.get("premises", [])]
         step_conc = normalize_statement_strict(str(step.get("conclusion", "")))
-        relations.append(str(ref.get("relation") or "implication"))
+        relations.append(str(ref.get("relation") or RELATION_UNSPECIFIED))
         if step_prem != ref_prem or step_conc != ref_conc:
             errors.append(f"reduction_steps[{pos}] 与图谱定理 {nid} 的前提/结论不一致")
             return errors
@@ -1014,10 +1066,30 @@ def _verify_drop_evidence(
         current = ref_conc
     if current != goal_strict:
         errors.append("reduction_steps 末端结论不等价于原目标 G")
-    if relations and all(r in EQUIVALENCE_RELATIONS for r in relations):
+    if relations and all(r in POSSIBLY_EQUIVALENT_RELATIONS for r in relations):
         errors.append(
-            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduction_steps 全部是 iff/定义展开步骤（{relations}），"
-            "reduced_subgoal 只是 G 的改写，不构成降难"
+            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduction_steps 中没有显式标注 relation=implication 的步骤"
+            f"（{relations}；未标注按可能的改名/定义展开 fail-closed），reduced_subgoal 可能只是 G 的改写，不构成降难"
+        )
+    # 结构判定：若图谱中能从 G 回推到 reduced_subgoal（G ⇒ … ⇒ sub），则 sub ⇔ G，只是改写。
+    sub_strict = normalize_statement_strict(sub)
+    reached = {goal_strict}
+    edges = [
+        ([normalize_statement_strict(str(p)) for p in e.get("premises", [])], normalize_statement_strict(str(e.get("conclusion", ""))))
+        for e in entries.values()
+        if isinstance(e, dict)
+    ]
+    changed = True
+    while changed and sub_strict not in reached:
+        changed = False
+        for prem, conc in edges:
+            if conc not in reached and any(p in reached for p in prem):
+                reached.add(conc)
+                changed = True
+    if sub_strict in reached:
+        errors.append(
+            f"[{V4_REASON_EQUIVALENCE_ONLY}] 图谱中存在 G ⇒ … ⇒ reduced_subgoal 的回推路径，"
+            "reduced_subgoal 与 G 互推，只是改写"
         )
     return errors
 
@@ -1075,10 +1147,29 @@ def audit_bridge_lemmas(
     *,
     goal_statement: str,
     bridge_lemmas: list[dict[str, Any]],
+    theorem_nodes: list[Any] | None = None,
+    theorem_index: dict[str, Any] | None = None,
+    known_facts: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """公开入口：索引只由 `theorem_nodes`（图谱源）内部重算（`bind_theorem_index`），调用方自报的
+    `theorem_index` 仅作一致性比对；只给索引不给图谱源时按缺索引 fail-closed。判据见
+    `audit_bridge_lemmas_trusted_index`。"""
+    return audit_bridge_lemmas_trusted_index(
+        goal_statement=goal_statement,
+        bridge_lemmas=bridge_lemmas,
+        theorem_index=bind_theorem_index(theorem_index, theorem_nodes),
+        known_facts=known_facts,
+    )
+
+
+def audit_bridge_lemmas_trusted_index(
+    *,
+    goal_statement: str,
+    bridge_lemmas: list[dict[str, Any]],
     theorem_index: dict[str, dict[str, Any]] | None = None,
     known_facts: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """逐条 V4 审计桥接引理，返回 `{lemma_id, trivial, reason_codes, reasons}` 明细。
+    """（内部）索引由调用方自行从图谱生成时使用，例如 `discover_routes`。逐条 V4 审计桥接引理，返回 `{lemma_id, trivial, reason_codes, reasons}` 明细。
 
     1. 桥接结论（`conclusion` 字段或陈述解析出的结论，支持 ⟶ ⊢ ⟸ ← if-then 等写法）等价于/包含 G
        或只是 G 加前提的弱改写：一律拦截，不论附带何种证据——真正的降难必须把桥接写成
@@ -1213,15 +1304,18 @@ def detect_trivial_bridge_reduction(
     bridge_lemmas: list[dict[str, Any]],
     theorem_index: dict[str, dict[str, Any]] | None = None,
     known_facts: list[str] | None = None,
+    theorem_nodes: list[Any] | None = None,
 ) -> tuple[bool, list[str]]:
     """V4 反退化检查：拦截 `S ⇒ G` / 多步正向链 `F_k ⇒ G` 及其等价改写的空心桥接归约。
 
-    判据见 `audit_bridge_lemmas`（宁可多拦截，不可漏拦截）。
+    判据见 `audit_bridge_lemmas`（宁可多拦截，不可漏拦截）。定理索引只由 `theorem_nodes`
+    （图谱源）内部重算；只传 `theorem_index` 而不传图谱源时不信任其自报摘要，证据核验 fail-closed。
     返回 `(trivial_detected, reasons)`；原因文本以 `[reason_code]` 标注拦截类别。
     """
     audits = audit_bridge_lemmas(
         goal_statement=goal_statement,
         bridge_lemmas=bridge_lemmas,
+        theorem_nodes=theorem_nodes,
         theorem_index=theorem_index,
         known_facts=known_facts,
     )
@@ -1307,10 +1401,16 @@ def build_goldbach_route_ir(
     budget_ok: bool = True,
     appeal_reason: str | None = None,
     theorem_index: dict[str, dict[str, Any]] | None = None,
+    theorem_nodes: list[Any] | None = None,
 ) -> dict[str, Any]:
-    """构建严格分离不可变 `claim` 与独立 `verifier_receipt` 的 `GoldbachRoute IR`。"""
-    # 只接受由图谱生成（build_theorem_index）且摘要一致的索引；裸字典/篡改索引直接拒绝。
-    unwrap_theorem_index(theorem_index, require_sealed=True)
+    """构建严格分离不可变 `claim` 与独立 `verifier_receipt` 的 `GoldbachRoute IR`。
+
+    定理索引只由 `theorem_nodes`（图谱源）内部重算；另给的 `theorem_index` 必须是封装形态且与重算一致。
+    只给索引不给图谱源直接拒绝（自报摘要无密钥，不可信）。
+    """
+    if theorem_index is not None and theorem_nodes is None:
+        raise ValueError("theorem_index must be accompanied by theorem_nodes (graph source) to be recomputed")
+    theorem_index = bind_theorem_index(theorem_index, theorem_nodes)
     claim = {
         "route_id": route_id.strip(),
         "proposal_id": proposal_id.strip(),
@@ -1328,6 +1428,7 @@ def build_goldbach_route_ir(
         goal_statement=goal_statement,
         bridge_lemmas=bridge_lemmas,
         theorem_index=theorem_index,
+        theorem_nodes=theorem_nodes,
     )
     ev_list = [e.strip() for e in (structural_evidence or []) if e.strip()]
     gate = evaluate_autonomy_gate(

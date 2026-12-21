@@ -30,7 +30,8 @@ EMBEDDED_LEDGER_REL = "rust/crates/pm-barrier-ledger/snapshot/goldbach_frontier_
 ROUTER_STATE_SCHEMA_VERSION = 1
 ROUTER_STATE_KIND = "pm725.circuit_breaker_router.state"
 MAX_ROUTER_STATE_BYTES = 16 * 1024 * 1024
-# 跨进程互斥：同目录 `<state>.lock`（O_CREAT|O_EXCL），超时报错；超过 stale 阈值未更新的锁视为崩溃遗留。
+# 跨进程互斥：同目录持久锁文件 `<state>.lock` 上的内核咨询锁（POSIX flock / Windows msvcrt.locking），
+# 锁随进程/文件描述符由内核释放，没有基于时间的过期抢锁；等待超过超时即报错。请勿删除 `<state>.lock`。
 DEFAULT_STATE_LOCK_TIMEOUT_S = 30.0
 _REPLACE_RETRIES = 8
 
@@ -189,6 +190,20 @@ def _unlock_fd(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_UN)
 
 
+def lock_fd_matches_path(fd: int, lock: Path) -> bool:
+    """加锁后确认已锁的描述符仍是路径上的那个文件（同 st_dev/st_ino）。
+
+    若持锁期间锁文件被删除/替换（POSIX 上可行），后来者会在新 inode 上加锁导致互斥失效；
+    发现不一致时应放弃该描述符重新加锁。
+    """
+    try:
+        st_path = os.lstat(lock)
+    except FileNotFoundError:
+        return False
+    st_fd = os.fstat(fd)
+    return stat.S_ISREG(st_path.st_mode) and (st_path.st_dev, st_path.st_ino) == (st_fd.st_dev, st_fd.st_ino)
+
+
 @contextlib.contextmanager
 def router_state_lock(
     path: str | os.PathLike[str],
@@ -199,13 +214,41 @@ def router_state_lock(
 
     POSIX 用 `fcntl.flock(LOCK_EX)`，Windows 用 `msvcrt.locking`（`LK_NBLCK` 轮询）。锁由内核随文件描述符
     /进程释放，因此**没有**基于时间的“过期抢锁”逻辑，也从不重命名或删除锁文件：持锁进程被挂起时，
-    其他进程只能等待直至超时（抛 `RouterStateError`，CLI 退出码 3）。
+    其他进程只能等待直至超时（抛 `RouterStateError`，CLI 退出码 3）。加锁成功后比对锁文件路径与描述符的
+    `(st_dev, st_ino)`：若锁文件已被删除/替换则释放并在同一超时内重新加锁（不要手动删除 `<state>.lock`）。
     """
     target = check_state_path_chain(path)
     if not target.parent.is_dir():
         raise RouterStateError(f"state directory does not exist: {target.parent}")
     lock = target.with_name(f"{target.name}.lock")
     deadline = time.monotonic() + timeout_s
+    delay = 0.005
+    while True:
+        fd = _acquire_lock_fd(lock, deadline, timeout_s)
+        try:
+            same = lock_fd_matches_path(fd, lock)
+        except OSError:
+            same = False
+        if same:
+            break
+        # 锁文件在我们打开后被删除/替换：放弃旧 inode 上的锁，重新打开路径上的文件再加锁。
+        with contextlib.suppress(OSError):
+            _unlock_fd(fd)
+        os.close(fd)
+        if time.monotonic() >= deadline:
+            raise RouterStateError(f"timed out after {timeout_s}s: state lock {lock} keeps being replaced")
+        time.sleep(delay)
+        delay = min(delay * 2, 0.1)
+    try:
+        yield target
+    finally:
+        with contextlib.suppress(OSError):
+            _unlock_fd(fd)
+        os.close(fd)
+
+
+def _acquire_lock_fd(lock: Path, deadline: float, timeout_s: float) -> int:
+    """打开锁文件并在截止时间前取得内核锁；返回已加锁的描述符。"""
     delay = 0.005
     fd: int | None = None
     while fd is None:
@@ -231,13 +274,10 @@ def router_state_lock(
                 raise RouterStateError(f"timed out after {timeout_s}s waiting for state lock {lock}")
             time.sleep(delay)
             delay = min(delay * 2, 0.1)
-        try:
-            yield target
-        finally:
-            with contextlib.suppress(OSError):
-                _unlock_fd(fd)
-    finally:
+    except BaseException:
         os.close(fd)
+        raise
+    return fd
 
 
 def _require_nonneg_int(value: Any, name: str) -> int:

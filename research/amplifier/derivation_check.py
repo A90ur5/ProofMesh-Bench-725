@@ -5,17 +5,47 @@
 2. `available_fact` 叶子必须正是输入的已知事实之一；
 3. `theorem` 步骤必须对应图谱中真实存在的定理，其结论与该步陈述一致，且前提引用与定理前提
    **逐一、全部**对应（AND 语义：缺任何一个前提都判失败）；
-4. 最后一步陈述等于目标 G。
-事实比较只用严格归一化（不折叠大小写/下标、不合并整数字面量边界、`decl:` 逐字匹配）。
+4. 最后一步陈述等于目标 G；
+5. 无前提定理不视为已证（与 `derive_closure` 共用 `ir.REQUIRE_NONEMPTY_PREMISES` 规则）；
+6. 图谱中 `node_id` 必须唯一（重复即整体拒绝，不允许“后者覆盖前者”）。
+
+陈述比较采用**双重判等**：既要求 `ir.normalize_statement_strict` 相等，又要求本模块独立实现的
+保守记号比较（仅做 Unicode NFC、剔除控制字符、空白折叠后逐记号精确比较，不做任何 α-重命名、
+括号剥离或比较式改写）相等；两者任一不一致即判失败（fail-closed），因此归一化器自身的缺陷
+（例如 α-捕获）不能同时骗过搜索与验真。
 """
 
 from __future__ import annotations
 
+import re
+import unicodedata
+from collections import Counter
 from typing import Any
 
-from .ir import normalize_statement_strict
+from .ir import REQUIRE_NONEMPTY_PREMISES, normalize_statement_strict
 
 MAX_DERIVATION_STEPS = 100_000
+
+
+_CONSERVATIVE_TOKEN_RE = re.compile(r"\w+|[^\w\s]")
+
+
+def conservative_statement_key(text: str) -> tuple[str, ...]:
+    """独立于 `ir` 的保守判等键：NFC + 剔除控制/格式字符 + 逐记号精确（大小写、下标、括号均保留）。"""
+    s = unicodedata.normalize("NFC", str(text))
+    s = "".join(" " if ch.isspace() else ch for ch in s if unicodedata.category(ch) not in ("Cc", "Cf", "Co", "Cs", "Cn"))
+    s = s.strip().rstrip(".;, ")
+    return tuple(_CONSERVATIVE_TOKEN_RE.findall(s))
+
+
+def _key(text: str) -> tuple[str, tuple[str, ...]]:
+    return (normalize_statement_strict(text), conservative_statement_key(text))
+
+
+def duplicate_node_ids(nodes: list[Any]) -> list[str]:
+    """返回图谱中重复出现的 `node_id`（排序去重）；空列表表示全部唯一。"""
+    counts = Counter(_node_view(n)[0] for n in nodes)
+    return sorted(k for k, c in counts.items() if c > 1)
 
 
 def _node_view(node: Any) -> tuple[str, list[str], str]:
@@ -39,13 +69,24 @@ def verify_derivation(
     if not steps or len(steps) > MAX_DERIVATION_STEPS:
         return {"ok": False, "errors": ["derivation.steps 为空或过大"], "leaf_facts": [], "theorem_node_ids": []}
 
-    facts = {normalize_statement_strict(f) for f in available_facts}
-    index: dict[str, tuple[list[str], str]] = {}
+    try:
+        dups = duplicate_node_ids(nodes)
+    except (KeyError, AttributeError, TypeError) as exc:
+        return {"ok": False, "errors": [f"图谱节点结构无效: {exc!r}"], "leaf_facts": [], "theorem_node_ids": []}
+    if dups:
+        return {
+            "ok": False,
+            "errors": [f"图谱 node_id 重复: {dups}（拒绝：重复节点会让引用歧义）"],
+            "leaf_facts": [],
+            "theorem_node_ids": [],
+        }
+    facts = {_key(f) for f in available_facts}
+    index: dict[str, tuple[list[tuple[str, tuple[str, ...]]], tuple[str, tuple[str, ...]]]] = {}
     for n in nodes:
         nid, prem, conc = _node_view(n)
-        index[nid] = ([normalize_statement_strict(p) for p in prem], normalize_statement_strict(conc))
+        index[nid] = ([_key(p) for p in prem], _key(conc))
 
-    norms: list[str] = []
+    norms: list[tuple[str, tuple[str, ...]]] = []
     leaves: list[str] = []
     used: list[str] = []
     for pos, step in enumerate(steps):
@@ -56,7 +97,7 @@ def verify_derivation(
         if not isinstance(fact, str) or not fact.strip():
             errors.append(f"steps[{pos}] 缺少陈述")
             break
-        norm = normalize_statement_strict(fact)
+        norm = _key(fact)
         source = step.get("source")
         if source == "available_fact":
             if norm not in facts:
@@ -69,6 +110,8 @@ def verify_derivation(
                 errors.append(f"steps[{pos}] 引用的定理 {nid!r} 不在图谱中")
             else:
                 ref_prem, ref_conc = ref
+                if REQUIRE_NONEMPTY_PREMISES and not ref_prem:
+                    errors.append(f"steps[{pos}] 引用的定理 {nid} 无前提：无前提节点不视为已证（与 derive_closure 一致）")
                 if ref_conc != norm:
                     errors.append(f"steps[{pos}] 陈述与定理 {nid} 的结论不一致")
                 ids = step.get("premise_step_ids")
@@ -85,6 +128,6 @@ def verify_derivation(
             errors.append(f"steps[{pos}] 未知来源 {source!r}")
         norms.append(norm)
 
-    if not errors and norms[-1] != normalize_statement_strict(goal):
+    if not errors and norms[-1] != _key(goal):
         errors.append("最后一步不是目标 G")
     return {"ok": not errors, "errors": errors, "leaf_facts": leaves, "theorem_node_ids": used}

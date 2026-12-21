@@ -50,8 +50,8 @@ class TestM2DiscoveryAndReplay(unittest.TestCase):
 
         # 2. 未闭合但有实质推进 → 合成非平凡桥接引理并通过 V4。
         nodes_gap = [
-            TheoremNode("f1", "s1", "StepFwd", ("start",), "bilinear_ready", cost=1.0, tactic_tag="T2"),
-            TheoremNode("b1", "s1", "StepBwd", ("dispersion_saving",), "minor_arc_goal", cost=1.0, tactic_tag="T2"),
+            TheoremNode("f1", "s1", "StepFwd", ("start",), "bilinear_ready", cost=1.0, tactic_tag="T2", relation="implication"),
+            TheoremNode("b1", "s1", "StepBwd", ("dispersion_saving",), "minor_arc_goal", cost=1.0, tactic_tag="T2", relation="implication"),
         ]
         res_gap = discover_routes(
             available_facts=["start"],
@@ -222,8 +222,8 @@ class TestM2DiscoveryAndReplay(unittest.TestCase):
         # 正例：反向拆出严格更弱的 B ≠ G，且带可核验证据 → 放行。
         pos = discover_routes(
             available_facts=["A"], goal="G",
-            nodes=[TheoremNode("f1", "s", "AtoF", ("A",), "F", cost=1.0),
-                   TheoremNode("b1", "s", "BtoG", ("B",), "G", cost=1.0)],
+            nodes=[TheoremNode("f1", "s", "AtoF", ("A",), "F", cost=1.0, relation="implication"),
+                   TheoremNode("b1", "s", "BtoG", ("B",), "G", cost=1.0, relation="implication")],
             max_depth=3, max_bridges=10,
         )
         self.assertTrue(pos["has_nontrivial_bridge"])
@@ -346,8 +346,12 @@ class TestMultiPremiseStrictDerivation(unittest.TestCase):
         self.assert_not_closed(["decl:K.lam1"], [_n("t", ("decl:K.lam₁",), "G")])
         self.assert_not_closed(["x < 4"], [_n("t", ("x <= 3",), "G")])
         self.assert_not_closed(["2 < x"], [_n("t", ("3 <= x",), "G")])
-        # 纯书写差异（空白、x > 2 与 2 < x）仍可匹配。
-        self.assertTrue(self._discover(["x  >  2"], [_n("t", ("2 < x",), "G")])["has_closed_route"])
+        # 纯空白差异仍可匹配；x > 2 与 2 < x 虽被严格归一化视为同一陈述，但独立验真器的保守
+        # 逐记号比较不认可这种改写，二者不一致时 fail-closed（不计闭合，记入 rejected_meets）。
+        self.assertTrue(self._discover(["x  >  2"], [_n("t", ("x > 2",), "G")])["has_closed_route"])
+        res = self._discover(["x  >  2"], [_n("t", ("2 < x",), "G")])
+        self.assertFalse(res["has_closed_route"])
+        self.assertTrue(any(m.get("verifier_errors") for m in res["rejected_meets"]))
 
     def test_multi_premise_verifier_rejects_forged_derivations(self) -> None:
         nodes = [_n("t", ("A", "B"), "G")]

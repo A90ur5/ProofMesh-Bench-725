@@ -83,6 +83,8 @@ def anonymize_proof_graph(
                 tactic_tag=n.tactic_tag,
                 difficulty_drop_kind=n.difficulty_drop_kind,
                 difficulty_drop_mechanism="",
+                # 关系类别是结构标签（单向蕴含/等价改写），不泄露隐藏引理内容，匿名化时保留。
+                relation=n.relation,
             )
         )
 
@@ -132,10 +134,10 @@ def _build_e1_cases() -> list[dict[str, Any]]:
             "available_facts": ["prime_weighted_sum"],
             "goal": "minor_arc_bilinear_saving",
             "nodes": [
-                TheoremNode("v1", "s", "Vaughan_Step1", ("prime_weighted_sum",), "type1_plus_type2_split", cost=1.0, tactic_tag="T2"),
-                TheoremNode("v2", "s", "Vaughan_Type1", ("type1_plus_type2_split",), "type1_controlled", cost=1.0, tactic_tag="T2"),
-                TheoremNode("v3", "s", "Vaughan_Type2_Hidden", ("type1_controlled",), "bilinear_form_ready", cost=1.0, tactic_tag="T2"),
-                TheoremNode("v4", "s", "Dispersion_Close", ("bilinear_form_ready",), "minor_arc_bilinear_saving", cost=1.5, tactic_tag="T2"),
+                TheoremNode("v1", "s", "Vaughan_Step1", ("prime_weighted_sum",), "type1_plus_type2_split", cost=1.0, tactic_tag="T2", relation="implication"),
+                TheoremNode("v2", "s", "Vaughan_Type1", ("type1_plus_type2_split",), "type1_controlled", cost=1.0, tactic_tag="T2", relation="implication"),
+                TheoremNode("v3", "s", "Vaughan_Type2_Hidden", ("type1_controlled",), "bilinear_form_ready", cost=1.0, tactic_tag="T2", relation="implication"),
+                TheoremNode("v4", "s", "Dispersion_Close", ("bilinear_form_ready",), "minor_arc_bilinear_saving", cost=1.5, tactic_tag="T2", relation="implication"),
             ],
             "hidden_index": 2,  # 隐藏 v3，检验能否精准定位 type1_controlled => bilinear_form_ready
         },
@@ -144,10 +146,10 @@ def _build_e1_cases() -> list[dict[str, Any]]:
             "available_facts": ["ap_difference_sum"],
             "goal": "uniform_power_saving",
             "nodes": [
-                TheoremNode("l1", "s", "Lichtman_TraceA", ("ap_difference_sum",), "eigenvalue_size_bound", cost=1.0, tactic_tag="T2"),
-                TheoremNode("l2", "s", "Lichtman_TraceB", ("ap_difference_sum",), "eigenvalue_multiplicity_bound", cost=1.0, tactic_tag="T2"),
-                TheoremNode("l3", "s", "Lichtman_Combine_Hidden", ("eigenvalue_size_bound", "eigenvalue_multiplicity_bound"), "joint_spectral_bound", cost=1.0, tactic_tag="T2"),
-                TheoremNode("l4", "s", "Lichtman_Close", ("joint_spectral_bound",), "uniform_power_saving", cost=1.2, tactic_tag="T2"),
+                TheoremNode("l1", "s", "Lichtman_TraceA", ("ap_difference_sum",), "eigenvalue_size_bound", cost=1.0, tactic_tag="T2", relation="implication"),
+                TheoremNode("l2", "s", "Lichtman_TraceB", ("ap_difference_sum",), "eigenvalue_multiplicity_bound", cost=1.0, tactic_tag="T2", relation="implication"),
+                TheoremNode("l3", "s", "Lichtman_Combine_Hidden", ("eigenvalue_size_bound", "eigenvalue_multiplicity_bound"), "joint_spectral_bound", cost=1.0, tactic_tag="T2", relation="implication"),
+                TheoremNode("l4", "s", "Lichtman_Close", ("joint_spectral_bound",), "uniform_power_saving", cost=1.2, tactic_tag="T2", relation="implication"),
             ],
             "hidden_index": 2,
         },
@@ -156,9 +158,9 @@ def _build_e1_cases() -> list[dict[str, Any]]:
             "available_facts": ["buchstab_initial_sum"],
             "goal": "positive_prime_sieve_density",
             "nodes": [
-                TheoremNode("h1", "s", "Harman_Decomp", ("buchstab_initial_sum",), "role_reversal_regions", cost=1.0, tactic_tag="T4"),
-                TheoremNode("h2", "s", "Harman_PosDiscard_Hidden", ("role_reversal_regions",), "positive_integrand_lower_bound", cost=1.0, tactic_tag="T4"),
-                TheoremNode("h3", "s", "Harman_Close", ("positive_integrand_lower_bound",), "positive_prime_sieve_density", cost=1.4, tactic_tag="T4"),
+                TheoremNode("h1", "s", "Harman_Decomp", ("buchstab_initial_sum",), "role_reversal_regions", cost=1.0, tactic_tag="T4", relation="implication"),
+                TheoremNode("h2", "s", "Harman_PosDiscard_Hidden", ("role_reversal_regions",), "positive_integrand_lower_bound", cost=1.0, tactic_tag="T4", relation="implication"),
+                TheoremNode("h3", "s", "Harman_Close", ("positive_integrand_lower_bound",), "positive_prime_sieve_density", cost=1.4, tactic_tag="T4", relation="implication"),
             ],
             "hidden_index": 1,
         },
