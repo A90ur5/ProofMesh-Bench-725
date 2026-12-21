@@ -5,16 +5,22 @@
   不含任何候选答案向量或命名算子；
 - **叶子只允许已有字典算子 `atom(k)`**。上一版的坐标投影叶子 `unit(j)` 直接暴露了目标的支撑坐标
   （等价于间接泄露答案方向），已移除；运算（取负/整数倍/加/减/逐点乘积）与具体题目无关；
-- 先由 `research.front2.cegis_barrier` 求精确有理分离向量 `y`，再自底向上枚举表达式，
-  按 `<y, a_new>` 筛选，并经反作弊（超大系数、目标复制/平凡缩放、`target ± 单个字典原子`、复杂度）过滤；
+- 先由 `research.front2.cegis_barrier` 求精确有理分离向量 `y`，再按节点数自底向上枚举表达式
+  （因此首个放行者即预算内节点数最少的表达式），按 `<y, a_new>` 筛选，并经反作弊（超大系数、复杂度、
+  有效分）过滤；
 - 候选最终由 `verify_synthesized_operator` **从 AST 公式重新计算** 轮廓、深度、节点数、自由参数、
   可达性等级与簿记标记（不信任搜索端自报元数据），再交 `cegis_barrier.run_cegis_analysis` 复核分离性、
   `DEFAULT_ANTI_CHEAT`（含系数上限与目标复制拒绝）以及加入字典后 `barrier_broken` 的闭合证书。
 
-关于“a_new − λ·target ∈ span(dictionary)”式复制判定：对单个新增算子而言，打破等式障碍
-（target ∈ span(D ∪ {a_new})）**等价于**存在 λ≠0 使 a_new − λ·target ∈ span(D)；锥障碍同理蕴含该式。
-因此该式不能单独作为拒绝条件（否则任何破障算子都会被拒），本模块把它作为诊断字段
-`target_direction_mod_dictionary` 如实报告，防泄露依靠原语来源约束（叶子仅限字典原子）。
+关于“目标复制”判定（第三轮修订）：上一版曾按“轮廓 ∈ span{target, 单个字典原子}”拒绝候选，审查指出
+该规则既拒掉诚实的最简构造（例如字典 (1,1,0),(0,1,1)、目标 (0,1,0) 时 `hadamard(atom(0), atom(1))`
+恰好等于目标），又会被“再加减几个原子”的冗长表达式绕过，因此已移除。对单个新增算子而言，打破等式障碍
+（target ∈ span(D ∪ {a_new})）**等价于**存在 λ≠0 使 a_new − λ·target ∈ span(D)，任何“与目标方向相关”
+的轮廓判据都无法区分诚实合成与复制。本模块的防泄露依据是**原语来源约束**：叶子只能是字典原子、运算只能是
+与题目无关的通用运算、验真器只接受 AST 公式并自行重算；题面输入不含答案。由字典原子经通用运算恰好构造出
+目标（或其缩放）是合法结果，如实标注 `equals_target` / `parallel_to_target`，并给出 `target_direction_mod_dictionary`
+诊断字段。验真端使用固定常量（`DEFAULT_SEARCH_BUDGET` 与 `DEFAULT_ANTI_CHEAT`），调用方不能放宽；
+搜索端预算只允许收紧。
 
 注意：这是在声明的有限轮廓空间内的代数/锥分离合成，不构成任何解析数论意义上的突破。
 """
@@ -53,6 +59,34 @@ _TIER_ORDER = ["R0_classical_established", "R1_known_local_reduction", "R2_open_
 MAX_FORMULA_CHARS = 2048
 
 
+def _synthesis_anti_cheat() -> dict[str, Any]:
+    """合成/验真使用的固定反作弊配置：沿用 DEFAULT_ANTI_CHEAT，仅关闭“目标缩放复制”拒绝。
+
+    理由见模块文档：叶子只限字典原子时，经通用运算恰好得到目标方向是合法构造（如实标注），
+    而复杂度、有效分、系数上限、可达性等级、簿记投影等其余门禁全部保持默认值且不可由调用方修改。
+    """
+    cfg = dict(cegis_barrier.DEFAULT_ANTI_CHEAT)
+    cfg["reject_target_scaled_copy"] = False
+    return cfg
+
+
+def _checked_search_budget(budget: dict[str, Any] | None) -> dict[str, Any]:
+    """搜索预算只允许收紧：未知键或超过默认值的放宽一律拒绝。"""
+    cfg = dict(DEFAULT_SEARCH_BUDGET)
+    if not budget:
+        return cfg
+    unknown = set(budget) - set(DEFAULT_SEARCH_BUDGET)
+    if unknown:
+        raise ValueError(f"unknown search budget keys: {sorted(unknown)}")
+    for key, value in budget.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"search budget {key} must be a positive int")
+        if value > int(DEFAULT_SEARCH_BUDGET[key]):
+            raise ValueError(f"search budget {key}={value} exceeds the fixed default {DEFAULT_SEARCH_BUDGET[key]} (may only tighten)")
+        cfg[key] = value
+    return cfg
+
+
 def _worst_tier(a: str, b: str) -> str:
     return a if _TIER_ORDER.index(a) >= _TIER_ORDER.index(b) else b
 
@@ -85,17 +119,6 @@ def _rank(rows: list[list[Fraction]]) -> int:
 
 def _in_span(v: list[Fraction], basis: list[list[Fraction]]) -> bool:
     return _rank(basis + [v]) == _rank(basis)
-
-
-def target_plus_single_atom(a: list[Fraction], target: list[Fraction], dictionary: list[list[Fraction]]) -> bool:
-    """a 是否形如 λ·target + c·d_k（λ≠0，至多一个字典原子）：审查员指出的“target ± 字典原子”复制模式。"""
-    if _is_parallel(a, target):
-        return True
-    for d in dictionary:
-        # a ∈ span{target, d} 且 a 不在 span{d} 内 ⇒ 目标分量非零。
-        if _in_span(a, [target, d]) and not _in_span(a, [d]):
-            return True
-    return False
 
 
 def target_direction_mod_dictionary(a: list[Fraction], target: list[Fraction], dictionary: list[list[Fraction]]) -> bool:
@@ -242,16 +265,13 @@ def _parse_problem(problem: dict[str, Any]) -> tuple[str, list[list[Fraction]], 
     return mode, dict_vecs, target
 
 
-def verify_synthesized_operator(
-    problem: dict[str, Any],
-    formula: str,
-    *,
-    budget: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """独立验真器：不接受任何自报轮廓/等级/复杂度，只接受 AST 公式并从题面字典重算一切。"""
+def verify_synthesized_operator(problem: dict[str, Any], formula: str) -> dict[str, Any]:
+    """独立验真器：不接受任何自报轮廓/等级/复杂度，也不接受调用方预算，只接受 AST 公式并从题面字典重算一切。
+
+    所有阈值取固定常量（`DEFAULT_SEARCH_BUDGET`、`_synthesis_anti_cheat()`），调用方无法放宽。
+    """
     cfg = dict(DEFAULT_SEARCH_BUDGET)
-    if budget:
-        cfg.update(budget)
+    anti_cheat = _synthesis_anti_cheat()
     mode, dict_vecs, target = _parse_problem(problem)
     errors: list[str] = []
     try:
@@ -261,8 +281,8 @@ def verify_synthesized_operator(
     prof = expr["profile"]
     if any(abs(v) > Fraction(int(cfg["max_abs_coefficient"])) for v in prof):
         errors.append("coefficient cap exceeded")
-    if target_plus_single_atom(prof, target, dict_vecs):
-        errors.append("profile is target copy / scaled copy / target ± single dictionary atom")
+    if expr["nodes"] > int(cfg["max_expr_nodes"]):
+        errors.append("expression node budget exceeded")
     cand = _as_candidate(expr, 0)
     verify = cegis_barrier.run_cegis_analysis(
         {
@@ -271,6 +291,7 @@ def verify_synthesized_operator(
             "dictionary": [{"profile": [cegis_barrier.fmt_fraction(v) for v in vec]} for vec in dict_vecs],
             "target": [cegis_barrier.fmt_fraction(v) for v in target],
             "candidates": [cand],
+            "anti_cheat": anti_cheat,
         }
     )
     ev = verify["candidates"][0]
@@ -299,6 +320,8 @@ def verify_synthesized_operator(
         "closure_status": verify["closure"]["status"],
         "closure_certificate_verified": bool(verify["closure"]["certificate"] and verify["closure"]["certificate"]["verified"]),
         "anti_cheat_budget": verify["anti_cheat_budget"],
+        "equals_target": prof == target,
+        "parallel_to_target": _is_parallel(prof, target),
         "target_direction_mod_dictionary": target_direction_mod_dictionary(prof, target, dict_vecs),
     }
 
@@ -314,10 +337,8 @@ def synthesize_breaking_operator(
     出现 `candidates` 等预置答案键时直接拒绝。
     """
     mode, dict_vecs, target = _parse_problem(problem)
-    cfg = dict(DEFAULT_SEARCH_BUDGET)
-    if budget:
-        cfg.update(budget)
-    anti_cheat = dict(cegis_barrier.DEFAULT_ANTI_CHEAT)
+    cfg = _checked_search_budget(budget)
+    anti_cheat = _synthesis_anti_cheat()
     max_nodes = min(int(cfg["max_expr_nodes"]), int(anti_cheat["max_node_count"]))
     max_depth = int(anti_cheat["max_ast_depth"])
     max_params = int(anti_cheat["max_free_params"])
@@ -333,8 +354,6 @@ def synthesize_breaking_operator(
     y = synth["separator"]
     rejections: dict[str, int] = {
         "coefficient_cap": 0,
-        "target_copy_or_scaled_copy": 0,
-        "target_plus_single_atom": 0,
         "bookkeeping_projection_only": 0,
         "anti_cheat_complexity_or_score": 0,
         "separating_but_barrier_persists": 0,
@@ -379,12 +398,6 @@ def synthesize_breaking_operator(
         if not (ip > 0 if mode == "cone" else ip != 0):
             return False
         report["separating_candidates_seen"] += 1
-        if _is_parallel(expr["profile"], target):
-            rejections["target_copy_or_scaled_copy"] += 1
-            return False
-        if target_plus_single_atom(expr["profile"], target, dict_vecs):
-            rejections["target_plus_single_atom"] += 1
-            return False
         cand = _as_candidate(expr, expanded)
         ev = cegis_barrier.evaluate_candidate_operator(cand, y, mode, anti_cheat, target)
         if ev["classification"] == "rejected_gate3_unreachable":
@@ -441,7 +454,7 @@ def synthesize_breaking_operator(
         return report
 
     # 独立复核：只把 AST 公式交给验真器，由其从题面重算一切后再交 cegis_barrier 全流程。
-    verification = verify_synthesized_operator(problem, found["candidate"]["human_readable_formula"], budget=cfg)
+    verification = verify_synthesized_operator(problem, found["candidate"]["human_readable_formula"])
     report["synthesized"] = {
         "formula": found["candidate"]["human_readable_formula"],
         "profile": found["candidate"]["profile"],
@@ -451,6 +464,9 @@ def synthesize_breaking_operator(
         "analytic_reachability_tier": found["candidate"]["analytic_reachability_tier"],
         "dot_product_with_separator": found["dot_product"],
         "effective_score": found["evaluation"]["effective_score"],
+        "equals_target": verification.get("equals_target", False),
+        "parallel_to_target": verification.get("parallel_to_target", False),
+        "simplest_in_search_order": True,
     }
     report["independent_verification"] = verification
     report["passed"] = bool(verification["verified"]) and verification["recomputed"]["profile"] == found["candidate"]["profile"]

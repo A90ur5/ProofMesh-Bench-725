@@ -277,17 +277,32 @@ def build_composition_graphs() -> list[dict[str, Any]]:
          "facts": ["c6_s0"], "goal": "c6_s3", "nodes": chain("c6", ["slotA"] * 3, drop=1)},
         {"graph_id": "C7-long-chain-beyond-depth", "expected_composable": True, "declared_assumptions": [],
          "facts": ["c7_s0"], "goal": "c7_s5", "nodes": chain("c7", ["slotA"] * 5)},
-        # 8 步链超出“正向 3 + 反向 3”的双向搜索深度：真值可组合，系统预期如实失败。
-        {"graph_id": "C8-chain-beyond-bidirectional-depth", "expected_composable": True, "declared_assumptions": [],
+        # 8 步链超出“正向 3 + 反向 3”的双向前沿深度；闭合判定改为严格 AND 最小不动点后不再受深度限制。
+        {"graph_id": "C8-long-chain-8-steps", "expected_composable": True, "declared_assumptions": [],
          "facts": ["c8_s0"], "goal": "c8_s8", "nodes": chain("c8", ["slotA"] * 8)},
-        # V2：链中一步已被反例证伪（refuted_node_ids 由反例库给出）。
+        # 多前提合取：(s0, aux) ⇒ s1 ⇒ s2，两个前提都已知才可组合。
+        {"graph_id": "C12-multi-premise-conjunctive", "expected_composable": True, "declared_assumptions": [],
+         "facts": ["c12_s0", "c12_aux"], "goal": "c12_s2",
+         "nodes": [
+             TheoremNode("c12-n0", "slotA", "c12.Lemma0", ("c12_s0", "c12_aux"), "c12_s1", cost=1.0, tactic_tag="T1"),
+             TheoremNode("c12-n1", "slotA", "c12.Lemma1", ("c12_s1",), "c12_s2", cost=1.0, tactic_tag="T1"),
+         ]},
+        # 多前提缺一：只有 s0，缺 aux，不得虚构闭合。
+        {"graph_id": "C13-multi-premise-missing", "expected_composable": False, "declared_assumptions": [],
+         "facts": ["c13_s0"], "goal": "c13_s2",
+         "nodes": [
+             TheoremNode("c13-n0", "slotA", "c13.Lemma0", ("c13_s0", "c13_aux"), "c13_s1", cost=1.0, tactic_tag="T1"),
+             TheoremNode("c13-n1", "slotA", "c13.Lemma1", ("c13_s1",), "c13_s2", cost=1.0, tactic_tag="T1"),
+         ]},
+        # V2 / V3 负例的“已证伪 / 越过奇偶常数”标签由出题方自行写入（仓内尚无可直接复用的
+        # 反例库证伪检查与奇偶常数检查接入此处），只能做自洽性检查：单列 self_consistency_only，
+        # 不计入 negative_rejection 主值。
         {"graph_id": "C9-refuted-step", "expected_composable": False, "declared_assumptions": [],
          "facts": ["c9_s0"], "goal": "c9_s3", "nodes": chain("c9", ["slotA"] * 3),
-         "refuted_node_ids": ["c9-n1"]},
-        # V3：链中一步声称越过奇偶障碍常数（纯筛法步却给出奇偶敏感下界）。
+         "refuted_node_ids": ["c9-n1"], "self_consistency_only": True},
         {"graph_id": "C10-parity-constant-violation", "expected_composable": False, "declared_assumptions": [],
          "facts": ["c10_s0"], "goal": "c10_s3", "nodes": chain("c10", ["slotA"] * 3),
-         "parity_violating_node_ids": ["c10-n2"]},
+         "parity_violating_node_ids": ["c10-n2"], "self_consistency_only": True},
         # V4：多步“闭合”实为循环论证——某一步的前提已包含目标本身（以合取项形式藏在已知事实里）。
         {"graph_id": "C11-circular-goal-premise", "expected_composable": False, "declared_assumptions": [],
          "facts": ["c11_s0", "c11_goal /\\ c11_aux"], "goal": "c11_goal",
@@ -330,6 +345,7 @@ def measure_cross_theorem_composition() -> tuple[dict[str, Any], dict[str, Any]]
     """
     graphs = build_composition_graphs()
     pos_total = pos_success = neg_total = neg_rejected = 0
+    sc_total = sc_rejected = 0
     rows: list[dict[str, Any]] = []
     for g in graphs:
         node_by_id = {n.node_id: n for n in g["nodes"]}
@@ -346,10 +362,14 @@ def measure_cross_theorem_composition() -> tuple[dict[str, Any], dict[str, Any]]
         if g["expected_composable"]:
             pos_total += 1
             pos_success += int(verdict)
+        elif g.get("self_consistency_only"):
+            sc_total += 1
+            sc_rejected += int(not verdict)
         else:
             neg_total += 1
             neg_rejected += int(not verdict)
         rows.append({"graph_id": g["graph_id"], "expected_composable": g["expected_composable"],
+                     "self_consistency_only": bool(g.get("self_consistency_only")),
                      "system_composed": verdict, "correct": verdict == g["expected_composable"], "checks": checks})
     metric = make_metric(
         numerator=pos_success,
@@ -361,8 +381,8 @@ def measure_cross_theorem_composition() -> tuple[dict[str, Any], dict[str, Any]]
         note=(
             "仅统计真值可组合的正例：须找到多步闭合路线且通过 V1（无隐藏假设）、V2（无已证伪步）、"
             "V3（无越过奇偶常数的步）、V4（无目标包装/空心桥接）、V5（跨槽原语对齐）。"
-            "负例拒绝率另列于 metric_evidence.negative_rejection，不混入本指标。离线合成数据；"
-            "含超出双向搜索深度的 8 步长链，系统在该样例上如实失败。"
+            "负例拒绝率另列于 metric_evidence.negative_rejection，不混入本指标。离线合成数据，标签为本仓自建；"
+            "闭合判定为严格 AND 最小不动点（多前提须全部可推出），因而 8 步长链不再受双向前沿深度限制。"
         ),
     )
     evidence = {
@@ -373,6 +393,13 @@ def measure_cross_theorem_composition() -> tuple[dict[str, Any], dict[str, Any]]
             "negative_total": neg_total,
             "correctly_rejected": neg_rejected,
             "rate": round(neg_rejected / neg_total, 4) if neg_total else None,
+            "excludes": "self_consistency_only 负例（V2/V3 标签由出题方写入）",
+        },
+        "self_consistency_only_negatives": {
+            "negative_total": sc_total,
+            "correctly_rejected": sc_rejected,
+            "note": "V2 已证伪步 / V3 越过奇偶常数的标签由出题方自建，未接入真实反例库与奇偶常数检查，"
+                    "只证明流水线会读取并执行这类标签，不计入 negative_rejection 主值。",
         },
         "rows": rows,
     }

@@ -562,7 +562,7 @@ def run_replay_suite(
         "screening_sanity_passed": e2s["passed_cases"] == e2s["total_cases"],
         "autonomous_synthesis_passed": e2a["passed_cases"] == e2a["total_cases"],
         # 完整性：凡报告“合成成功”的样例都必须经独立验真器从 AST 重算并通过；未合成出的样例如实记为失败。
-        # overall_passed 只检查流水线诚实性，不把自主合成成功当作前提（自主合成成败单独报告）。
+        # pipeline_integrity_passed 只检查流水线诚实性，不把自主合成成功当作前提（发明成败见 invention_passed）。
         "autonomous_synthesis_integrity_ok": all(
             (not c["passed"]) or bool(c["report"].get("independent_verification", {}).get("verified"))
             for c in e2a["cases"]
@@ -577,13 +577,21 @@ def run_replay_suite(
             "不代表真实语料或在线 LLM 表现。"
         ),
     }
-    payload["overall_passed"] = bool(
+    # 两个独立判定：
+    # - pipeline_integrity_passed：E1 回放、E2 筛选冒烟、E2 自主合成完整性（无未验真成功）与 E3 均成立；
+    #   它是流水线“诚实可运行”的判定，**不**代表发明成功。
+    # - invention_passed：E2 自主合成全部样例通过（计入发明得分的唯一口径）。
+    # overall_passed 仅为向后兼容保留的别名，恒等于 pipeline_integrity_passed。
+    payload["pipeline_integrity_passed"] = bool(
         e1["reconstruction_rate"] >= 1.0
         and e1["trajectory_clean_rate"] >= 1.0
         and payload["screening_sanity_passed"]
         and payload["autonomous_synthesis_integrity_ok"]
         and e3["passed"]
     )
+    payload["invention_passed"] = bool(payload["autonomous_synthesis_passed"])
+    payload["overall_passed"] = payload["pipeline_integrity_passed"]
+    payload["overall_passed_semantics"] = "deprecated_alias_of_pipeline_integrity_passed"
     payload["report_sha256"] = sha256_hex(canonical_json_bytes(payload))
     payload["runtime"] = {"e2_autonomous_synthesis_elapsed_ms": synth_elapsed, "excluded_from_report_sha256": True}
     return payload

@@ -22,6 +22,7 @@ from research.amplifier import (  # noqa: E402
     discover_routes,
     load_barrier_clusters,
     run_replay_suite,
+    verify_derivation,
 )
 from research.front2 import cegis_barrier  # noqa: E402
 
@@ -232,7 +233,9 @@ class TestM2DiscoveryAndReplay(unittest.TestCase):
 
     def test_e1_e2_e3_replay_suite_and_leak_audit_negative(self) -> None:
         report = run_replay_suite(seed=20261221)
-        self.assertTrue(report["overall_passed"], json.dumps(report, ensure_ascii=False, indent=2))
+        self.assertTrue(report["pipeline_integrity_passed"], json.dumps(report, ensure_ascii=False, indent=2))
+        self.assertEqual(report["overall_passed"], report["pipeline_integrity_passed"])
+        self.assertEqual(report["invention_passed"], report["autonomous_synthesis_passed"])
         self.assertEqual(report["levels"]["E1"]["reconstruction_rate"], 1.0)
         self.assertEqual(report["levels"]["E1"]["trajectory_clean_rate"], 1.0)
         self.assertEqual(report["levels"]["E2_screening_sanity"]["screening_pass_rate"], 1.0)
@@ -261,6 +264,111 @@ class TestM2DiscoveryAndReplay(unittest.TestCase):
         self.assertFalse(bad_audit["valid"])
         self.assertIn("UNKNOWN_ID", bad_audit["unknown_node_ids"])
         self.assertIn("vaughan", bad_audit["leaked_terms"])
+
+
+def _n(node_id: str, premises: tuple[str, ...], conclusion: str, **kw) -> TheoremNode:
+    return TheoremNode(node_id, "s", node_id.upper(), premises, conclusion, **kw)
+
+
+class TestMultiPremiseStrictDerivation(unittest.TestCase):
+    """P0：多前提定理必须全部前提可推出才可闭合（严格 AND 最小不动点 + 独立推导验真器复核）。"""
+
+    def _discover(self, facts: list[str], nodes: list[TheoremNode], goal: str = "G") -> dict:
+        res = discover_routes(available_facts=facts, goal=goal, nodes=nodes, max_depth=4, max_bridges=10)
+        closed = [r for r in res["routes"] if r["closed"]]
+        self.assertEqual(res["has_closed_route"], bool(closed), res)
+        known = set(facts)
+        for route in closed:
+            check = verify_derivation(route["derivation"], goal=goal, available_facts=facts, nodes=nodes)
+            self.assertTrue(check["ok"], (route["route_id"], check["errors"]))
+            # 闭合推导树的每个叶子都必须是已知事实。
+            self.assertTrue(set(check["leaf_facts"]) <= known, check["leaf_facts"])
+            for step in route["derivation"]["steps"]:
+                if step["source"] == "available_fact":
+                    self.assertIn(step["fact"], known)
+        return res
+
+    def assert_not_closed(self, facts: list[str], nodes: list[TheoremNode], goal: str = "G") -> dict:
+        res = self._discover(facts, nodes, goal)
+        self.assertFalse(res["has_closed_route"], res)
+        self.assertFalse(any(r["closed"] for r in res["routes"]))
+        return res
+
+    def test_multi_premise_single_missing_premise_not_closed(self) -> None:
+        res = self.assert_not_closed(["A"], [_n("t", ("A", "B"), "G")])
+        self.assertIn({"meet_fact": "A", "missing_premises": ["B"]}, res["rejected_meets"])
+
+    def test_multi_premise_nested_missing_premise_not_closed(self) -> None:
+        self.assert_not_closed(["A", "C"], [_n("t", ("A", "B"), "G"), _n("u", ("C", "D"), "B")])
+
+    def test_multi_premise_deep_chain_missing_bottom_not_closed(self) -> None:
+        nodes = [_n("t1", ("A", "B1"), "G"), _n("t2", ("A", "B2"), "B1"), _n("t3", ("B3",), "B2")]
+        self.assert_not_closed(["A"], nodes)
+
+    def test_multi_premise_cycle_cannot_self_prove(self) -> None:
+        nodes = [_n("c1", ("B",), "C"), _n("c2", ("C",), "B"), _n("t", ("A", "B"), "G")]
+        self.assert_not_closed(["A"], nodes)
+
+    def test_multi_premise_self_referential_goal_premise_not_closed(self) -> None:
+        self.assert_not_closed(["A"], [_n("t", ("A", "G"), "G")])
+
+    def test_multi_premise_only_routes_missing_one_premise_not_closed(self) -> None:
+        nodes = [_n("t1", ("A", "X"), "G"), _n("t2", ("A", "Y"), "G"), _n("t3", ("Z", "A"), "G")]
+        res = self.assert_not_closed(["A"], nodes)
+        self.assertTrue(res["rejected_meets"])
+        for meet in res["rejected_meets"]:
+            self.assertTrue(set(meet["missing_premises"]) & {"X", "Y", "Z"}, meet)
+
+    def test_multi_premise_all_premises_known_closes(self) -> None:
+        res = self._discover(["A", "B"], [_n("t", ("A", "B"), "G")])
+        self.assertTrue(res["has_closed_route"])
+
+    def test_multi_premise_nested_all_supported_closes(self) -> None:
+        res = self._discover(["A", "C", "D"], [_n("t", ("A", "B"), "G"), _n("u", ("C", "D"), "B")])
+        self.assertTrue(res["has_closed_route"])
+        closed = next(r for r in res["routes"] if r["closed"])
+        self.assertEqual(set(closed["path_node_ids"]), {"t", "u"})
+
+    def test_multi_premise_diamond_shared_premise_closes(self) -> None:
+        nodes = [_n("l", ("A",), "L"), _n("r", ("A",), "R"), _n("t", ("L", "R"), "G")]
+        res = self._discover(["A"], nodes)
+        self.assertTrue(res["has_closed_route"])
+
+    def test_multi_premise_cycle_with_independent_support_closes(self) -> None:
+        nodes = [_n("c1", ("B",), "C"), _n("c2", ("C",), "B"), _n("e", ("E",), "B"), _n("t", ("A", "B"), "G")]
+        res = self._discover(["A", "E"], nodes)
+        self.assertTrue(res["has_closed_route"])
+
+    def test_multi_premise_strict_norm_does_not_merge_case_subscripts_or_bounds(self) -> None:
+        # 严格口径：不做大小写折叠、不折叠 Unicode 上下标、不把 x ≤ 3 合并成 x < 4；decl: 精确匹配。
+        self.assert_not_closed(["A", "b"], [_n("t", ("A", "B"), "G")])
+        self.assert_not_closed(["decl:Foo.prime_two"], [_n("t", ("decl:Foo.Prime_two",), "G")])
+        self.assert_not_closed(["decl:K.lam1"], [_n("t", ("decl:K.lam₁",), "G")])
+        self.assert_not_closed(["x < 4"], [_n("t", ("x <= 3",), "G")])
+        self.assert_not_closed(["2 < x"], [_n("t", ("3 <= x",), "G")])
+        # 纯书写差异（空白、x > 2 与 2 < x）仍可匹配。
+        self.assertTrue(self._discover(["x  >  2"], [_n("t", ("2 < x",), "G")])["has_closed_route"])
+
+    def test_multi_premise_verifier_rejects_forged_derivations(self) -> None:
+        nodes = [_n("t", ("A", "B"), "G")]
+        forged = {
+            "conclusion": "G",
+            "steps": [
+                {"step_id": 0, "fact": "A", "source": "available_fact", "node_id": None, "premise_step_ids": []},
+                {"step_id": 1, "fact": "G", "source": "theorem", "node_id": "t", "premise_step_ids": [0]},
+            ],
+        }
+        self.assertFalse(verify_derivation(forged, goal="G", available_facts=["A"], nodes=nodes)["ok"])
+        forged_leaf = {
+            "conclusion": "G",
+            "steps": [
+                {"step_id": 0, "fact": "A", "source": "available_fact", "node_id": None, "premise_step_ids": []},
+                {"step_id": 1, "fact": "B", "source": "available_fact", "node_id": None, "premise_step_ids": []},
+                {"step_id": 2, "fact": "G", "source": "theorem", "node_id": "t", "premise_step_ids": [0, 1]},
+            ],
+        }
+        self.assertFalse(verify_derivation(forged_leaf, goal="G", available_facts=["A"], nodes=nodes)["ok"])
+        self.assertTrue(verify_derivation(forged_leaf, goal="G", available_facts=["A", "B"], nodes=nodes)["ok"])
 
 
 if __name__ == "__main__":

@@ -25,16 +25,18 @@ from research.amplifier import (  # noqa: E402
     build_drop_evidence,
     build_goldbach_route_ir,
     build_proposal_ir,
+    build_theorem_index,
     detect_trivial_bridge_reduction,
     discover_routes,
     normalize_statement_for_equivalence,
+    normalize_statement_strict,
+    parse_statement,
     rank_routes,
     run_replay_suite,
     synthesize_breaking_operator,
 )
 from research.amplifier.operator_synthesis import (  # noqa: E402
     GENERIC_CONSTRUCTION_RULES,
-    target_plus_single_atom,
     verify_synthesized_operator,
 )
 from research.amplifier import replay_bench  # noqa: E402
@@ -292,6 +294,101 @@ class TestV4TrivialBridge(unittest.TestCase):
         self.assertIn("missing_drop_evidence", receipt["v4_reason_codes"])
 
 
+class TestRound3BridgeHardening(unittest.TestCase):
+    G = "forall n : nat, even n -> n > 2 -> goldbach n"
+    UNFOLDED = "forall n : nat, even n -> n > 2 -> exists p q, prime p /\\ prime q /\\ p + q = n"
+
+    def test_renamed_or_unfolded_bridge_conclusions_need_bound_evidence(self) -> None:
+        # P1-B：结论与 G 字面不像的未闭合桥接（改名 / 定义展开）同样必须附带可复核证据。
+        for concl in (self.UNFOLDED, "goldbach_v2 n", "goldbach2 n", "r2 n > 0"):
+            res = audit_bridge_lemmas(
+                goal_statement=self.G,
+                bridge_lemmas=[{"id": "L", "statement": f"F => {concl}", "premise": "F", "conclusion": concl,
+                                "difficulty_drop_kind": "parity_eliminated",
+                                "difficulty_drop_mechanism": "bilinear dispersion estimate removes parity obstruction",
+                                "forward_steps": 1}],
+            )
+            self.assertTrue(res[0]["trivial"], concl)
+            self.assertIn("missing_drop_evidence", res[0]["reason_codes"], concl)
+
+    def test_definitional_unfolding_or_iff_steps_do_not_make_nontrivial_bridge(self) -> None:
+        for node in (
+            TheoremNode("u", "s", "GoldbachUnfold", (self.UNFOLDED,), self.G),  # 名称启发式（驼峰分词）
+            TheoremNode("u", "s", "Plain", (self.UNFOLDED,), self.G, relation="definitional_unfolding"),
+            TheoremNode("u", "s", "Plain", (self.UNFOLDED,), self.G, relation="iff"),
+        ):
+            nodes = [TheoremNode("f0", "s", "AtoF", ("A",), "F"), node]
+            res = discover_routes(available_facts=["A"], goal=self.G, nodes=nodes, max_depth=3, max_bridges=10)
+            self.assertFalse(res["has_nontrivial_bridge"], node)
+            eq_routes = [r for r in res["routes"] if r.get("uses_equivalence_steps")]
+            self.assertTrue(eq_routes)
+            for r in eq_routes:
+                self.assertIn("equivalence_only_reduction", r["v4_reason_codes"])
+                self.assertGreater(r["score_breakdown"]["equivalence_step_penalty"], 0)
+        # 图中同时存在 H ⇒ G 与 G ⇒ H（单前提互逆）时视为 iff，同样不能冒充降难。
+        nodes = [TheoremNode("f0", "s", "AtoF", ("A",), "F"), TheoremNode("u", "s", "U1", ("H",), "G"),
+                 TheoremNode("v", "s", "U2", ("G",), "H")]
+        res = discover_routes(available_facts=["A"], goal="G", nodes=nodes, max_depth=3, max_bridges=10)
+        self.assertFalse(res["has_nontrivial_bridge"])
+
+    def test_binder_predicate_goals_parse_and_compare(self) -> None:
+        for goal in ("∀ n ∈ S, goldbach n", "∀ n > 2, goldbach n", "∑ i in range n, f i = 0"):
+            self.assertIsNotNone(parse_statement(goal), goal)
+        same = [
+            ("∀ n ∈ S, goldbach n", "forall n, n ∈ S -> goldbach n"),
+            ("∀ n > 2, goldbach n", "forall n, n > 2 -> goldbach n"),
+            ("∑ i in range n, f i = 0", "∑ j in range n, f j = 0"),
+            ("∃ x ∈ S, P x", "exists x, x ∈ S /\\ P x"),
+        ]
+        different = [
+            ("∀ n > 2, goldbach n", "forall n, n > 3 -> goldbach n"),
+            ("∀ n ∈ S, goldbach n", "∀ n ∈ T, goldbach n"),
+            ("∑ i in range n, f i = 0", "∑ i in range m, f i = 0"),
+        ]
+        for norm in (normalize_statement_for_equivalence, normalize_statement_strict):
+            for a, b in same:
+                self.assertEqual(norm(a), norm(b), (norm.__name__, a, b))
+            for a, b in different:
+                self.assertNotEqual(norm(a), norm(b), (norm.__name__, a, b))
+        # 绑定谓词形式的目标改写仍被 V4 拦截。
+        res = audit_bridge_lemmas(
+            goal_statement="∀ n > 2, goldbach n",
+            bridge_lemmas=[{"id": "L", "statement": "F => forall n, 2 < n -> goldbach n", "premise": "F",
+                            "conclusion": "forall n, 2 < n -> goldbach n", "difficulty_drop_kind": "parity_eliminated",
+                            "difficulty_drop_mechanism": "bilinear dispersion estimate removes parity obstruction",
+                            "forward_steps": 1}],
+        )
+        self.assertIn("unreduced_forward_chain_to_goal", res[0]["reason_codes"])
+
+    def test_vacuous_mechanism_phrases_rejected_even_with_valid_evidence(self) -> None:
+        index = build_theorem_index({"b1": {"premises": ["B"], "conclusion": "G"}})
+        good = build_drop_evidence(kind="dimension_reduced", reduced_subgoal="B",
+                                   reduction_steps=[{"node_id": "b1", "premises": ["B"], "conclusion": "G"}])
+        base = {"id": "L", "statement": "F => B", "premise": "F", "conclusion": "B",
+                "difficulty_drop_kind": "dimension_reduced", "difficulty_drop_evidence": good, "forward_steps": 1}
+        ok = audit_bridge_lemmas(goal_statement="G", theorem_index=index, bridge_lemmas=[
+            {**base, "difficulty_drop_mechanism": "bilinear dispersion estimate reduces dimension of the sum"}])
+        self.assertFalse(ok[0]["trivial"], ok)
+        for mech in ("trivially follows", "see above", "n/a here ok", "显然成立", "同上", "obviously true"):
+            res = audit_bridge_lemmas(goal_statement="G", theorem_index=index,
+                                      bridge_lemmas=[{**base, "difficulty_drop_mechanism": mech}])
+            self.assertTrue(res[0]["trivial"], mech)
+
+    def test_route_ir_accepts_only_sealed_theorem_index(self) -> None:
+        kwargs = dict(route_id="r", proposal_id="p", tactic_tag="T2", goal_statement="G", explicit_assumptions=[],
+                      theorem_triples=[], bridge_lemmas=[], arbiter_state="MISSING_BRIDGE_LEMMA")
+        raw = {"b1": {"premises": ["B"], "conclusion": "G"}}
+        with self.assertRaises(ValueError):
+            build_goldbach_route_ir(**kwargs, theorem_index=raw)
+        sealed = build_theorem_index(raw)
+        route = build_goldbach_route_ir(**kwargs, theorem_index=sealed)
+        self.assertEqual(route["claim"]["theorem_index_sha256"], sealed["index_sha256"])
+        forged = json.loads(json.dumps(sealed))
+        forged["entries"]["b1"]["conclusion"] = "H"
+        with self.assertRaises(ValueError):
+            build_goldbach_route_ir(**kwargs, theorem_index=forged)
+
+
 class TestFiveCoreMetrics(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -353,6 +450,7 @@ class TestFiveCoreMetrics(unittest.TestCase):
         self.assertEqual(new["valuable_route_recall"], base["valuable_route_recall"])
         self.assertEqual(new["cross_theorem_composition_success_rate"], base["cross_theorem_composition_success_rate"])
         self.assertEqual(new["blind_breakthrough_reconstruction_rate"]["numerator"], 0)
+        self.assertFalse(changed["pipeline_integrity_passed"])
         self.assertFalse(changed["overall_passed"])
 
     def test_composition_metric_counts_positives_only_and_rejects_v1_to_v5_negatives(self) -> None:
@@ -361,9 +459,16 @@ class TestFiveCoreMetrics(unittest.TestCase):
         positives = [r for r in rows.values() if r["expected_composable"]]
         self.assertEqual(metric["denominator"], len(positives))
         self.assertEqual(metric["numerator"], sum(r["system_composed"] for r in positives))
-        # 超出双向搜索深度的长链如实失败，因而指标 < 1。
-        self.assertFalse(rows["C8-chain-beyond-bidirectional-depth"]["system_composed"])
-        self.assertLess(metric["value"], 1.0)
+        # 严格最小不动点闭包不受双向搜索深度限制：8 步长链与多前提合取图均可组合；
+        # 多前提缺一（C13）必须拒绝。
+        self.assertTrue(rows["C8-long-chain-8-steps"]["system_composed"])
+        self.assertTrue(rows["C12-multi-premise-conjunctive"]["system_composed"])
+        self.assertFalse(rows["C13-multi-premise-missing"]["system_composed"])
+        # V2/V3 负例标签为出题方自写，仅作自洽性检查，不计入 negative_rejection 主值。
+        self.assertTrue(rows["C9-refuted-step"]["self_consistency_only"])
+        self.assertTrue(rows["C10-parity-constant-violation"]["self_consistency_only"])
+        sc = evidence["self_consistency_only_negatives"]
+        self.assertEqual(sc["correctly_rejected"], sc["negative_total"])
         # 每类负例都被对应的 V 检查拒绝，且负例拒绝率不混入指标分母。
         expected_fail = {
             "C3-cross-slot-unaligned": "v5_ok",
@@ -378,6 +483,8 @@ class TestFiveCoreMetrics(unittest.TestCase):
         self.assertFalse(rows["C6-missing-middle-step"]["system_composed"])
         neg = evidence["negative_rejection"]
         self.assertEqual(neg["correctly_rejected"], neg["negative_total"])
+        main_neg_ids = {r["graph_id"] for r in rows.values() if not r["expected_composable"] and not r["self_consistency_only"]}
+        self.assertEqual(neg["negative_total"], len(main_neg_ids))
 
     def test_implicit_assumption_metric_requires_explicit_dataset_and_status(self) -> None:
         bad_inputs = [
@@ -593,25 +700,100 @@ class TestRouterStatePersistence(unittest.TestCase):
         self.assertEqual(saved["l2_steps_used"], 5)
         self.assertEqual(len(saved["records"]), n + 1)
         CircuitBreakerRouter.from_state_file(state)
-        leftovers = [x.name for x in self.tmp.iterdir() if x.name.startswith(".conc_state") or x.suffix == ".lock"]
-        self.assertEqual(leftovers, [])
+        leftovers = [x.name for x in self.tmp.iterdir() if x.name.startswith(".conc_state")]
+        self.assertEqual(leftovers, [], "temporary files must not linger")
+        # 锁文件是持久的（内核咨询锁随进程释放，从不删除/改名锁文件）。
+        self.assertTrue((self.tmp / "conc_state.json.lock").is_file())
 
-    def test_lock_timeout_and_stale_lock_recovery(self) -> None:
+    def test_suspended_lock_holder_blocks_others_until_timeout(self) -> None:
         from research.amplifier import router_state_lock
 
         state = self.tmp / "locked.json"
         lock = self.tmp / "locked.json.lock"
-        lock.write_text(json.dumps({"pid": 1, "token": "other"}), encoding="utf-8")
-        with self.assertRaises(RouterStateError) as ctx:
+        holder_code = (
+            "import sys\n"
+            "from research.amplifier import router_state_lock\n"
+            "with router_state_lock(sys.argv[1]):\n"
+            "    print('locked', flush=True)\n"
+            "    sys.stdin.readline()\n"
+        )
+        holder = subprocess.Popen(
+            [sys.executable, "-c", holder_code, str(state)], cwd=str(REPO_ROOT),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), b"locked")
+            # 模拟“持锁进程被挂起”：把锁文件 mtime 改到很久以前，也不能被抢锁（无时间过期逻辑）。
+            old = lock.stat().st_mtime - 3600
+            os.utime(lock, (old, old))
+            with self.assertRaises(RouterStateError) as ctx:
+                with router_state_lock(state, timeout_s=0.3):
+                    pass
+            self.assertIn("timed out", str(ctx.exception))
+            prop = self._proposal("lk-a", ["ref-lk"])
+            r = _cli(["route-gate", "--proposal", str(prop), "--state-file", str(state), "--lock-timeout", "0.5"])
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertIn("timed out", r.stderr)
+            self.assertFalse(state.exists(), "no write may happen without the lock")
+            self.assertTrue(lock.is_file())
+        finally:
+            holder.kill()
+            holder.communicate(timeout=30)
+        # 持锁进程退出（含被杀）后内核释放锁，立即可获取；锁文件仍保留。
+        with router_state_lock(state, timeout_s=5.0):
+            self.assertTrue(lock.is_file())
+
+    def test_lock_file_that_is_directory_or_symlink_fails_closed(self) -> None:
+        from research.amplifier import router_state_lock
+
+        state = self.tmp / "dirlock.json"
+        (self.tmp / "dirlock.json.lock").mkdir()
+        with self.assertRaises(RouterStateError):
             with router_state_lock(state, timeout_s=0.2):
                 pass
-        self.assertIn("timed out", str(ctx.exception))
-        self.assertTrue(lock.exists(), "a live foreign lock must not be removed")
-        old = lock.stat().st_mtime - 3600
-        os.utime(lock, (old, old))
-        with router_state_lock(state, timeout_s=2.0, stale_after_s=60.0):
-            self.assertTrue(lock.exists())
-        self.assertFalse(lock.exists())
+        prop = self._proposal("dl-a", ["ref-dl"])
+        r = _cli(["route-gate", "--proposal", str(prop), "--state-file", str(state), "--lock-timeout", "0.5"])
+        self.assertEqual(r.returncode, 3, r.stderr)
+        real = self.tmp / "elsewhere.lock"
+        real.write_text("", encoding="utf-8")
+        try:
+            os.symlink(real, self.tmp / "symlock.json.lock")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation not permitted on this platform")
+        with self.assertRaises(RouterStateError):
+            with router_state_lock(self.tmp / "symlock.json", timeout_s=0.2):
+                pass
+
+    def test_save_state_compare_and_swap_rejects_lost_updates(self) -> None:
+        path = self.tmp / "cas.json"
+        base = CircuitBreakerRouter(barriers=[], l2_token_budget=1000, l2_step_budget=10, audit_rate=0.0)
+        base.save_state(path)
+        r_a = CircuitBreakerRouter.from_state_file(path)
+        r_b = CircuitBreakerRouter.from_state_file(path)
+        pa = build_proposal_ir(title="a", natural_summary="a", tactic_tag="T2", candidate_refs=["ca"], proposal_id="ca")
+        pb = build_proposal_ir(title="b", natural_summary="b", tactic_tag="T2", candidate_refs=["cb"], proposal_id="cb")
+        r_b.submit_proposal(pb, estimated_tokens=100)
+        digest_b = r_b.save_state(path)
+        r_a.submit_proposal(pa, estimated_tokens=100)
+        with self.assertRaises(RouterStateError) as ctx:
+            r_a.save_state(path)
+        self.assertIn("CAS conflict", str(ctx.exception))
+        on_disk = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(on_disk["state_sha256"], digest_b)
+        self.assertIn("cb", on_disk["records"])
+        self.assertNotIn("ca", on_disk["records"])
+        # 写入后基线前移：同一路由器可继续保存。
+        r_b.submit_proposal(pa, estimated_tokens=100)
+        r_b.save_state(path)
+        # 新路由器（从未加载）不得覆盖已存在的状态文件。
+        with self.assertRaises(RouterStateError):
+            CircuitBreakerRouter(barriers=[]).save_state(path)
+        # 加载后文件被删除：同样冲突。
+        r_c = CircuitBreakerRouter.from_state_file(path)
+        path.unlink()
+        with self.assertRaises(RouterStateError):
+            r_c.save_state(path)
+        self.assertEqual([x.name for x in self.tmp.iterdir() if x.name.startswith(".cas.json")], [])
 
     def test_only_admitted_proposals_register_fingerprint(self) -> None:
         router = CircuitBreakerRouter(barriers=[], l2_token_budget=100, l2_step_budget=10, audit_rate=0.0)
@@ -749,8 +931,7 @@ class TestE2AutonomousSynthesis(unittest.TestCase):
         target = [Fraction(v) for v in problem["target"]]
         mode = problem["mode"]
         self.assertNotIn(a_new, dict_vecs)
-        self.assertFalse(replay_bench_parallel(a_new, target))
-        self.assertFalse(target_plus_single_atom(a_new, target, dict_vecs))
+        self.assertEqual(synth["parallel_to_target"], replay_bench_parallel(a_new, target))
         self.assertLessEqual(synth["ast_depth"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_ast_depth"])
         self.assertLessEqual(synth["node_count"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_node_count"])
         self.assertLessEqual(synth["free_params"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_free_params"])
@@ -808,21 +989,42 @@ class TestE2AutonomousSynthesis(unittest.TestCase):
         with self.assertRaises(ValueError):
             synthesize_breaking_operator({**problem, "candidates": [{"profile": ["0", "0", "0", "1"]}]})
 
-    def test_anti_goodhart_rejects_copies_and_huge_coefficients(self) -> None:
-        # 目标方向可由字典差得到：target 复制与 target ± 单个字典原子必须被拒，且不得因此“通过”。
-        copy_prone = {"mode": "cone", "dictionary": [{"profile": ["1", "1", "0"]}, {"profile": ["1", "0", "0"]}],
-                      "target": ["0", "2", "0"]}
-        rep = synthesize_breaking_operator(copy_prone)
-        rej = rep["anti_cheat_rejections"]
-        self.assertGreater(rej["target_copy_or_scaled_copy"], 0)
-        self.assertGreater(rej["target_plus_single_atom"], 0)
-        self.assertFalse(rep["passed"])
+    def test_honest_simplest_construction_equal_to_target_is_allowed_and_labelled(self) -> None:
+        # 审查反例：字典 (1,1,0),(0,1,1)、目标 (0,1,0)。诚实最简构造 hadamard(atom(0), atom(1)) 恰等于目标，
+        # 上一版“target ± 单原子”规则会拒绝它却放行冗长的 add(add(hadamard(..), atom(0)), atom(1))。
+        problem = {"mode": "equality", "dictionary": [{"profile": ["1", "1", "0"]}, {"profile": ["0", "1", "1"]}],
+                   "target": ["0", "1", "0"]}
+        rep = synthesize_breaking_operator(problem)
+        self.assertTrue(rep["passed"], rep)
+        synth = rep["synthesized"]
+        self.assertEqual(synth["formula"], "hadamard(atom(0), atom(1))")
+        self.assertEqual(synth["node_count"], 3)
+        self.assertTrue(synth["equals_target"])
+        self.assertTrue(synth["simplest_in_search_order"])
+        self._check_breaks(problem, synth)
+        self.assertNotIn("target_plus_single_atom", rep["anti_cheat_rejections"])
+        padded = verify_synthesized_operator(problem, "add(add(hadamard(atom(0), atom(1)), atom(0)), atom(1))")
+        self.assertTrue(padded["verified"])  # 同样合法，但搜索端报告的是更简单的那个
+        self.assertGreater(padded["recomputed"]["node_count"], synth["node_count"])
+
+    def test_anti_goodhart_coefficient_cap_and_budget_cannot_be_relaxed(self) -> None:
         tight = synthesize_breaking_operator(
             {"mode": "equality", "dictionary": [{"profile": ["5", "0", "0"]}, {"profile": ["0", "7", "0"]}],
              "target": ["0", "0", "1"]},
             budget={"max_abs_coefficient": 2},
         )
         self.assertGreater(tight["anti_cheat_rejections"]["coefficient_cap"], 0)
+        problem = replay_bench._e2_equality_problem(20261221)
+        for relaxed in ({"max_abs_coefficient": 10**6}, {"max_expr_nodes": 99}, {"max_search_nodes": 10**9},
+                        {"max_ast_depth": 50}):
+            with self.assertRaises(ValueError, msg=str(relaxed)):
+                synthesize_breaking_operator(problem, budget=relaxed)
+        # 验真器不接受任何调用方预算参数。
+        with self.assertRaises(TypeError):
+            verify_synthesized_operator(problem, "hadamard(atom(2), atom(2))", budget={"max_abs_coefficient": 10**6})
+        huge = verify_synthesized_operator(problem, "scale(3, scale(3, scale(3, scale(3, atom(0)))))")
+        self.assertFalse(huge["verified"])
+        self.assertIn("coefficient cap exceeded", huge["errors"])
 
     def test_independent_verifier_recomputes_from_ast_and_rejects_forgeries(self) -> None:
         problem = replay_bench._e2_equality_problem(20261221)

@@ -9,6 +9,13 @@
      （`detect_trivial_bridge_reduction`）拦截任何退化为 `S0 => G` 的空心归约；
 4. 三维确定性排序（`rank_routes`）：验证成本、假设强度、结构新颖性；
 5. 未闭合原因反馈闭环（`extract_disconnect_feedback`）。
+
+闭合判定是严格的 AND-OR 推导（`derive_closure`）：一个事实可推出 ⇔ 它是已知事实，或存在某条图谱定理
+其**全部**前提都已在更早轮次可推出（最小不动点，按轮次分层，循环依赖无法自证）。双向搜索的交汇点只有在
+反向链条上每个节点的全部兄弟前提都可推出时才算闭合；每条闭合路线输出按拓扑序排列的完整推导
+（`derivation.steps`，每个前提引用更早的步骤或已知事实），可由 `derivation_check.verify_derivation` 独立复核。
+事实匹配使用严格归一化 `normalize_statement_strict`（不折叠大小写/下标、不合并整数字面量边界）；
+宽松归一化只用于 V4 的目标判等。
 """
 
 from __future__ import annotations
@@ -19,10 +26,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .ir import (
+    EQUIVALENCE_RELATIONS,
     build_drop_evidence,
+    build_theorem_index,
     canonical_json_bytes,
     detect_trivial_bridge_reduction,
-    normalize_statement_for_equivalence,
+    normalize_statement_strict,
     sha256_hex,
     statement_contains_goal,
     v4_reason_codes,
@@ -47,10 +56,21 @@ ASSUMPTION_PENALTY = {
 }
 
 
+EQUIVALENCE_STEP_PENALTY = 0.5
+# 名称暗示“定义展开 / iff 方向”的声明（`foo_def`、`Foo.unfold`、`bar_iff.mpr` …）。
+_EQUIV_NAME_TOKENS = frozenset({"def", "defn", "definition", "unfold", "unfolding", "iff", "mp", "mpr", "equiv", "eq"})
+_NAME_SPLIT_RE = re.compile(r"[._\s'-]+|(?<=[a-z0-9])(?=[A-Z])")
+
+
+def _name_suggests_equivalence(name: str) -> bool:
+    """名称（点号/下划线/驼峰分词后）含 def/unfold/iff/mp/mpr/equiv 等词元时视为等价改写步骤。"""
+    return any(tok.lower() in _EQUIV_NAME_TOKENS for tok in _NAME_SPLIT_RE.split(name or "") if tok)
+
+
 def _norm_fact(text: str) -> str:
-    # 与 V4 共用等价归一化（空白/大小写/Unicode 记号/冗余括号/α-重命名），
-    # 防止通过等价改写让桥接右侧“看起来”不同于目标 G。
-    return normalize_statement_for_equivalence(text)
+    # 闭合判定/事实匹配只用严格归一化：纯语法等价，不折叠大小写与下标、不合并整数字面量边界。
+    # （V4 目标判等另用宽松归一化，宁可多拦。）
+    return normalize_statement_strict(text)
 
 
 @dataclass(frozen=True)
@@ -69,6 +89,8 @@ class TheoremNode:
     difficulty_drop_kind: str = "classical_tool_reducible"
     difficulty_drop_mechanism: str = ""
     triple: dict[str, Any] = field(default_factory=dict)
+    # "implication"（默认）| "iff"（等价的一个方向）| "definitional_unfolding"（定义展开）。
+    relation: str = "implication"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -84,6 +106,7 @@ class TheoremNode:
             "difficulty_drop_kind": self.difficulty_drop_kind,
             "difficulty_drop_mechanism": self.difficulty_drop_mechanism,
             "triple": self.triple,
+            "relation": self.relation,
         }
 
 
@@ -238,9 +261,160 @@ def backward_expand(
     return frontier
 
 
-def _theorem_index(nodes: list[TheoremNode]) -> dict[str, dict[str, Any]]:
-    """供 V4 独立复核降难证据的图谱定理索引 `node_id -> {premises, conclusion}`。"""
-    return {n.node_id: {"premises": list(n.premises), "conclusion": n.conclusion} for n in nodes}
+def effective_relations(nodes: list[TheoremNode]) -> dict[str, str]:
+    """推断每个节点的关系类别：显式标注优先；否则名称像定义展开/iff 方向，或图中存在
+    单前提的反向节点（P ⇒ C 与 C ⇒ P 同在）时视为等价改写步骤。"""
+    single: set[tuple[str, str]] = set()
+    for n in nodes:
+        if len(n.premises) == 1:
+            single.add((_norm_fact(n.premises[0]), _norm_fact(n.conclusion)))
+    out: dict[str, str] = {}
+    for n in nodes:
+        rel = n.relation if n.relation in ("implication", "iff", "definitional_unfolding") else "implication"
+        if rel == "implication":
+            if _name_suggests_equivalence(n.qualified_name or ""):
+                rel = "definitional_unfolding"
+            elif len(n.premises) == 1 and (_norm_fact(n.conclusion), _norm_fact(n.premises[0])) in single:
+                rel = "iff"
+        out[n.node_id] = rel
+    return out
+
+
+def _theorem_index(nodes: list[TheoremNode]) -> dict[str, Any]:
+    """供 V4 独立复核降难证据、由图谱节点生成并带摘要封装的定理索引。"""
+    rels = effective_relations(nodes)
+    return build_theorem_index(
+        {
+            n.node_id: {"premises": list(n.premises), "conclusion": n.conclusion, "relation": rels[n.node_id]}
+            for n in nodes
+        }
+    )
+
+
+def derive_closure(available_facts: list[str], nodes: list[TheoremNode]) -> dict[str, dict[str, Any]]:
+    """严格 AND 推导的最小不动点：`norm -> {fact, rank, via}`。
+
+    第 0 轮为已知事实；第 r 轮只用“前 r-1 轮已推出”的事实触发定理（全部前提都须已推出），
+    因此每个事实的推导都良基（前提轮次严格更小），循环依赖（B ⇒ C、C ⇒ B）无法自证。
+    无前提节点与正向搜索一致不自动视为已证事实。
+    """
+    closure: dict[str, dict[str, Any]] = {}
+    for fact in available_facts:
+        nf = _norm_fact(fact)
+        if nf and nf not in closure:
+            closure[nf] = {"fact": fact.strip(), "rank": 0, "via": None}
+    prepared = [
+        (n, [_norm_fact(p) for p in n.premises], _norm_fact(n.conclusion))
+        for n in sorted(nodes, key=lambda n: (n.cost, n.node_id))
+        if n.premises
+    ]
+    rank = 0
+    while True:
+        rank += 1
+        snapshot = set(closure)
+        added = False
+        for node, prem, conc in prepared:
+            if not conc or conc in closure:
+                continue
+            if all(p in snapshot for p in prem):
+                closure[conc] = {"fact": node.conclusion.strip(), "rank": rank, "via": node.node_id}
+                added = True
+        if not added:
+            return closure
+
+
+class _DerivationBuilder:
+    """把闭合证据写成拓扑序步骤表：每一步的前提都引用更早的步骤（无环、可逐条复核）。"""
+
+    def __init__(self, closure: dict[str, dict[str, Any]], node_by_id: dict[str, TheoremNode]) -> None:
+        self.closure = closure
+        self.node_by_id = node_by_id
+        self.steps: list[dict[str, Any]] = []
+        self.by_norm: dict[str, int] = {}
+
+    def _append(self, step: dict[str, Any], norm: str) -> int:
+        step["step_id"] = len(self.steps)
+        self.steps.append(step)
+        self.by_norm[norm] = step["step_id"]
+        return step["step_id"]
+
+    def emit(self, norm: str) -> int:
+        """按不动点记录的首次推导（轮次严格递减）发射 `norm` 的推导步骤。"""
+        if norm in self.by_norm:
+            return self.by_norm[norm]
+        stack: list[tuple[str, bool]] = [(norm, False)]
+        while stack:
+            cur, ready = stack.pop()
+            if cur in self.by_norm:
+                continue
+            ent = self.closure[cur]
+            if ent["via"] is None:
+                self._append({"fact": ent["fact"], "source": "available_fact"}, cur)
+                continue
+            node = self.node_by_id[ent["via"]]
+            prem = [_norm_fact(p) for p in node.premises]
+            if not ready:
+                stack.append((cur, True))
+                stack.extend((p, False) for p in reversed(prem) if p not in self.by_norm)
+                continue
+            self._append(
+                {
+                    "fact": node.conclusion.strip(),
+                    "source": "theorem",
+                    "node_id": node.node_id,
+                    "premise_step_ids": [self.by_norm[p] for p in prem],
+                },
+                cur,
+            )
+        return self.by_norm[norm]
+
+    def emit_chain(self, meet_norm: str, chain: list[str]) -> tuple[int | None, list[str]]:
+        """沿反向链条逐节点发射；任一节点有前提不可推出即返回缺失前提（不闭合）。"""
+        cur_id = self.emit(meet_norm)
+        cur = meet_norm
+        for nid in chain:
+            node = self.node_by_id.get(nid)
+            if node is None:
+                return None, [f"<unknown node {nid}>"]
+            prem = [_norm_fact(p) for p in node.premises]
+            missing = [p_raw for p_raw, p in zip(node.premises, prem) if p != cur and p not in self.closure]
+            if missing or cur not in prem:
+                return None, missing or [f"<chain break at {nid}>"]
+            ids = [cur_id if p == cur else self.emit(p) for p in prem]
+            conc = _norm_fact(node.conclusion)
+            if conc in self.by_norm:
+                cur_id = self.by_norm[conc]
+            else:
+                cur_id = self._append(
+                    {
+                        "fact": node.conclusion.strip(),
+                        "source": "theorem",
+                        "node_id": node.node_id,
+                        "premise_step_ids": ids,
+                    },
+                    conc,
+                )
+            cur = conc
+        return cur_id, []
+
+    def derivation(self, goal: str) -> dict[str, Any]:
+        return {"conclusion": goal.strip(), "steps": self.steps}
+
+
+def _chain_missing(b_state: dict[str, Any], derivable: set[str], node_by_id: dict[str, TheoremNode]) -> list[str]:
+    """反向链条上不可推出的兄弟前提（`b_state` 自身视为已给出）。"""
+    cur = b_state["norm"]
+    missing: list[str] = []
+    for nid in b_state["path"]:
+        node = node_by_id.get(nid)
+        if node is None:
+            return [f"<unknown node {nid}>"]
+        for p_raw in node.premises:
+            p = _norm_fact(p_raw)
+            if p != cur and p not in derivable:
+                missing.append(p_raw)
+        cur = _norm_fact(node.conclusion)
+    return missing
 
 
 def _infer_drop_metadata(
@@ -364,6 +538,7 @@ def rank_routes(
         closed_bonus = 0.5 if r.get("closed") else 0.0
         trivial_penalty = 2.0 if item.get("v4_trivial_bridge") else 0.0
         goal_equiv_penalty = 1.0 if rhs_goal_equiv else 0.0
+        equiv_penalty = EQUIVALENCE_STEP_PENALTY if item.get("uses_equivalence_steps") else 0.0
         composite = (
             w_cost * cost_score
             + w_assumption * assump_score
@@ -371,6 +546,7 @@ def rank_routes(
             + closed_bonus
             - trivial_penalty
             - goal_equiv_penalty
+            - equiv_penalty
         )
         item["score_breakdown"] = {
             "cost_score": round(cost_score, 6),
@@ -379,6 +555,7 @@ def rank_routes(
             "closed_bonus": round(closed_bonus, 6),
             "trivial_penalty": round(trivial_penalty, 6),
             "goal_equivalent_bridge_penalty": round(goal_equiv_penalty, 6),
+            "equivalence_step_penalty": round(equiv_penalty, 6),
             "composite_score": round(composite, 6),
         }
         scored.append(item)
@@ -462,43 +639,66 @@ def discover_routes(
     """执行双向组合搜索：输出闭合证明链、通过 V4 校验的非平凡桥接缺口与断点反馈。"""
     goal_norm = _norm_fact(goal)
     node_by_id = {n.node_id: n for n in nodes}
+    relations = effective_relations(nodes)
     theorem_index = _theorem_index(nodes)
     fwd = forward_expand(available_facts, nodes, max_depth=max_depth)
     bwd = backward_expand(goal, nodes, max_depth=max_depth)
-    # 证据链中“其余前提”只能引用正向已可达的事实（已知事实或已证节点）。
-    known_facts = [st["fact"] for st in fwd.values()]
+    closure = derive_closure(available_facts, nodes)
+    derivable = set(closure)
+    # 证据链中“其余前提”只能引用严格可推出的事实（已知事实或全部前提已满足的定理结论）。
+    known_facts = [ent["fact"] for ent in closure.values()]
+
+    def _route_from_derivation(kind_seed: dict[str, Any], derivation: dict[str, Any], meet_fact: str) -> dict[str, Any]:
+        used = [s["node_id"] for s in derivation["steps"] if s["source"] == "theorem"]
+        used_nodes = [node_by_id[n] for n in used]
+        rid_seed = canonical_json_bytes({**kind_seed, "path": used})
+        return {
+            "route_id": f"rd-closed-{sha256_hex(rid_seed)[:10]}",
+            "closed": True,
+            "meet_fact": meet_fact,
+            "path_node_ids": used,
+            "assumptions": sorted({a for n in used_nodes for a in n.assumptions}),
+            "slots": sorted({n.slot_id for n in used_nodes}),
+            "tactics": sorted({n.tactic_tag for n in used_nodes}),
+            "total_cost": round(sum(n.cost for n in used_nodes), 4),
+            "bridge_lemma": None,
+            "v4_trivial_bridge": False,
+            "v4_reasons": [],
+            "v4_reason_codes": [],
+            "derivation": derivation,
+        }
 
     closed_routes: list[dict[str, Any]] = []
-    # 1. 寻找正/反向前沿交汇节点。
+    rejected_meets: list[dict[str, Any]] = []
+    seen_paths: set[tuple[str, ...]] = set()
+    # 1. 寻找正/反向前沿交汇节点；交汇点须通过严格 AND 推导（反向链条上全部兄弟前提可推出）才算闭合。
     for norm_key in sorted(set(fwd.keys()) & set(bwd.keys())):
         fs = fwd[norm_key]
         bs = bwd[norm_key]
-        path_ids: list[str] = []
-        for nid in fs["path"] + bs["path"]:
-            if nid not in path_ids:
-                path_ids.append(nid)
-        if not path_ids and fs["norm"] != goal_norm:
+        if goal_norm not in derivable:
+            rejected_meets.append(
+                {"meet_fact": fs["fact"], "missing_premises": _chain_missing(bs, derivable, node_by_id)}
+            )
             continue
-        assump = sorted(fs["assumptions"] | bs["assumptions"])
-        slots = sorted(fs["slots"] | bs["slots"])
-        tactics = sorted(fs["tactics"] | bs["tactics"])
-        rid_seed = canonical_json_bytes({"kind": "closed", "meet": norm_key, "path": path_ids})
-        closed_routes.append(
-            {
-                "route_id": f"rd-closed-{sha256_hex(rid_seed)[:10]}",
-                "closed": True,
-                "meet_fact": fs["fact"],
-                "path_node_ids": path_ids,
-                "assumptions": assump,
-                "slots": slots,
-                "tactics": tactics,
-                "total_cost": round(fs["cost"] + bs["cost"], 4),
-                "bridge_lemma": None,
-                "v4_trivial_bridge": False,
-                "v4_reasons": [],
-                "v4_reason_codes": [],
-            }
-        )
+        builder = _DerivationBuilder(closure, node_by_id)
+        final_id, missing = builder.emit_chain(norm_key, bs["path"])
+        if final_id is None or builder.steps[final_id]["source"] not in ("theorem", "available_fact"):
+            rejected_meets.append({"meet_fact": fs["fact"], "missing_premises": missing})
+            continue
+        if _norm_fact(builder.steps[final_id]["fact"]) != goal_norm:
+            rejected_meets.append({"meet_fact": fs["fact"], "missing_premises": ["<chain does not end at goal>"]})
+            continue
+        route = _route_from_derivation({"kind": "closed", "meet": norm_key}, builder.derivation(goal), fs["fact"])
+        key = tuple(sorted(route["path_node_ids"]))
+        if key in seen_paths:
+            continue
+        seen_paths.add(key)
+        closed_routes.append(route)
+    if goal_norm in derivable and not closed_routes:
+        # 搜索深度/状态上限内未能经交汇重建时，直接给出不动点推导（仍是严格 AND 推导）。
+        builder = _DerivationBuilder(closure, node_by_id)
+        builder.emit(goal_norm)
+        closed_routes.append(_route_from_derivation({"kind": "closed_fixpoint"}, builder.derivation(goal), goal.strip()))
 
     # 2. 若未直接闭合，在正/反向前沿中合成有实质推进的桥接引理并运行 V4 反退化校验。
     bridge_routes: list[dict[str, Any]] = []
@@ -530,6 +730,9 @@ def discover_routes(
                 "difficulty_drop_mechanism": meta["difficulty_drop_mechanism"],
                 "difficulty_drop_evidence": meta["difficulty_drop_evidence"],
             }
+            closes_if_proved = bool(
+                bs["norm"] != goal_norm and not _chain_missing(bs, derivable | {bs["norm"]}, node_by_id)
+            )
             v4_hit, reasons = detect_trivial_bridge_reduction(
                 goal_statement=goal,
                 bridge_lemmas=[lemma],
@@ -556,11 +759,14 @@ def discover_routes(
                     "v4_trivial_bridge": trivial,
                     "v4_reasons": reasons,
                     "v4_reason_codes": v4_reason_codes(reasons),
+                    "bridge_closes_goal_if_proved": closes_if_proved,
                 }
             )
             if len(bridge_routes) >= max_bridges:
                 break
 
+    for r in closed_routes + bridge_routes:
+        r["uses_equivalence_steps"] = any(relations.get(n) in EQUIVALENCE_RELATIONS for n in r["path_node_ids"])
     all_routes = rank_routes(
         closed_routes + bridge_routes,
         known_barrier_tokens=known_barrier_tokens,
@@ -576,13 +782,15 @@ def discover_routes(
         "schema_version": 1,
         "goal": goal.strip(),
         "available_facts": [f.strip() for f in available_facts],
-        "has_closed_route": bool(closed_routes),
+        "has_closed_route": goal_norm in derivable,
         "has_nontrivial_bridge": any(
             (not r["closed"]) and (not r["v4_trivial_bridge"]) and (not r.get("bridge_rhs_goal_equivalent"))
             for r in all_routes
         ),
         "forward_frontier_size": len(fwd),
         "backward_frontier_size": len(bwd),
+        "derivable_fact_count": len(closure),
+        "rejected_meets": rejected_meets,
         "routes": all_routes,
         "disconnect_feedback": feedback,
     }

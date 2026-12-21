@@ -178,6 +178,13 @@ V4_REASON_UNREDUCED_FORWARD_CHAIN = "unreduced_forward_chain_to_goal"
 V4_REASON_MISSING_MECHANISM = "missing_drop_mechanism"
 V4_REASON_VACUOUS_MECHANISM = "vacuous_drop_mechanism"
 V4_REASON_INVALID_LEMMA = "invalid_lemma_object"
+V4_REASON_EQUIVALENCE_ONLY = "equivalence_only_reduction"
+
+# 图谱定理索引：由图谱节点生成并带摘要封装，V4 复核与 GoldbachRoute IR 只接受该形态。
+THEOREM_INDEX_KIND = "pm725.theorem_index.v1"
+THEOREM_RELATIONS = frozenset({"implication", "iff", "definitional_unfolding"})
+# 只是把陈述换一种写法（iff 的一个方向 / 定义展开）的步骤不构成降难。
+EQUIVALENCE_RELATIONS = frozenset({"iff", "definitional_unfolding"})
 
 # 结论侧仍等价于原目标 G 时，仅允许下列“非平凡”降难类别配合可核验证据放行；
 # `classical_tool_reducible` 语义过泛，不足以单独支撑“F ⇒ G”型桥接。
@@ -193,6 +200,18 @@ NONTRIVIAL_DROP_KINDS = frozenset(
 VALID_DROP_KINDS = NONTRIVIAL_DROP_KINDS | {"classical_tool_reducible"}
 
 _TRIVIAL_MECHANISM_KEYWORDS = ("todo", "tbd", "direct", "trivial", "assume", "same as goal")
+# 机制描述的最小信息量：去掉空话词后至少要有这么多实义词（或等量 CJK 字符）。
+_MECHANISM_FILLER_WORDS = frozenset(
+    {
+        "todo", "tbd", "direct", "directly", "trivial", "trivially", "obvious", "obviously", "clearly", "clear",
+        "assume", "assumed", "same", "as", "goal", "follows", "follow", "see", "above", "below", "n", "a", "na",
+        "here", "ok", "okay", "it", "is", "the", "this", "that", "by", "from", "of", "and", "then", "so", "thus",
+        "hence", "we", "done", "qed", "easy", "standard", "routine", "immediate", "immediately", "just", "etc",
+        "lemma", "theorem", "proof", "step", "steps", "argument", "apply", "applies", "use", "uses", "using",
+    }
+)
+_MECHANISM_CJK_FILLERS = ("显然", "平凡", "直接", "易见", "易得", "同上", "见上", "如上", "略", "待定", "待补", "成立", "可得")
+_MECHANISM_MIN_CONTENT = 3
 
 # 统一 Unicode/ASCII 数学记号，再做结构化解析、逻辑化简与 de Bruijn 式 α-重命名。
 _SYMBOL_ALIASES = (
@@ -219,15 +238,21 @@ _SYMBOL_ALIASES = (
     ("≥", " >= "),
     ("≤", " <= "),
     ("≠", " != "),
-    ("ℕ", " nat "),
-    ("ℤ", " int "),
-    ("ℚ", " rat "),
-    ("ℝ", " real "),
-    ("ℂ", " complex "),
+    ("ℕ", " Nat "),
+    ("ℤ", " Int "),
+    ("ℚ", " Rat "),
+    ("ℝ", " Real "),
+    ("ℂ", " Complex "),
+    ("∉", " ∉ "),
+    ("∈", " ∈ "),
     ("↦", " => "),
 )
 _EQUIV_TOKEN_RE = re.compile(
     r"[A-Za-z_][A-Za-z0-9_.'!?]*|\d+|<->|<=>|<==|<-|=>|->|>=|<=|!=|/\\|\\/|:=|\S"
+)
+# 严格模式：标识符可含 Unicode 字母/下标（`lam₁` 是一个整体记号，不拆成 `lam` + `₁`）。
+_STRICT_TOKEN_RE = re.compile(
+    r"(?:[^\W\d]|[_])[\w.'!?₀-₉ᵢ-ᵥ]*|\d+|<->|<=>|<==|<-|=>|->|>=|<=|!=|/\\|\\/|:=|\S"
 )
 _QUANTIFIERS = frozenset({"forall", "exists", "exists!", "fun"})
 _IMP_TOKENS = frozenset({"=>", "->", "implies"})
@@ -244,6 +269,16 @@ _TERM_STOP = (
 _LOGIC_WORDS = _QUANTIFIERS | _IMP_TOKENS | _IFF_TOKENS | _AND_TOKENS | _OR_TOKENS | _NOT_TOKENS | {
     "if", "then", "else", "true", "false",
 }
+# 严格模式（闭合判定/事实匹配）只把下列逻辑关键词做大小写统一（Lean 的 True/False 等），
+# 其余标识符保持大小写敏感。
+_STRICT_KEYWORDS = frozenset(
+    {"forall", "exists", "exists!", "fun", "and", "or", "not", "iff", "implies", "if", "then", "else",
+     "true", "false", "in"}
+)
+# 量词绑定谓词：`∀ x ∈ S, P`、`∀ n > 2, P`、`∃ x ≤ k, P`。
+_BINDER_GUARD_TOKENS = frozenset({"∈", "∉", "in", "<", ">", "<=", ">=", "!="})
+# 大型算子绑定：`∑ i in range n, f i`、`∏ p ∈ P, p`。
+_BIGOP_TOKENS = frozenset({"∑", "∏"})
 _MAX_PARSE_TOKENS = 4096
 _MAX_PARSE_DEPTH = 200
 
@@ -262,10 +297,15 @@ def _clean_text(text: str) -> str:
     return "".join(out)
 
 
-def _equiv_tokens(text: str) -> list[str]:
+def _equiv_tokens(text: str, strict: bool = False) -> list[str]:
     s = _clean_text(text)
     for src, dst in _SYMBOL_ALIASES:
         s = s.replace(src, dst)
+    if strict:
+        # 严格模式：不做 NFKC（会把下标 ₁ 折成 1、ℓ 折成 l）、不做大小写折叠。
+        s = s.strip().rstrip(".;, ")
+        toks = _STRICT_TOKEN_RE.findall(s)
+        return [t.lower() if t.lower() in _STRICT_KEYWORDS else t for t in toks]
     s = _clean_text(unicodedata.normalize("NFKC", s))
     s = s.lower().strip().rstrip(".;, ")
     return _EQUIV_TOKEN_RE.findall(s)
@@ -299,6 +339,9 @@ def _render(node: Any) -> str:
     if tag == "q":
         binders = ";".join(f"{n}:{t}" for n, t in node[2])
         return f"{node[1]}[{binders}]({_render(node[3])})"
+    if tag == "bigop":
+        binders = ";".join(f"{n}:{t}" for n, t in node[2])
+        return f"{node[1]}[{binders}|{_render(node[3])}]({_render(node[4])})"
     raise _ParseError(f"unknown node {tag!r}")
 
 
@@ -382,13 +425,29 @@ def _lit(n: int) -> Any:
     return ("term", (str(n),))
 
 
-def _mk_cmp(op: str, lhs: Any, rhs: Any) -> Any:
-    """`a > b ↔ b < a`、`a ≥ b ↔ b ≤ a`；与整数字面量比较时 `x ≤ k ↔ x < k+1`（整数论域，保守地视为等价）。"""
+def _flat_term(items: list[Any]) -> Any:
+    if len(items) == 1 and not isinstance(items[0], str):
+        return items[0]
+    flat: list[Any] = []
+    for it in items:
+        if not isinstance(it, str) and it[0] == "term" and len(it[1]) == 1:
+            flat.append(it[1][0])
+        else:
+            flat.append(it)
+    return ("term", tuple(flat))
+
+
+def _mk_cmp(op: str, lhs: Any, rhs: Any, int_merge: bool = True) -> Any:
+    """`a > b ↔ b < a`、`a ≥ b ↔ b ≤ a`（纯语法方向翻转，任意全序/偏序上都成立）。
+
+    `int_merge=True`（仅 V4 宽松判等）时另把整数字面量边界 `x ≤ k` 并成 `x < k+1`——这只在整数论域成立
+    （ℝ/ℚ 上 x = 3.5 是反例），因此闭合判定/事实匹配所用的严格归一化必须关闭它。
+    """
     if op == ">":
         op, lhs, rhs = "<", rhs, lhs
     elif op == ">=":
         op, lhs, rhs = "<=", rhs, lhs
-    if op == "<=":
+    if op == "<=" and int_merge:
         k = _int_literal(rhs)
         if k is not None:
             return ("cmp", "<", lhs, _lit(k + 1))
@@ -396,7 +455,7 @@ def _mk_cmp(op: str, lhs: Any, rhs: Any) -> Any:
         if k is not None:
             return ("cmp", "<", _lit(k - 1), rhs)
     if op == "!=":
-        return _mk_not(_mk_cmp("=", lhs, rhs))
+        return _mk_not(_mk_cmp("=", lhs, rhs, int_merge))
     if op == "=":
         a, b = sorted((lhs, rhs), key=_render)
         return ("cmp", "=", a, b)
@@ -414,9 +473,11 @@ def _mk_q(kind: str, binders: tuple[tuple[str, str], ...], body: Any) -> Any:
 
 
 class _Parser:
-    def __init__(self, tokens: list[str]) -> None:
+    def __init__(self, tokens: list[str], strict: bool = False) -> None:
         if len(tokens) > _MAX_PARSE_TOKENS:
             raise _ParseError("statement too long")
+        self.strict = strict
+        self.binder_re = re.compile(r"(?:[^\W\d]|_)[\w.'!?₀-₉]*" if strict else r"[a-z_][a-z0-9_.'!?]*")
         self.t = tokens
         self.i = 0
         self.scopes: list[dict[str, str]] = []
@@ -513,7 +574,7 @@ class _Parser:
     def quant(self) -> Any:
         kind = self.eat()
         stops = {",", "=>"} if kind == "fun" else {","}
-        groups: list[tuple[list[str], str]] = []
+        groups: list[tuple[list[str], str, tuple[str, Any] | None]] = []
         while self.peek() is not None and self.peek() not in stops:
             tok = self.peek()
             if tok in ("(", "{", "["):
@@ -532,30 +593,45 @@ class _Parser:
                         depth -= t in (")", "}", "]")
                         typ.append(t)
                 self.eat(close)
-                groups.append((names, " ".join(typ)))
+                groups.append((names, " ".join(typ), None))
             else:
                 names = []
-                while self.peek() is not None and self.peek() not in stops and self.peek() not in (":", "(", "{", "["):
+                while (
+                    self.peek() is not None
+                    and self.peek() not in stops
+                    and self.peek() not in (":", "(", "{", "[")
+                    and self.peek() not in _BINDER_GUARD_TOKENS
+                ):
                     nxt = self.eat()
-                    if not re.fullmatch(r"[a-z_][a-z0-9_.'!?]*", nxt):
+                    if not self.binder_re.fullmatch(nxt):
                         raise _ParseError(f"unsupported binder token {nxt!r}")
                     names.append(nxt)
                 typ = []
+                guard: tuple[str, Any] | None = None
                 if self.peek() == ":":
                     self.eat()
-                    while self.peek() is not None and self.peek() not in stops:
+                    while self.peek() is not None and self.peek() not in stops and self.peek() not in _BINDER_GUARD_TOKENS:
                         typ.append(self.eat())
-                groups.append((names, " ".join(typ)))
+                if self.peek() in _BINDER_GUARD_TOKENS:
+                    if kind == "fun":
+                        raise _ParseError("binder predicate not supported for fun")
+                    op = self.eat()
+                    # 绑定谓词右侧引用外层作用域（不含本组绑定变量）。
+                    guard = (op, self.term())
+                groups.append((names, " ".join(typ), guard))
         self.eat()  # ',' 或 '=>'
         scope: dict[str, str] = {}
         binders: list[tuple[str, str]] = []
-        for names, typ in groups:
+        guards: list[Any] = []
+        for names, typ, guard in groups:
             typ_r = " ".join(self.lookup(t) for t in typ.split())
             for name in names:
                 canon = f"_v{self.bound}"
                 self.bound += 1
                 scope[name] = canon
                 binders.append((canon, typ_r))
+                if guard is not None:
+                    guards.append(self._guard_node(canon, guard))
         if not binders:
             raise _ParseError("quantifier without binders")
         self.scopes.append(scope)
@@ -564,7 +640,55 @@ class _Parser:
         finally:
             self.scopes.pop()
             self.bound -= len(binders)
+        if guards:
+            # `∀ x ∈ S, P ≡ ∀ x, x ∈ S → P`；`∃ x ∈ S, P ≡ ∃ x, x ∈ S ∧ P`。
+            body = _mk_imp(_mk_and(guards), body) if kind == "forall" else _mk_and(guards + [body])
         return _mk_q(kind, tuple(binders), body)
+
+    def _guard_node(self, canon: str, guard: tuple[str, Any]) -> Any:
+        op, bound = guard
+        var = ("term", (canon,))
+        if op in ("∈", "in"):
+            return _flat_term([canon, "∈", bound])
+        if op == "∉":
+            return _mk_not(_flat_term([canon, "∈", bound]))
+        return _mk_cmp(op, var, bound, not self.strict)
+
+    def bigop(self) -> Any:
+        kind = self.eat()
+        names: list[str] = []
+        while self.peek() is not None and self.peek() not in (",", ":", "in", "∈"):
+            nxt = self.eat()
+            if not self.binder_re.fullmatch(nxt):
+                raise _ParseError(f"unsupported big-operator binder {nxt!r}")
+            names.append(nxt)
+        typ: list[str] = []
+        if self.peek() == ":":
+            self.eat()
+            while self.peek() is not None and self.peek() not in (",", "in", "∈"):
+                typ.append(self.eat())
+        dom: Any = ("true",)
+        if self.peek() in ("in", "∈"):
+            self.eat()
+            dom = self.term()
+        self.eat(",")
+        if not names:
+            raise _ParseError("big operator without binders")
+        typ_r = " ".join(self.lookup(t) for t in typ)
+        scope: dict[str, str] = {}
+        binders: list[tuple[str, str]] = []
+        for name in names:
+            canon = f"_v{self.bound}"
+            self.bound += 1
+            scope[name] = canon
+            binders.append((canon, typ_r))
+        self.scopes.append(scope)
+        try:
+            body = self.term()
+        finally:
+            self.scopes.pop()
+            self.bound -= len(binders)
+        return ("bigop", kind, tuple(binders), dom, body)
 
     def cmp(self) -> Any:
         left = self.term()
@@ -572,7 +696,7 @@ class _Parser:
         while self.peek() in _CMP_TOKENS:
             op = self.eat()
             right = self.term()
-            parts.append(_mk_cmp(op, left, right))
+            parts.append(_mk_cmp(op, left, right, not self.strict))
             left = right
         if not parts:
             return left
@@ -592,6 +716,8 @@ class _Parser:
                     items.append(inner if tok == "(" else ("term", (tok, inner, close)))
                 elif tok in _QUANTIFIERS or tok in _NOT_TOKENS or tok == "if":
                     items.append(self.unary())
+                elif tok in _BIGOP_TOKENS:
+                    items.append(self.bigop())
                 elif tok == "true" and not items:
                     self.eat()
                     items.append(("true",))
@@ -602,28 +728,37 @@ class _Parser:
                     items.append(self.lookup(self.eat()))
             if not items:
                 raise _ParseError(f"empty term before {self.peek()!r}")
-            if len(items) == 1 and not isinstance(items[0], str):
-                return items[0]
-            flat: list[Any] = []
-            for it in items:
-                if not isinstance(it, str) and it[0] == "term" and len(it[1]) == 1:
-                    flat.append(it[1][0])
-                else:
-                    flat.append(it)
-            return ("term", tuple(flat))
+            return _flat_term(items)
         finally:
             self.depth -= 1
 
 
-def parse_statement(text: str) -> Any | None:
+def parse_statement(text: str, strict: bool = False) -> Any | None:
     """把陈述解析为规范 AST；无法解析时返回 `None`（调用方须按保守路径处理）。"""
-    tokens = _equiv_tokens(text)
+    tokens = _equiv_tokens(text, strict)
     if not tokens:
         return None
     try:
-        return _Parser(tokens).parse()
+        return _Parser(tokens, strict).parse()
     except (_ParseError, RecursionError):
         return None
+
+
+def normalize_statement_strict(text: str) -> str:
+    """闭合判定 / 事实匹配专用的严格归一化：只做纯语法等价，宁可匹配不上，不可虚构闭合。
+
+    保留：空白/零宽字符、冗余括号、箭头与逻辑记号别名、`>`/`<` 方向翻转、等式两侧排序、
+    合取/前提集合排序与柯里化、绑定变量 α-重命名、绑定谓词 `∀ x ∈ S` 展开。
+    不做：大小写折叠（Lean 名区分大小写）、NFKC（下标 ₁ ≠ 1）、整数字面量边界合并（`x ≤ 3` ≠ `x < 4`）。
+    `decl:` 前缀的图谱声明事实一律逐字精确匹配（仅去首尾空白）。
+    """
+    raw = str(text).strip()
+    if raw.startswith("decl:"):
+        return "decl:" + raw[len("decl:"):]
+    node = parse_statement(raw, strict=True)
+    if node is None:
+        return "raw:" + " ".join(_equiv_tokens(raw, strict=True))
+    return _render(node)
 
 
 def normalize_statement_for_equivalence(text: str) -> str:
@@ -655,6 +790,8 @@ def _children(node: Any) -> list[Any]:
         return [node[2], node[3]]
     if tag == "q":
         return [node[3]]
+    if tag == "bigop":
+        return [node[3], node[4]]
     return []
 
 
@@ -731,6 +868,41 @@ def statement_resembles_goal(statement: str, goal_statement: str) -> bool:
     return _content_atoms(goal) <= _content_atoms(node)
 
 
+def build_theorem_index(entries: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """把图谱定理 `node_id -> {premises, conclusion, relation}` 封装为带摘要的定理索引。"""
+    canon: dict[str, dict[str, Any]] = {}
+    for nid in sorted(entries):
+        e = entries[nid]
+        relation = str(e.get("relation") or "implication")
+        if relation not in THEOREM_RELATIONS:
+            raise ValueError(f"invalid theorem relation for {nid!r}: {relation!r}")
+        canon[str(nid)] = {
+            "premises": [str(p) for p in e.get("premises", [])],
+            "conclusion": str(e["conclusion"]),
+            "relation": relation,
+        }
+    body = {"index_kind": THEOREM_INDEX_KIND, "entries": canon}
+    return {**body, "index_sha256": sha256_hex(canonical_json_bytes(body))}
+
+
+def unwrap_theorem_index(index: Any, *, require_sealed: bool = False) -> dict[str, dict[str, Any]] | None:
+    """校验并取出定理索引条目；封装形态须摘要一致。`require_sealed` 时拒绝裸字典（fail-closed 抛错）。"""
+    if index is None:
+        return None
+    if not isinstance(index, dict):
+        raise ValueError("theorem_index must be a JSON object")
+    if index.get("index_kind") == THEOREM_INDEX_KIND or "index_sha256" in index:
+        if set(index) != {"index_kind", "entries", "index_sha256"} or not isinstance(index.get("entries"), dict):
+            raise ValueError("sealed theorem_index has unexpected structure")
+        body = {"index_kind": index["index_kind"], "entries": index["entries"]}
+        if index["index_kind"] != THEOREM_INDEX_KIND or sha256_hex(canonical_json_bytes(body)) != index["index_sha256"]:
+            raise ValueError("theorem_index digest mismatch (tampered or forged index)")
+        return index["entries"]
+    if require_sealed:
+        raise ValueError("theorem_index must be produced by build_theorem_index (sealed with index_sha256)")
+    return index
+
+
 def build_drop_evidence(
     *,
     kind: str,
@@ -775,7 +947,6 @@ def _verify_drop_evidence(
     if not isinstance(sub, str) or not sub.strip():
         errors.append("evidence.reduced_subgoal 必须为非空陈述")
         return errors
-    goal_eq = normalize_statement_for_equivalence(goal_statement)
     sub_eq = normalize_statement_for_equivalence(sub)
     if statement_contains_goal(sub, goal_statement):
         errors.append("evidence.reduced_subgoal 等价于/包含原目标 G（或为其弱改写），未发生任何降难")
@@ -799,26 +970,34 @@ def _verify_drop_evidence(
         return errors + [f"evidence 无法规范化: {exc}"]
     if evidence.get("evidence_sha256") != digest:
         errors.append("evidence_sha256 与证据内容不符（疑似篡改或伪造）")
-    if theorem_index is None:
+    try:
+        entries = unwrap_theorem_index(theorem_index)
+    except ValueError as exc:
+        return errors + [f"theorem_index 无效: {exc}"]
+    if entries is None:
         errors.append("缺少 theorem_index，无法独立复核 reduction_steps（fail-closed）")
         return errors
-    known = {normalize_statement_for_equivalence(f) for f in (known_facts or [])}
+    # 链条逐环匹配用严格归一化（不合并整数边界、不折叠大小写），避免宽松判等虚构“已知前提”。
+    known = {normalize_statement_strict(f) for f in (known_facts or [])}
+    goal_strict = normalize_statement_strict(goal_statement)
+    relations: list[str] = []
 
-    current = sub_eq
+    current = normalize_statement_strict(sub)
     for pos, step in enumerate(steps):
         if not isinstance(step, dict):
             errors.append(f"reduction_steps[{pos}] 不是对象")
             return errors
         nid = str(step.get("node_id", ""))
-        ref = theorem_index.get(nid)
-        if ref is None:
+        ref = entries.get(nid)
+        if not isinstance(ref, dict):
             errors.append(f"reduction_steps[{pos}].node_id={nid!r} 不在图谱定理索引中")
             return errors
         ref_prem_raw = [str(p) for p in ref.get("premises", [])]
-        ref_prem = [normalize_statement_for_equivalence(p) for p in ref_prem_raw]
-        ref_conc = normalize_statement_for_equivalence(str(ref.get("conclusion", "")))
-        step_prem = [normalize_statement_for_equivalence(str(p)) for p in step.get("premises", [])]
-        step_conc = normalize_statement_for_equivalence(str(step.get("conclusion", "")))
+        ref_prem = [normalize_statement_strict(p) for p in ref_prem_raw]
+        ref_conc = normalize_statement_strict(str(ref.get("conclusion", "")))
+        step_prem = [normalize_statement_strict(str(p)) for p in step.get("premises", [])]
+        step_conc = normalize_statement_strict(str(step.get("conclusion", "")))
+        relations.append(str(ref.get("relation") or "implication"))
         if step_prem != ref_prem or step_conc != ref_conc:
             errors.append(f"reduction_steps[{pos}] 与图谱定理 {nid} 的前提/结论不一致")
             return errors
@@ -833,8 +1012,13 @@ def _verify_drop_evidence(
             errors.append(f"reduction_steps[{pos}] ({nid}) 的其余前提不是已知事实/已证节点: {missing}")
             return errors
         current = ref_conc
-    if current != goal_eq:
+    if current != goal_strict:
         errors.append("reduction_steps 末端结论不等价于原目标 G")
+    if relations and all(r in EQUIVALENCE_RELATIONS for r in relations):
+        errors.append(
+            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduction_steps 全部是 iff/定义展开步骤（{relations}），"
+            "reduced_subgoal 只是 G 的改写，不构成降难"
+        )
     return errors
 
 
@@ -872,13 +1056,19 @@ def verify_drop_evidence(
 
 
 def _is_vacuous_mechanism(mech: str) -> bool:
-    words = re.sub(r"[\W_]+", " ", mech.lower()).split()
-    if not words:
+    """最小信息量要求：去掉空话词（trivially/see above/n/a/ok …）后实义词不足即视为空泛。"""
+    low = mech.lower()
+    words = re.findall(r"[a-z][a-z0-9_]*", low)
+    content = [w for w in words if len(w) >= 3 and w not in _MECHANISM_FILLER_WORDS]
+    cjk_text = low
+    for filler in _MECHANISM_CJK_FILLERS:
+        cjk_text = cjk_text.replace(filler, "")
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", cjk_text))
+    score = len(set(content)) + cjk // 2
+    if score < _MECHANISM_MIN_CONTENT:
         return True
-    text = " ".join(words)
-    if len(text) < 4:
-        return True
-    return any(text == k or (text.startswith(k + " ") and len(words) <= 3) for k in _TRIVIAL_MECHANISM_KEYWORDS)
+    text = " ".join(re.sub(r"[\W_]+", " ", low).split())
+    return any(text == k for k in _TRIVIAL_MECHANISM_KEYWORDS)
 
 
 def audit_bridge_lemmas(
@@ -991,24 +1181,27 @@ def audit_bridge_lemmas(
                 add(V4_REASON_VACUOUS_MECHANISM, f"difficulty_drop_mechanism 过于空泛 ({drop_mech!r})")
             if drop_kind not in VALID_DROP_KINDS:
                 add(V4_REASON_MISSING_DROP_EVIDENCE, f"difficulty_drop_kind={drop_kind!r} 不是合法降难类别")
-            if resembles or evidence is not None:
-                ev_errors = _verify_drop_evidence(
-                    evidence,
-                    goal_statement=goal_statement,
-                    drop_kind=drop_kind,
-                    premise_norms=[_render(p) for p in prem_nodes],
-                    conclusion_norm=_render(conc_node) if conc_node is not None else None,
-                    theorem_index=theorem_index,
-                    require_nontrivial_kind=resembles,
-                    known_facts=known_facts,
+            # 所有未闭合桥接都必须附带与桥接绑定、可在图谱定理索引中逐条复核到 G 的证据；
+            # 否则改名（goldbach_v2 n）/定义展开（∃ p q, …）即可绕过结论侧判等。
+            ev_errors = _verify_drop_evidence(
+                evidence,
+                goal_statement=goal_statement,
+                drop_kind=drop_kind,
+                premise_norms=[_render(p) for p in prem_nodes],
+                conclusion_norm=_render(conc_node) if conc_node is not None else None,
+                theorem_index=theorem_index,
+                require_nontrivial_kind=resembles,
+                known_facts=known_facts,
+            )
+            if ev_errors:
+                prefix = (
+                    "结论与 G 表面相近（疑似弱改写），须提供与桥接绑定的可核验证据："
+                    if resembles
+                    else "未闭合桥接须提供与桥接绑定、可在图谱定理索引中复核到 G 的证据："
                 )
-                if ev_errors:
-                    prefix = (
-                        "结论与 G 表面相近（疑似弱改写），须提供与桥接绑定的可核验证据："
-                        if resembles
-                        else "附带的 difficulty_drop_evidence 核验失败："
-                    )
-                    add(V4_REASON_MISSING_DROP_EVIDENCE, prefix + "；".join(ev_errors))
+                if any(e.startswith(f"[{V4_REASON_EQUIVALENCE_ONLY}]") for e in ev_errors):
+                    add(V4_REASON_EQUIVALENCE_ONLY, "降难证据链只由 iff/定义展开步骤构成")
+                add(V4_REASON_MISSING_DROP_EVIDENCE, prefix + "；".join(ev_errors))
 
         results.append({"lemma_id": lid, "trivial": bool(codes), "reason_codes": codes, "reasons": reasons})
     return results
@@ -1116,6 +1309,8 @@ def build_goldbach_route_ir(
     theorem_index: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """构建严格分离不可变 `claim` 与独立 `verifier_receipt` 的 `GoldbachRoute IR`。"""
+    # 只接受由图谱生成（build_theorem_index）且摘要一致的索引；裸字典/篡改索引直接拒绝。
+    unwrap_theorem_index(theorem_index, require_sealed=True)
     claim = {
         "route_id": route_id.strip(),
         "proposal_id": proposal_id.strip(),
@@ -1125,6 +1320,7 @@ def build_goldbach_route_ir(
         "theorem_triples": theorem_triples,
         "bridge_lemmas": bridge_lemmas,
         "delta_claim": delta_claim.strip() if isinstance(delta_claim, str) and delta_claim.strip() else None,
+        "theorem_index_sha256": theorem_index["index_sha256"] if theorem_index is not None else None,
     }
     claim_sha256 = sha256_hex(canonical_json_bytes(claim))
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -11,7 +12,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .circuit_breaker import CircuitBreakerRouter, RouterStateError, load_barrier_clusters, router_state_lock
+from .circuit_breaker import (
+    DEFAULT_STATE_LOCK_TIMEOUT_S,
+    CircuitBreakerRouter,
+    RouterStateError,
+    load_barrier_clusters,
+    router_state_lock,
+)
 from .decision_brief import render_decision_brief
 from .discovery import TheoremNode, discover_routes
 from .ir import load_json_bounded, validate_goldbach_route_ir
@@ -56,6 +63,13 @@ def _write_json(obj: Any, out: Path | None) -> None:
         out.write_bytes(text.encode("utf-8"))
     else:
         sys.stdout.write(text)
+
+
+def _positive_seconds(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("must be a positive finite number of seconds")
+    return value
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,12 +122,15 @@ def main(argv: list[str] | None = None) -> int:
         "--l2-step-budget", type=int, default=None, help="新建状态时生效；与已有状态不一致则报错（退出码 2）"
     )
     p_rg.add_argument("--appeal-reason", default=None, help="随提交一并申诉（跳过折叠/熔断，升格 L3）")
+    p_rg.add_argument("--lock-timeout", type=_positive_seconds, default=DEFAULT_STATE_LOCK_TIMEOUT_S,
+                      help="等待状态锁的秒数；超时拒绝（退出码 3）")
     p_rg.add_argument("--out", type=Path, default=None)
 
     p_ap = sub.add_parser("appeal", help="对已记录的提案发起申诉，升格至 L3 复核（需 --state-file）")
     p_ap.add_argument("--state-file", type=Path, required=True)
     p_ap.add_argument("--appeal-id", required=True, help="被申诉的 proposal_id")
     p_ap.add_argument("--appeal-reason", required=True)
+    p_ap.add_argument("--lock-timeout", type=_positive_seconds, default=DEFAULT_STATE_LOCK_TIMEOUT_S)
     p_ap.add_argument("--out", type=Path, default=None)
 
     p_rb = sub.add_parser("run-replay-bench", help="运行 E1/E2/E3 首要数学实验套件")
@@ -237,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         try:
             # 进程间互斥覆盖“读取—决策—写回”整个临界区，防止并发丢失更新/超预算。
-            with router_state_lock(state_file):
+            with router_state_lock(state_file, timeout_s=args.lock_timeout):
                 if state_file.exists() or state_file.is_symlink():
                     router = CircuitBreakerRouter.from_state_file(state_file, barriers=barriers)
                     conflicts = [
@@ -278,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "appeal":
         try:
-            with router_state_lock(args.state_file):
+            with router_state_lock(args.state_file, timeout_s=args.lock_timeout):
                 router = CircuitBreakerRouter.from_state_file(args.state_file, barriers=load_barrier_clusters())
                 appeal = router.submit_appeal(args.appeal_id, args.appeal_reason)
                 res = {**appeal, "state_sha256": router.save_state(args.state_file), "router_summary": router.summary()}
@@ -291,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "run-replay-bench":
         res = run_replay_suite(seed=args.seed)
         _write_json(res, args.out)
-        return 0 if res["overall_passed"] else 1
+        return 0 if res["pipeline_integrity_passed"] else 1
 
     return 2
 

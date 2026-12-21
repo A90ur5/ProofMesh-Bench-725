@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import math
 import os
 import re
-import socket
+import stat
 import tempfile
 import time
-import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -32,7 +32,6 @@ ROUTER_STATE_KIND = "pm725.circuit_breaker_router.state"
 MAX_ROUTER_STATE_BYTES = 16 * 1024 * 1024
 # 跨进程互斥：同目录 `<state>.lock`（O_CREAT|O_EXCL），超时报错；超过 stale 阈值未更新的锁视为崩溃遗留。
 DEFAULT_STATE_LOCK_TIMEOUT_S = 30.0
-STATE_LOCK_STALE_AFTER_S = 120.0
 _REPLACE_RETRIES = 8
 
 # 只有被接纳进流水线（放行或进入人工复核）的提案才登记结构指纹；
@@ -126,28 +125,68 @@ def check_state_path_chain(path: str | os.PathLike[str]) -> Path:
     return target
 
 
-def _read_lock_holder(lock: Path) -> dict[str, Any] | None:
-    try:
-        data = json.loads(lock.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
-    return data if isinstance(data, dict) else None
+# Windows：只有共享/锁冲突类错误才视为“锁被占用”而重试；ACL 拒绝等其他错误立即失败。
+_WIN_SHARING_WINERRORS = frozenset({32, 33})  # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
 
 
-def _break_stale_lock(lock: Path, stale_after_s: float) -> None:
+def _open_lock_file(lock: Path) -> int:
+    """打开（必要时创建）持久锁文件；锁文件为符号链接/junction/目录/非常规文件时 fail-closed。"""
+    check_state_path_chain(lock)
     try:
-        age = time.time() - lock.stat().st_mtime
-    except OSError:
-        return
-    if age <= stale_after_s:
-        return
-    # 先原子改名再删除，避免多个等待者同时删除新持有者的锁。
-    graveyard = lock.with_name(f"{lock.name}.stale.{uuid.uuid4().hex}")
+        st = os.lstat(lock)
+    except FileNotFoundError:
+        st = None
+    except OSError as exc:
+        raise RouterStateError(f"cannot stat state lock {lock}: {exc}") from exc
+    if st is not None and (stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or _is_link_like(lock)):
+        raise RouterStateError(f"state lock is not a regular file: {lock}")
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(lock, flags, 0o600)
     try:
-        os.rename(lock, graveyard)
-        os.unlink(graveyard)
-    except OSError:
-        pass
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise RouterStateError(f"state lock is not a regular file: {lock}")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _try_lock_fd(fd: int) -> bool:
+    """非阻塞尝试获取内核咨询锁；被占用返回 False，其他错误抛出。"""
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EDEADLK) or getattr(exc, "winerror", None) in _WIN_SHARING_WINERRORS:
+                return False
+            raise
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except OSError as exc:
+        if exc.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+            return False
+        raise
+    return True
+
+
+def _unlock_fd(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 @contextlib.contextmanager
@@ -155,43 +194,50 @@ def router_state_lock(
     path: str | os.PathLike[str],
     *,
     timeout_s: float = DEFAULT_STATE_LOCK_TIMEOUT_S,
-    stale_after_s: float = STATE_LOCK_STALE_AFTER_S,
 ) -> Iterator[Path]:
-    """跨平台进程间互斥锁，覆盖“读取—决策—写回”整个临界区；超时抛 `RouterStateError`。"""
+    """跨进程互斥：在持久锁文件 `<state>.lock` 上持有内核咨询锁，覆盖“读取—决策—写回”整个临界区。
+
+    POSIX 用 `fcntl.flock(LOCK_EX)`，Windows 用 `msvcrt.locking`（`LK_NBLCK` 轮询）。锁由内核随文件描述符
+    /进程释放，因此**没有**基于时间的“过期抢锁”逻辑，也从不重命名或删除锁文件：持锁进程被挂起时，
+    其他进程只能等待直至超时（抛 `RouterStateError`，CLI 退出码 3）。
+    """
     target = check_state_path_chain(path)
     if not target.parent.is_dir():
         raise RouterStateError(f"state directory does not exist: {target.parent}")
     lock = target.with_name(f"{target.name}.lock")
-    token = uuid.uuid4().hex
-    holder = {"pid": os.getpid(), "host": socket.gethostname(), "token": token, "created_unix": time.time()}
     deadline = time.monotonic() + timeout_s
     delay = 0.005
-    while True:
+    fd: int | None = None
+    while fd is None:
         try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
-            break
-        except (FileExistsError, PermissionError):
-            # Windows 上锁文件处于“删除挂起”状态时会报 PermissionError，同样视为占用。
-            _break_stale_lock(lock, stale_after_s)
+            fd = _open_lock_file(lock)
+        except RouterStateError:
+            raise
+        except OSError as exc:
+            if os.name == "nt" and getattr(exc, "winerror", None) in _WIN_SHARING_WINERRORS and time.monotonic() < deadline:
+                time.sleep(delay)
+                delay = min(delay * 2, 0.1)
+                continue
+            raise RouterStateError(f"cannot open state lock {lock}: {exc}") from exc
+    try:
+        while True:
+            try:
+                acquired = _try_lock_fd(fd)
+            except OSError as exc:
+                raise RouterStateError(f"cannot lock state lock {lock}: {exc}") from exc
+            if acquired:
+                break
             if time.monotonic() >= deadline:
-                raise RouterStateError(
-                    f"timed out after {timeout_s}s waiting for state lock {lock} (holder: {_read_lock_holder(lock)})"
-                ) from None
+                raise RouterStateError(f"timed out after {timeout_s}s waiting for state lock {lock}")
             time.sleep(delay)
             delay = min(delay * 2, 0.1)
-        except OSError as exc:
-            raise RouterStateError(f"cannot create state lock {lock}: {exc}") from exc
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(json.dumps(holder, sort_keys=True).encode("utf-8"))
-        yield target
+        try:
+            yield target
+        finally:
+            with contextlib.suppress(OSError):
+                _unlock_fd(fd)
     finally:
-        current = _read_lock_holder(lock)
-        if current is None or current.get("token") == token:
-            try:
-                os.unlink(lock)
-            except OSError:
-                pass
+        os.close(fd)
 
 
 def _require_nonneg_int(value: Any, name: str) -> int:
@@ -287,6 +333,8 @@ class CircuitBreakerRouter:
         self.l2_steps_used = 0
         self.records: dict[str, dict[str, Any]] = {}
         self.appeals: list[dict[str, Any]] = []
+        # CAS 基线：路径 -> 本路由器最后一次读到/写入的 state_sha256（None 表示期望文件仍不存在）。
+        self._cas_base: dict[str, str | None] = {}
 
     def submit_proposal(
         self,
@@ -456,9 +504,36 @@ class CircuitBreakerRouter:
             raise RouterStateError(f"router state is not serializable: {exc}") from exc
         return {**body, "state_sha256": _state_digest(body)}
 
+    @staticmethod
+    def _cas_key(target: Path) -> str:
+        return os.path.normcase(str(target))
+
+    def _check_cas(self, target: Path) -> None:
+        """比较并交换：盘上 state_sha256 必须等于本路由器加载（或上次写入）时的摘要；新建时文件必须仍不存在。"""
+        expected = self._cas_base.get(self._cas_key(target))
+        if not target.exists():
+            if expected is not None:
+                raise RouterStateError(f"CAS conflict: state file {target} disappeared since it was loaded")
+            return
+        if expected is None:
+            raise RouterStateError(
+                f"CAS conflict: state file {target} was created by another writer (refusing to overwrite)"
+            )
+        try:
+            raw = load_json_bounded(target, max_bytes=MAX_ROUTER_STATE_BYTES)
+        except Exception as exc:  # noqa: BLE001 - 任何读取失败都 fail-closed
+            raise RouterStateError(f"CAS conflict: cannot re-read state file {target}: {exc}") from exc
+        current = raw.get("state_sha256") if isinstance(raw, dict) else None
+        if current != expected:
+            raise RouterStateError(
+                f"CAS conflict: on-disk state_sha256 {current!r} != loaded {expected!r} (concurrent writer?)"
+            )
+
     def save_state(self, path: str | os.PathLike[str]) -> str:
         """原子写入状态文件：拒绝路径链上的符号链接/junction，同目录临时文件 + fsync + `os.replace`。
 
+        替换前做 CAS：盘上 `state_sha256` 必须仍等于本路由器加载该文件时（或上次写入后）的摘要，
+        从未加载过的新状态则要求文件仍不存在；否则抛 `RouterStateError`（不覆盖他人写入）。
         返回 `state_sha256`。任何 I/O 失败统一抛 `RouterStateError`，原文件保持不变。
         """
         target = check_state_path_chain(path)
@@ -480,13 +555,15 @@ class CircuitBreakerRouter:
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
+            self._check_cas(target)
             for attempt in range(_REPLACE_RETRIES):
                 try:
                     os.replace(tmp_name, target)
                     break
-                except PermissionError:
-                    # Windows：目标被其他进程短暂打开时 os.replace 会失败，有界退避重试。
-                    if attempt == _REPLACE_RETRIES - 1:
+                except PermissionError as exc:
+                    # Windows：目标被其他进程短暂打开（共享冲突）时有界退避重试；ACL 拒绝等其他错误立即失败。
+                    sharing = os.name == "nt" and getattr(exc, "winerror", None) in _WIN_SHARING_WINERRORS
+                    if not sharing or attempt == _REPLACE_RETRIES - 1:
                         raise
                     time.sleep(0.02 * (attempt + 1))
             if os.name != "nt":
@@ -495,6 +572,10 @@ class CircuitBreakerRouter:
                     os.fsync(dir_fd)
                 finally:
                     os.close(dir_fd)
+        except RouterStateError:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
         except OSError as exc:
             with contextlib.suppress(OSError):
                 os.unlink(tmp_name)
@@ -503,6 +584,7 @@ class CircuitBreakerRouter:
             with contextlib.suppress(OSError):
                 os.unlink(tmp_name)
             raise
+        self._cas_base[self._cas_key(target)] = str(state["state_sha256"])
         return str(state["state_sha256"])
 
     def load_state(self, path: str | os.PathLike[str]) -> None:
@@ -533,6 +615,7 @@ class CircuitBreakerRouter:
         self.l2_steps_used = body["l2_steps_used"]
         self.records = body["records"]
         self.appeals = body["appeals"]
+        self._cas_base[self._cas_key(target)] = digest
 
     @classmethod
     def from_state_file(
