@@ -256,10 +256,14 @@ pub fn analyze_prime_dilation_expander(
 
     let mut inv_p_sum = 0.0f64;
     for &p in &primes {
+        deadline.check("expander prime edges")?;
         let w = 1.0 / (p as f64);
         inv_p_sum += w;
         let max_m = n / p;
         for m in 1..=max_m {
+            if m & 0x3fff == 0 {
+                deadline.check("expander dilation loop")?;
+            }
             let u = (m - 1) as usize;
             let v = (m * p - 1) as usize;
             g_fixed.add_undirected(u, v, w);
@@ -271,10 +275,16 @@ pub fn analyze_prime_dilation_expander(
     // Fixed shift coupling: u <-> u + h.
     let h = fixed_shift_h as usize;
     for u in 1..=(n_usize - h) {
+        if u & 0x3fff == 0 {
+            deadline.check("expander fixed shift loop")?;
+        }
         g_fixed.add_undirected(u - 1, u + h - 1, shift_w);
     }
     // Reflected involution coupling: u <-> N - u (avoid self-loop at N/2).
     for u in 1..n_usize {
+        if u & 0x3fff == 0 {
+            deadline.check("expander reflected shift loop")?;
+        }
         let v = n_usize - u;
         if u < v {
             g_refl.add_undirected(u - 1, v - 1, shift_w);
@@ -326,6 +336,7 @@ pub fn single_bv_dispersion(
     w: &[f64],
     n: u32,
     q_max: u32,
+    deadline: &Deadline,
 ) -> CoreResult<(f64, u32, f64)> {
     if w.len() <= n as usize {
         return Err(CoreError::Invalid("bv weight slice too short".into()));
@@ -335,6 +346,7 @@ pub fn single_bv_dispersion(
     let mut worst_err = 0.0f64;
 
     for q in 1..=q_max {
+        deadline.check("bv dispersion q loop")?;
         let mut buckets = vec![0.0f64; q as usize];
         for (idx, &val) in w.iter().enumerate().take(n as usize + 1).skip(1) {
             buckets[idx % (q as usize)] += val;
@@ -396,7 +408,8 @@ pub fn compute_bv_dispersion(
     let mut rows = Vec::with_capacity(3);
     for w in [&lam, &rough_even, &rough_odd] {
         deadline.check("bv dispersion loop")?;
-        let (d_val, worst_q, worst_err) = single_bv_dispersion(basis, &w.values, n, q_max)?;
+        let (d_val, worst_q, worst_err) =
+            single_bv_dispersion(basis, &w.values, n, q_max, deadline)?;
         let mass = w.total_mass.max(1e-12);
         rows.push(BvDispersionRow {
             weight_label: w.label(),
@@ -412,6 +425,7 @@ pub fn compute_bv_dispersion(
     let mut max_diff = 0.0f64;
     let norm_scale = lam.total_mass.max(1.0);
     for q in 1..=q_max {
+        deadline.check("bv ap diff q loop")?;
         let mut bl = vec![0.0f64; q as usize];
         let mut br = vec![0.0f64; q as usize];
         for idx in 1..=(n as usize) {
@@ -619,7 +633,8 @@ mod tests {
         let basis = ArithmeticBasis::build(400, &Deadline::none()).unwrap();
         let lam =
             build_weight_vector(&basis, ControlKind::VonMangoldt, Normalization::Raw).unwrap();
-        let (d_got, _, _) = single_bv_dispersion(&basis, &lam.values, 200, 12).unwrap();
+        let (d_got, _, _) =
+            single_bv_dispersion(&basis, &lam.values, 200, 12, &Deadline::none()).unwrap();
 
         // Independent brute-force calculation.
         let mut d_exp = 0.0f64;
@@ -660,5 +675,24 @@ mod tests {
             dy.conservation_err
         );
         assert!(!dy.boxes.is_empty());
+    }
+
+    #[test]
+    fn bv_dispersion_honors_expired_deadline_inside_q_loop() {
+        let basis = ArithmeticBasis::build(200, &Deadline::none()).unwrap();
+        let lam =
+            build_weight_vector(&basis, ControlKind::VonMangoldt, Normalization::Raw).unwrap();
+        let expired = Deadline::from_duration(std::time::Duration::ZERO);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let err = single_bv_dispersion(&basis, &lam.values, 200, 50, &expired).unwrap_err();
+        assert!(
+            matches!(err, CoreError::Timeout(_)),
+            "expected Timeout, got {err:?}"
+        );
+        let err2 = compute_bv_dispersion(&basis, 200, 50, 10, &expired).unwrap_err();
+        assert!(
+            matches!(err2, CoreError::Timeout(_)),
+            "expected Timeout, got {err2:?}"
+        );
     }
 }

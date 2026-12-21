@@ -155,6 +155,30 @@ pub fn apply_holder_exponent(
     t1.checked_add(t2)
 }
 
+fn rat_lt(a: Rational, b: Rational) -> CoreResult<bool> {
+    Ok(a.checked_sub(b)?.num() < 0)
+}
+
+fn eval_lichtman_at(
+    alpha_size: Rational,
+    alpha_mult: Rational,
+    coupling_cap: Rational,
+    s: Rational,
+) -> CoreResult<Rational> {
+    let one = Rational::ONE;
+    let one_minus_s = one.checked_sub(s)?;
+    let min_branch = if rat_lt(s, one_minus_s)? {
+        s
+    } else {
+        one_minus_s
+    };
+    let interp = s
+        .checked_mul(alpha_size)?
+        .checked_add(one_minus_s.checked_mul(alpha_mult)?)?;
+    let gain = coupling_cap.checked_mul(min_branch)?;
+    interp.checked_sub(gain)
+}
+
 /// Optimize the Lichtman dual-representation joint bound over exact rational
 /// interpolation weights `s ∈ {0/20, 1/20, ..., 20/20}`:
 ///
@@ -168,29 +192,18 @@ pub fn optimize_lichtman_dual_bound(
     alpha_mult: Rational,
     coupling_cap: Rational,
 ) -> CoreResult<(Rational, Rational, Rational)> {
-    let best_single = if rat_to_f64(alpha_size) <= rat_to_f64(alpha_mult) {
+    let best_single = if rat_lt(alpha_size, alpha_mult)? {
         alpha_size
     } else {
         alpha_mult
     };
     let mut best_s = Rational::ZERO;
-    let mut best_exp = best_single;
-    let one = Rational::ONE;
+    let mut best_exp = eval_lichtman_at(alpha_size, alpha_mult, coupling_cap, best_s)?;
 
-    for step in 0..=20i128 {
+    for step in 1..=20i128 {
         let s = r(step, 20)?;
-        let one_minus_s = one.checked_sub(s)?;
-        let min_branch = if rat_to_f64(s) <= rat_to_f64(one_minus_s) {
-            s
-        } else {
-            one_minus_s
-        };
-        let interp = s
-            .checked_mul(alpha_size)?
-            .checked_add(one_minus_s.checked_mul(alpha_mult)?)?;
-        let gain = coupling_cap.checked_mul(min_branch)?;
-        let candidate = interp.checked_sub(gain)?;
-        if rat_to_f64(candidate) < rat_to_f64(best_exp) {
+        let candidate = eval_lichtman_at(alpha_size, alpha_mult, coupling_cap, s)?;
+        if rat_lt(candidate, best_exp)? {
             best_exp = candidate;
             best_s = s;
         }
@@ -464,5 +477,43 @@ mod tests {
             .find(|c| c.chain_name == "circular_parity_reduction_trap")
             .unwrap();
         assert_eq!(trap.reachability_status, "REJECTED_CIRCULAR_PARITY");
+    }
+
+    #[test]
+    fn lichtman_opt_is_exact_and_consistent_at_endpoints() {
+        let (s1, e1, g1) =
+            optimize_lichtman_dual_bound(r(3, 4).unwrap(), r(1, 1).unwrap(), r(1, 10).unwrap())
+                .unwrap();
+        assert_eq!(s1, Rational::ONE);
+        assert_eq!(e1, r(3, 4).unwrap());
+        assert_eq!(g1, Rational::ZERO);
+        assert_eq!(
+            eval_lichtman_at(r(3, 4).unwrap(), r(1, 1).unwrap(), r(1, 10).unwrap(), s1).unwrap(),
+            e1
+        );
+
+        let (s2, e2, g2) =
+            optimize_lichtman_dual_bound(r(1, 1).unwrap(), r(3, 4).unwrap(), r(1, 10).unwrap())
+                .unwrap();
+        assert_eq!(s2, Rational::ZERO);
+        assert_eq!(e2, r(3, 4).unwrap());
+        assert_eq!(g2, Rational::ZERO);
+        assert_eq!(
+            eval_lichtman_at(r(1, 1).unwrap(), r(3, 4).unwrap(), r(1, 10).unwrap(), s2).unwrap(),
+            e2
+        );
+
+        for (a, b, c) in [
+            (r(1, 1).unwrap(), r(19, 20).unwrap(), r(1, 5).unwrap()),
+            (r(9, 10).unwrap(), r(1, 1).unwrap(), r(3, 10).unwrap()),
+            (r(4, 5).unwrap(), r(19, 20).unwrap(), r(1, 4).unwrap()),
+        ] {
+            let (bs, be, bg) = optimize_lichtman_dual_bound(a, b, c).unwrap();
+            let check = eval_lichtman_at(a, b, c, bs).unwrap();
+            assert_eq!(check, be, "mismatch for ({a}, {b}, {c}): s={bs}");
+            let best_single = if rat_lt(a, b).unwrap() { a } else { b };
+            assert_eq!(best_single.checked_sub(be).unwrap(), bg);
+            assert!(bg.num() >= 0);
+        }
     }
 }
