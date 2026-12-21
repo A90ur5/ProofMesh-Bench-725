@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import stat
@@ -898,6 +899,9 @@ def is_structural_weakening(premises: list[str], conclusion: str) -> bool:
             body = concl[3]
             if body in pp or (_content_atoms(body) and _content_atoms(body) <= _content_atoms(p)):
                 return True  # ∃-引入
+        # 第七轮：同一结构蕴含（交换律、∃/∀ 绑定顺序、∃ 内 ∧-消去、假设集合包含）下前提单独蕴含结论
+        if _structurally_implies(p, {}, concl, {}, [], _ImpliesCtx()):
+            return True
     return False
 
 
@@ -909,63 +913,156 @@ def _strict_conjunct_norms(text: str) -> list[str]:
     return [_render(x) for x in node[1]]
 
 
-_BOUND_TOKEN_RE = re.compile(re.escape(_BOUND_VAR_PREFIX) + r"\d+")
+# ---- 加强版判定用的结构蕴含（仅用于“拦截”方向：只会多拦，不会放过；不得用于闭合匹配） ----
+_COMMUTATIVE_CMP = frozenset({"=", "≠", "!="})
+_MAX_BINDER_PERMUTATION = 4
 
 
-def _alpha_free_render(node: Any) -> str:
-    """渲染并按首次出现顺序重命名绑定变量规范名（剥离外层绑定后变量编号与名字无关）。"""
-    mapping: dict[str, str] = {}
+def _coarse_term_items(items: list[str], env: dict[str, str], depth: int) -> str:
+    rendered = [env.get(i, i) if isinstance(i, str) else f"({_coarse_key(i, env, depth)})" for i in items]
 
-    def sub(m: re.Match[str]) -> str:
-        return mapping.setdefault(m.group(0), f"\x01b{len(mapping)}")
+    def split(seq: list[str], sep: str) -> list[list[str]]:
+        parts: list[list[str]] = [[]]
+        for tok in seq:
+            if tok == sep:
+                parts.append([])
+            else:
+                parts[-1].append(tok)
+        return parts
 
-    return _BOUND_TOKEN_RE.sub(sub, _render(node))
-
-
-def _stripped_body(node: Any) -> Any:
-    """剥去外层 ∀ 绑定与 → 假设，得到“结论体”。"""
-    while True:
-        if node[0] == "q" and node[1] == "forall":
-            node = node[3]
-        elif node[0] == "imp":
-            node = node[2]
-        else:
-            return node
+    summands = []
+    for summand in split(rendered, "+"):
+        factors = split(summand, "*")
+        summands.append(" * ".join(sorted(" ".join(f) for f in factors)) if len(factors) > 1 else " ".join(summand))
+    return " + ".join(sorted(summands)) if len(summands) > 1 else summands[0]
 
 
-def _positive_conjuncts(node: Any) -> list[Any]:
-    """正位置合取项：递归穿透 ∧、∀ 与 → 的结论侧。"""
-    out: list[Any] = []
-    stack = [node]
-    while stack:
-        cur = stack.pop()
-        if cur[0] == "and":
-            stack.extend(cur[1])
-        elif cur[0] == "q" and cur[1] == "forall":
-            stack.append(cur[3])
-        elif cur[0] == "imp":
-            stack.append(cur[2])
-        else:
-            out.append(cur)
+def _coarse_key(node: Any, env: dict[str, str], depth: int = 0) -> str:
+    """粗键：α-无关（绑定变量按出现位置编号）+ 对 + * = ≠ ∧ ∨ ↔ 的操作数做交换规范化。"""
+    tag = node[0]
+    if tag == "term":
+        return _coarse_term_items(list(node[1]), env, depth)
+    if tag in ("true", "false"):
+        return tag
+    if tag == "not":
+        return f"not({_coarse_key(node[1], env, depth)})"
+    if tag in ("and", "or"):
+        return f"{tag}(" + ",".join(sorted({_coarse_key(x, env, depth) for x in node[1]})) + ")"
+    if tag == "imp":
+        prem = ",".join(sorted({_coarse_key(x, env, depth) for x in node[1]}))
+        return f"imp([{prem}],{_coarse_key(node[2], env, depth)})"
+    if tag == "iff":
+        a, b = sorted((_coarse_key(node[1], env, depth), _coarse_key(node[2], env, depth)))
+        return f"iff({a},{b})"
+    if tag == "cmp":
+        lhs, rhs = _coarse_key(node[2], env, depth), _coarse_key(node[3], env, depth)
+        if node[1] in _COMMUTATIVE_CMP:
+            lhs, rhs = sorted((lhs, rhs))
+        return f"{node[1]}({lhs},{rhs})"
+    if tag in ("q", "bigop"):
+        inner = dict(env)
+        labels = []
+        for i, (name, _typ) in enumerate(node[2]):
+            inner[name] = f"@{depth}.{i}"
+            labels.append(inner[name])
+        if tag == "q":
+            return f"{node[1]}[{len(labels)}]({_coarse_key(node[3], inner, depth + 1)})"
+        return f"{node[1]}[{len(labels)}|{_coarse_key(node[3], inner, depth + 1)}]({_coarse_key(node[4], inner, depth + 1)})"
+    return _render(node)
+
+
+class _ImpliesCtx:
+    def __init__(self) -> None:
+        self.fresh = 0
+        self.budget = 20000
+
+    def label(self) -> str:
+        self.fresh += 1
+        return f"@x{self.fresh}"
+
+
+def _bind(binders: Any, env: dict[str, str], labels: list[str]) -> dict[str, str]:
+    out = dict(env)
+    for (name, _typ), lab in zip(binders, labels):
+        out[name] = lab
     return out
 
 
-def goal_core_bodies(goal_statement: str, equivalent_statements: list[str]) -> set[str]:
-    """G 的等价核：G 及其可能等价陈述的结论体（α-无关渲染）。"""
-    out: set[str] = set()
+def _structurally_implies(
+    c: Any, ce: dict[str, str], k: Any, ke: dict[str, str], hyps: list[tuple[Any, dict[str, str]]], cx: _ImpliesCtx
+) -> bool:
+    """小型结构蕴含 C ⊢ K（hyps 为 K 侧已引入的假设）。只覆盖：粗键相等、∧/∨ 引入消去、
+    同类量词（绑定变量全排列对齐，≤4 个时穷举）、∀ 特化为新变量 / ∃ 消去为新变量、
+    → 的假设集合包含（C 的每个假设须由 K 的某个假设蕴含）。不做 De Morgan、¬¬ 之外的逻辑等价。"""
+    cx.budget -= 1
+    if cx.budget < 0:
+        return False
+    if _coarse_key(c, ce) == _coarse_key(k, ke):
+        return True
+    ct, kt = c[0], k[0]
+    if kt == "and" and all(_structurally_implies(c, ce, x, ke, hyps, cx) for x in k[1]):
+        return True
+    if kt == "imp":
+        return _structurally_implies(c, ce, k[2], ke, hyps + [(h, ke) for h in k[1]], cx)
+    if kt == "q" and k[1] == "forall" and not (ct == "q" and c[1] == "forall" and len(c[2]) == len(k[2])):
+        # ∀ 引入：K 的绑定变量取新变量（之后 C 的 ∀ 可特化到它们）
+        return _structurally_implies(c, ce, k[3], _bind(k[2], ke, [cx.label() for _ in k[2]]), hyps, cx)
+    if ct == "and" and any(_structurally_implies(x, ce, k, ke, hyps, cx) for x in c[1]):
+        return True
+    if kt == "or" and any(_structurally_implies(c, ce, x, ke, hyps, cx) for x in k[1]):
+        return True
+    if ct == "imp":
+        # C = H_C → B_C 要强于 K：H_C 的每个假设都须由 K 侧已有假设之一蕴含
+        if all(any(_structurally_implies(h, he, x, ce, [], cx) for h, he in hyps) for x in c[1]):
+            return _structurally_implies(c[2], ce, k, ke, hyps, cx)
+        return False
+    if ct == "q" and kt == "q" and c[1] == k[1] and len(c[2]) == len(k[2]):
+        labels = [cx.label() for _ in c[2]]
+        ce2 = _bind(c[2], ce, labels)
+        perms = (
+            itertools.permutations(labels) if len(labels) <= _MAX_BINDER_PERMUTATION else [tuple(labels)]
+        )
+        for perm in perms:
+            if _structurally_implies(c[3], ce2, k[3], _bind(k[2], ke, list(perm)), hyps, cx):
+                return True
+        return False
+    if ct == "q" and c[1] == "forall":
+        # ∀ 特化：只实例化为 K 侧作用域内的绑定变量或一个新变量（不做项级合一，偏保守）
+        cands = sorted(set(ke.values())) + [cx.label()]
+        combos = itertools.islice(itertools.product(cands, repeat=len(c[2])), 64)
+        return any(_structurally_implies(c[3], _bind(c[2], ce, list(combo)), k, ke, hyps, cx) for combo in combos)
+    if ct == "q" and c[1] == "exists":
+        return _structurally_implies(c[3], _bind(c[2], ce, [cx.label() for _ in c[2]]), k, ke, hyps, cx)
+    return False
+
+
+def structurally_implies(stronger: str, weaker: str) -> bool:
+    """字符串入口：`stronger` 在上述小型结构规则下蕴含 `weaker`。无法解析时返回 False。"""
+    c, k = parse_statement(stronger, strict=True), parse_statement(weaker, strict=True)
+    if c is None or k is None:
+        return False
+    return _structurally_implies(c, {}, k, {}, [], _ImpliesCtx())
+
+
+def goal_core_bodies(goal_statement: str, equivalent_statements: list[str]) -> list[Any]:
+    """G 的等价核：G 及其可能等价陈述（解析后的完整陈述，保留量词与假设）。"""
+    out: list[Any] = []
     for text in [goal_statement, *equivalent_statements]:
         node = parse_statement(text, strict=True)
         if node is not None:
-            out.add(_alpha_free_render(_stripped_body(node)))
+            out.append(node)
     return out
 
 
-def subgoal_strengthens_goal(subgoal: str, core_bodies: set[str]) -> bool:
-    """子目标的任一正位置合取项等于 G 等价核中的某个结论体：子目标是 G 的加强版。"""
+def subgoal_strengthens_goal(subgoal: str, core_bodies: list[Any], known_facts: list[str] | None = None) -> bool:
+    """子目标结构蕴含 G 等价核中的某个陈述（交换律、∃/∀ 绑定顺序、∃ 内 ∧-消去、假设集合包含均已考虑）：
+    子目标是 G 的加强版。子目标带 G 没有的额外假设（如有限验证分段的 `n > 1000`）时不判为加强。"""
     node = parse_statement(subgoal, strict=True)
     if node is None:
         return False
-    return any(_alpha_free_render(c) in core_bodies for c in _positive_conjuncts(node))
+    # 已知事实可用来消去子目标的额外假设（如 `aux → G'` 且 aux 已知），因此作为 K 侧初始假设。
+    facts = [(f, {}) for f in (parse_statement(x, strict=True) for x in (known_facts or [])) if f is not None]
+    return any(_structurally_implies(node, {}, k, {}, list(facts), _ImpliesCtx()) for k in core_bodies)
 
 
 def statement_resembles_goal(statement: str, goal_statement: str) -> bool:
@@ -1263,7 +1360,7 @@ def _verify_drop_evidence(
                         core_norms.add(pn)
                         core_texts.append(p)
                         changed = True
-    if subgoal_strengthens_goal(sub, goal_core_bodies(goal_statement, core_texts)):
+    if subgoal_strengthens_goal(sub, goal_core_bodies(goal_statement, core_texts), list(known_facts or [])):
         errors.append(
             f"[{V4_REASON_STRENGTHENED_GOAL}] reduced_subgoal 的某个正位置合取项就是 G（或其等价改写/定义展开）"
             "的结论体：子目标是 G 的加强版，不构成降难"

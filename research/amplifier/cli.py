@@ -79,7 +79,7 @@ def _str_list(value: Any, field: str) -> list[str]:
     return list(value)
 
 
-def _run_discover_spec(spec: Any) -> dict[str, Any]:
+def _prepare_discover_call(spec: Any) -> dict[str, Any]:
     if not isinstance(spec, dict):
         raise TypeError("spec must be a JSON object")
     if "goal" not in spec:
@@ -118,12 +118,12 @@ def _run_discover_spec(spec: Any) -> dict[str, Any]:
         if isinstance(val, bool) or not isinstance(val, int) or val < 0:
             raise TypeError(f"spec.{key} must be a non-negative integer")
         limits[key] = val
-    return discover_routes(
-        available_facts=_str_list(spec.get("available_facts", []), "spec.available_facts"),
-        goal=goal,
-        nodes=nodes,  # 重复 node_id 由 discover_routes 抛 ValueError
+    return {
+        "available_facts": _str_list(spec.get("available_facts", []), "spec.available_facts"),
+        "goal": goal,
+        "nodes": nodes,  # 重复 node_id 由 discover_routes 抛 ValueError
         **limits,
-    )
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -242,9 +242,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "discover":
         # 任何输入形状错误（顶层非对象、缺 goal、重复 node_id、cost 非数、字符串冒充列表……）
         # 一律以退出码 2 报错，不打印调用栈。
+        # 校验阶段捕获 ValueError/KeyError/TypeError；执行阶段只把 ValueError（输入语义拒绝，
+        # 如重复 node_id）报成 invalid spec，其余异常照常抛出，避免掩盖程序缺陷。
         try:
-            res = _run_discover_spec(load_json_bounded(args.spec))
+            call = _prepare_discover_call(load_json_bounded(args.spec))
         except (ValueError, KeyError, TypeError) as exc:
+            print(f"discover: invalid spec: {exc}", file=sys.stderr)
+            return 2
+        try:
+            res = discover_routes(**call)
+        except ValueError as exc:
             print(f"discover: invalid spec: {exc}", file=sys.stderr)
             return 2
         _write_json(res, args.out)

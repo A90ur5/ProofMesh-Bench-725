@@ -1478,5 +1478,110 @@ class TestRound6Hardening(unittest.TestCase):
             self.assertTrue(json.loads(out.read_text(encoding="utf-8"))["has_closed_route"])
 
 
+class TestRound7Hardening(unittest.TestCase):
+    """第七轮复审：加强版判定改为小型结构蕴含（交换律、∃/∀ 绑定顺序、∃ 内 ∧-消去、假设集合包含）；
+    带额外假设的更弱子目标（渐近 + 有限验证）放行；discover CLI 只在校验阶段吞类型错误。"""
+
+    G = "forall n : nat, even n -> n > 2 -> goldbach n"
+    E = "exists p q, prime p /\\ prime q /\\ p + q = n"
+
+    def setUp(self) -> None:
+        self.U = f"forall n : nat, even n -> n > 2 -> {self.E}"
+        self.f0 = TheoremNode("f0", "s", "F0", ("A",), "F", relation="implication")
+        self.unf = TheoremNode("u", "s", "Goldbach.of_witness", (self.U,), self.G)
+
+    def _chain(self, sub: str, facts: tuple = ("A",)) -> dict:
+        nodes = [self.f0, TheoremNode("e1", "s", "step1", (sub,), self.U, relation="implication"), self.unf]
+        return discover_routes(available_facts=list(facts), goal=self.G, nodes=nodes, max_depth=5, max_bridges=16)
+
+    def test_commutativity_binder_order_and_inner_and_elim_variants_blocked(self) -> None:
+        pre = "forall n : nat, even n -> n > 2 -> "
+        variants = {
+            "inner_extra_conjunct": pre + "exists p q, prime p /\\ prime q /\\ p + q = n /\\ p <= q",
+            "exists_binder_swap": pre + "(exists q p, prime p /\\ prime q /\\ p + q = n) /\\ extra n",
+            "addition_commuted": pre + "(exists p q, prime p /\\ prime q /\\ q + p = n) /\\ extra n",
+            "equality_sides_and_mult": pre + "(exists p q, prime p /\\ prime q /\\ n = q + p) /\\ extra n",
+            "combined_swap_commute_inner": pre + "exists q p, q + p = n /\\ prime q /\\ prime p /\\ q <= p",
+            "forall_binder_order": "forall m : nat, forall n : nat, even n -> n > 2 -> "
+            + "(exists p q, prime p /\\ prime q /\\ q + p = n) /\\ extra m",
+            "fewer_hypotheses": "forall n : nat, n > 2 -> exists q p, prime p /\\ prime q /\\ q + p = n",
+            "conjunct_reordered": pre + "(exists p q, p + q = n /\\ prime q /\\ prime p) /\\ extra n",
+        }
+        for name, sub in variants.items():
+            with self.subTest(name):
+                res = self._chain(sub)
+                self.assertFalse(res["has_nontrivial_bridge"], name)
+                self.assertIn("strengthened_goal_subgoal", {c for r in res["routes"] for c in r.get("v4_reason_codes", [])})
+                self.assertTrue(is_structural_weakening([sub], self.U), name)
+
+    def test_previous_round_bypasses_still_blocked(self) -> None:
+        subq = f"forall n : nat, even n -> n > 2 -> ({self.E}) /\\ extra n"
+        uh = f"forall n : nat, even n -> n > 2 -> trivially_true n -> {self.E}"
+        guard = "forall n : nat, trivially_true n"
+        aux = f"aux_atom -> {subq}"
+        cases = {
+            "fresh_guard_discharged_by_known_fact": (
+                [self.f0, TheoremNode("e1", "s", "x", (subq,), uh, relation="implication"),
+                 TheoremNode("e2", "s", "x", (uh, guard), self.U, relation="implication"), self.unf],
+                ("A", guard),
+            ),
+            "aux_hypothesis_discharged_by_known_fact": (
+                [self.f0, TheoremNode("e1", "s", "x", (subq,), aux, relation="implication"),
+                 TheoremNode("e2", "s", "x", (aux, "aux_atom"), self.U, relation="implication"), self.unf],
+                ("A", "aux_atom"),
+            ),
+            "top_level_and_elim": (
+                [self.f0, TheoremNode("e", "s", "x", (f"({self.U}) /\\ extra_hard_claim",), self.U, relation="implication"),
+                 self.unf],
+                ("A",),
+            ),
+        }
+        for name, (nodes, facts) in cases.items():
+            with self.subTest(name):
+                res = discover_routes(available_facts=list(facts), goal=self.G, nodes=nodes, max_depth=5, max_bridges=16)
+                self.assertFalse(res["has_nontrivial_bridge"], name)
+
+    def test_weaker_subgoal_with_extra_hypothesis_is_allowed(self) -> None:
+        small = f"forall n : nat, even n -> n > 2 -> n <= 1000 -> {self.E}"
+        big = f"forall n : nat, even n -> n > 1000 -> {self.E}"
+        nodes = [self.f0, TheoremNode("e1", "s", "split", (big, small), self.U, relation="implication"), self.unf]
+        res = discover_routes(available_facts=["A", small], goal=self.G, nodes=nodes, max_depth=4, max_bridges=12)
+        self.assertTrue(res["has_nontrivial_bridge"])
+        hit = [r for r in res["routes"] if "1000" in (r.get("bridge_lemma") or {}).get("conclusion", "")]
+        self.assertTrue(hit and not any("strengthened_goal_subgoal" in r.get("v4_reason_codes", []) for r in hit))
+        # 子目标假设 ⊆ G 假设（删掉 even）的加强版仍拦截
+        self.assertFalse(self._chain(f"forall n : nat, n > 2 -> {self.E}")["has_nontrivial_bridge"])
+
+    def test_known_undetected_variants_documented_limitations(self) -> None:
+        # 已披露限制（docs“V4 保证边界”）：超出语法层的逻辑等价与图外定义名当前不识别，断言现状为放行。
+        # 若日后这些断言失败，说明识别范围扩大了，应同步更新文档而非视为回归。
+        pre = "forall n : nat, even n -> n > 2 -> "
+        known_limits = {
+            "de_morgan_not_forall_not": pre + "(~ (forall p q, ~ (prime p /\\ prime q /\\ p + q = n))) /\\ extra n",
+            "iff_true_wrapper": pre + f"(({self.E}) <-> True) /\\ extra n",
+            "out_of_graph_definition_name": pre + "gb_strong n",
+        }
+        for name, sub in known_limits.items():
+            with self.subTest(name):
+                self.assertTrue(self._chain(sub)["has_nontrivial_bridge"], f"documented limitation changed: {name}")
+
+    def test_discover_cli_only_swallows_spec_errors(self) -> None:
+        from research.amplifier import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "spec.json"
+            node = {"node_id": "g", "premises": ["A"], "conclusion": "G", "relation": "implication"}
+            spec.write_text(json.dumps({"goal": "G", "available_facts": ["A"], "nodes": [node]}), encoding="utf-8")
+            argv = ["discover", "--spec", str(spec), "--out", str(Path(tmp) / "o.json")]
+            for exc in (TypeError("internal bug"), KeyError("internal bug")):
+                with self.subTest(type(exc).__name__):
+                    with mock.patch.object(cli, "discover_routes", side_effect=exc):
+                        with self.assertRaises(type(exc)):
+                            cli.main(argv)
+            with mock.patch.object(cli, "discover_routes", side_effect=ValueError("duplicate theorem node_id")):
+                with mock.patch("sys.stderr"):
+                    self.assertEqual(cli.main(argv), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
