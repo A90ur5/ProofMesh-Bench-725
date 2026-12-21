@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .circuit_breaker import CircuitBreakerRouter, load_barrier_clusters
+from .circuit_breaker import CircuitBreakerRouter, RouterStateError, load_barrier_clusters
 from .decision_brief import render_decision_brief
 from .discovery import TheoremNode, discover_routes
 from .ir import load_json_bounded, validate_goldbach_route_ir
@@ -95,7 +95,24 @@ def main(argv: list[str] | None = None) -> int:
 
     p_rg = sub.add_parser("route-gate", help="F1 指纹去重 + 死因簇熔断 + L0-L4 路由")
     p_rg.add_argument("--proposal", type=Path, required=True)
+    p_rg.add_argument(
+        "--state-file",
+        type=Path,
+        default=None,
+        help="跨进程持久化路由状态（指纹/预算/记录/申诉）；不存在则新建，损坏/篡改则拒绝",
+    )
+    p_rg.add_argument("--estimated-tokens", type=int, default=0)
+    p_rg.add_argument("--estimated-steps", type=int, default=1)
+    p_rg.add_argument("--l2-token-budget", type=int, default=None, help="仅在新建状态时生效")
+    p_rg.add_argument("--l2-step-budget", type=int, default=None, help="仅在新建状态时生效")
+    p_rg.add_argument("--appeal-reason", default=None, help="随提交一并申诉（跳过折叠/熔断，升格 L3）")
     p_rg.add_argument("--out", type=Path, default=None)
+
+    p_ap = sub.add_parser("appeal", help="对已记录的提案发起申诉，升格至 L3 复核（需 --state-file）")
+    p_ap.add_argument("--state-file", type=Path, required=True)
+    p_ap.add_argument("--appeal-id", required=True, help="被申诉的 proposal_id")
+    p_ap.add_argument("--appeal-reason", required=True)
+    p_ap.add_argument("--out", type=Path, default=None)
 
     p_rb = sub.add_parser("run-replay-bench", help="运行 E1/E2/E3 首要数学实验套件")
     p_rb.add_argument("--seed", type=int, default=20261221)
@@ -195,8 +212,40 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "route-gate":
         proposal = load_json_bounded(args.proposal)
-        router = CircuitBreakerRouter(barriers=load_barrier_clusters())
-        res = router.submit_proposal(proposal)
+        barriers = load_barrier_clusters()
+        state_file: Path | None = args.state_file
+        try:
+            if state_file is not None and (state_file.exists() or state_file.is_symlink()):
+                router = CircuitBreakerRouter.from_state_file(state_file, barriers=barriers)
+            else:
+                kwargs: dict[str, Any] = {}
+                if args.l2_token_budget is not None:
+                    kwargs["l2_token_budget"] = args.l2_token_budget
+                if args.l2_step_budget is not None:
+                    kwargs["l2_step_budget"] = args.l2_step_budget
+                router = CircuitBreakerRouter(barriers=barriers, **kwargs)
+        except RouterStateError as exc:
+            sys.stderr.write(f"route-gate: refusing to use router state: {exc}\n")
+            return 3
+        res = router.submit_proposal(
+            proposal,
+            estimated_tokens=args.estimated_tokens,
+            estimated_steps=args.estimated_steps,
+            appeal_reason=args.appeal_reason,
+        )
+        if state_file is not None:
+            res = {**res, "state_sha256": router.save_state(state_file), "router_summary": router.summary()}
+        _write_json(res, args.out)
+        return 0
+
+    if args.cmd == "appeal":
+        try:
+            router = CircuitBreakerRouter.from_state_file(args.state_file, barriers=load_barrier_clusters())
+            appeal = router.submit_appeal(args.appeal_id, args.appeal_reason)
+        except (RouterStateError, KeyError, ValueError) as exc:
+            sys.stderr.write(f"appeal: rejected: {exc}\n")
+            return 3
+        res = {**appeal, "state_sha256": router.save_state(args.state_file), "router_summary": router.summary()}
         _write_json(res, args.out)
         return 0
 

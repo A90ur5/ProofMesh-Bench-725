@@ -19,6 +19,10 @@
 //! * [`exact`]: overflow-checked `i128` rationals, exact Gaussian nullspace,
 //!   and Farkas hyperplane obstruction certificate verification.
 
+// Exact-arithmetic kernels index several parallel arrays by the same 1-based
+// integer `n`; iterator rewrites would obscure the mathematics (clippy >= 1.97).
+#![allow(clippy::needless_range_loop)]
+
 pub mod adversary;
 pub mod arithmetic;
 pub mod cegis;

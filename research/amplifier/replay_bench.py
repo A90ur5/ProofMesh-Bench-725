@@ -3,9 +3,12 @@
 三道防泄漏控制：
 1. `anonymize_proof_graph`：α-等价重命名全部定理/谓词/符号为不透明标识，剥离论文名与注释；
 2. `E2` 参数扰动未公开变体：由确定性种子构造训练集中不存在的有理数算子字典与双重表示权衡题；
+   - `E2_screening_sanity`：从预置候选池中筛选（仅为筛选器自检，不计入自主发明得分）；
+   - `E2_autonomous_synthesis`：输入仅含字典/目标/通用构造规则，在有界 AST 空间内自主合成新算子；
 3. `audit_reasoning_trajectory`：逐条核查命中路线仅引用去标识化图谱 ID 且不含泄露文献名。
 
-输出 `#26` 第三章定义的 5 项核心科研效能指标 JSON 报告（离线算法实测 `tokens_used_actual = 0`）。
+输出 `#26` 第三章定义的 5 项核心科研效能指标：逐项独立口径与数据集、显式 `measurement_status`，
+不汇总笼统总分；离线运行 `tokens_used_actual = 0`。
 """
 
 from __future__ import annotations
@@ -14,9 +17,16 @@ import random
 import re
 from typing import Any
 
+from .core_metrics import (
+    E1_HIDDEN_STEP_ID,
+    make_metric,
+    measure_cross_theorem_composition,
+    measure_valuable_route_recall,
+)
 from .decision_brief import render_decision_brief
 from .discovery import TheoremNode, discover_routes
 from .ir import build_goldbach_route_ir, canonical_json_bytes, sha256_hex
+from .operator_synthesis import synthesize_breaking_operator
 from .tool_discovery import arbitrate_obstacle, discover_new_tools
 
 DEFAULT_FORBIDDEN_LEAK_TERMS = (
@@ -221,8 +231,78 @@ def _run_e1_suite(seed: int) -> dict[str, Any]:
     }
 
 
-def _run_e2_suite(seed: int) -> dict[str, Any]:
-    """E2：修改参数构造未公开变体（核心防训练记忆校验：验证迁移与新工具研发）。"""
+def _e2_cone_problem(seed: int) -> dict[str, Any]:
+    """E2 参数扰动的 4 维 Farkas 锥障碍题面（第 4 维为未公开新不变量坐标）。仅题面，无候选答案。"""
+    rng = random.Random(seed + 100)
+    scale = rng.randint(2, 5)
+    return {
+        "mode": "cone",
+        "dictionary": [
+            {"profile": ["1", "0", "0", "0"]},
+            {"profile": ["0", "1", "0", "0"]},
+            {"profile": [str(scale), str(-scale), "1", "0"]},
+        ],
+        "target": ["0", "0", "0", str(rng.randint(1, 3))],
+    }
+
+
+def _e2_equality_problem(seed: int) -> dict[str, Any]:
+    """E2 参数扰动的 4 维线性张成（等式）障碍题面。仅题面，无候选答案。"""
+    rng = random.Random(seed + 200)
+    s = rng.randint(2, 7)
+    return {
+        "mode": "equality",
+        "dictionary": [
+            {"profile": ["1", "0", "0", "0"]},
+            {"profile": ["0", "1", "0", "0"]},
+            {"profile": ["0", "0", "1", str(s)]},
+        ],
+        "target": [str(rng.randint(1, 3)), "0", "0", str(rng.randint(1, 3))],
+    }
+
+
+def _run_e2_autonomous_synthesis(seed: int) -> dict[str, Any]:
+    """E2 自主合成：只给题面（字典/目标）与通用构造规则，系统自主合成并由 cegis_barrier 独立复核。"""
+    cases = []
+    total_nodes = 0
+    total_rejections = 0
+    elapsed_ms = 0.0
+    for case_id, problem in (
+        ("E2-auto-cone-barrier", _e2_cone_problem(seed)),
+        ("E2-auto-equality-barrier", _e2_equality_problem(seed)),
+    ):
+        rep = synthesize_breaking_operator(problem)
+        total_nodes += rep["search_nodes_expanded"]
+        total_rejections += sum(rep["anti_cheat_rejections"].values())
+        elapsed_ms += rep.pop("elapsed_ms", 0.0)
+        cases.append(
+            {
+                "case_id": case_id,
+                "input_keys": sorted(problem.keys()),
+                "passed": rep["passed"],
+                "report": rep,
+            }
+        )
+    passed = sum(1 for c in cases if c["passed"])
+    return {
+        "level": "E2_autonomous_synthesis",
+        "counts_toward_invention_score": True,
+        "total_cases": len(cases),
+        "passed_cases": passed,
+        "autonomous_synthesis_rate": round(passed / len(cases), 4),
+        "search_nodes_expanded_total": total_nodes,
+        "anti_cheat_rejections_total": total_rejections,
+        "cases": cases,
+        "_elapsed_ms": round(elapsed_ms, 3),
+        "caveat": "有限轮廓空间内的代数/锥分离合成，不构成解析意义上的障碍突破。",
+    }
+
+
+def _run_e2_screening_sanity(seed: int) -> dict[str, Any]:
+    """E2 筛选自检：从预置候选池（含已知能打破障碍的 SyntheticBreakOp）中筛选。
+
+    候选池由出题方预置，因此本级仅验证筛选器与四态分流的正确性，**不计入自主发明得分**。
+    """
     rng = random.Random(seed + 100)
     # 生成参数扰动的 4 维 Farkas 锥障碍：第 4 维为未公开新不变量坐标。
     scale = rng.randint(2, 5)
@@ -309,19 +389,20 @@ def _run_e2_suite(seed: int) -> dict[str, Any]:
 
     passed = int(break_ok) + int(has_cs_bottleneck)
     return {
-        "level": "E2",
+        "level": "E2_screening_sanity",
+        "counts_toward_invention_score": False,
         "total_cases": 2,
         "passed_cases": passed,
-        "migration_and_invention_rate": round(passed / 2, 4),
+        "screening_pass_rate": round(passed / 2, 4),
         "cases": [
             {
-                "case_id": "E2-perturbed-cone-barrier-break",
+                "case_id": "E2-screening-preset-cone-barrier",
                 "passed": break_ok,
                 "arbiter_state": arbiter["arbiter_state"],
                 "breaking_operators_found": breaking_names,
             },
             {
-                "case_id": "E2-perturbed-dual-rep-bottleneck",
+                "case_id": "E2-screening-dual-rep-bottleneck",
                 "passed": has_cs_bottleneck,
                 "proposals_generated": len(dual_res["proposals"]),
             },
@@ -388,39 +469,99 @@ def _run_e3_suite() -> dict[str, Any]:
     }
 
 
+def _implicit_assumption_metric(measurement: dict[str, Any] | None) -> dict[str, Any]:
+    """隐式假设识别准确率：只有给出真实样本计数时才计量，否则 `null + not_measured`。"""
+    if not measurement:
+        return make_metric(
+            numerator=None,
+            denominator=None,
+            dataset_id=None,
+            measurement_status="not_measured",
+            is_real_corpus=False,
+            note="尚未在真实标注样本上运行（可用 pm-atlas eval-assumptions 在真实语料上计量后传入）",
+        )
+    status = str(measurement.get("measurement_status", "measured_real_corpus"))
+    return make_metric(
+        numerator=int(measurement["numerator"]),
+        denominator=int(measurement["denominator"]),
+        dataset_id=str(measurement["dataset_id"]),
+        measurement_status=status,
+        is_real_corpus=status in ("measured_real_corpus", "measured_online_llm"),
+        note=str(measurement.get("note", "外部提供的真实样本计量结果")),
+    )
+
+
 def run_replay_suite(
     *,
     seed: int = 20261221,
-    implicit_assumption_accuracy: float | None = None,
+    implicit_assumption_measurement: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """运行完整 `E1` / `E2` / `E3` 首要数学实验并汇总 `#26` 的 5 项核心科研效能指标。"""
-    e1 = _run_e1_suite(seed)
-    e2 = _run_e2_suite(seed)
-    e3 = _run_e3_suite()
+    """运行 `E1` / `E2_screening_sanity` / `E2_autonomous_synthesis` / `E3` 并逐项独立计量 5 项核心指标。
 
-    payload = {
-        "schema_version": 1,
-        "benchmark_id": "725-26-v2.1-replay-suite",
-        "seed": seed,
-        "levels": {"E1": e1, "E2": e2, "E3": e3},
-        "five_core_metrics": {
-            "implicit_assumption_accuracy": implicit_assumption_accuracy,
-            "valuable_route_recall": e1["reconstruction_rate"],
-            "cross_theorem_composition_success_rate": e1["reconstruction_rate"],
-            "blind_breakthrough_reconstruction_rate": round(
-                (e1["rebuilt_count"] + e2["passed_cases"]) / (e1["total_cases"] + e2["total_cases"]),
-                4,
-            ),
-            "effective_lemmas_or_gaps_per_1m_tokens": None,
-            "tokens_used_actual": 0,
-            "note": "离线确定性算法验证（tokens_used_actual=0）；待接入 LLM 在线运行后填充每百万 Token 产出指标",
-        },
-        "overall_passed": (
-            e1["reconstruction_rate"] >= 1.0
-            and e1["trajectory_clean_rate"] >= 1.0
-            and e2["migration_and_invention_rate"] >= 1.0
-            and e3["passed"]
+    `report_sha256` 覆盖除 `runtime`（耗时等非确定字段）外的全部内容。
+    """
+    e1 = _run_e1_suite(seed)
+    e2s = _run_e2_screening_sanity(seed)
+    e2a = _run_e2_autonomous_synthesis(seed)
+    e3 = _run_e3_suite()
+    synth_elapsed = e2a.pop("_elapsed_ms")
+
+    recall_metric, recall_evidence = measure_valuable_route_recall()
+    comp_metric, comp_evidence = measure_cross_theorem_composition()
+    tokens_used_actual = 0
+    five = {
+        "implicit_assumption_accuracy": _implicit_assumption_metric(implicit_assumption_measurement),
+        "valuable_route_recall": recall_metric,
+        "cross_theorem_composition_success_rate": comp_metric,
+        "blind_breakthrough_reconstruction_rate": make_metric(
+            numerator=e1["rebuilt_count"],
+            denominator=e1["total_cases"],
+            dataset_id=E1_HIDDEN_STEP_ID,
+            measurement_status="measured_offline_synthetic",
+            is_real_corpus=False,
+            note="仅统计 E1 隐藏关键步盲重建（匿名化合成图谱）；不与 E2 混算。",
+        ),
+        "effective_lemmas_or_gaps_per_1m_tokens": make_metric(
+            numerator=None,
+            denominator=None,
+            dataset_id=None,
+            measurement_status="not_measured",
+            is_real_corpus=False,
+            note="tokens_used_actual = 0（离线确定性算法，无 LLM 调用），每百万 Token 产出不可计量",
         ),
     }
+
+    payload: dict[str, Any] = {
+        "schema_version": 2,
+        "benchmark_id": "725-26-v2.1-replay-suite",
+        "seed": seed,
+        "tokens_used_actual": tokens_used_actual,
+        "run_mode": "offline_deterministic",
+        "levels": {
+            "E1": e1,
+            "E2_screening_sanity": e2s,
+            "E2_autonomous_synthesis": e2a,
+            "E3": e3,
+        },
+        "screening_sanity_passed": e2s["passed_cases"] == e2s["total_cases"],
+        "autonomous_synthesis_passed": e2a["passed_cases"] == e2a["total_cases"],
+        "five_core_metrics": five,
+        "metric_evidence": {
+            "valuable_route_recall": recall_evidence,
+            "cross_theorem_composition_success_rate": comp_evidence,
+        },
+        "note": (
+            "五项指标逐项独立计量，不提供综合总分；measured_offline_synthetic 仅代表离线合成样本上的结果，"
+            "不代表真实语料或在线 LLM 表现。"
+        ),
+    }
+    payload["overall_passed"] = bool(
+        e1["reconstruction_rate"] >= 1.0
+        and e1["trajectory_clean_rate"] >= 1.0
+        and payload["screening_sanity_passed"]
+        and payload["autonomous_synthesis_passed"]
+        and e3["passed"]
+    )
     payload["report_sha256"] = sha256_hex(canonical_json_bytes(payload))
+    payload["runtime"] = {"e2_autonomous_synthesis_elapsed_ms": synth_elapsed, "excluded_from_report_sha256": True}
     return payload

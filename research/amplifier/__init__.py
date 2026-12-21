@@ -1,6 +1,12 @@
 """ProofMesh-Bench-725 #26 v2.1 人机多智能体科研放大器模块（M1 + M2，零第三方依赖）。"""
 
-from .circuit_breaker import CircuitBreakerRouter, load_barrier_clusters
+from .circuit_breaker import CircuitBreakerRouter, RouterStateError, load_barrier_clusters
+from .core_metrics import (
+    MEASUREMENT_STATUSES,
+    make_metric,
+    measure_cross_theorem_composition,
+    measure_valuable_route_recall,
+)
 from .decision_brief import render_decision_brief
 from .discovery import (
     TheoremNode,
@@ -18,13 +24,18 @@ from .ir import (
     build_proposal_ir,
     canonical_json_bytes,
     compute_structure_fingerprint,
+    audit_bridge_lemmas,
+    build_drop_evidence,
     detect_trivial_bridge_reduction,
     evaluate_autonomy_gate,
     load_json_bounded,
+    normalize_statement_for_equivalence,
     sha256_hex,
+    verify_drop_evidence,
     validate_goldbach_route_ir,
     validate_proposal_ir,
 )
+from .operator_synthesis import GENERIC_CONSTRUCTION_RULES, synthesize_breaking_operator
 from .replay_bench import (
     DEFAULT_FORBIDDEN_LEAK_TERMS,
     anonymize_proof_graph,
@@ -44,13 +55,18 @@ __all__ = [
     "AUTONOMY_LEVELS",
     "CircuitBreakerRouter",
     "DEFAULT_FORBIDDEN_LEAK_TERMS",
+    "GENERIC_CONSTRUCTION_RULES",
+    "MEASUREMENT_STATUSES",
     "PRIMITIVE_TYPE_PREFIXES",
+    "RouterStateError",
     "TACTIC_TAGS",
     "TheoremNode",
     "anonymize_proof_graph",
     "arbitrate_obstacle",
+    "audit_bridge_lemmas",
     "audit_reasoning_trajectory",
     "backward_expand",
+    "build_drop_evidence",
     "build_goldbach_route_ir",
     "build_proposal_ir",
     "canonical_json_bytes",
@@ -65,11 +81,17 @@ __all__ = [
     "forward_expand",
     "load_barrier_clusters",
     "load_json_bounded",
+    "make_metric",
+    "measure_cross_theorem_composition",
+    "measure_valuable_route_recall",
+    "normalize_statement_for_equivalence",
     "rank_routes",
     "render_decision_brief",
     "run_replay_suite",
     "sha256_hex",
+    "synthesize_breaking_operator",
     "translate_zero_form",
     "validate_goldbach_route_ir",
     "validate_proposal_ir",
+    "verify_drop_evidence",
 ]

@@ -19,9 +19,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .ir import (
+    build_drop_evidence,
     canonical_json_bytes,
     detect_trivial_bridge_reduction,
+    normalize_statement_for_equivalence,
     sha256_hex,
+    v4_reason_codes,
 )
 
 ASSUMPTION_PENALTY = {
@@ -44,7 +47,9 @@ ASSUMPTION_PENALTY = {
 
 
 def _norm_fact(text: str) -> str:
-    return re.sub(r"\s+", " ", text.strip().lower()).strip(".;, ")
+    # 与 V4 共用等价归一化（空白/大小写/Unicode 记号/冗余括号/α-重命名），
+    # 防止通过等价改写让桥接右侧“看起来”不同于目标 G。
+    return normalize_statement_for_equivalence(text)
 
 
 @dataclass(frozen=True)
@@ -232,53 +237,79 @@ def backward_expand(
     return frontier
 
 
+def _theorem_index(nodes: list[TheoremNode]) -> dict[str, dict[str, Any]]:
+    """供 V4 独立复核降难证据的图谱定理索引 `node_id -> {premises, conclusion}`。"""
+    return {n.node_id: {"premises": list(n.premises), "conclusion": n.conclusion} for n in nodes}
+
+
 def _infer_drop_metadata(
     f_state: dict[str, Any],
     b_state: dict[str, Any],
     goal_norm: str,
-) -> tuple[str, str]:
-    """根据双向推进深度与子目标变化生成实质降难说明；未推进时返回空串以便 V4 拦截。"""
-    if f_state["steps"] == 0 and b_state["steps"] == 0:
-        return "", ""
-    if b_state["norm"] == goal_norm and f_state["steps"] == 0:
-        return "", ""
-    # 明确识别有推进的降阶机制类别。
+    node_by_id: dict[str, TheoremNode],
+) -> dict[str, Any]:
+    """为桥接 `f => b` 生成降难元数据。
+
+    硬规则：反向零拆解（`b` 归一化后仍是原目标 G）时，无论正向推进了多少步，
+    一律返回空降难元数据并标记 `v4_trivial_bridge = True`——正向多走几步不构成降难。
+    仅当反向已经借图谱定理把 G 拆成不同于 G 的子目标 `b` 时，才附带由反向定理链
+    构成、可被 V4 逐条复核的 `difficulty_drop_evidence`。
+    """
+    empty = {
+        "difficulty_drop_kind": "",
+        "difficulty_drop_mechanism": "",
+        "difficulty_drop_evidence": None,
+        "v4_trivial_bridge": True,
+    }
+    if b_state["norm"] == goal_norm or b_state["steps"] == 0 or not b_state["path"]:
+        return empty
+    steps: list[dict[str, Any]] = []
+    for nid in b_state["path"]:
+        node = node_by_id.get(nid)
+        if node is None:
+            return empty
+        steps.append({"node_id": node.node_id, "premises": list(node.premises), "conclusion": node.conclusion})
+
+    # 类别标签仅作描述；放行与否由 V4 对证据链的结构化复核决定，而非关键词。
     b_text = b_state["fact"].lower()
     if "exceptional" in b_text or "almost all" in b_text or "density" in b_text:
-        return (
-            "exceptional_set_shrunk",
-            f"正向已推进 {f_state['steps']} 步、反向将原目标拆解为局部例外集/密度条件",
-        )
-    if "bilinear" in b_text or "dispersion" in b_text or "type_ii" in b_text:
-        return (
-            "dimension_reduced",
-            f"双向推进（前 {f_state['steps']} 步 / 后 {b_state['steps']} 步）将目标降阶为双线性/色散子问题",
-        )
-    if "shift" in b_text or "minor_arc" in b_text or "local" in b_text:
-        return (
-            "shift_localized",
-            f"双向推进（前 {f_state['steps']} 步 / 后 {b_state['steps']} 步）将目标局域化至可控区间/位移子条件",
-        )
-    if "parity" in b_text or "sign" in b_text or "trace" in b_text:
-        return (
-            "parity_eliminated",
-            f"双向推进（前 {f_state['steps']} 步 / 后 {b_state['steps']} 步）将问题转化为符号/迹互补条件",
-        )
-    return (
-        "classical_tool_reducible",
-        f"双向逼近（前 {f_state['steps']} 步 / 后 {b_state['steps']} 步）将目标转化为中间局部命题 {f_state['fact']} ⇒ {b_state['fact']}",
+        kind = "exceptional_set_shrunk"
+    elif "bilinear" in b_text or "dispersion" in b_text or "type_ii" in b_text:
+        kind = "dimension_reduced"
+    elif "shift" in b_text or "minor_arc" in b_text or "local" in b_text:
+        kind = "shift_localized"
+    elif "parity" in b_text or "sign" in b_text or "trace" in b_text:
+        kind = "parity_eliminated"
+    else:
+        kind = "classical_tool_reducible"
+    mechanism = (
+        f"反向经 {len(steps)} 条图谱定理（{', '.join(s['node_id'] for s in steps)}）把原目标拆为子目标 "
+        f"{b_state['fact']}；正向已推进 {f_state['steps']} 步，桥接缺口为 {f_state['fact']} ⇒ {b_state['fact']}"
     )
+    evidence = build_drop_evidence(kind=kind, reduced_subgoal=b_state["fact"], reduction_steps=steps)
+    return {
+        "difficulty_drop_kind": kind,
+        "difficulty_drop_mechanism": mechanism,
+        "difficulty_drop_evidence": evidence,
+        "v4_trivial_bridge": False,
+    }
 
 
 def rank_routes(
     routes: list[dict[str, Any]],
     *,
     known_barrier_tokens: set[str] | None = None,
+    goal: str | None = None,
     w_cost: float = 0.35,
     w_assumption: float = 0.40,
     w_novelty: float = 0.25,
 ) -> list[dict[str, Any]]:
-    """按 验证成本 / 假设强度 / 结构新颖性 三维确定性综合打分排序（分数越高越优先）。"""
+    """按 验证成本 / 假设强度 / 结构新颖性 三维确定性综合打分排序（分数越高越优先）。
+
+    给定 `goal` 时，所有“未闭合且桥接右侧归一化后等价于原目标 G”的候选一律强制
+    `v4_trivial_bridge = True`、施加惩罚，且不得计入 `has_nontrivial_bridge`。
+    """
+    goal_norm = _norm_fact(goal) if goal else ""
     barrier_toks = {t.lower() for t in (known_barrier_tokens or set()) if t.strip()}
     scored: list[dict[str, Any]] = []
     for r in routes:
@@ -305,22 +336,42 @@ def rank_routes(
         cross_bonus = min(len(r.get("tactics", [])) - 1, 2) * 0.1
         novelty_score = min(1.0, novelty_dist + cross_bonus)
 
+        item = dict(r)
+        lemma = r.get("bridge_lemma") or {}
+        rhs_goal_equiv = bool(
+            goal_norm
+            and not r.get("closed")
+            and lemma
+            and (
+                _norm_fact(str(lemma.get("conclusion") or "")) == goal_norm
+                or _norm_fact(str(lemma.get("statement") or "").split("=>")[-1]) == goal_norm
+            )
+        )
+        item["bridge_rhs_goal_equivalent"] = rhs_goal_equiv
+        if rhs_goal_equiv and not item.get("v4_trivial_bridge"):
+            item["v4_trivial_bridge"] = True
+            item["v4_reasons"] = list(item.get("v4_reasons", [])) + [
+                f"{lemma.get('id', 'bridge')}: [unreduced_forward_chain_to_goal] rank_routes 复核：未闭合桥接右侧等价于原目标 G"
+            ]
+            item["v4_reason_codes"] = v4_reason_codes(item["v4_reasons"])
         closed_bonus = 0.5 if r.get("closed") else 0.0
-        trivial_penalty = 2.0 if r.get("v4_trivial_bridge") else 0.0
+        trivial_penalty = 2.0 if item.get("v4_trivial_bridge") else 0.0
+        goal_equiv_penalty = 1.0 if rhs_goal_equiv else 0.0
         composite = (
             w_cost * cost_score
             + w_assumption * assump_score
             + w_novelty * novelty_score
             + closed_bonus
             - trivial_penalty
+            - goal_equiv_penalty
         )
-        item = dict(r)
         item["score_breakdown"] = {
             "cost_score": round(cost_score, 6),
             "assumption_score": round(assump_score, 6),
             "novelty_score": round(novelty_score, 6),
             "closed_bonus": round(closed_bonus, 6),
             "trivial_penalty": round(trivial_penalty, 6),
+            "goal_equivalent_bridge_penalty": round(goal_equiv_penalty, 6),
             "composite_score": round(composite, 6),
         }
         scored.append(item)
@@ -403,6 +454,8 @@ def discover_routes(
 ) -> dict[str, Any]:
     """执行双向组合搜索：输出闭合证明链、通过 V4 校验的非平凡桥接缺口与断点反馈。"""
     goal_norm = _norm_fact(goal)
+    node_by_id = {n.node_id: n for n in nodes}
+    theorem_index = _theorem_index(nodes)
     fwd = forward_expand(available_facts, nodes, max_depth=max_depth)
     bwd = backward_expand(goal, nodes, max_depth=max_depth)
 
@@ -434,6 +487,7 @@ def discover_routes(
                 "bridge_lemma": None,
                 "v4_trivial_bridge": False,
                 "v4_reasons": [],
+                "v4_reason_codes": [],
             }
         )
 
@@ -454,20 +508,25 @@ def discover_routes(
         scored_pairs.sort(key=lambda t: (t[0], t[1], t[2]["norm"], t[3]["norm"]))
 
         for _, _, fs, bs in scored_pairs[: max_bridges * 2]:
-            drop_kind, drop_mech = _infer_drop_metadata(fs, bs, goal_norm)
+            meta = _infer_drop_metadata(fs, bs, goal_norm, node_by_id)
             stmt = f"{fs['fact']} => {bs['fact']}"
             lemma = {
                 "id": f"L-bridge-{sha256_hex(stmt.encode('utf-8'))[:8]}",
                 "statement": stmt,
                 "premise": fs["fact"],
                 "conclusion": bs["fact"],
-                "difficulty_drop_kind": drop_kind,
-                "difficulty_drop_mechanism": drop_mech,
+                "forward_steps": fs["steps"],
+                "backward_steps": bs["steps"],
+                "difficulty_drop_kind": meta["difficulty_drop_kind"],
+                "difficulty_drop_mechanism": meta["difficulty_drop_mechanism"],
+                "difficulty_drop_evidence": meta["difficulty_drop_evidence"],
             }
-            trivial, reasons = detect_trivial_bridge_reduction(
+            v4_hit, reasons = detect_trivial_bridge_reduction(
                 goal_statement=goal,
                 bridge_lemmas=[lemma],
+                theorem_index=theorem_index,
             )
+            trivial = bool(meta["v4_trivial_bridge"] or v4_hit)
             path_ids = []
             for nid in fs["path"] + bs["path"]:
                 if nid not in path_ids:
@@ -486,6 +545,7 @@ def discover_routes(
                     "bridge_lemma": lemma,
                     "v4_trivial_bridge": trivial,
                     "v4_reasons": reasons,
+                    "v4_reason_codes": v4_reason_codes(reasons),
                 }
             )
             if len(bridge_routes) >= max_bridges:
@@ -494,6 +554,7 @@ def discover_routes(
     all_routes = rank_routes(
         closed_routes + bridge_routes,
         known_barrier_tokens=known_barrier_tokens,
+        goal=goal,
     )
     feedback = extract_disconnect_feedback(
         goal=goal,
@@ -506,7 +567,10 @@ def discover_routes(
         "goal": goal.strip(),
         "available_facts": [f.strip() for f in available_facts],
         "has_closed_route": bool(closed_routes),
-        "has_nontrivial_bridge": any((not r["closed"]) and (not r["v4_trivial_bridge"]) for r in all_routes),
+        "has_nontrivial_bridge": any(
+            (not r["closed"]) and (not r["v4_trivial_bridge"]) and (not r.get("bridge_rhs_goal_equivalent"))
+            for r in all_routes
+        ),
         "forward_frontier_size": len(fwd),
         "backward_frontier_size": len(bwd),
         "routes": all_routes,
