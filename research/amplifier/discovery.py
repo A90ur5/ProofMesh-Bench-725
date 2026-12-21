@@ -716,6 +716,10 @@ def extract_disconnect_feedback(
     return {
         "status": "disconnected",
         "reason_codes": sorted(set(reason_codes)),
+        # #26 M3 复审 P2-3：除 trivial_bridge_rejected（来自 V4 结构化判定）外，原因码由前沿/目标文本的
+        # 关键词匹配得出，是文本分类启发式，不是验证结论；下游不得据此判定“已识别障碍”。
+        "reason_code_method": "keyword_text_heuristic",
+        "reason_codes_verified": False,
         "blocked_features": blocked_features,
         "forward_frontier_size": len(forward_frontier),
         "backward_frontier_size": len(backward_frontier),
@@ -832,6 +836,8 @@ def _discover_routes(
                 if fk == bk:
                     continue
                 # 结构优先级（不读取任何隐藏答案）：补上该缺口即可让反向链条全部合取前提严格可推出者优先。
+                # 注：#26 M3 复审 P0-1 移除了“悬空正向事实优先”键——它在抽样子图中会把被隐藏声明的
+                # 前提暴露为唯一无消费者事实，构成答案结构泄漏。
                 closes = 1 if bk != goal_norm and not _chain_missing(bs, derivable | {bk}, node_by_id) else 0
                 progress = fs["steps"] + bs["steps"]
                 # 计算轻量符号相似度，优先连接共享数学对象的推进前沿对。

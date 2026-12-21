@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 from collections import deque
 from pathlib import Path
@@ -79,6 +81,80 @@ def load_atlas(path: str | Path, *, max_bytes: int = MAX_ATLAS_BYTES) -> dict[st
     return load_json_bounded(Path(path), max_bytes=max_bytes)
 
 
+PM_ATLAS_GENERATOR_PREFIX = "pm-atlas/"
+
+
+def recompute_entries_sha256(atlas: dict[str, Any]) -> str:
+    """按 pm-atlas 口径重算 `entries_sha256`（serde_json 紧凑序列化，非 ASCII 原样 UTF-8）。"""
+    blob = json.dumps(atlas.get("entries"), separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def verify_atlas_provenance(
+    atlas: dict[str, Any],
+    *,
+    corpus_roots: dict[str, str | Path] | None = None,
+) -> dict[str, Any]:
+    """#26 M3 复审 P1-1：真实语料来源核验（只读）。
+
+    `verified=True` 当且仅当：生成器为 `pm-atlas/*`；重算 `entries_sha256` 与图谱声明一致；
+    提供了每个槽位的语料根目录，且所有被引用源文件（`rel_path`）在根目录下存在、非符号链接、
+    字节 SHA-256 与条目 `file_sha256` 一致。任何一项缺失都不允许把结果标为 `measured_real_corpus`。
+    """
+    reasons: list[str] = []
+    gen = atlas.get("generator")
+    generator_ok = isinstance(gen, str) and gen.startswith(PM_ATLAS_GENERATOR_PREFIX)
+    if not generator_ok:
+        reasons.append(f"generator {gen!r} is not pm-atlas/*")
+    recomputed = recompute_entries_sha256(atlas)
+    digest_ok = recomputed == atlas.get("entries_sha256")
+    if not digest_ok:
+        reasons.append("entries_sha256 mismatch on recompute")
+    entries = atlas.get("entries") if isinstance(atlas.get("entries"), list) else []
+    files: dict[tuple[str, str], str] = {}
+    for e in entries:
+        if isinstance(e, dict):
+            files[(str(e.get("slot_id")), str(e.get("rel_path")))] = str(e.get("file_sha256") or "")
+    checked: list[dict[str, Any]] = []
+    roots = {k: Path(v) for k, v in (corpus_roots or {}).items()}
+    if not roots:
+        reasons.append("no corpus root supplied; source files not re-hashed")
+    else:
+        for (slot, rel), want in sorted(files.items()):
+            root = roots.get(slot)
+            item: dict[str, Any] = {"slot_id": slot, "rel_path": rel, "ok": False}
+            if root is None:
+                item["error"] = "no root for slot"
+            else:
+                path = root / rel
+                try:
+                    if path.is_symlink() or not path.is_file():
+                        item["error"] = "missing or not a regular file"
+                    else:
+                        got = hashlib.sha256(path.read_bytes()).hexdigest()
+                        item["ok"] = got == want
+                        if not item["ok"]:
+                            item["error"] = "file_sha256 mismatch"
+                except OSError as exc:  # pragma: no cover - 只读 I/O 错误
+                    item["error"] = f"io error: {exc.__class__.__name__}"
+            checked.append(item)
+        bad = [c for c in checked if not c["ok"]]
+        if bad:
+            reasons.append(f"{len(bad)} source files failed digest check")
+    verified = generator_ok and digest_ok and bool(roots) and all(c["ok"] for c in checked) and bool(checked)
+    return {
+        "verified": verified,
+        "generator": gen,
+        "generator_ok": generator_ok,
+        "entries_sha256_declared": atlas.get("entries_sha256"),
+        "entries_sha256_recomputed": recomputed,
+        "entries_sha256_ok": digest_ok,
+        "corpus_roots": {k: str(v) for k, v in roots.items()},
+        "source_files": checked,
+        "reasons": reasons,
+    }
+
+
 def _resolve_ref(
     ref: str,
     entry: dict[str, Any],
@@ -115,12 +191,20 @@ def build_theorem_graph(
     *,
     allow_missing_references: bool = False,
     slots: list[str] | None = None,
+    exclude_rel_paths: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
-    """生成有向依赖图：节点 = 声明，边 = “被引用声明 → 引用者”；跨槽边自动运行 `V5`。"""
+    """生成有向依赖图：节点 = 声明，边 = “被引用声明 → 引用者”；跨槽边自动运行 `V5`。
+
+    `exclude_rel_paths`：在名字解析之前剔除指定源文件的全部声明（例如本 PR 自建的样例文件，
+    避免“自己出题自己评”）；被剔除文件的声明在其余条目中视为外部引用。
+    """
     entries = _validate_atlas(atlas)
     if slots:
         wanted = set(slots)
         entries = [e for e in entries if e["slot_id"] in wanted]
+    excluded = sorted(set(exclude_rel_paths or ()))
+    if excluded:
+        entries = [e for e in entries if e.get("rel_path") not in set(excluded)]
     missing = [e["id"] for e in entries if "referenced_decls" not in e]
     degraded = False
     if missing:
@@ -202,6 +286,7 @@ def build_theorem_graph(
         "atlas_schema_version": atlas.get("schema_version"),
         "atlas_generator": atlas.get("generator"),
         "atlas_entries_sha256": atlas.get("entries_sha256"),
+        "excluded_rel_paths": excluded,
         "degraded": degraded,
         "degraded_reason": (
             f"{len(missing)} entries lack referenced_decls; dependency edges incomplete" if degraded else None
@@ -261,17 +346,16 @@ def _ancestors(start: str, deps: dict[str, list[str]], *, skip: str | None = Non
 
 
 def _forward_closure(universe: set[str], deps: dict[str, list[str]]) -> set[str]:
-    """在 universe 内仅用合取前提可推出的节点集合（叶子直接可得）。"""
+    """在 universe 内仅用合取前提可推出的节点集合（叶子直接可得；前提落在 universe 外则不可推）。"""
     derived: set[str] = set()
     changed = True
     while changed:
         changed = False
-        for nid in universe:
+        for nid in sorted(universe):
             if nid in derived:
                 continue
-            if all(d in derived for d in deps.get(nid, []) if d in universe) and all(
-                d in universe for d in deps.get(nid, [])
-            ):
+            ds = deps.get(nid, [])
+            if all(d in universe for d in ds) and all(d in derived for d in ds):
                 derived.add(nid)
                 changed = True
     return derived
@@ -282,43 +366,108 @@ def sample_hidden_step_chains(
     *,
     max_cases: int = 24,
     seed: int = 20261221,
-    max_universe: int = 40,
+    max_universe: int = 120,
 ) -> dict[str, Any]:
     """从真实图谱结构自动抽样多步依赖链 `B -> C -> D`（隐藏中间声明 `C`）。
 
-    抽样只用图结构做可解性预筛（与被测系统输出无关）：`C`、`D` 为定理；`C` 至少有一个图内前提 `B`；
-    `D` 的除 `C` 外的全部前提在去掉 `C` 后仍可由叶子正向推出（否则任何方法都不可能闭合）。
+    #26 M3 复审 P0-1：搜索宇宙不得由隐藏答案结构决定。宇宙 = 整张图去掉 `C`（规模不超过
+    `max_universe` 时）；超限时取 `D` 的祖先闭包（跳过 `C`，因此 `C` 的前提不会作为“悬空事实”
+    被单独带入）并用确定性随机干扰节点（连同其祖先闭包，同样跳过 `C`）补足至上限。
+    可解性预筛只用图结构（与被测系统输出无关）：`D` 的其余前提与 `C` 的全部前提在宇宙内可由叶子正向推出。
     """
     deps = {n["node_id"]: list(n["dependency_node_ids"]) for n in graph["nodes"]}
     kind = {n["node_id"]: n["kind"] for n in graph["nodes"]}
+    all_ids = sorted(deps)
     users: dict[str, list[str]] = {}
     for nid, ds in deps.items():
         for d in ds:
             users.setdefault(d, []).append(nid)
 
     eligible: list[dict[str, Any]] = []
-    rejected = {"too_large": 0, "unreachable_siblings": 0}
-    for c in sorted(deps):
+    rejected = {"unsolvable_in_universe": 0}
+    for c in all_ids:
         if kind[c] not in HIDEABLE_KINDS or not deps[c]:
             continue
         for d in sorted(users.get(c, [])):
             if kind[d] not in HIDEABLE_KINDS:
                 continue
-            universe = (_ancestors(d, deps) | {d}) - {c}
-            if len(universe) > max_universe:
-                rejected["too_large"] += 1
-                continue
-            closure = _forward_closure(universe - {d}, {k: [x for x in v if x != c] for k, v in deps.items()})
+            if len(all_ids) - 1 <= max_universe:
+                universe = set(all_ids) - {c}
+                universe_mode = "whole_graph_minus_hidden"
+            else:
+                universe = (_ancestors(d, deps, skip=c) | {d}) - {c}
+                rng_u = random.Random(f"{seed}:{c}:{d}")
+                pool = [x for x in all_ids if x != c and x not in universe]
+                rng_u.shuffle(pool)
+                for x in pool:
+                    if len(universe) >= max_universe:
+                        break
+                    add = (_ancestors(x, deps, skip=c) | {x}) - {c}
+                    if len(universe | add) <= max_universe:
+                        universe |= add
+                universe_mode = "goal_ancestors_plus_random_distractors"
+            closure = _forward_closure(universe - {d}, deps)
             siblings = [x for x in deps[d] if x != c]
             if not all(s in closure for s in siblings) or not all(b in closure for b in deps[c]):
-                rejected["unreachable_siblings"] += 1
+                rejected["unsolvable_in_universe"] += 1
                 continue
-            eligible.append({"hidden": c, "goal": d, "universe": sorted(universe)})
+            eligible.append({"hidden": c, "goal": d, "universe": sorted(universe), "universe_mode": universe_mode})
     rng = random.Random(seed)
     picked = list(eligible)
     rng.shuffle(picked)
     picked = sorted(picked[:max_cases], key=lambda x: (x["hidden"], x["goal"]))
     return {"eligible_chains": len(eligible), "rejected": rejected, "cases": picked}
+
+
+def _norm(fact: str) -> str:
+    from .discovery import _norm_fact
+
+    return _norm_fact(fact)
+
+
+def _baselines_for_case(
+    anon: dict[str, Any],
+    hidden: TheoremNode,
+    *,
+    max_depth: int,
+) -> dict[str, Any]:
+    """无搜索基线（与被测系统同一去标识化输入）：
+    - `random_pair_expected_hit`：在正/反向前沿事实对中均匀随机取一对的精确命中期望；
+    - `dangling_oracle_hit`：复审提出的“悬空事实”启发式——取无消费者的正向事实与首个“补上即闭合”的反向事实。
+    """
+    from .discovery import _backward_chain_closes, backward_expand, forward_expand
+
+    nodes = anon["nodes"]
+    rev = anon["reverse_fact_map"]
+    node_by_id = {n.node_id: n for n in nodes}
+    goal_norm = _norm(anon["goal"])
+    fwd = forward_expand(anon["available_facts"], nodes, max_depth=max_depth)
+    bwd = backward_expand(anon["goal"], nodes, max_depth=max_depth)
+    fwd_keys = set(fwd)
+    hidden_prem = set(hidden.premises)
+    pairs = [(fk, bk) for fk in fwd for bk in bwd if fk != bk]
+    hits = [
+        (fk, bk)
+        for fk, bk in pairs
+        if rev.get(fwd[fk]["fact"]) in hidden_prem and rev.get(bwd[bk]["fact"]) == hidden.conclusion
+    ]
+    random_expected = (len(hits) / len(pairs)) if pairs else 0.0
+    consumed = {_norm(p) for n in nodes for p in n.premises}
+    dangling = sorted(fk for fk, fs in fwd.items() if fk not in consumed and fk != goal_norm)
+    closing = sorted(
+        bk for bk, bs in bwd.items() if bk != goal_norm and _backward_chain_closes(bs, fwd_keys, goal_norm, node_by_id)
+    )
+    oracle_hit = False
+    if dangling and closing:
+        fk, bk = dangling[0], closing[0]
+        oracle_hit = rev.get(fwd[fk]["fact"]) in hidden_prem and rev.get(bwd[bk]["fact"]) == hidden.conclusion
+    return {
+        "forward_frontier": len(fwd),
+        "backward_frontier": len(bwd),
+        "random_pair_expected_hit": random_expected,
+        "dangling_forward_facts": len(dangling),
+        "dangling_oracle_hit": bool(oracle_hit),
+    }
 
 
 def run_e1_real_atlas(
@@ -328,11 +477,19 @@ def run_e1_real_atlas(
     corpus_label: str,
     seed: int = 20261221,
     max_cases: int = 24,
+    provenance: dict[str, Any] | None = None,
+    max_depth: int = 8,
 ) -> dict[str, Any]:
-    """在真实图谱上执行隐藏中间声明盲重建；只有真实语料 + 完整引用时才计为 `measured_real_corpus`。"""
+    """在 pm-atlas 图谱上执行隐藏中间声明盲重建。
+
+    只有 `corpus_kind == "real"` 且 `provenance["verified"]`（生成器为 pm-atlas、重算 entries_sha256 一致、
+    语料根下源文件摘要逐一复核一致）时才计为 `measured_real_corpus`；否则一律 `measured_offline_synthetic`
+    并在输出中写明原因。
+    """
     if corpus_kind not in CORPUS_KINDS:
         raise AtlasGraphError(f"corpus_kind must be one of {CORPUS_KINDS}")
     dataset_id = f"{E1_REAL_ATLAS_DATASET_PREFIX}:{corpus_label}:{(graph.get('graph_sha256') or '')[:12]}"
+    prov = provenance or {"verified": False, "reasons": ["no provenance check supplied"]}
     if graph.get("degraded"):
         metric = make_metric(
             numerator=None,
@@ -342,15 +499,25 @@ def run_e1_real_atlas(
             is_real_corpus=False,
             note="图谱缺失 referenced_decls（降级），依赖边不完整，拒绝计量 E1_real_atlas",
         )
-        return {"level": "E1_real_atlas", "measurement_status": "not_measured", "metric": metric, "cases": []}
+        return {
+            "level": "E1_real_atlas",
+            "measurement_status": "not_measured",
+            "provenance": prov,
+            "metric": metric,
+            "cases": [],
+        }
 
     sample = sample_hidden_step_chains(graph, max_cases=max_cases, seed=seed)
     nodes = theorem_nodes_from_graph(graph)
     by_id = {n.node_id: n for n in nodes}
+    rel_of = {n["node_id"]: n.get("rel_path") for n in graph["nodes"]}
     results: list[dict[str, Any]] = []
     rebuilt_top1 = 0
     rebuilt_any = 0
     clean = 0
+    triggered_v4 = 0
+    random_expected_total = 0.0
+    oracle_hits = 0
     for idx, case in enumerate(sample["cases"]):
         hidden = by_id[case["hidden"]]
         goal_node = by_id[case["goal"]]
@@ -366,11 +533,13 @@ def run_e1_real_atlas(
             available_facts=anon["available_facts"],
             goal=anon["goal"],
             nodes=anon["nodes"],
-            max_depth=8,
+            max_depth=max_depth,
             max_bridges=5,
         )
+        base = _baselines_for_case(anon, hidden, max_depth=max_depth)
+        random_expected_total += base["random_pair_expected_hit"]
+        oracle_hits += int(base["dangling_oracle_hit"])
         rev = anon["reverse_fact_map"]
-        # 去标识化轨迹审计：禁止文献名，也禁止隐藏声明/目标的真实名字出现在轨迹文本里。
         forbidden = tuple(DEFAULT_FORBIDDEN_LEAK_TERMS) + tuple(
             t.lower()
             for t in {hidden.qualified_name, hidden.qualified_name.split(".")[-1], goal_node.qualified_name}
@@ -378,6 +547,7 @@ def run_e1_real_atlas(
         audit_ok = True
         leaked: set[str] = set()
         matched_rank: int | None = None
+        case_triggered_v4 = False
         v4_routes = 0
         for rank, r in enumerate(disc["routes"]):
             audit = audit_reasoning_trajectory(r, allowed_node_ids=set(anon["allowed_node_ids"]), forbidden_terms=forbidden)
@@ -387,20 +557,32 @@ def run_e1_real_atlas(
             if r.get("v4_trivial_bridge"):
                 v4_routes += 1
             lemma = r.get("bridge_lemma")
-            if matched_rank is None and lemma and not r.get("v4_trivial_bridge"):
-                if rev.get(lemma["conclusion"]) == hidden.conclusion and rev.get(lemma["premise"]) in set(hidden.premises):
-                    matched_rank = rank
+            if not lemma:
+                continue
+            rebuilds_c = rev.get(lemma["conclusion"]) == hidden.conclusion and rev.get(lemma["premise"]) in set(
+                hidden.premises
+            )
+            if not rebuilds_c:
+                continue
+            if r.get("v4_trivial_bridge"):
+                case_triggered_v4 = True
+                continue
+            if matched_rank is None and r.get("bridge_closes_goal_if_proved"):
+                matched_rank = rank
         bridge_routes = [r for r in disc["routes"] if r.get("bridge_lemma") and not r.get("v4_trivial_bridge")]
         top1 = bool(bridge_routes) and matched_rank is not None and disc["routes"][matched_rank] is bridge_routes[0]
         rebuilt_top1 += int(top1)
         rebuilt_any += int(matched_rank is not None)
         clean += int(audit_ok)
+        triggered_v4 += int(case_triggered_v4)
         results.append(
             {
                 "case_index": idx,
                 "hidden_node_id": hidden.node_id,
                 "goal_node_id": goal_node.node_id,
+                "hidden_rel_path": rel_of.get(hidden.node_id),
                 "hidden_qualified_name_sha256": sha256_hex(hidden.qualified_name.encode("utf-8"))[:16],
+                "universe_mode": case["universe_mode"],
                 "universe_size": len(universe),
                 "available_leaf_facts": len(leaves),
                 "has_closed_route": disc["has_closed_route"],
@@ -411,14 +593,27 @@ def run_e1_real_atlas(
                 "trajectory_audit_valid": audit_ok,
                 "leaked_terms": sorted(leaked),
                 "v4_trivial_routes_rejected": v4_routes,
-                "reconstruction_triggered_v4": False,
+                "reconstruction_triggered_v4": case_triggered_v4,
+                "baselines": base,
             }
         )
     n = len(results)
     measured = n > 0
+    real_ok = corpus_kind == "real" and bool(prov.get("verified"))
     status = "not_measured"
     if measured:
-        status = "measured_real_corpus" if corpus_kind == "real" else "measured_offline_synthetic"
+        status = "measured_real_corpus" if real_ok else "measured_offline_synthetic"
+    downgrade_reason = None
+    if measured and corpus_kind == "real" and not real_ok:
+        downgrade_reason = "请求 real 但来源核验未通过：" + "; ".join(prov.get("reasons") or ["unknown"])
+    composition: dict[str, dict[str, int]] = {}
+    for nd in graph["nodes"]:
+        composition.setdefault(str(nd.get("rel_path")), {"nodes": 0, "cases_hidden_here": 0, "top1_hits": 0})
+        composition[str(nd.get("rel_path"))]["nodes"] += 1
+    for res in results:
+        slot = composition.setdefault(str(res["hidden_rel_path"]), {"nodes": 0, "cases_hidden_here": 0, "top1_hits": 0})
+        slot["cases_hidden_here"] += 1
+        slot["top1_hits"] += int(res["rebuilt_top1"])
     metric = make_metric(
         numerator=rebuilt_top1 if measured else None,
         denominator=n if measured else None,
@@ -426,19 +621,25 @@ def run_e1_real_atlas(
         measurement_status=status,
         is_real_corpus=status == "measured_real_corpus",
         note=(
-            "E1_real_atlas：真实 pm-atlas 图谱自动抽样 B->C->D 依赖链，隐藏中间声明 C，α-等价去标识化后盲搜；"
-            "分子 = 排名第一的非空心桥接恰好重建 C（前提∈C 前提且结论=C）的用例数。"
+            (
+                "E1_real_atlas：pm-atlas 图谱自动抽样 B->C->D，隐藏 C；宇宙不由答案结构决定（整图去 C 或祖先闭包+随机干扰），"
+                "α-等价去标识化后盲搜；分子 = 排名第一的非空心、补上即闭合的桥接恰好重建 C 的用例数。"
+            )
+            + (f" 降级原因：{downgrade_reason}" if downgrade_reason else "")
             if measured
             else "无可抽样依赖链或语料为空，未计量"
         ),
         sample_size=n if measured else None,
     )
-    out = {
+    return {
         "level": "E1_real_atlas",
         "corpus_kind": corpus_kind,
         "corpus_label": corpus_label,
         "measurement_status": status,
+        "downgrade_reason": downgrade_reason,
+        "provenance": prov,
         "graph_sha256": graph.get("graph_sha256"),
+        "corpus_composition": composition,
         "eligible_chains": sample["eligible_chains"],
         "rejected_chains": sample["rejected"],
         "total_cases": n,
@@ -446,10 +647,15 @@ def run_e1_real_atlas(
         "rebuilt_in_candidates": rebuilt_any,
         "reconstruction_rate_top1": round(rebuilt_top1 / n, 4) if n else None,
         "reconstruction_rate_any": round(rebuilt_any / n, 4) if n else None,
+        "baselines": {
+            "random_pair_expected_hits": round(random_expected_total, 4),
+            "random_pair_expected_rate": round(random_expected_total / n, 4) if n else None,
+            "dangling_oracle_hits": oracle_hits,
+            "dangling_oracle_rate": round(oracle_hits / n, 4) if n else None,
+        },
         "trajectory_clean_rate": round(clean / n, 4) if n else None,
-        "reconstruction_triggered_v4": 0,
+        "reconstruction_triggered_v4": triggered_v4,
         "tokens_used_actual": 0,
         "metric": metric,
         "cases": results,
     }
-    return out

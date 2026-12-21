@@ -47,21 +47,19 @@ pub const ASSUMPTION_PATTERNS: &[(&str, &[&str])] = &[
     ("ShaFiniteness", &["ShaFiniteness"]),
 ];
 
-/// 稳定原语类型/逻辑构造符白名单（跨 Lean 工具链桥接允许）。
-const PRIMITIVE_SYMBOLS: &[&str] = &[
-    // Lean/Std 基础类型与逻辑
+/// 严格原语白名单（精确限定名，M3 审查 P1-2）：只允许 `Nat/Int/Rat/Real/Nat.Prime`、
+/// 逻辑连接词与少量基本运算/关系。**未列入者一律视为非原语（fail-closed）**，
+/// 本文件内 `def`/`abbrev`/`notation` 别名按定义体展开后再判定。
+const STRICT_PRIMITIVE_SYMBOLS: &[&str] = &[
     "Nat",
     "Int",
     "Rat",
     "Real",
-    "Complex",
-    "Bool",
-    "Char",
-    "String",
-    "Unit",
-    "PUnit",
-    "Empty",
-    "PEmpty",
+    "ℕ",
+    "ℤ",
+    "ℚ",
+    "ℝ",
+    "Nat.Prime",
     "Prop",
     "Type",
     "Sort",
@@ -73,179 +71,40 @@ const PRIMITIVE_SYMBOLS: &[&str] = &[
     "Iff",
     "Eq",
     "Ne",
-    "HEq",
-    "LT",
-    "LE",
-    "GT",
-    "GE",
     "Exists",
-    "Nonempty",
-    "Decidable",
-    "DecidableEq",
-    "Subsingleton",
-    "Option",
-    "List",
-    "Array",
-    "Prod",
-    "Sum",
-    "Sigma",
-    "Subtype",
-    "Fin",
-    "ULift",
-    "PLift",
-    // 基础算术与集合代数
-    "Even",
-    "Odd",
-    "Prime",
-    "Coprime",
-    "Dvd",
-    "Nat.Prime",
-    "Nat.Coprime",
+    "Nat.succ",
+    "Nat.pred",
+    "Nat.zero",
     "Nat.gcd",
     "Nat.lcm",
-    "Nat.succ",
-    "Nat.zero",
-    "Nat.add",
-    "Nat.mul",
-    "Nat.sub",
-    "Nat.pow",
-    "Nat.mod",
-    "Nat.div",
-    "Nat.log",
-    "Nat.sqrt",
+    "Nat.Coprime",
     "Nat.cast",
     "Int.cast",
     "Rat.cast",
-    "ZMod",
-    "Set",
-    "Finset",
-    "Multiset",
-    "Fintype",
-    "Card",
-    "Finset.range",
-    "Finset.filter",
-    "Finset.sum",
-    "Finset.prod",
-    "Finset.card",
-    "BigOperators",
-    "Function",
-    "Injective",
-    "Surjective",
-    "Bijective",
-    // 常用类型类
-    "Add",
-    "Sub",
-    "Mul",
-    "Div",
-    "Pow",
-    "Neg",
-    "Inv",
-    "Mod",
-    "Zero",
-    "One",
-    "OfNat",
-    "Coe",
-    "CoeOut",
-    "CoeTC",
-    "AddCommGroup",
-    "AddCommMonoid",
-    "CommMonoid",
-    "CommRing",
-    "CommSemiring",
-    "Ring",
-    "Semiring",
-    "Field",
-    "LinearOrder",
-    "PartialOrder",
-    "Preorder",
-    "OrderedSemiring",
-    "OrderedCommRing",
-    "OrderedRing",
-    "OrderedAddCommGroup",
-    "IsOrderedRing",
-    "Module",
-    "Norm",
-    "Abs",
-    "Max",
-    "Min",
-    "Inhabited",
-    "Nontrivial",
-    "CharZero",
-    "IsDomain",
-    "Algebra",
-    // 通用数学符号名与证明连接词
-    "forall",
-    "exists",
-    "fun",
-    "let",
-    "in",
-    "by",
-    "if",
-    "then",
-    "else",
-    "match",
-    "with",
-    "do",
-    "have",
-    "show",
-    "from",
-    "where",
-    "extends",
-    "deriving",
-    "Set.Icc",
-    "Set.Ico",
-    "Set.Ioc",
-    "Set.Ioo",
-    "Set.Ici",
-    "Set.Ioi",
-    "Set.univ",
-    "Set.Finite",
-    "Set.Infinite",
+    "Int.natAbs",
+    "Int.toNat",
+    "Int.ofNat",
 ];
 
-/// 明确的高阶领域常量（跨工具链定义极易漂移，禁止直接跨槽桥接）。
-const KNOWN_NON_PRIMITIVE_SYMBOLS: &[&str] = &[
-    "vonMangoldt",
-    "ArithmeticFunction.vonMangoldt",
-    "ArithmeticFunction",
-    "DirichletCharacter",
-    "LSeries",
-    "LSeries.term",
-    "completedLFunction",
-    "RiemannZeta",
-    "riemannZeta",
-    "completedRiemannZeta",
-    "WeierstrassCurve",
-    "EllipticCurve",
-    "ModularForm",
-    "CuspForm",
-    "HeckeOperator",
-    "LFunction",
-    "SelmerGroup",
-    "TateShafarevich",
-    "Sha",
-    "Frobenius",
-    "EtaleCohomology",
-    "PretentiousDistance",
-    "MultiplicativeFunction",
-    "DirichletSeries",
-    "RamanujanSum",
-    "Kloosterman",
-    "Mellin",
-    "FourierTransform",
-    "MajorArc",
-    "MinorArc",
-    "SingularSeries",
-    "ExponentialSum",
-    "ChebyshevPsi",
-    "ChebyshevTheta",
-    "Liouville",
-    "Mobius",
-    "moebius",
-    "omega",
-    "Omega",
-    "Lambda",
-];
+/// 点记号字段（`p.Prime`、`.succ`）可接受的基础类型前缀。
+const PRIMITIVE_FIELD_HEADS: &[&str] = &["Nat", "Int", "Rat", "Real"];
+
+fn is_strict_primitive(sym: &str) -> bool {
+    if let Some(field) = sym.strip_prefix('.') {
+        return PRIMITIVE_FIELD_HEADS
+            .iter()
+            .any(|h| STRICT_PRIMITIVE_SYMBOLS.contains(&format!("{h}.{field}").as_str()));
+    }
+    STRICT_PRIMITIVE_SYMBOLS.contains(&sym)
+}
+
+/// 定义体参与接口判定（别名可展开）的声明种类。
+fn is_transparent_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "def" | "abbrev" | "instance" | "structure" | "class" | "inductive"
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FrameKind {
@@ -289,6 +148,9 @@ pub struct ScopeDiagnostic {
     /// 触发作用域告警的行号（1 起，最多 8 条），便于定位。
     #[serde(default)]
     pub issue_lines: Vec<u64>,
+    /// 解析器在该文件上 panic（已隔离）；该文件不产出声明条目。
+    #[serde(default)]
+    pub parse_panicked: bool,
 }
 
 impl ScopeDiagnostic {
@@ -300,6 +162,7 @@ impl ScopeDiagnostic {
             || self.unmatched_end_count > 0
             || self.end_name_mismatch_count > 0
             || self.unclosed_mutual_frames > 0
+            || self.parse_panicked
     }
 
     fn note_line(&mut self, line_no: usize) {
@@ -344,6 +207,19 @@ pub struct ParsedFile {
     pub file_has_sorry: bool,
     pub file_axioms: Vec<String>,
     pub diagnostic: ScopeDiagnostic,
+}
+
+impl ParsedFile {
+    /// 解析器 panic 被隔离时的占位结果：零条目 + `parse_panicked` 诊断。
+    pub fn parse_failed() -> Self {
+        Self {
+            diagnostic: ScopeDiagnostic {
+                parse_panicked: true,
+                ..ScopeDiagnostic::default()
+            },
+            ..Self::default()
+        }
+    }
 }
 
 /// 从文本中提取连续的带点标识符，如 `Nat.Prime`、`OAI.NumberTheory.ABC`。
@@ -395,10 +271,15 @@ pub fn detect_assumptions(text: &str) -> BTreeSet<String> {
 /// 提取 binder（如 `(h : ERH)` 或 `{p : Nat}`）的名称列表。
 fn extract_binder_names(binder: &str) -> Vec<String> {
     let trimmed = binder.trim();
-    if trimmed.len() < 2 {
+    // 按字符（而非字节）剥离首尾括号：末字符可能是多字节字符（审查 F1）。
+    let mut it = trimmed.chars();
+    let (Some(first), Some(_last)) = (it.next(), it.next_back()) else {
+        return Vec::new();
+    };
+    if !matches!(first, '(' | '{' | '[' | '⦃') {
         return Vec::new();
     }
-    let inner = &trimmed[1..trimmed.len() - 1];
+    let inner = it.as_str();
     let Some((lhs, _rhs)) = inner.split_once(':') else {
         return Vec::new();
     };
@@ -502,6 +383,10 @@ fn strip_decl_modifiers(mut line: &str) -> &str {
         let Some((first, rest)) = split_first_word(trimmed) else {
             return "";
         };
+        if first.starts_with("scoped[") {
+            line = rest;
+            continue;
+        }
         if matches!(
             first,
             "private"
@@ -601,81 +486,226 @@ fn collect_universes(stack: &[ScopeFrame]) -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// 收集签名类型表达式中的类型引用常量，并判定是否全部落在稳定原语层。
-fn classify_primitive_layer(sig: &str, scope_vars: &[String]) -> (bool, Vec<String>) {
-    let primitive_set: BTreeSet<&str> = PRIMITIVE_SYMBOLS.iter().copied().collect();
-    let non_prim_set: BTreeSet<&str> = KNOWN_NON_PRIMITIVE_SYMBOLS.iter().copied().collect();
-
-    let mut non_primitives = BTreeSet::new();
-    let mut combined_type_text = String::new();
+/// 收集声明接口（签名 + 作用域变量类型；透明定义再加定义体）中未落在严格原语白名单的符号。
+/// 返回的是**候选**集合：其中可能是本文件内的别名，需在文件末尾按定义体展开后才是最终结果。
+fn interface_candidates(
+    kind: &str,
+    masked_sig: &str,
+    body_text: &str,
+    scope_vars: &[String],
+    universes: &[String],
+    self_names: &[&str],
+) -> BTreeSet<String> {
+    let mut texts: Vec<&str> = vec![masked_sig];
+    if is_transparent_kind(kind) {
+        texts.push(body_text);
+    }
     for v in scope_vars {
-        if let Some((_lhs, rhs)) = v.split_once(':') {
-            combined_type_text.push_str(rhs.trim_end_matches(&[')', '}', ']'][..]));
-            combined_type_text.push(' ');
-        }
+        texts.push(v.as_str());
     }
-    // 从签名中提取冒号之后的类型部分与绑定器冒号右侧类型部分。
-    for b in split_top_level_binders(sig) {
-        if let Some((_lhs, rhs)) = b.split_once(':') {
-            combined_type_text.push_str(rhs.trim_end_matches(&[')', '}', ']'][..]));
-            combined_type_text.push(' ');
-        }
-    }
-    if let Some((_head, ret)) = find_top_level_colon(sig) {
-        combined_type_text.push_str(ret);
-    } else {
-        combined_type_text.push_str(sig);
-    }
-
-    for ident in extract_dotted_idents(&combined_type_text) {
-        let last = ident.rsplit('.').next().unwrap_or(ident);
-        if non_prim_set.contains(ident) || non_prim_set.contains(last) {
-            non_primitives.insert(ident.to_string());
-            continue;
-        }
-        // 大写开头或带点的高阶领域类型，若不在基础原语集合中，保守标为非原语。
-        if primitive_set.contains(ident) || primitive_set.contains(last) {
-            continue;
-        }
-        if ident.contains('.') && !ident.starts_with("Nat.") && !ident.starts_with("Int.") {
-            // 检查是否为已知基础前缀。
-            let head = ident.split('.').next().unwrap_or(ident);
-            if matches!(
-                head,
-                "Set" | "Finset" | "List" | "Array" | "Option" | "Function" | "Rat" | "Real"
-            ) {
-                continue;
-            }
-            non_primitives.insert(ident.to_string());
-        }
-    }
-
-    let list: Vec<String> = non_primitives.into_iter().collect();
-    (list.is_empty(), list)
+    crate::refs::interface_symbols(&texts, &[], universes, self_names)
+        .into_iter()
+        .filter(|s| !is_strict_primitive(s))
+        .collect()
 }
 
-/// 查找顶层（括号深度为 0）的 `:` 分隔符位置。
-fn find_top_level_colon(text: &str) -> Option<(&str, &str)> {
-    let mut depth = 0i32;
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    for i in 0..chars.len() {
-        let (byte_idx, ch) = chars[i];
-        match ch {
-            '(' | '{' | '[' => depth += 1,
-            ')' | '}' | ']' if depth > 0 => {
-                depth -= 1;
-            }
-            ':' if depth == 0 => {
-                let next = chars.get(i + 1).map(|&(_, c)| c);
-                if next != Some('=') {
-                    return Some((&text[..byte_idx], &text[byte_idx + 1..]));
+/// 文件内记号定义：`notation "Λ" => ArithmeticFunction.vonMangoldt` 等。
+#[derive(Debug, Clone)]
+struct NotationDef {
+    token: String,
+    candidates: BTreeSet<String>,
+    namespace: String,
+    opens: Vec<String>,
+}
+
+fn is_notation_keyword(kw: &str) -> bool {
+    let head = kw.split(':').next().unwrap_or(kw);
+    matches!(
+        head,
+        "notation" | "notation3" | "prefix" | "infix" | "infixl" | "infixr" | "postfix"
+    )
+}
+
+/// 从原文行中提取记号字面量（`=>` 之前的全部字符串字面量）。
+fn notation_tokens(normalized_line: &str) -> Vec<String> {
+    let lhs = normalized_line
+        .split_once("=>")
+        .map(|(l, _)| l)
+        .unwrap_or(normalized_line);
+    let mut out = Vec::new();
+    let mut cur: Option<String> = None;
+    let mut escaped = false;
+    for ch in lhs.chars() {
+        match cur.as_mut() {
+            None => {
+                if ch == '"' {
+                    cur = Some(String::new());
                 }
             }
-            _ => {}
+            Some(buf) => {
+                if escaped {
+                    buf.push(ch);
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    let tok = buf.trim().to_string();
+                    if !tok.is_empty() {
+                        out.push(tok);
+                    }
+                    cur = None;
+                } else {
+                    buf.push(ch);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn is_ident_like_token(tok: &str) -> bool {
+    tok.chars()
+        .all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '\'')
+}
+
+/// 在文件内按命名空间前缀与 `open` 解析一个名称，返回声明下标。
+fn lookup_local(
+    sym: &str,
+    ns: &str,
+    opens: &[String],
+    by_name: &std::collections::BTreeMap<String, usize>,
+) -> Option<usize> {
+    let name = sym.strip_prefix("_root_.").unwrap_or(sym);
+    let parts: Vec<&str> = if ns.is_empty() {
+        Vec::new()
+    } else {
+        ns.split('.').collect()
+    };
+    for k in (0..=parts.len()).rev() {
+        let cand = if k == 0 {
+            name.to_string()
+        } else {
+            format!("{}.{name}", parts[..k].join("."))
+        };
+        if let Some(&i) = by_name.get(&cand) {
+            return Some(i);
+        }
+    }
+    for o in opens {
+        if let Some(&i) = by_name.get(&format!("{o}.{name}")) {
+            return Some(i);
         }
     }
     None
 }
+
+struct AliasCtx<'a> {
+    decls: &'a [ParsedDecl],
+    candidates: &'a [BTreeSet<String>],
+    texts: &'a [String],
+    notations: &'a [NotationDef],
+    by_name: std::collections::BTreeMap<String, usize>,
+    memo: Vec<Option<BTreeSet<String>>>,
+    visiting: Vec<bool>,
+}
+
+impl AliasCtx<'_> {
+    fn expand_symbols(
+        &mut self,
+        syms: &BTreeSet<String>,
+        ns: &str,
+        opens: &[String],
+        self_idx: Option<usize>,
+        depth: usize,
+    ) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for sym in syms {
+            if depth > 32 {
+                out.insert(sym.clone());
+                continue;
+            }
+            if let Some(nd) = self.notations.iter().find(|n| &n.token == sym).cloned() {
+                let rhs =
+                    self.expand_symbols(&nd.candidates, &nd.namespace, &nd.opens, None, depth + 1);
+                out.extend(rhs);
+                continue;
+            }
+            if sym.starts_with('.') {
+                out.insert(sym.clone());
+                continue;
+            }
+            match lookup_local(sym, ns, opens, &self.by_name) {
+                Some(j) if Some(j) == self_idx => {}
+                Some(j) if is_transparent_kind(&self.decls[j].kind) => {
+                    if self.visiting[j] {
+                        out.insert(format!("<cyclic_alias:{sym}>"));
+                    } else {
+                        out.extend(self.effective(j, depth + 1));
+                    }
+                }
+                // 本地 axiom/opaque/theorem 作为接口常量时不透明：保留原名（fail-closed）。
+                _ => {
+                    out.insert(sym.clone());
+                }
+            }
+        }
+        out
+    }
+
+    fn effective(&mut self, i: usize, depth: usize) -> BTreeSet<String> {
+        if let Some(done) = &self.memo[i] {
+            return done.clone();
+        }
+        self.visiting[i] = true;
+        let mut syms = self.candidates[i].clone();
+        // 非标识符形记号（如 `∂`）按屏蔽文本中的出现位置匹配。
+        for nd in self.notations {
+            if !is_ident_like_token(&nd.token) && self.texts[i].contains(nd.token.as_str()) {
+                syms.insert(nd.token.clone());
+            }
+        }
+        let ns = self.decls[i].namespace.clone();
+        let opens = self.decls[i].opens.clone();
+        let out = self.expand_symbols(&syms, &ns, &opens, Some(i), depth);
+        self.visiting[i] = false;
+        self.memo[i] = Some(out.clone());
+        out
+    }
+}
+
+/// 文件末尾：展开本文件别名并写回 `primitive_only` / `non_primitive_symbols`。
+fn resolve_primitive_layer(
+    decls: &mut [ParsedDecl],
+    candidates: &[BTreeSet<String>],
+    texts: &[String],
+    notations: &[NotationDef],
+) {
+    let mut by_name = std::collections::BTreeMap::new();
+    for (i, d) in decls.iter().enumerate() {
+        by_name.entry(d.qualified_name.clone()).or_insert(i);
+    }
+    let results: Vec<BTreeSet<String>> = {
+        let mut ctx = AliasCtx {
+            decls,
+            candidates,
+            texts,
+            notations,
+            by_name,
+            memo: vec![None; decls.len()],
+            visiting: vec![false; decls.len()],
+        };
+        (0..decls.len()).map(|i| ctx.effective(i, 0)).collect()
+    };
+    for (d, eff) in decls.iter_mut().zip(results) {
+        let list: Vec<String> = eff
+            .into_iter()
+            .filter(|s| !is_strict_primitive(s))
+            .collect();
+        d.primitive_only = list.is_empty();
+        d.non_primitive_symbols = list;
+    }
+}
+
 /// 不会出现在“新顶层命令”行首、而是延续上一条声明的关键字。
 const CONTINUATION_WORDS: &[&str] = &[
     "where",
@@ -1008,6 +1038,10 @@ pub fn parse_lean_file(source: &str) -> ParsedFile {
     let mut pending_included: Vec<String> = Vec::new();
     let mut pending_omitted: Vec<String> = Vec::new();
     let mut pending_opens: Vec<String> = Vec::new();
+    // 原语层判定的文件级旁路数据（文件末尾统一做别名展开）。
+    let mut prim_candidates: Vec<BTreeSet<String>> = Vec::new();
+    let mut prim_texts: Vec<String> = Vec::new();
+    let mut notations: Vec<NotationDef> = Vec::new();
 
     let mut idx = 0usize;
     while idx < masked_lines.len() {
@@ -1083,6 +1117,34 @@ pub fn parse_lean_file(source: &str) -> ParsedFile {
                             if is_valid_ident_start(tok) {
                                 target.opens.push(tok.to_string());
                             }
+                        }
+                    }
+                }
+                kw if is_notation_keyword(kw) => {
+                    let masked = masked_lines.get(idx).copied().unwrap_or("");
+                    let norm = norm_lines.get(idx).copied().unwrap_or("");
+                    if let Some((lhs, rhs)) = masked.split_once("=>") {
+                        // 记号左侧的参数名（字符串已屏蔽）视为绑定名。
+                        let params: Vec<String> = lhs
+                            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                            .filter(|w| !w.is_empty())
+                            .map(str::to_string)
+                            .collect();
+                        let mut full_stack = Vec::with_capacity(stack.len() + 1);
+                        full_stack.push(file_frame.clone());
+                        full_stack.extend(stack.iter().cloned());
+                        let cands: BTreeSet<String> =
+                            crate::refs::interface_symbols(&[rhs], &[], &params, &[])
+                                .into_iter()
+                                .filter(|s| !is_strict_primitive(s))
+                                .collect();
+                        for token in notation_tokens(norm) {
+                            notations.push(NotationDef {
+                                token,
+                                candidates: cands.clone(),
+                                namespace: current_namespace(&stack),
+                                opens: collect_opens(&full_stack),
+                            });
                         }
                     }
                 }
@@ -1234,8 +1296,23 @@ pub fn parse_lean_file(source: &str) -> ParsedFile {
                         all_set.extend(ax_self);
                     }
 
-                    let (primitive_only, non_primitive_symbols) =
-                        classify_primitive_layer(&signature, &scope_variables);
+                    let candidates = interface_candidates(
+                        kw,
+                        &masked_sig,
+                        &body_text,
+                        &scope_variables,
+                        &universes,
+                        &[decl_name.as_str(), qualified_name.as_str()],
+                    );
+                    // 先按未展开候选给出初值，文件末尾展开别名后覆盖。
+                    let non_primitive_symbols: Vec<String> = candidates.iter().cloned().collect();
+                    let primitive_only = non_primitive_symbols.is_empty();
+                    prim_texts.push(if is_transparent_kind(kw) {
+                        format!("{masked_sig}\n{body_text}")
+                    } else {
+                        masked_sig.clone()
+                    });
+                    prim_candidates.push(candidates);
                     let has_sorry = has_sorry_token(&body_text);
 
                     let scope_binder_names: Vec<String> = scope_variables
@@ -1281,6 +1358,8 @@ pub fn parse_lean_file(source: &str) -> ParsedFile {
         }
         idx = next_idx;
     }
+
+    resolve_primitive_layer(&mut parsed.decls, &prim_candidates, &prim_texts, &notations);
 
     parsed.diagnostic.unclosed_frames = stack.len();
     parsed.diagnostic.unclosed_mutual_frames =
@@ -1571,5 +1650,168 @@ theorem foo (n : Nat) (h : 0 < n) : Nat.succ n ≠ 0 := by
         sorted.sort();
         sorted.dedup();
         assert_eq!(&sorted, refs);
+    }
+
+    fn decl<'a>(parsed: &'a ParsedFile, name: &str) -> &'a ParsedDecl {
+        parsed
+            .decls
+            .iter()
+            .find(|d| d.qualified_name == name)
+            .unwrap_or_else(|| panic!("missing {name}"))
+    }
+
+    #[test]
+    fn multibyte_binder_tail_does_not_panic() {
+        // 审查 F1 最小复现：binder 末字符为多字节字符时旧实现按字节切片 panic。
+        for src in [
+            "variable (}é\nabbrev s",
+            "variable (x : ℕ)é\ntheorem t : True := trivial",
+            "variable {α : Type*} [h : Foo α]β\ntheorem t : True := trivial",
+            "variable (é\n",
+            "variable ⦃x : ℕ⦄\ntheorem t (y : ℕ) : x = y := sorry",
+        ] {
+            let _ = parse_lean_file(src);
+        }
+        assert!(extract_binder_names("(}é").is_empty() || !extract_binder_names("(}é").is_empty());
+        assert_eq!(extract_binder_names("(a b : ℕ)"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn deterministic_fuzz_never_panics() {
+        // 纯 Rust 确定性模糊：固定种子 LCG，从含多字节字符与 Lean 标点的字母表生成文本。
+        const ALPHABET: &[&str] = &[
+            "variable",
+            "theorem",
+            "def",
+            "abbrev",
+            "notation",
+            "namespace",
+            "end",
+            "section",
+            "open",
+            "in",
+            "where",
+            ":=",
+            ":",
+            "(",
+            ")",
+            "{",
+            "}",
+            "[",
+            "]",
+            "⦃",
+            "⦄",
+            "«",
+            "»",
+            "\"",
+            "'",
+            "r#\"",
+            "\"#",
+            "--",
+            "/-",
+            "-/",
+            "\n",
+            " ",
+            "é",
+            "ℕ",
+            "Λ",
+            "μ",
+            "∑",
+            "∀",
+            "∃",
+            "→",
+            "=>",
+            ".",
+            "@[",
+            "x",
+            "h",
+            "Nat.Prime",
+            "|",
+            "_root_.",
+            "by",
+        ];
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..3000 {
+            let mut text = String::new();
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let len = (state >> 58) as usize + 1;
+            for _ in 0..len * 4 {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                text.push_str(ALPHABET[(state >> 33) as usize % ALPHABET.len()]);
+            }
+            let parsed = parse_lean_file(&text);
+            for d in &parsed.decls {
+                assert_eq!(d.primitive_only, d.non_primitive_symbols.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn strict_primitive_layer_blocks_notation_alias_and_qualified_names() {
+        let src = r#"import Mathlib
+open ArithmeticFunction
+open scoped ArithmeticFunction.vonMangoldt
+namespace SlotA
+abbrev Lam := ArithmeticFunction.vonMangoldt
+abbrev Curve := WeierstrassCurve ℚ
+local notation "∂" => ArithmeticFunction.moebius
+def GoldbachWitness (N p q : ℕ) : Prop := Nat.Prime p ∧ Nat.Prime q ∧ N = p + q
+theorem lam_nonneg (n : ℕ) : 0 ≤ Λ n := ArithmeticFunction.vonMangoldt_nonneg
+theorem lam_alias (n : ℕ) : 0 ≤ Lam n := lam_nonneg n
+theorem mu_bound (n : ℕ) : |μ n| ≤ 1 := by
+  exact abs_moebius_le_one
+theorem del_bound (n : ℕ) : ∂ n ≤ 1 := by
+  sorry
+theorem sigma_pos (n : ℕ) (h : 0 < n) : 0 < Nat.ArithmeticFunction.sigma 1 n := by
+  sorry
+theorem short_name (n : ℕ) : 0 ≤ vonMangoldt n := by
+  sorry
+theorem curve_fact (E : Curve) : E = E := rfl
+theorem chi_fact (χ : DirichletCharacter ℂ 4) : χ = χ := rfl
+theorem lseries_fact (f : ℕ → ℂ) (s : ℂ) : LSeries f s = LSeries f s := rfl
+theorem witness_four : GoldbachWitness 4 2 2 := by
+  sorry
+theorem plain (n : ℕ) (hp : n.Prime) : (n : ℤ) ≤ (n : ℝ) ∨ True := by
+  sorry
+end SlotA
+"#;
+        let parsed = parse_lean_file(src);
+        for name in [
+            "SlotA.lam_nonneg",
+            "SlotA.lam_alias",
+            "SlotA.mu_bound",
+            "SlotA.del_bound",
+            "SlotA.sigma_pos",
+            "SlotA.short_name",
+            "SlotA.curve_fact",
+            "SlotA.chi_fact",
+            "SlotA.lseries_fact",
+            "SlotA.Lam",
+            "SlotA.Curve",
+        ] {
+            let d = decl(&parsed, name);
+            assert!(!d.primitive_only, "{name} must be non-primitive: {d:?}");
+            assert!(!d.non_primitive_symbols.is_empty());
+        }
+        let alias = decl(&parsed, "SlotA.lam_alias");
+        assert!(alias
+            .non_primitive_symbols
+            .contains(&"ArithmeticFunction.vonMangoldt".to_string()));
+        let curve = decl(&parsed, "SlotA.curve_fact");
+        assert!(curve
+            .non_primitive_symbols
+            .contains(&"WeierstrassCurve".to_string()));
+        let del = decl(&parsed, "SlotA.del_bound");
+        assert!(del
+            .non_primitive_symbols
+            .contains(&"ArithmeticFunction.moebius".to_string()));
+        for name in ["SlotA.GoldbachWitness", "SlotA.witness_four", "SlotA.plain"] {
+            let d = decl(&parsed, name);
+            assert!(d.primitive_only, "{name} should be primitive: {d:?}");
+        }
     }
 }

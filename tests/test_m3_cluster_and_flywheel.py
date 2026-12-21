@@ -55,6 +55,7 @@ from research.amplifier import (  # noqa: E402
     verify_ab_receipt,
     verify_ab_receipt_file,
 )
+from research.amplifier.atlas_to_graph import verify_atlas_provenance  # noqa: E402
 from research.amplifier import replay_bench  # noqa: E402
 from research.amplifier.contracts_bridge import load_contract  # noqa: E402
 from research.front2 import cegis_barrier  # noqa: E402
@@ -63,6 +64,15 @@ GOLDBACH = replay_bench.GOLDBACH_GOAL
 KIT_DIR = REPO_ROOT / "kb" / "entries" / "lean_kits.d" / "v4.36.0_mathlib-fc4f59e5"
 SAMPLE_LEAN = KIT_DIR / "PrimitiveBridgeSample.lean"
 STD_AXIOMS = ["propext", "Classical.choice", "Quot.sound"]
+
+
+def _ce(cid, value, claim_id, parameter="theta", *, verdict="counterexample_confirmed"):
+    """构造带内容绑定核验回执的反例（通道 D 不采信自报 verified=True）。"""
+    from research.amplifier.ir import canonical_json_bytes, sha256_hex
+
+    rc = {"claim_id": claim_id, "parameter": parameter, "value": value, "verdict": verdict, "verifier": "exact-rational-check"}
+    return {"id": cid, "value": value, "verified": True, "verifier_receipt": rc,
+            "verifier_receipt_sha256": sha256_hex(canonical_json_bytes(rc))}
 
 
 def _entry(eid, slot, qual, refs, *, kind="theorem", prim=True, nps=(), expl=(), impl=()):
@@ -279,11 +289,27 @@ class TestE1RealAtlas(unittest.TestCase):
             atlas = load_atlas(out)
             if not all("referenced_decls" in e for e in atlas.get("entries", [])):
                 self.skipTest("PM_ATLAS_BIN 产出的图谱不含 referenced_decls（M3-1 Rust 侧未合入），E1_real_atlas 无法计量")
-            g = build_theorem_graph(atlas)
-            res = run_e1_real_atlas(g, corpus_kind="real", corpus_label="kb-lean-kits")
+            slot = "v4.36.0_mathlib-fc4f59e5"
+            # 未提供语料根：来源核验不通过 → 不得标 real
+            unverified = run_e1_real_atlas(
+                build_theorem_graph(atlas), corpus_kind="real", corpus_label="kb-lean-kits",
+                provenance=verify_atlas_provenance(atlas),
+            )
+            self.assertEqual(unverified["measurement_status"], "measured_offline_synthetic")
+            self.assertTrue(unverified["downgrade_reason"])
+            prov = verify_atlas_provenance(atlas, corpus_roots={slot: str(KIT_DIR)})
+            self.assertTrue(prov["verified"], prov["reasons"])
+            # 剔除本 PR 自建样例文件，避免自己出题自己评
+            g = build_theorem_graph(atlas, exclude_rel_paths=["PrimitiveBridgeSample.lean"])
+            self.assertNotIn("PrimitiveBridgeSample.lean", {n["rel_path"] for n in g["nodes"]})
+            res = run_e1_real_atlas(g, corpus_kind="real", corpus_label="kb-lean-kits", provenance=prov)
             self.assertEqual(res["measurement_status"], "measured_real_corpus")
             self.assertTrue(res["metric"]["is_real_corpus"])
             self.assertGreater(res["total_cases"], 0)
+            self.assertIn("random_pair_expected_rate", res["baselines"])
+            self.assertIn("dangling_oracle_rate", res["baselines"])
+            for c in res["cases"]:
+                self.assertEqual(c["universe_mode"], "whole_graph_minus_hidden")
             self.assertEqual(res["trajectory_clean_rate"], 1.0)
             self.assertEqual(res["tokens_used_actual"], 0)
             for c in res["cases"]:
@@ -291,7 +317,9 @@ class TestE1RealAtlas(unittest.TestCase):
                 self.assertEqual(c["leaked_terms"], [])
             proc = subprocess.run(
                 [sys.executable, "-m", "research.amplifier.cli", "run-replay-bench", "--real-atlas", str(out),
-                 "--real-atlas-label", "kb-lean-kits", "--out", str(Path(td) / "rb.json")],
+                 "--real-atlas-label", "kb-lean-kits", "--corpus-kind", "real",
+                 "--corpus-root", f"{slot}={KIT_DIR}", "--exclude-rel-path", "PrimitiveBridgeSample.lean",
+                 "--out", str(Path(td) / "rb.json")],
                 cwd=REPO_ROOT, capture_output=True, encoding="utf-8", env=_cli_env(),
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -323,22 +351,37 @@ class TestToolDiscoveryChannelsDE(unittest.TestCase):
                     "claim_id": "C1", "statement": "sieve bound holds for theta", "parameter": "theta",
                     "claimed_interval": ["0", "1"], "anchor": "1/2",
                     "counterexamples": [
-                        {"id": "ce1", "value": "7/10", "verified": True, "verifier_receipt_sha256": "a" * 64},
+                        _ce("ce1", "7/10", "C1"),
                         {"id": "ce-fake", "value": "3/5", "verified": False},
-                        {"id": "ce-out", "value": "2", "verified": True},
+                        _ce("ce-out", "2", "C1"),
+                        # 自报 verified=True 但摘要是伪造的 → 不采信（复审 P2-5）
+                        {"id": "ce-selfreport", "value": "1/10", "verified": True, "verifier_receipt_sha256": "a" * 64},
+                        dict(_ce("ce-digest", "1/5", "C1"), verifier_receipt_sha256="b" * 64),
+                        _ce("ce-otherclaim", "3/10", "C-other"),
                     ],
                 }
             ],
         )
         ch = [c for c in res["channels"] if c["channel"] == "counterexample_driven_tightening"][0]
         t = ch["tightenings"][0]
-        self.assertEqual(t["status"], "tightened")
+        self.assertEqual(t["status"], "conjectured_tightening")
+        self.assertEqual(t["tightening_kind"], "conjectured_not_proved")
         self.assertEqual(t["tightened_interval"], ["0", "7/10"])
         self.assertTrue(t["open_upper"])
-        self.assertEqual({x["reason"] for x in t["ignored"]}, {"unverified_counterexample", "outside_claimed_interval"})
+        self.assertEqual(
+            {x["id"]: x["reason"] for x in t["ignored"]},
+            {
+                "ce-fake": "unverified_counterexample",
+                "ce-out": "outside_claimed_interval",
+                "ce-selfreport": "verifier_receipt_missing",
+                "ce-digest": "verifier_receipt_digest_mismatch",
+                "ce-otherclaim": "verifier_receipt_binding_mismatch",
+            },
+        )
         prop = ch["proposals"][0]
         self.assertIn("[0, 7/10)", prop["delta_claim"])
         self.assertIn("ce1", prop["delta_claim"])
+        self.assertIn("猜想性收紧", prop["delta_claim"])
 
     def test_channel_d_gated_by_arbiter(self) -> None:
         res = discover_new_tools(
@@ -386,10 +429,14 @@ class TestToolDiscoveryChannelsDE(unittest.TestCase):
 class TestABCompare(unittest.TestCase):
     def _arms(self):
         cases = [{"case_id": "c1", "outcome": "solved", "tokens_used": 400}, {"case_id": "c2", "outcome": "unsolved", "tokens_used": 500}]
+        counts = {"valid_lemmas": 1, "confirmed_gaps": 0, "false_positive_closures": 0, "trivial_bridges_rejected": 2}
+        ev = {"kind": "llm_run_log", "ref": "runs/baseline.log", "sha256": "0" * 64}
         return [
-            {"arm": "baseline", "model_id": "m", "tokens_used_actual": 900, "tokens_estimated": 1000, "cases": cases},
+            {"arm": "baseline", "model_id": "m", "tokens_used_actual": 900, "tokens_estimated": 1000, "cases": cases,
+             "run_evidence": ev, **counts},
             {"arm": "amplified", "model_id": "m", "tokens_used_actual": 900, "tokens_estimated": 1000,
-             "cases": [dict(c, outcome="solved") for c in cases]},
+             "cases": [dict(c, outcome="solved") for c in cases],
+             "run_evidence": dict(ev, ref="runs/amplified.log"), **counts},
         ]
 
     def test_not_measured_receipt(self) -> None:
@@ -400,7 +447,11 @@ class TestABCompare(unittest.TestCase):
 
     def test_measured_receipt_and_tamper_and_overrun(self) -> None:
         r = build_ab_receipt(study_id="s", benchmark_id="b", token_budget_per_arm=1000, arms=self._arms())
-        self.assertTrue(verify_ab_receipt(r)["valid"])
+        v = verify_ab_receipt(r)
+        self.assertTrue(v["structurally_valid"])
+        # 无证据根目录 → 来源未核验，有效状态降级为 not_measured
+        self.assertFalse(v["provenance_verified"])
+        self.assertEqual(v["effective_measurement_status"], "not_measured")
         tampered = json.loads(json.dumps(r))
         base_arm = [a for a in tampered["arms"] if a["arm"] == "baseline"][0]
         base_arm["cases"][1]["outcome"] = "solved"
@@ -463,7 +514,8 @@ class TestClusterDispatchAndFlywheel(unittest.TestCase):
     def test_dispatch_blocks_hollow_bridge_cross_slot_and_tamper(self) -> None:
         pkg = build_dispatch_package(route_ir=self._hollow_route(), project_id="p", work_id="w", request_id="r")
         self.assertFalse(pkg["dispatchable"])
-        self.assertEqual(pkg["blocked_reason"], "v4_trivial_bridge")
+        # 派发门禁按 claim 内容重算 V4（不信任回执自报），故原因带 _recomputed 后缀
+        self.assertEqual(pkg["blocked_reason"], "v4_trivial_bridge_recomputed")
         self.assertIsNone(pkg["runner_job"])
         v5 = build_goldbach_route_ir(
             route_id="m3-v5", proposal_id="prop-v5", tactic_tag="T2", goal_statement="decl:X", explicit_assumptions=[],
@@ -724,7 +776,7 @@ class TestFullChain(unittest.TestCase):
             tools_res = discover_new_tools(
                 arbiter_decision=arb,
                 counterexample_specs=[{"claim_id": "C-chain", "statement": "toy", "claimed_interval": ["0", "1"],
-                                       "anchor": "0", "counterexamples": [{"id": "x", "value": "1/2", "verified": True}]}],
+                                       "anchor": "0", "counterexamples": [_ce("x", "1/2", "C-chain")]}],
                 math_core_probe={"jobs": [json.loads((REPO_ROOT / "contracts/runner-v1/examples/mathv2-identity-job.json").read_text(encoding="utf-8"))]}
                 if _bin("PM_MATH_CORE_BIN") else None,
             )

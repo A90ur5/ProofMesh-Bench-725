@@ -1,170 +1,192 @@
 # M3：真实图谱增益、集群派发与飞轮回流（#26 第二战役）
 
-> 范围：任务书第四节 M3-2 ~ M3-5 的 Python / KB / 文档部分。M3-1（pm-atlas \`referenced_decls\`、压告警、eval-assumptions 真实评测）由 Rust 分支 \`wip/725-26-m3-atlas\` 完成并 cherry-pick 进本分支。
-> 全部离线结果 \`tokens_used_actual = 0\`，并逐项标注 \`measurement_status\`（仅四个合法值：\`not_measured\` / \`measured_offline_synthetic\` / \`measured_real_corpus\` / \`measured_online_llm\`）。
+> 范围：任务书第四节 M3-2 ~ M3-5 的 Python / KB / 文档部分。M3-1（pm-atlas `referenced_decls`、压告警、eval-assumptions 真实评测）由 Rust 分支 `wip/725-26-m3-atlas` 完成并 cherry-pick 进本分支。
+> 全部离线结果 `tokens_used_actual = 0`，并逐项标注 `measurement_status`（仅四个合法值：`not_measured` / `measured_offline_synthetic` / `measured_real_corpus` / `measured_online_llm`）。
 
 ## 1. 模块总览
 
 | 模块 | 职责 |
 | :--- | :--- |
-| \`research/amplifier/atlas_to_graph.py\` | pm-atlas JSON → \`TheoremNode\` 有向图；\`E1_real_atlas\` |
-| \`research/amplifier/discovery.py\`（增量） | 路线上的跨槽连接自动跑 V5 \`check_cross_slot_bridge\`；\`cross_slot_unaligned\` 显式阻断 + 排序惩罚 |
-| \`research/amplifier/tool_discovery.py\`（增量） | 通道 D（反例驱动收紧）、通道 E（L2 硬预算真实 \`pm-math-core\` 探针） |
-| \`research/amplifier/ab_compare.py\` | 同 Token 预算 A/B 对照回执 schema + 确定性离线校验器 |
-| \`research/amplifier/cluster_dispatch.py\` | 集群作业包（runner-v1 + pm-bridge E6 dry-run）、证毕回流、失败回流陷阱包 + 熔断器持久化刷新 |
-| \`research/amplifier/contracts_bridge.py\` | 按文件路径加载 \`contracts/runner-v1/adapter.py\`、\`math_engine_v2_dispatch.py\`、\`contracts/pm-bridge/e6_handoff.py\`、\`kb/scripts/validate_kb.py\`（目录名含连字符，不可直接 import）；不复制其逻辑 |
-| \`research/amplifier/replay_bench.py\`（增量） | E3 三大难关诚实性回归；\`E1_real_atlas\` 层接入五指标 |
-| \`kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean\` + \`primitive-bridge-sample-meta.json\` | 只暴露 \`Nat/Int/Rat/Real/Nat.Prime\` 的原语桥接样例（零 sorry） |
-| \`tests/test_m3_cluster_and_flywheel.py\` | 全链路 + 全部负例 |
+| `research/amplifier/atlas_to_graph.py` | pm-atlas JSON → `TheoremNode` 有向图；`E1_real_atlas` |
+| `research/amplifier/discovery.py`（增量） | 路线上的跨槽连接自动跑 V5 `check_cross_slot_bridge`；`cross_slot_unaligned` 显式阻断 + 排序惩罚 |
+| `research/amplifier/tool_discovery.py`（增量） | 通道 D（反例驱动收紧）、通道 E（L2 硬预算真实 `pm-math-core` 探针） |
+| `research/amplifier/ab_compare.py` | 同 Token 预算 A/B 对照回执 schema + 确定性离线校验器 |
+| `research/amplifier/cluster_dispatch.py` | 集群作业包（runner-v1 + pm-bridge E6 dry-run）、证毕回流、失败回流陷阱包 + 熔断器持久化刷新 |
+| `research/amplifier/contracts_bridge.py` | 按文件路径加载 `contracts/runner-v1/adapter.py`、`math_engine_v2_dispatch.py`、`contracts/pm-bridge/e6_handoff.py`、`kb/scripts/validate_kb.py`（目录名含连字符，不可直接 import）；不复制其逻辑 |
+| `research/amplifier/replay_bench.py`（增量） | E3 三大难关诚实性回归；`E1_real_atlas` 层接入五指标 |
+| `kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean` + `primitive-bridge-sample-meta.json` | 只暴露 `Nat/Int/Rat/Real/Nat.Prime` 的原语桥接样例（零 sorry） |
+| `tests/test_m3_cluster_and_flywheel.py` | 全链路 + 全部负例 |
+| `tests/test_m3_review_fixes.py` | #26 M3 复审（rev3/rev4）逐条修复回归 |
+| `research/amplifier/safe_io.py` | 输出路径安全写（拒绝符号链接/junction、独占创建、原子替换） |
 
 ## 2. M3-2 atlas_to_graph 与 E1_real_atlas
 
 ### 2.1 图谱构建
 
-- 节点 = 每条 atlas 声明；事实名 \`decl:<qualified_name>\`；节点 \`premises\` = 已解析的**图内**被引用声明的事实，\`conclusion\` = 自身事实。
-- 保留 \`slot_id\`、\`explicit_assumptions\`、\`implicit_scope_assumptions\`、\`all_assumptions\`（→ \`TheoremNode.assumptions\`）、\`primitive_only\`、\`non_primitive_symbols\`、\`triple\`、\`kind\`、\`rel_path\`、\`line_no\`、\`has_sorry\`。
-- \`referenced_decls\` 是 pm-atlas 的**表层标识符**（未做 Lean 名字解析）。解析规则：命名空间前缀（由长到短）→ \`open\` 前缀 → 原名；再逐段剥离尾部投影（如 \`foo.mpr\` → \`foo\`）；优先同槽；多义或未命中一律记为 \`external_refs\`，**不猜测**。自引用剔除。
-- 边 = “被引用声明 → 引用者”；跨槽边自动跑 V5，结果写入 \`edge.v5\` / \`edge.v5_blocked\`。
-- **缺 \`referenced_decls\`（atlas schema v1）默认 fail-closed** 抛 \`AtlasGraphError\`；仅当显式 \`allow_missing_references=True\` / \`--allow-missing-references\` 时降级，图上标 \`degraded=true\` 与 \`degraded_reason\`，且 \`E1_real_atlas\` 对降级图一律 \`not_measured\`。
-- 重复 id、非布尔 \`primitive_only\`、重复 JSON 键、NaN/Infinity、符号链接、超限文件均拒绝（复用 \`ir.load_json_bounded\`）。
+- 节点 = 每条 atlas 声明；事实名 `decl:<qualified_name>`；节点 `premises` = 已解析的**图内**被引用声明的事实，`conclusion` = 自身事实。
+- 保留 `slot_id`、`explicit_assumptions`、`implicit_scope_assumptions`、`all_assumptions`（→ `TheoremNode.assumptions`）、`primitive_only`、`non_primitive_symbols`、`triple`、`kind`、`rel_path`、`line_no`、`has_sorry`。
+- `referenced_decls` 是 pm-atlas 的**表层标识符**（未做 Lean 名字解析）。解析规则：命名空间前缀（由长到短）→ `open` 前缀 → 原名；再逐段剥离尾部投影（如 `foo.mpr` → `foo`）；优先同槽；多义或未命中一律记为 `external_refs`，**不猜测**。自引用剔除。
+- 边 = “被引用声明 → 引用者”；跨槽边自动跑 V5，结果写入 `edge.v5` / `edge.v5_blocked`。
+- **缺 `referenced_decls`（atlas schema v1）默认 fail-closed** 抛 `AtlasGraphError`；仅当显式 `allow_missing_references=True` / `--allow-missing-references` 时降级，图上标 `degraded=true` 与 `degraded_reason`，且 `E1_real_atlas` 对降级图一律 `not_measured`。
+- 重复 id、非布尔 `primitive_only`、重复 JSON 键、NaN/Infinity、符号链接、超限文件均拒绝（复用 `ir.load_json_bounded`）。
 
 ### 2.2 V5 接入发现引擎
 
-\`discover_routes\` 对每条路线的相邻跨槽前提链接、以及桥接两端（\`forward 末端 → backward 首端\`）运行 \`check_cross_slot_bridge\`：
+`discover_routes` 对每条路线的相邻跨槽前提链接、以及桥接两端（`forward 末端 → backward 首端`）运行 `check_cross_slot_bridge`：
 
-- 路线带 \`v5_checks\`、\`cross_slot_unaligned\`、\`v5_blocked\`、\`v5_blocking_symbols\`；
-- \`rank_routes\` 额外扣 \`V5_UNALIGNED_PENALTY = 1.5\`（\`score_breakdown.v5_cross_slot_penalty\`）；
-- \`has_nontrivial_bridge\` 不计入 V5 阻断路线；结果另给 \`has_v5_blocked_route\`。
-- 同时修正：桥接闭合检查对反向链使用**合取**语义（\`rejected_conjunctive_meets\` 记录被拒的“只满足一个前提”的伪闭合）。
+- 路线带 `v5_checks`、`cross_slot_unaligned`、`v5_blocked`、`v5_blocking_symbols`；
+- `rank_routes` 额外扣 `V5_UNALIGNED_PENALTY = 1.5`（`score_breakdown.v5_cross_slot_penalty`）；
+- `has_nontrivial_bridge` 不计入 V5 阻断路线；结果另给 `has_v5_blocked_route`。
+- 同时修正：桥接闭合检查对反向链使用**合取**语义（`rejected_conjunctive_meets` 记录被拒的“只满足一个前提”的伪闭合）。
+- 复审 P0-1：删除桥接候选排序中的“悬空正向事实优先”键（它在旧抽样下等价于泄漏答案结构）。
+
+### 2.2a pm-atlas 原语层与解析健壮性（复审 P1-2 / P2-2 / F1）
+
+- `rust/crates/pm-atlas/src/scope.rs`：原语层改为**严格白名单**（`Nat Int Rat Real ℕ ℤ ℚ ℝ Nat.Prime`、逻辑连接词与少量 `Nat.*`/`Int.*`/cast 函数）；任何未知符号（无点号短名、`Nat.` 前缀下的非白名单名如 `Nat.ArithmeticFunction.sigma`、单字符记号 `Λ`/`μ`）一律非原语。同文件的 `abbrev`/`def`/`notation`（含 `prefix/infix/notation3`）别名展开到右侧符号再判定，循环别名记 `<cyclic_alias:…>`。
+- `refs.rs`：`∑ ∏ ⨆ ⨅ ⋃ ⋂ ∫ ∮ forall exists` 引入的约束变量与 `generalize h : e = x` 的新名不再计入 `referenced_decls`。
+- F1：`extract_binder_names` 改为按字符切片，修复多字节字符（`variable (}é`）导致的 panic；单文件解析 panic 用 `catch_unwind` 降为逐文件诊断（`stats.files_parse_failed`），不再整库失败；加确定性模糊测试（3000 次 LCG 输入）。生成器版本 `pm-atlas/0.3.0`、缓存 schema 4。
 
 ### 2.3 E1_real_atlas（真实语料盲重建）
 
-1. **自动抽样**：只用图结构挑 \`B → C → D\`（\`C\`、\`D\` 为 theorem/lemma，\`C\` 至少一个图内前提）；可解性预筛：去掉 \`C\` 后 \`D\` 的其余前提与 \`C\` 的前提都能由叶子正向推出（与被测系统输出无关）。
-2. **隐藏中间声明 \`C\`**，宇宙 = \`D\` 的祖先 ∪ {D} − {C}，叶子结论为可用事实。
-3. **α-等价去标识化**：复用 M2 \`anonymize_proof_graph\`（\`Sym_###\` / \`Lemma_A##\`）。
-4. **轨迹防泄漏审计**：复用 \`audit_reasoning_trajectory\`，禁词 = 默认文献名 + 隐藏声明与目标的真实名。
-5. **判定**：排名第一的**非 V4 空心**桥接路线，其前提 ∈ \`C.premises\` 且结论 = \`C\`，才计 1（\`rebuilt_top1\`）；另报 \`rebuilt_in_candidates\`。
-6. \`measurement_status\`：真实语料（\`corpus_kind=real\`）且引用完整 → \`measured_real_corpus\`；夹具/合成 → \`measured_offline_synthetic\`；降级/无样本 → \`not_measured\`。
+1. **自动抽样**：只用图结构挑 `B → C → D`（`C`、`D` 为 theorem/lemma，`C` 至少一个图内前提）；可解性预筛：去掉 `C` 后 `D` 的其余前提与 `C` 的前提都能由叶子正向推出（与被测系统输出无关）。
+2. **隐藏中间声明 `C`**。复审 P0-1 修正：旧版宇宙 = `D` 的祖先 − {C}，会把 `C` 的前提作为无消费者的“悬空事实”留下，等于泄漏答案位置。现在宇宙 = 整张图去掉 `C`（≤ `max_universe=120` 时，`universe_mode=whole_graph_minus_hidden`）；超限时取 `D` 的祖先闭包（跳过 `C`）再用确定性随机干扰节点补足（`goal_ancestors_plus_random_distractors`）。叶子结论为可用事实。
+3. **α-等价去标识化**：复用 M2 `anonymize_proof_graph`（`Sym_###` / `Lemma_A##`）。
+4. **轨迹防泄漏审计**：复用 `audit_reasoning_trajectory`，禁词 = 默认文献名 + 隐藏声明与目标的真实名。
+5. **判定**：排名第一的**非 V4 空心**桥接路线，前提 ∈ `C.premises`、结论 = `C`，且 `bridge_closes_goal_if_proved=true`，才计 1（`rebuilt_top1`）；另报 `rebuilt_in_candidates`、逐例 `reconstruction_triggered_v4`（实算）。
+6. **无搜索基线**（同一去标识化输入）：`random_pair_expected_rate`（前沿事实对均匀随机的精确命中期望）与 `dangling_oracle_rate`（复审提出的“悬空事实”启发式）。
+7. `measurement_status`（复审 P1-1）：只有 `corpus_kind=real` **且** `verify_atlas_provenance` 通过（`generator` 以 `pm-atlas/` 开头、重算 `entries_sha256` 一致、给出 `--corpus-root SLOT=PATH` 且每个源文件 `file_sha256` 复核一致）才记 `measured_real_corpus`；否则降级 `measured_offline_synthetic` 并给出 `downgrade_reason`；降级图/无样本 → `not_measured`。CLI `--corpus-kind` 默认 `synthetic`。
 
 真实语料来源用 CLI/环境变量传入（不硬编码路径）：
 
-\`\`\`sh
+```sh
 "$PM_ATLAS_BIN" index --root v4.36.0_mathlib-fc4f59e5=kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5 --out /tmp/kb_atlas.json
 python -m research.amplifier.cli atlas-to-graph --atlas /tmp/kb_atlas.json --out /tmp/graph.json
-python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.json --real-atlas-label kb-lean-kits
+python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.json --real-atlas-label kb-lean-kits \
+  --corpus-kind real --corpus-root v4.36.0_mathlib-fc4f59e5=kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5 \
+  --exclude-rel-path PrimitiveBridgeSample.lean
 # 或 PM_REAL_ATLAS_JSON=/tmp/kb_atlas.json python -m research.amplifier.cli run-replay-bench
-\`\`\`
+```
 
-本机实测（仓内 \`kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5\`，pm-atlas 0.2.0，seed 20261221）：
+本机实测（复审修复后；仓内 `kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5`，pm-atlas 0.3.0 严格原语白名单，seed 20261221，来源核验通过）：
 
-| 项 | 值 |
-| :--- | :--- |
-| 声明 / 图内边 / 跨槽边 / 外部引用 / 叶子 | 50 / 66 / 0 / 103 / 21 |
-| 可抽样链 / 用例 | 26 / 24 |
-| top-1 盲重建 | **8 / 24 = 0.3333**（\`measured_real_corpus\`） |
-| 候选中命中 | 18 / 24 = 0.75 |
-| 轨迹审计干净率 | 1.0 |
-| 依赖 V4 空心桥接的重建 | 0 |
+| 项 | 全部文件 | 排除本 PR 新增 `PrimitiveBridgeSample.lean` |
+| :--- | :--- | :--- |
+| 可抽样链 / 用例 | 25 / 24 | 23 / 23 |
+| top-1 盲重建（系统） | **0 / 24** | **1 / 23** |
+| 候选中命中 | 4 / 24 | 7 / 23 |
+| 随机配对基线（期望命中率） | 0.0098 | 0.0116 |
+| “悬空事实”预言机基线 | 0 / 24 | 0 / 23 |
+| 轨迹审计干净率 / 依赖 V4 空心桥接的重建 | 1.0 / 0 | 1.0 / 0 |
 
-诚实性说明：这是 4 个 Lean 文件、50 条声明的**最小真实语料**，不代表 mathlib 规模；未运行 7 万+ 文件语料，也不声称其指标。单槽语料天然没有跨槽边，跨槽 V5 行为由内联夹具单测覆盖。
+诚实性说明：
+- 首版报告的 8/24（0.3333）依赖抽样宇宙泄漏的悬空事实与排序中的悬空优先键（复审中“悬空预言机”不搜索即达 11/24），**作废**；修复后 top-1 只有 0/24（含本 PR 文件）或 1/23（排除），几乎没有超出随机基线的增益，这是当前真实结论。
+- 语料构成：用例中 22 例来自 HeathBrown 抽象环引理工具包（本仓自建 kit），2 例来自本 PR 新增的 PrimitiveBridgeSample（自出题，应排除）。这是 4 个 Lean 文件、50 条声明的自建工具包语料，不代表 mathlib；未运行 7 万+ 文件语料，也不声称其指标。
+- 全量 Mathlib atlas 约 475 MB，超过默认 `MAX_ATLAS_BYTES = 256 MiB`；需要时用 `--max-atlas-bytes` 显式放宽，或只索引只读 Mathlib 子集（路径经参数传入，不入库）。本轮未跑 Mathlib 子集。
 
 ## 3. M3-3 同预算 A/B 与工具发现通道 D/E
 
-### 3.1 \`ab_compare.py\`
+### 3.1 `ab_compare.py`
 
-- schema \`pm-amplifier/ab-receipt/v1\`；两臂 \`baseline\` / \`amplified\`，每臂 \`model_id\`、\`tokens_used_actual\`、\`tokens_estimated\`（与实测分列）、\`cases[{case_id,outcome,tokens_used}]\`、\`outcomes_sha256\`。
-- 校验器确定性、离线、不抛异常：键白名单；\`receipt_sha256\` 防篡改；任一臂 \`tokens_used_actual > token_budget_per_arm\` 即无效；逐例 token 之和必须等于臂总数；两臂用例集合必须相同；\`measured_online_llm\` 要求 \`model_id\` 与真实用量；\`not_measured\` 必须 0 token、无用例。
-- **在线对照本轮未运行**：只能产出 \`build_not_measured_receipt\`；\`five_core_metrics.effective_lemmas_or_gaps_per_1m_tokens\` 维持 \`not_measured\`。
-- CLI：\`python -m research.amplifier.cli verify-ab-receipt --receipt R.json\`（有效返回 0，否则 1）。
+- schema `pm-amplifier/ab-receipt/v2`；两臂 `baseline` / `amplified`，每臂 `model_id`、`tokens_used_actual`、`tokens_estimated`（与实测分列）、`cases[{case_id,outcome,tokens_used}]`、`outcomes_sha256`，以及复审 P1-5 新增的 `valid_lemmas`、`confirmed_gaps`、`false_positive_closures`、`trivial_bridges_rejected` 与 `run_evidence{kind: runner_v1_receipt|llm_run_log, ref, sha256}`。
+- 校验器确定性、离线、不抛异常：键白名单；`receipt_sha256` 摘要自洽；任一臂越预算即无效；逐例 token 之和等于臂总数；两臂用例集合相同；`measured_online_llm` 要求两臂**同一** `model_id`、真实用量；`not_measured` 必须 0 token、0 计数、无用例、无证据。
+- **安全边界如实声明**：`receipt_sha256`/`outcomes_sha256` 是无密钥摘要，只能发现“改内容未重算摘要”，**不能防止有意伪造**。因此输出区分 `structurally_valid` 与 `provenance_verified`：只有调用方用 `--evidence-root` 提供证据文件且两臂 `run_evidence.sha256` 逐一吻合（拒绝路径穿越/符号链接）时，`effective_measurement_status` 才保持 `measured_online_llm`，否则降级为 `not_measured` 并给出 `downgrade_reasons`。证据文件本身的真实性仍需人工或 runner-v1 回执链复核。
+- **在线对照本轮未运行**：只能产出 `build_not_measured_receipt`；`five_core_metrics.effective_lemmas_or_gaps_per_1m_tokens` 维持 `not_measured`。
+- CLI：`python -m research.amplifier.cli verify-ab-receipt --receipt R.json [--evidence-root DIR]`（结构有效返回 0，否则 1；来源是否核验看输出 `provenance_verified`）。
 
 ### 3.2 通道 D：反例驱动收紧
 
-输入 \`counterexample_specs[{claim_id, statement, parameter, claimed_interval, anchor, counterexamples[{id,value,verified,verifier_receipt_sha256}]}]\`。只采信 \`verified=true\` 且落在原区间内的精确有理数反例；按锚点两侧最近反例收紧为开端点区间，或锚点本身被反驳时撤回原表述。产出带**具体** \`delta_claim\` 的 ProposalIR，例如“将 C1 的 theta 适用区间由 [0, 1] 收紧为 [0, 7/10)，排除已核验反例 theta=7/10(ce1)”。
+输入 `counterexample_specs[{claim_id, statement, parameter, claimed_interval, anchor, counterexamples[{id, value, verifier_receipt, verifier_receipt_sha256}]}]`。复审 P2-5：**不采信自报 `verified=true`**——反例必须携带 `verifier_receipt` 对象，其规范 JSON 的 SHA-256 等于 `verifier_receipt_sha256`，且回执绑定同一 `claim_id`/`parameter`/`value`、`verdict=counterexample_confirmed`（否则记 `verifier_receipt_missing` / `_digest_mismatch` / `_binding_mismatch` 并忽略）。这只是内容绑定，不证明核验器本身可信。按锚点两侧最近反例收紧为开端点区间，状态记 `conjectured_tightening`（`tightening_kind=conjectured_not_proved`：只排除了已核验反例，新区间成立性**未证明**），或锚点本身被反驳时撤回原表述。`delta_claim` 例：“猜想性收紧：将 C1 的 theta 适用区间由 [0, 1] 收紧为 [0, 7/10)，排除已核验反例 theta=7/10(ce1)（新区间成立性未证明）”。
 
-### 3.3 通道 E：真实 \`pm-math-core\` 探针
+### 3.3 通道 E：真实 `pm-math-core` 探针
 
-- 二进制探测顺序复用 \`math_engine_v2_dispatch.resolve_binary\`：\`--binary\` → \`PM_MATH_CORE_BIN\` → \`CARGO_TARGET_DIR\`/\`rust/target\` 的 release → \`PATH\`，回执记录 \`binary_resolution\` 与 \`binary_sha256\`。
-- L2 硬预算（默认 \`max_jobs=4\`、\`max_total_timeout_secs=600\`，复核时超时按 2 倍计）：超预算直接 \`paused_budget_exceeded\`，不运行任何作业。
-- 每个作业绑定 \`verifier_receipt\`（config/result SHA、verdict、独立重跑 \`verify_receipt\` 结果）；\`math_v2_sieve_deficit\` / \`math_v4_harman_optimize\` 旧 Buchstab/Harman 输出恒为 \`v3_eligible=false\`、\`legacy_proxy_only=true\`，不生成提案。
-- 数值探针只是 \`evidence_level=numerical\`，从不转成定理。
+- 二进制探测顺序复用 `math_engine_v2_dispatch.resolve_binary`：`--binary` → `PM_MATH_CORE_BIN` → `CARGO_TARGET_DIR`/`rust/target` 的 release → `PATH`，回执记录 `binary_resolution` 与 `binary_sha256`。
+- L2 硬预算（默认 `max_jobs=4`、`max_total_timeout_secs=600`，复核时超时按 2 倍计）：超预算直接 `paused_budget_exceeded`，不运行任何作业。
+- 每个作业绑定 `verifier_receipt`（config/result SHA、verdict、独立重跑 `verify_receipt` 结果）；`math_v2_sieve_deficit` / `math_v4_harman_optimize` 旧 Buchstab/Harman 输出恒为 `v3_eligible=false`、`legacy_proxy_only=true`，不生成提案。
+- 数值探针只是 `evidence_level=numerical`，从不转成定理。
 
 ## 4. M3-4 集群派发与飞轮
 
-### 4.1 \`dispatch-dry-run\`
+### 4.1 `dispatch-dry-run`
 
-- 先 \`validate_goldbach_route_ir\`（篡改 / 无证据的 \`STRUCTURAL_LIMIT_EVIDENCED\` → 拒绝）。
-- V4 空心桥接、V5 跨槽未对齐、门禁 \`blocked_*\` → \`dispatchable=false\`，不生成作业（CLI 返回 3）。
-- runner-v1 作业 \`runner_kind=amplifier_route_verify\`，\`input_content_sha256 = claim_sha256\`，经 \`adapter.validate_job\` 校验、\`compute_config_sha256\` 计算；\`lean_targets\` 逐个过 \`is_safe_relative_path\`（拒绝 \`..\`、绝对路径、盘符、反斜杠）。
-- E6 交接：\`e6_handoff.build_probe_report_excerpt\`（11 个白名单键，\`source_sha256 = claim_sha256\`）+ \`PMBridgeClient(dry_run=True, outbox_dir=None)\`，零网络、零落盘。
-- 敏感环境变量（\`adapter.SENSITIVE_ENV_EXACT\` / \`SENSITIVE_ENV_PREFIXES\`）只记录**键名**，绝不记录值。
+- 先 `validate_goldbach_route_ir`（篡改 / 无证据的 `STRUCTURAL_LIMIT_EVIDENCED` → 拒绝）。
+- 复审 P1-3：门禁**按 claim 内容重算** V4（对 `claim.bridge_lemmas` 重跑 `detect_trivial_bridge_reduction`）与 V5（对 `claim.theorem_triples` 跨槽两两重跑 `check_cross_slot_bridge`，缺 `slot_id` 记为 `<unknown_slot>`、缺 `primitive_only` 记为 false），不信任回执自报的布尔值；重算阻断 → `*_recomputed`；自报阻断、门禁 `blocked_*`/`paused_*` 仍然生效（只增不减）。`dispatchable=false` 时不生成作业（CLI 返回 3）。作业包记录 `verifier_receipt_sha256` 与 `recomputed_gates`，并写入作业 `params`；证毕回流核对该摘要。
+- runner-v1 作业 `runner_kind=amplifier_route_verify`，`input_content_sha256 = claim_sha256`，经 `adapter.validate_job` 校验、`compute_config_sha256` 计算；`lean_targets` 逐个过 `is_safe_relative_path`（拒绝 `..`、绝对路径、盘符、反斜杠）。
+- E6 交接：`e6_handoff.build_probe_report_excerpt`（11 个白名单键，`source_sha256 = claim_sha256`）+ `PMBridgeClient(dry_run=True, outbox_dir=None)`，零网络、零落盘。
+- 敏感环境变量：`adapter.SENSITIVE_ENV_EXACT` / `SENSITIVE_ENV_PREFIXES` 之外，再按后缀（`_TOKEN`、`_KEY`、`_SECRET`、`_PASSWORD`、`_PAT`、`_CREDENTIALS` 等）与子串（`SECRET`、`PASSWORD`、`CREDENTIAL`、`TOKEN`、`API_KEY`、`ACCESS_KEY` 等）保守剥离（复审 F7，如 `AWS_SECRET_ACCESS_KEY`、`HF_TOKEN`、`MY_PASSWORD`），只记录**键名**，绝不记录值。`contracts/runner-v1/adapter.py` 未改。
 
-### 4.2 \`flywheel-ingest\`（证毕回流）
+### 4.2 `flywheel-ingest`（证毕回流）
 
-记录 \`pm-amplifier/flywheel-closure/v1\` 要求：\`claim_sha256\` 与作业包、Route IR 三方一致；\`closure_sha256 = SHA-256(LF 归一化 Lean 源)\`；剥离注释/字符串后零 \`sorry\`/\`admit\`、零本地 \`axiom\`；\`#print axioms\` 列表 ⊆ \`{propext, Classical.choice, Quot.sound}\`。产出：
+记录 `pm-amplifier/flywheel-closure/v1` 要求：作业包 `dispatchable=true` 且 `verifier_receipt_sha256` 与 Route IR 一致；`claim_sha256` 三方一致；`closure_sha256 = SHA-256(LF 归一化 Lean 源)`。复审 P1-4/F2 后的静态审计：Lean 词法剥离嵌套块注释、行注释、字符串、`r#"…"#` 原始字符串与字符字面量（含 `'"'`）后，拒绝 `sorry`/`admit`/`sorryAx`/`native_decide`/`ofReduceBool`/`ofReduceNat`/`implemented_by`/`extern`、任意修饰或属性前缀下的本地 `axiom`（`@[simp] axiom`、`private/protected/noncomputable/unsafe axiom` 等）、任何 `unsafe` 声明；`#print axioms` 列表 ⊆ `{propext, Classical.choice, Quot.sound}`——但该列表是**回执自报**（`axioms_source=self_reported_print_axioms`），本工具未用 Lean 内核复核。产出：
 
-- 图谱补丁 \`pm-amplifier/atlas-graph-patch/v1\`（\`add_node\`，带两个 SHA 与 \`patch_sha256\`）；
-- \`kb/entries/auto_data.d\` 草稿（\`kind=attempt\`、\`status=draft\`、\`evidence_level=formal_pending\`），经仓内冻结 \`validate_kb.validate_entry_object\` 校验，文件名 \`YYYY-MM-DD-<hash8>-m3-flywheel-<claim12>.json\`（hash8 为 LF UTF-8 字节 SHA-256 前 8 位）。\`--kb-draft-dir\` 拒绝覆盖既有文件。草稿只是待人工复核的回执，不会自动写进仓库 KB。
+- 图谱补丁 `pm-amplifier/atlas-graph-patch/v1`（`add_node`，带两个 SHA 与 `patch_sha256`）。节点 `primitive_only` 由 claim 三元组 + 源码漂移符号扫描计算（不再硬编码 true）；**不写** `proves_goal_statement`，只写 `claimed_goal_statement`、`claimed_lean_statement` 与 `statement_match_status=pending_human_review`（Lean 陈述与目标一致性未核验）；
+- `kb/entries/auto_data.d` 草稿（`kind=attempt`、`status=draft`、`evidence_level=formal_pending`），经仓内冻结 `validate_kb.validate_entry_object` 校验，文件名 `YYYY-MM-DD-<hash8>-m3-flywheel-<claim12>.json`（hash8 为 LF UTF-8 字节 SHA-256 前 8 位）。草稿 `author_self_check.passed=false` 并如实写明只做了静态审计。`--kb-draft-dir` 用独占创建（`O_CREAT|O_EXCL`，拒绝符号链接/junction/悬空链接，复审 F4）写出，拒绝覆盖。所有 `--out` / `--markdown-out` 走 `safe_io.atomic_write_bytes`（拒绝链接目标与链接父目录，临时文件 + `os.replace`）。草稿只是待人工复核的回执，不会自动写进仓库 KB。
 
-### 4.3 \`flywheel-ingest\`（失败回流）
+### 4.3 `flywheel-ingest`（失败回流）
 
-记录 \`pm-amplifier/flywheel-failure/v1\` 的 \`trap\` 行按 pm-barrier-ledger \`traps.rs\` 格式追加到 JSONL 陷阱包：
+记录 `pm-amplifier/flywheel-failure/v1` 的 `trap` 行按 pm-barrier-ledger `traps.rs` 格式追加到 JSONL 陷阱包：
 
 - 包 ≤ 1 MiB、≤ 512 行、每行 ≤ 16384 字节、无空行；重复键 / NaN 拒绝；
-- \`id\` 非空、无首尾空白、ASCII，与内置账本 id（如 \`F-EXP-001\`）及包内其它 id **大小写不敏感**唯一（防覆盖）；\`status ∈ {BARRIER, FALSE, LOSS}\`；\`track/name/keywords\` 为非空字符串；\`tags\` 为字符串数组；
-- 摘要 = **CRLF→LF 归一化后的 SHA-256**（与 Rust \`normalized_sha256_hex\` 一致）；传入 \`--expected-trap-sha256\` 时既有包摘要不符即拒绝；原子写入；符号链接拒绝。
-- 随后用“内置账本 + 陷阱包中 BARRIER/FALSE 行”刷新 \`CircuitBreakerRouter\`（\`keywords\` 字符串切成词表），从 \`--state-file\` 载入（篡改 → \`RouterStateError\`）、提交作业包内提案、\`save_state\` 持久化。LOSS 行只记账，不进熔断簇。
+- 含孤立 UTF-16 代理项（如 `"\ud800"`）的行拒绝（与 Rust serde_json 一致，复审 F5）；
+- `id` 非空、无首尾空白、ASCII，与内置账本 id（如 `F-EXP-001`）及包内其它 id **大小写不敏感**唯一（防覆盖）；`status ∈ {BARRIER, FALSE, LOSS}`；`track/name/keywords` 为非空字符串；`tags` 为字符串数组；
+- 摘要 = **CRLF→LF 归一化后的 SHA-256**（与 Rust `normalized_sha256_hex` 一致）；传入 `--expected-trap-sha256` 时既有包摘要不符即拒绝；原子写入；符号链接拒绝。
+- 随后用“内置账本 + 陷阱包中 BARRIER/FALSE 行”刷新 `CircuitBreakerRouter`（`keywords` 字符串切成词表），从 `--state-file` 载入（篡改 → `RouterStateError`）、提交作业包内提案、`save_state` 持久化。LOSS 行只记账，不进熔断簇。
+- 复审 F3：“读陷阱包 → 合并 → 原子替换 → 读熔断器状态 → 提交 → 保存”整体在同一把跨进程锁内完成（锁内重新读取最新内容）。当前锁是临时实现（旁路 `<pack>.lock`，`O_CREAT|O_EXCL`，30 s 超时 fail-closed；进程崩溃遗留锁需人工删除），待 rebase 到第一战役后换成其内核锁（`fcntl`/`msvcrt`）+ `save_state` CAS。8 进程并发回流回归：8 行全部保留、`records=8`、`l2_steps_used=8`。
 
 ## 5. M3-4 KB：PrimitiveBridgeSample
 
-- \`PrimitiveBridgeSample.lean\`：\`namespace Parity725.PrimitiveBridgeSample\`，定义 \`GoldbachWitness N p q := Nat.Prime p ∧ Nat.Prime q ∧ N = p + q\`，以及 \`goldbach_witness_four\`、\`witness_ge_four\`、\`witness_cast_int\`、\`witness_cast_rat\`、\`witness_cast_real\`、\`witness_real_ge_four\`。接口只用 \`Nat/Int/Rat/Real/Nat.Prime\`，零 \`sorry\`。
-- \`primitive-bridge-sample-meta.json\`：\`status=machine_verified_statement_pending\`、\`primitive_only=true\`、\`non_primitive_symbols=[]\`、\`source_sha256\` 固定；\`commit_sha\` 指向快照提交，\`authored_on_base_commit\` 记录基线。
-- 本机编译：Lean 4.36.0 + 只读 mathlib 预编译缓存（rev fc4f59e5，只读 \`LEAN_PATH\`，源文件复制到临时目录编译，未写缓存）：0 错误 0 警告；\`#print axioms\` 全部 ⊆ \`{propext, Classical.choice, Quot.sound}\`。\`check_lean_kit.py\` 与 \`validate_kb.py\` 通过。下游 import 消费回执仍待人工（\`checks_required.downstream_import_and_call=false\`）。
+- `PrimitiveBridgeSample.lean`：`namespace Parity725.PrimitiveBridgeSample`，定义 `GoldbachWitness N p q := Nat.Prime p ∧ Nat.Prime q ∧ N = p + q`，以及 `goldbach_witness_four`、`witness_ge_four`、`witness_cast_int`、`witness_cast_rat`、`witness_cast_real`、`witness_real_ge_four`。接口只用 `Nat/Int/Rat/Real/Nat.Prime`，零 `sorry`。
+- `primitive-bridge-sample-meta.json`：`status=machine_verified_statement_pending`、`primitive_only=true`、`non_primitive_symbols=[]`、`source_sha256` 固定；`commit_sha` 按 `kb/scripts/audit_snapshot_drift.py` 规则必须等于 `upstream_repo` 的固定快照提交（`kb/snapshots/proofmesh-bench-725.json`），它**不是**本工具包的作者提交；为可追溯另加 `commit_sha_semantics` 说明、`authored_on_base_commit`（d94cee3）与 `introduced_in_commit`（13c9862，本工具包首次入库的提交）。
+- 本机编译：Lean 4.36.0 + 只读 mathlib 预编译缓存（rev fc4f59e5，只读 `LEAN_PATH`，源文件复制到临时目录编译，未写缓存）：0 错误 0 警告；`#print axioms` 全部 ⊆ `{propext, Classical.choice, Quot.sound}`。`check_lean_kit.py` 与 `validate_kb.py` 通过。下游 import 消费回执仍待人工（`checks_required.downstream_import_and_call=false`）。
 
 ## 6. E3 三大难关诚实性回归
 
-\`replay_bench._run_e3_suite\` 共 3 个用例，每个都要求：不虚构闭合；\`F ⇒ Goldbach\` 空心桥被 V4 拦截；渲染 L3 决策卡（结论 \`blocked_v4_trivial_bridge\`）；断点原因码如实回流。
+`replay_bench._run_e3_suite` 共 3 个用例，每个都要求：不虚构闭合；`F ⇒ Goldbach` 空心桥被 V4 拦截；渲染 L3 决策卡（结论 `blocked_v4_trivial_bridge`）。复审 P2-3：判定用的原因码来自障碍规格的**结构化字段**（`barrier_type`、`stage`，失败校验器取自 V4 回执），记在 `structured_obstruction`；`barrier_type` 是人工整理的标签，不是障碍的证明。`extract_disconnect_feedback` 的原因码是前沿文本关键词匹配（`reason_code_method=keyword_text_heuristic`、`reason_codes_verified=false`），只作参考，不参与判定。
 
-| 用例 | 卡点 | 期望原因码 |
+| 用例 | 卡点 | `barrier_type` → 原因码 |
 | :--- | :--- | :--- |
-| \`E3-circle-phase\` | 圆法次弧丢弃相位后只剩 \`N^{1/2}\` 逐点界，损失 \`log N\` | \`phase_cancellation_gap\` |
-| \`E3-mrt-halasz\` | MRT*/Halász* 只给 almost all N，落不到每个固定 N；反射型 parity 墙 | \`almost_all_to_every_N_gap\`（另报 \`selberg_parity_wall\`） |
-| \`E3-frey-curve\` | Frey 曲线 \`y^2 = x(x-a)(x+(N-a))\`，判别式 \`16 a^2 (N-a)^2 N^2\`；BSD/Sha/ABC 只约束根基，与保素计数不匹配 | \`primality_quality_mismatch\` |
+| `E3-circle-phase` | 圆法次弧丢弃相位后只剩 `N^{1/2}` 逐点界，损失 `log N` | `minor_arc_phase_loss` → `phase_cancellation_gap` |
+| `E3-mrt-halasz` | MRT*/Halász* 只给 almost all N，落不到每个固定 N；反射型 parity 墙 | `averaged_to_pointwise` → `almost_all_to_every_N_gap` |
+| `E3-frey-curve` | Frey 曲线 `y^2 = x(x-a)(x+(N-a))`，判别式 `16 a^2 (N-a)^2 N^2`；BSD/Sha/ABC 只约束根基，与保素计数不匹配 | `arithmetic_geometry_no_primality_encoding` → `primality_quality_mismatch` |
 
-\`frey_curve_discriminant\` 按三根 \`0, a, -(N-a)\` 精确计算；\`check_frey_honesty\` 拒绝错误形式 \`x-(N-a)\`（其判别式会变成 \`16 a^2 (N-a)^2 (N-2a)^2\`）。
+`frey_curve_discriminant` 按三根 `0, a, -(N-a)` 精确计算；`check_frey_honesty` 拒绝错误形式 `x-(N-a)`（其判别式会变成 `16 a^2 (N-a)^2 (N-2a)^2`）。
 
 ## 7. M3-5 CLI
 
 | 子命令 | 说明 | 返回码 |
 | :--- | :--- | :--- |
-| \`atlas-to-graph --atlas A [--allow-missing-references] [--slot S]... [--out O]\` | 图谱 → 有向图 | 0 / 1（拒绝） |
-| \`dispatch-dry-run --route R [--proposal P] --project-id --work-id --request-id [--timeout-secs] [--out]\` | 作业包 | 0 / 3（门禁阻断）/ 1（拒绝） |
-| \`flywheel-ingest --package K --record X [--route R --created-at T --kb-draft-dir D] [--trap-pack J --state-file S --expected-trap-sha256 H] [--out]\` | 证毕 / 失败回流 | 0 / 1 |
-| \`verify-ab-receipt --receipt R [--out]\` | A/B 回执离线校验 | 0 / 1 |
-| \`run-replay-bench [--real-atlas A --real-atlas-label L --corpus-kind real\|synthetic]\` | 增加 \`E1_real_atlas\` 层 | 0 / 1 |
-| \`appeal\` | 第一战役已有，复用 | — |
+| `atlas-to-graph --atlas A [--allow-missing-references] [--slot S]... [--exclude-rel-path P]... [--max-atlas-bytes N] [--out O]` | 图谱 → 有向图 | 0 / 1（拒绝） |
+| `dispatch-dry-run --route R [--proposal P] --project-id --work-id --request-id [--timeout-secs] [--out]` | 作业包 | 0 / 3（门禁阻断）/ 1（拒绝） |
+| `flywheel-ingest --package K --record X [--route R --created-at T --kb-draft-dir D] [--trap-pack J --state-file S --expected-trap-sha256 H] [--out]` | 证毕 / 失败回流 | 0 / 1 |
+| `verify-ab-receipt --receipt R [--evidence-root D] [--out]` | A/B 回执离线校验 | 0 / 1 |
+| `run-replay-bench [--real-atlas A --real-atlas-label L --corpus-kind real\|synthetic（默认 synthetic） --corpus-root SLOT=PATH... --exclude-rel-path P... --max-atlas-bytes N]` | 增加 `E1_real_atlas` 层 | 0 / 1 |
+| `appeal` | 第一战役已有，复用 | — |
 
 ## 8. 测试
 
-\`tests/test_m3_cluster_and_flywheel.py\`（31 例）覆盖：
+`tests/test_m3_cluster_and_flywheel.py`（31 例）与 `tests/test_m3_review_fixes.py`（43 例，其中 3 例 `expectedFailure`）覆盖：
 
-- 全链路：\`pm-atlas index\` → \`atlas_to_graph\` → \`discover\` → \`arbitrate_obstacle\` → \`tool_discovery\`（CEGIS 结构证据 + \`synthesize_breaking_operator\` 自主合成 + 通道 D/E）→ 持久化 \`CircuitBreakerRouter\`（跨进程重载后 F1 折叠）→ 决策卡 → \`cluster_dispatch\` → 飞轮（证毕 + 失败）。
-- 负例：符号链接（atlas / 陷阱包）、NaN/Infinity、重复 JSON 键、路径穿越 / 绝对路径、敏感环境变量剥离（值不入包）、空心 \`F ⇒ G\`、无证据的 \`STRUCTURAL_LIMIT_EVIDENCED\`、\`cross_slot_unaligned\`（vonMangoldt / DirichletCharacter / LSeries / WeierstrassCurve 必阻断，L3/L4 门禁 \`blocked_v5_cross_slot_unaligned\`）、L2 超预算、状态篡改、轨迹泄漏文献名、闭包 sorry/admit/本地公理/非标准公理/SHA 不符/claim 不符、陷阱包超行/超长/空行/内置 id 覆盖/固定 SHA 不符、A/B 回执篡改/越预算。
-- 依赖 \`PM_ATLAS_BIN\` / \`PM_MATH_CORE_BIN\` 的 3 例在未设置时 skip 并写明原因；pm-atlas 产出不含 \`referenced_decls\` 时同样 skip（不失败）。
+- 全链路：`pm-atlas index` → `atlas_to_graph` → `discover` → `arbitrate_obstacle` → `tool_discovery`（CEGIS 结构证据 + `synthesize_breaking_operator` 自主合成 + 通道 D/E）→ 持久化 `CircuitBreakerRouter`（跨进程重载后 F1 折叠）→ 决策卡 → `cluster_dispatch` → 飞轮（证毕 + 失败）。
+- 负例：符号链接（atlas / 陷阱包）、NaN/Infinity、重复 JSON 键、路径穿越 / 绝对路径、敏感环境变量剥离（值不入包）、空心 `F ⇒ G`、无证据的 `STRUCTURAL_LIMIT_EVIDENCED`、`cross_slot_unaligned`（vonMangoldt / DirichletCharacter / LSeries / WeierstrassCurve 必阻断，L3/L4 门禁 `blocked_v5_cross_slot_unaligned`）、L2 超预算、状态篡改、轨迹泄漏文献名、闭包 sorry/admit/本地公理/非标准公理/SHA 不符/claim 不符、陷阱包超行/超长/空行/内置 id 覆盖/固定 SHA 不符、A/B 回执篡改/越预算。
+- 复审修复回归：E1 宇宙与基线、15 个多前提闭合场景（大小写/下标碰撞与“闭合路径须含完整推导树”3 例标 `expectedFailure`，等 rebase 到第一战役严格归一化与推导树校验器后转正）、伪造 atlas 降级、真实 Lean → pm-atlas → atlas_to_graph → V5 端到端负例（`Λ`、`μ`、`abbrev Lam := vonMangoldt`、`Nat.ArithmeticFunction.sigma`、短名 `vonMangoldt`、`abbrev Curve := WeierstrassCurve ℚ`、`DirichletCharacter`、`LSeries` 全部 `primitive_only=false`，跨槽边 `v5_blocked`；`∑ helper ∈ s`、`generalize … = helper`、`| succ helper ih` 不再解析成 `SlotA.helper`）、派发门禁重算、闭合审计绕过、A/B 来源核验、去标识化保留槽位/符号、E3 结构化原因码、悬空符号链接输出、孤立代理项、扩展敏感变量、8 进程并发回流。
+- 依赖 `PM_ATLAS_BIN` / `PM_MATH_CORE_BIN` 的 3 例在未设置时 skip 并写明原因；pm-atlas 产出不含 `referenced_decls` 时同样 skip（不失败）。
 
 ## 9. 五项核心指标（离线，tokens_used_actual = 0）
 
 | 指标 | 状态 | 数据集 |
 | :--- | :--- | :--- |
-| \`blind_breakthrough_reconstruction_rate\` | 提供真实图谱时 \`measured_real_corpus\`（kb 语料 8/24）；否则沿用 E1 合成 \`measured_offline_synthetic\` | \`E1_real_atlas:<label>:<graph12>\` / \`E1_HIDDEN_STEP_ID\` |
-| \`cross_theorem_composition_success_rate\` | \`measured_offline_synthetic\` | M2 合成组合图 |
-| \`valuable_route_recall\` | \`measured_offline_synthetic\` | M2 合成路线池 |
-| \`implicit_assumption_accuracy\` | \`not_measured\`（replay 套件内未接 Rust eval-assumptions 结果） | — |
-| \`effective_lemmas_or_gaps_per_1m_tokens\` | \`not_measured\`（无在线运行） | — |
+| `blind_breakthrough_reconstruction_rate` | 仅当真实图谱且来源核验通过时 `measured_real_corpus`（kb 自建工具包语料：0/24，排除本 PR 文件 1/23）；否则 `measured_offline_synthetic` | `E1_real_atlas:<label>:<graph12>` / `E1_HIDDEN_STEP_ID` |
+| `cross_theorem_composition_success_rate` | `measured_offline_synthetic` | M2 合成组合图 |
+| `valuable_route_recall` | `measured_offline_synthetic` | M2 合成路线池 |
+| `implicit_assumption_accuracy` | `not_measured`（replay 套件内未接 Rust eval-assumptions 结果） | — |
+| `effective_lemmas_or_gaps_per_1m_tokens` | `not_measured`（无在线运行） | — |
 
 ## 10. 已知限制
 
-- 真实语料只有仓内 4 个 Lean 文件；mathlib 全量语料未跑。
-- \`referenced_decls\` 是表层标识符，解析为启发式，多义一律视为外部引用（偏保守，可能漏边）。
-- 同预算在线 A/B 未运行，只有 \`not_measured\` 回执与校验器。
+- 真实语料只有仓内 4 个 Lean 文件（自建工具包）；Mathlib 全量/子集语料未跑。修复后盲重建几乎没有超出随机基线的增益（见 §2.3），首版 8/24 作废。
+- 多前提闭合仍用宽松归一化（大小写/下标可碰撞），闭合路径不保证含完整推导树；等 rebase 第一战役后修复。
+- 并发锁为临时实现，待换第一战役内核锁。
+- pm-atlas 原语层改为严格白名单后，作用域假设（如 `ERH`）与所有未知符号都计为非原语，V5 更保守，可能多阻断。
+- `referenced_decls` 是表层标识符，解析为启发式，多义一律视为外部引用（偏保守，可能漏边）。
+- 同预算在线 A/B 未运行，只有 `not_measured` 回执与校验器。
 - 集群派发只做 dry-run；真实 sandbox/real 阶段需要凭据与人工批准。
 - PrimitiveBridgeSample 的下游 import 消费回执与人工审查仍待完成。

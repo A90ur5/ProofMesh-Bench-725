@@ -123,8 +123,8 @@ python -m research.amplifier.cli check-cross-slot --a entry_a.json --b entry_b.j
 - 样本：
   - 仓内 `kb` 的 3 个 Lean kit，在临时目录编译，抽取 31 条定理；
   - Mathlib 中按 seed=725 抽取 40 个模块，共 142 条定理。
-- 结果：`pm-atlas eval-assumptions` 给出 FP=0、FN=0、`exact_match_rate`=1.0（`tokens_used_actual = 0`，`measurement_status = offline_deterministic_measured`）。
-- 正类覆盖：两个样本中具名假设的正类均为 0，因此 recall 是空真，本次只实测了误报率。
+- 结果：`pm-atlas eval-assumptions` 给出 FP=0、FN=0、`exact_match_rate`=1.0（`tokens_used_actual = 0`；按 `core_metrics.MEASUREMENT_STATUSES` 的合法枚举，Mathlib 子样本记为 `measured_real_corpus`，仓内 kb 子样本是本仓自建工具包，不能单独作为真实语料增益证据）。早先文稿写的 `offline_deterministic_measured` 不是合法枚举值，已更正（#26 M3 复审 P2-4）。
+- 正类覆盖与空真：两个样本中具名假设的真值正类均为 0。kb 子样本的预测正类也为 0，因此其 FP=0/FN=0 是空真，既没有测到召回，也没有在“存在可误报的预测”意义上测到误报率；它只说明在这 31 条定理上未产生任何具名假设预测。Mathlib 子样本同样没有正类，recall 为空真；FP=0 只说明 142 条无正类定理上没有误报，样本量与正类覆盖都不足以支撑一般性的准确率结论。
 - 抽取失败：私有定理（`_private.*` 混淆名）有 4 条无法由 Tier-2 解析。
 - 原语层准确率：没有同口径的真值，本次未测。
 - 作用域变量绑定（近似）：Tier-1 绑定的变量名中，Mathlib 样本有 396/519 出现在 Tier-2 类型里，kb 样本有 46/50。说明 Tier-1 会多绑定变量，因为 Lean 4 只纳入签名中提到的变量。这是后续需要校准的项。

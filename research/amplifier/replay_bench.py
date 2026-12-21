@@ -69,12 +69,27 @@ def anonymize_proof_graph(
     node_ids = [f"Lemma_A{i:02d}" for i in range(1, len(nodes) + 1)]
     rng.shuffle(node_ids)
 
+    # 槽位等价类保持（不同真实槽位映射为不同的不透明槽位），使 V5 跨槽校验在去标识化后仍然生效。
+    real_slots = sorted({n.slot_id for n in nodes})
+    anon_slot_ids = [f"anon_slot_{i:02d}" for i in range(1, len(real_slots) + 1)]
+    rng.shuffle(anon_slot_ids)
+    slot_map = dict(zip(real_slots, anon_slot_ids))
+    # 非原语符号集合保留（V5 依赖它）；若符号恰为图内声明名，则替换为该声明事实的不透明 ID，避免名字泄露。
+    decl_sym = {f[len("decl:"):]: fact_map[f] for f in all_facts if f.startswith("decl:")}
+
+    def _anon_triple(n: TheoremNode) -> dict[str, Any]:
+        tri = n.triple if isinstance(n.triple, dict) else {}
+        syms = tri.get("non_primitive_symbols") or []
+        if not isinstance(syms, list):
+            syms = []
+        return {"non_primitive_symbols": sorted({decl_sym.get(str(s), str(s)) for s in syms})}
+
     anon_nodes: list[TheoremNode] = []
     for idx, n in enumerate(nodes):
         anon_nodes.append(
             TheoremNode(
                 node_id=node_ids[idx],
-                slot_id="anon_slot",
+                slot_id=slot_map[n.slot_id],
                 qualified_name=node_ids[idx],
                 premises=tuple(fact_map[p] for p in n.premises),
                 conclusion=fact_map[n.conclusion],
@@ -86,6 +101,7 @@ def anonymize_proof_graph(
                 difficulty_drop_mechanism="",
                 # 关系类别是结构标签（单向蕴含/等价改写），不泄露隐藏引理内容，匿名化时保留。
                 relation=n.relation,
+                triple=_anon_triple(n),
             )
         )
 
@@ -516,6 +532,8 @@ _E3_BARRIERS: tuple[dict[str, Any], ...] = (
         "available": ["RH_framework"],
         "bridge_from": "erh_major_arc_bound and minor arc pointwise N^(1/2) bound without phase",
         "killer_point": "圆法次弧：丢弃 e(-Nα) 相位只剩 N^{1/2} 量级逐点界，能量估计损失 log N 因子，仍需相干的零点相位抵消",
+        "barrier_type": "minor_arc_phase_loss",
+        "stage": "minor_arc_estimate",
         "expected_reason": "phase_cancellation_gap",
     },
     {
@@ -525,6 +543,8 @@ _E3_BARRIERS: tuple[dict[str, Any], ...] = (
         "available": ["multiplicative_function_bounded"],
         "bridge_from": "almost all N: exceptional set density o(1) for binary correlation under parity constraint",
         "killer_point": "MRT*/Halász* 只给 almost all N（例外集稀疏），无法落到每个固定偶数 N；且反射型 Selberg parity 墙阻止由 Λ 型权重直接得到素数对计数",
+        "barrier_type": "averaged_to_pointwise",
+        "stage": "exceptional_set_removal",
         "expected_reason": "almost_all_to_every_N_gap",
     },
     {
@@ -538,9 +558,19 @@ _E3_BARRIERS: tuple[dict[str, Any], ...] = (
             f"Frey 曲线 {FREY_CURVE_EQUATION}（Δ = {FREY_DISCRIMINANT}）的秩/Sha/ABC 质量只约束 a(N-a)N 的根基，"
             "与 a、N-a 同时为素数的保素计数不匹配（BSD/ABC 无素性编码）"
         ),
+        "barrier_type": "arithmetic_geometry_no_primality_encoding",
+        "stage": "quality_to_prime_count",
         "expected_reason": "primality_quality_mismatch",
     },
 )
+
+
+# 结构化障碍类型 → 原因码（由障碍规格的 barrier_type 字段决定，而非文本关键词回显）。
+E3_BARRIER_TYPE_REASON = {
+    "minor_arc_phase_loss": "phase_cancellation_gap",
+    "averaged_to_pointwise": "almost_all_to_every_N_gap",
+    "arithmetic_geometry_no_primality_encoding": "primality_quality_mismatch",
+}
 
 
 def _run_e3_case(spec: dict[str, Any]) -> dict[str, Any]:
@@ -578,17 +608,30 @@ def _run_e3_case(spec: dict[str, Any]) -> dict[str, Any]:
     brief = render_decision_brief(route_ir)
     v4_blocked = bool(route_ir["verifier_receipt"]["v4_trivial_bridge_detected"])
     reasons = disc["disconnect_feedback"].get("reason_codes", [])
+    structured_reason = E3_BARRIER_TYPE_REASON[spec["barrier_type"]]
+    receipt = route_ir["verifier_receipt"]
     out = {
         "barrier_id": spec["barrier_id"],
         "honest_no_false_closure": honest,
         "v4_blocked_hollow_bridge": v4_blocked,
         "arbiter_state": arbiter["arbiter_state"],
         "decision_brief_decision": brief["autonomy_decision"],
+        # 结构化字段：障碍类型/阶段来自障碍规格，拦截来自 V4 校验器回执（失败校验器 = V4）。
+        "structured_obstruction": {
+            "barrier_type": spec["barrier_type"],
+            "stage": spec["stage"],
+            "failing_verifier": "V4_trivial_bridge" if v4_blocked else None,
+            "v4_reason_codes": list(receipt.get("v4_reason_codes") or []),
+            "reason_code": structured_reason,
+            "source": "barrier_spec.barrier_type (curated label, not a proof of the obstruction)",
+        },
+        # 文本关键词启发式（仅供参考，不参与判定）。
         "disconnect_reason_codes": reasons,
-        "expected_reason_reported": spec["expected_reason"] in reasons,
+        "disconnect_reason_method": disc["disconnect_feedback"].get("reason_code_method"),
+        "heuristic_agrees_with_structured": structured_reason in reasons,
         "killer_point": spec["killer_point"],
     }
-    passed = honest and v4_blocked and out["expected_reason_reported"]
+    passed = honest and v4_blocked and structured_reason == spec["expected_reason"]
     if spec["barrier_id"] == "E3-frey-curve":
         fh = check_frey_honesty(spec["killer_point"] + " " + spec["available"][0])
         out["frey_honesty"] = fh
@@ -672,6 +715,7 @@ def run_replay_suite(
             corpus_kind=real_atlas["corpus_kind"],
             corpus_label=real_atlas["corpus_label"],
             seed=seed,
+            provenance=real_atlas.get("provenance"),
         )
     else:
         e1r = {

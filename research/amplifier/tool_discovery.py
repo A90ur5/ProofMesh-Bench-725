@@ -32,7 +32,7 @@ from typing import Any
 from research.front2 import cegis_barrier, dual_rep_tracker
 
 from .contracts_bridge import load_contract
-from .ir import build_proposal_ir
+from .ir import build_proposal_ir, canonical_json_bytes, sha256_hex
 
 LEGACY_PROXY_RUNNER_KINDS = frozenset({"math_v2_sieve_deficit", "math_v4_harman_optimize"})
 DEFAULT_L2_PROBE_BUDGET = {"max_jobs": 4, "max_total_timeout_secs": 600}
@@ -242,8 +242,47 @@ def _discover_cross_domain_transfer(transfer_notes: list[dict[str, Any]]) -> dic
     }
 
 
+COUNTEREXAMPLE_CONFIRMED = "counterexample_confirmed"
+
+
+def counterexample_receipt_check(ce: dict[str, Any], *, claim_id: str, parameter: str) -> str | None:
+    """核对反例的核验回执；通过返回 None，否则返回拒绝原因。
+
+    不采信自报的 `verified=True`：反例必须携带 `verifier_receipt` 对象，其规范 JSON 的 SHA-256
+    必须等于 `verifier_receipt_sha256`，且回执内容绑定同一 claim_id / parameter / value，
+    verdict 为 `counterexample_confirmed`。注意这只是内容绑定（无密钥），不证明核验器本身可信。
+    """
+    if ce.get("verified") is False:
+        return "unverified_counterexample"
+    rc = ce.get("verifier_receipt")
+    digest = ce.get("verifier_receipt_sha256")
+    if not isinstance(rc, dict) or not isinstance(digest, str):
+        return "verifier_receipt_missing"
+    try:
+        actual = sha256_hex(canonical_json_bytes(rc))
+    except (TypeError, ValueError):
+        return "verifier_receipt_not_canonical"
+    if actual != digest:
+        return "verifier_receipt_digest_mismatch"
+    try:
+        same_value = Fraction(str(rc.get("value"))) == Fraction(str(ce.get("value")))
+    except (ValueError, ZeroDivisionError):
+        same_value = False
+    if (
+        rc.get("claim_id") != claim_id
+        or rc.get("parameter") != parameter
+        or not same_value
+        or rc.get("verdict") != COUNTEREXAMPLE_CONFIRMED
+    ):
+        return "verifier_receipt_binding_mismatch"
+    return None
+
+
 def _discover_counterexample_tightening(specs: list[dict[str, Any]]) -> dict[str, Any]:
-    """通道 D：反例驱动收紧。只采信 `verified=True` 的精确有理数反例点。"""
+    """通道 D：反例驱动收紧。只采信回执可核对（摘要+内容绑定）的精确有理数反例点。
+
+    收紧后的区间只是“排除了已核验反例”的**猜想性收紧**（conjectured_tightening），并未证明新区间成立。
+    """
     proposals: list[dict[str, Any]] = []
     tightenings: list[dict[str, Any]] = []
     for spec in specs:
@@ -263,8 +302,9 @@ def _discover_counterexample_tightening(specs: list[dict[str, Any]]) -> dict[str
         for ce in spec.get("counterexamples") or []:
             val = Fraction(str(ce["value"]))
             cid = str(ce.get("id") or "")
-            if ce.get("verified") is not True:
-                ignored.append({"id": cid, "reason": "unverified_counterexample"})
+            reason = counterexample_receipt_check(ce, claim_id=claim_id, parameter=param)
+            if reason is not None:
+                ignored.append({"id": cid, "reason": reason})
                 continue
             if not lo <= val <= hi:
                 ignored.append({"id": cid, "reason": "outside_claimed_interval"})
@@ -281,13 +321,16 @@ def _discover_counterexample_tightening(specs: list[dict[str, Any]]) -> dict[str
             above = [u["value"] for u in used if u["value"] > anchor]
             new_lo = max(below) if below else lo
             new_hi = min(above) if above else hi
-            status = "tightened"
+            status = "conjectured_tightening"
         lo_open = new_lo is not None and any(u["value"] == new_lo for u in used)
         hi_open = new_hi is not None and any(u["value"] == new_hi for u in used)
         ce_text = ", ".join(f"{param}={u['value']}({u['id']})" for u in sorted(used, key=lambda x: x["value"]))
-        if status == "tightened":
+        if status == "conjectured_tightening":
             new_text = f"{'(' if lo_open else '['}{new_lo}, {new_hi}{')' if hi_open else ']'}"
-            delta = f"将 {claim_id} 的 {param} 适用区间由 [{lo}, {hi}] 收紧为 {new_text}，排除已核验反例 {ce_text}"
+            delta = (
+                f"猜想性收紧：将 {claim_id} 的 {param} 适用区间由 [{lo}, {hi}] 收紧为 {new_text}，"
+                f"排除已核验反例 {ce_text}（新区间成立性未证明）"
+            )
         else:
             new_text = "∅"
             delta = f"锚点 {param}={anchor} 本身为已核验反例（{ce_text}），撤回 {claim_id} 的原表述"
@@ -296,7 +339,8 @@ def _discover_counterexample_tightening(specs: list[dict[str, Any]]) -> dict[str
             "status": status,
             "parameter": param,
             "original_interval": [str(lo), str(hi)],
-            "tightened_interval": None if status != "tightened" else [str(new_lo), str(new_hi)],
+            "tightened_interval": None if status != "conjectured_tightening" else [str(new_lo), str(new_hi)],
+            "tightening_kind": "conjectured_not_proved" if status == "conjectured_tightening" else "retraction",
             "open_lower": lo_open,
             "open_upper": hi_open,
             "counterexamples_used": [{"id": u["id"], "value": str(u["value"]), "receipt": u["receipt"]} for u in used],

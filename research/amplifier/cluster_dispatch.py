@@ -19,16 +19,25 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
 from .circuit_breaker import EMBEDDED_LEDGER_REL, REPO_ROOT, CircuitBreakerRouter, load_barrier_clusters
 from .contracts_bridge import load_contract
-from .ir import canonical_json_bytes, load_json_bounded, sha256_hex, validate_goldbach_route_ir
+from .ir import (
+    canonical_json_bytes,
+    detect_trivial_bridge_reduction,
+    load_json_bounded,
+    sha256_hex,
+    validate_goldbach_route_ir,
+)
+from .tier2_audit import KNOWN_DRIFT_SYMBOLS, check_cross_slot_bridge
 
 PACKAGE_SCHEMA = "pm-amplifier/cluster-dispatch/v1"
 CLOSURE_SCHEMA = "pm-amplifier/flywheel-closure/v1"
@@ -57,12 +66,67 @@ class FlywheelError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def stripped_env_keys(environ: dict[str, str] | None = None) -> list[str]:
+# #26 M3 复审 F7：runner-v1 adapter 的精确名单之外，再按后缀/子串规则保守剥离（只记录键名）。
+SENSITIVE_ENV_SUFFIXES = ("_TOKEN", "_KEY", "_SECRET", "_PASSWORD", "_PASSWD", "_PAT", "_CREDENTIALS")
+SENSITIVE_ENV_SUBSTRINGS = ("SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "TOKEN", "PRIVATE_KEY", "API_KEY", "ACCESS_KEY")
+
+
+def is_sensitive_env_key(key: str) -> bool:
     adapter = load_contract("runner_adapter")
-    env = dict(os.environ if environ is None else environ)
-    return sorted(
-        k for k in env if k in adapter.SENSITIVE_ENV_EXACT or k.startswith(adapter.SENSITIVE_ENV_PREFIXES)
+    up = key.upper()
+    return (
+        key in adapter.SENSITIVE_ENV_EXACT
+        or key.startswith(adapter.SENSITIVE_ENV_PREFIXES)
+        or up.endswith(SENSITIVE_ENV_SUFFIXES)
+        or any(s in up for s in SENSITIVE_ENV_SUBSTRINGS)
     )
+
+
+def stripped_env_keys(environ: dict[str, str] | None = None) -> list[str]:
+    env = dict(os.environ if environ is None else environ)
+    return sorted(k for k in env if is_sensitive_env_key(k))
+
+
+def clean_dispatch_env(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """作业运行环境：去掉全部敏感键（adapter 精确名单 + 后缀/子串规则）。"""
+    env = dict(os.environ if environ is None else environ)
+    return {k: v for k, v in env.items() if not is_sensitive_env_key(k)}
+
+
+def recompute_route_gates(route_ir: dict[str, Any]) -> dict[str, Any]:
+    """#26 M3 复审 P1-3：分发门禁不信任 verifier_receipt 中的自报布尔值，按 claim 内容重算 V4/V5。
+
+    - V4：对 `claim.bridge_lemmas` 重跑 `detect_trivial_bridge_reduction`；
+    - V5：对 `claim.theorem_triples` 两两（不同槽位）重跑 `check_cross_slot_bridge`；缺 `slot_id` 的三元组
+      归入 `<unknown_slot>`（与任何已知槽位都算跨槽，从而必须原语对齐）。
+    """
+    claim = route_ir["claim"]
+    lemmas = [b for b in (claim.get("bridge_lemmas") or []) if isinstance(b, dict)]
+    v4_hit, v4_reasons = detect_trivial_bridge_reduction(
+        goal_statement=str(claim.get("goal_statement") or ""), bridge_lemmas=lemmas, theorem_index=None
+    )
+    triples = []
+    for t in claim.get("theorem_triples") or []:
+        if isinstance(t, dict):
+            tt = dict(t)
+            if not isinstance(tt.get("slot_id"), str) or not tt.get("slot_id"):
+                tt["slot_id"] = "<unknown_slot>"
+            if not isinstance(tt.get("primitive_only"), bool):
+                tt["primitive_only"] = False
+            triples.append(tt)
+    v5_checks = []
+    for i in range(len(triples)):
+        for j in range(i + 1, len(triples)):
+            if triples[i]["slot_id"] != triples[j]["slot_id"]:
+                v5_checks.append(check_cross_slot_bridge(triples[i], triples[j]))
+    v5_unaligned = any(c.get("cross_slot_unaligned") for c in v5_checks)
+    return {
+        "v4_trivial_bridge": bool(v4_hit),
+        "v4_reasons": v4_reasons,
+        "v5_cross_slot_unaligned": v5_unaligned,
+        "v5_pair_checks": len(v5_checks),
+        "v5_blocking_symbols": sorted({s for c in v5_checks for s in c.get("blocking_symbols") or []}),
+    }
 
 
 def build_dispatch_package(
@@ -92,16 +156,25 @@ def build_dispatch_package(
         if not adapter.is_safe_relative_path(t):
             raise DispatchError(f"unsafe lean target path: {t!r}")
 
+    # 重算门禁（只增不减：自报的阻断仍然生效，自报的“通过”不被采信）。
+    recomputed = recompute_route_gates(route_ir)
     blocked_reason = None
-    if receipt.get("v4_trivial_bridge_detected"):
+    if recomputed["v4_trivial_bridge"]:
+        blocked_reason = "v4_trivial_bridge_recomputed"
+    elif recomputed["v5_cross_slot_unaligned"]:
+        blocked_reason = "v5_cross_slot_unaligned_recomputed"
+    elif receipt.get("v4_trivial_bridge_detected"):
         blocked_reason = "v4_trivial_bridge"
     elif receipt.get("v5_cross_slot_unaligned"):
         blocked_reason = "v5_cross_slot_unaligned"
-    elif decision.startswith("blocked_"):
+    elif decision.startswith("blocked_") or decision.startswith("paused_"):
         blocked_reason = decision
+    receipt_sha = sha256_hex(canonical_json_bytes(receipt))
     base = {
         "schema": PACKAGE_SCHEMA,
         "claim_sha256": claim_sha,
+        "verifier_receipt_sha256": receipt_sha,
+        "recomputed_gates": recomputed,
         "route_id": claim.get("route_id"),
         "gate_decision": decision,
         "env_policy": {
@@ -124,6 +197,7 @@ def build_dispatch_package(
         "resource_limits": {"max_memory_mb": 8192, "max_cpus": 4, "max_output_bytes": 4 * 1024 * 1024, "network": "none"},
         "params": {
             "claim_sha256": claim_sha,
+            "verifier_receipt_sha256": receipt_sha,
             "route_id": claim.get("route_id"),
             "proposal_id": claim.get("proposal_id"),
             "lean_targets": targets,
@@ -200,26 +274,46 @@ def verify_dispatch_package(pkg: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _strip_lean_comments(src: str) -> str:
+_IDENT_CHARS = re.compile(r"[A-Za-z0-9_'!?\u00c0-\u1fff\u2100-\u214f\U0001d400-\U0001d7ff.]")
+_CHAR_LIT = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'")
+
+
+def strip_lean_noncode(src: str) -> str:
+    """Lean 词法近似：剔除（嵌套）块注释、行注释、普通/原始字符串与字符字面量，只保留代码 token。
+
+    #26 M3 复审 P1-4/F2：旧实现不识别字符字面量 `'"'` 与原始字符串 `r#"…"#`，可借此把
+    `sorry` 藏进“伪字符串”。字面量均被替换为空格，标识符中的撇号（`h'`）不当作字符字面量。
+    """
     out: list[str] = []
     i = 0
-    depth = 0
     n = len(src)
     while i < n:
         if src.startswith("/-", i):
-            depth += 1
+            depth = 1
             i += 2
-            continue
-        if depth and src.startswith("-/", i):
-            depth -= 1
-            i += 2
-            continue
-        if depth:
-            i += 1
+            while i < n and depth:
+                if src.startswith("/-", i):
+                    depth += 1
+                    i += 2
+                elif src.startswith("-/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
             continue
         if src.startswith("--", i):
             j = src.find("\n", i)
             i = n if j < 0 else j
+            continue
+        prev = src[i - 1] if i else " "
+        prev_is_ident = bool(_IDENT_CHARS.match(prev))
+        m_raw = re.match(r'r(#*)"', src[i:]) if src[i] == "r" and not prev_is_ident else None
+        if m_raw:
+            hashes = m_raw.group(1)
+            end = src.find('"' + hashes, i + len(m_raw.group(0)))
+            i = n if end < 0 else end + 1 + len(hashes)
+            out.append(" ")
             continue
         if src[i] == '"':
             j = i + 1
@@ -228,6 +322,12 @@ def _strip_lean_comments(src: str) -> str:
             out.append(" ")
             i = j + 1
             continue
+        if src[i] == "'" and not prev_is_ident:
+            m = _CHAR_LIT.match(src, i)
+            if m:
+                out.append(" ")
+                i = m.end()
+                continue
         out.append(src[i])
         i += 1
     return "".join(out)
@@ -237,12 +337,29 @@ def lean_closure_sha256(source: str) -> str:
     return sha256_hex(source.replace("\r\n", "\n").encode("utf-8"))
 
 
+_FORBIDDEN_PROOF_TOKENS = ("sorry", "admit", "sorryAx", "native_decide", "ofReduceBool", "ofReduceNat", "implemented_by", "extern")
+_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])([A-Za-z_][A-Za-z0-9_']*)")
+
+
 def audit_lean_closure(source: str, axioms: list[str]) -> dict[str, Any]:
-    code = _strip_lean_comments(source.replace("\r\n", "\n"))
-    sorry = len(re.findall(r"(?<![A-Za-z0-9_'.])(sorry|admit)(?![A-Za-z0-9_'])", code))
-    local_axioms = re.findall(r"(?m)^\s*(?:private\s+|protected\s+)?axiom\s+([^\s:(]+)", code)
+    """静态词法审计（不替代 Lean 内核）：禁用证明 token、任何修饰/属性前缀下的 `axiom` 声明、非标准公理。"""
+    code = strip_lean_noncode(source.replace("\r\n", "\n"))
+    toks = [m.group(1) for m in _TOKEN_RE.finditer(code)]
+    forbidden = sorted({t for t in toks if t in _FORBIDDEN_PROOF_TOKENS})
+    sorry = sum(1 for t in toks if t in ("sorry", "admit", "sorryAx"))
+    local_axioms = re.findall(r"(?<![A-Za-z0-9_'.])axiom\s+([^\s:(\[{]+)", code)
+    unsafe = sum(1 for t in toks if t == "unsafe")
     nonstd = sorted({a for a in axioms if a not in STANDARD_AXIOMS})
-    return {"sorry_count": sorry, "local_axioms": local_axioms, "nonstandard_axioms": nonstd}
+    drift = sorted({s for s in KNOWN_DRIFT_SYMBOLS if re.search(rf"(?<![A-Za-z0-9_']){re.escape(s)}(?![A-Za-z0-9_'])", code)})
+    return {
+        "sorry_count": sorry,
+        "forbidden_tokens": forbidden,
+        "local_axioms": local_axioms,
+        "unsafe_count": unsafe,
+        "nonstandard_axioms": nonstd,
+        "axioms_source": "self_reported_print_axioms",
+        "source_drift_symbols": drift,
+    }
 
 
 def _kb_draft(*, claim: dict[str, Any], claim_sha: str, closure_sha: str, decl: str, created_at: str) -> tuple[str, dict[str, Any]]:
@@ -261,9 +378,13 @@ def _kb_draft(*, claim: dict[str, Any], claim_sha: str, closure_sha: str, decl: 
         "created_at": created_at,
         "author": "pm-amplifier/flywheel-ingest",
         "author_self_check": {
-            "passed": True,
+            "passed": False,
             "command": "python -m research.amplifier.cli flywheel-ingest",
-            "notes": "closure_sha256 绑定、零 sorry/admit、零本地 axiom、#print axioms 仅标准三公理（由回执声明，待 lake 复核）",
+            "notes": (
+                "仅完成静态词法审计（closure_sha256 绑定、无 sorry/admit/native_decide、无任意修饰下的本地 axiom）；"
+                "#print axioms 列表为回执自报、未经本工具以 Lean 内核复核；Lean 陈述与目标陈述一致性未核验。"
+                "因此自检不记为通过，待 lake 编译回执与人工复核。"
+            ),
         },
         "independent_review": None,
         "summary": f"集群回流证毕草稿：{decl}（route {claim.get('route_id')}），待人工复核与 lake 下游编译回执。",
@@ -291,6 +412,10 @@ def ingest_closure(
 ) -> dict[str, Any]:
     verify_dispatch_package(package)
     validate_goldbach_route_ir(route_ir)
+    if not package.get("dispatchable"):
+        raise FlywheelError("package was not dispatchable; closure ingest refused")
+    if package.get("verifier_receipt_sha256") != sha256_hex(canonical_json_bytes(route_ir["verifier_receipt"])):
+        raise FlywheelError("verifier_receipt differs from the one bound at dispatch (tampered)")
     if closure.get("schema") != CLOSURE_SCHEMA or closure.get("outcome") != "proved":
         raise FlywheelError("closure record schema/outcome invalid")
     claim_sha = route_ir["claim_sha256"]
@@ -306,8 +431,12 @@ def ingest_closure(
     if not isinstance(axioms, list) or not all(isinstance(a, str) for a in axioms):
         raise FlywheelError("axioms must be the #print axioms list")
     audit = audit_lean_closure(src, axioms)
-    if audit["sorry_count"]:
-        raise FlywheelError(f"closure contains sorry/admit ({audit['sorry_count']})")
+    if audit["sorry_count"] or audit["forbidden_tokens"]:
+        raise FlywheelError(
+            f"closure contains forbidden proof tokens {audit['forbidden_tokens']} (sorry/admit={audit['sorry_count']})"
+        )
+    if audit["unsafe_count"]:
+        raise FlywheelError("closure uses unsafe declarations")
     if audit["local_axioms"]:
         raise FlywheelError(f"closure declares local axioms: {audit['local_axioms']}")
     if audit["nonstandard_axioms"]:
@@ -316,6 +445,12 @@ def ingest_closure(
     if not decl:
         raise FlywheelError("decl_name required")
     claim = route_ir["claim"]
+    # primitive_only 由 claim 三元组 + 源码漂移符号扫描计算，不再硬编码 True。
+    triples = [t for t in (claim.get("theorem_triples") or []) if isinstance(t, dict)]
+    triples_primitive = all(
+        t.get("primitive_only") is True and not (t.get("non_primitive_symbols") or []) for t in triples
+    )
+    primitive_only = bool(triples_primitive and not audit["source_drift_symbols"])
     node = {
         "node_id": f"fw-{closure_sha[:16]}",
         "slot_id": slot_id,
@@ -323,8 +458,13 @@ def ingest_closure(
         "premises": [],
         "conclusion": f"decl:{decl}",
         "assumptions": list(claim.get("explicit_assumptions") or []),
-        "primitive_only": True,
-        "proves_goal_statement": claim.get("goal_statement"),
+        "primitive_only": primitive_only,
+        "primitive_only_basis": "claim.theorem_triples + source drift-symbol scan (static, not kernel-checked)",
+        # 不声称“证明了目标陈述”：Lean 陈述与 goal_statement 的一致性尚未核验，须人工复核。
+        "claimed_goal_statement": claim.get("goal_statement"),
+        "claimed_lean_statement": closure.get("lean_statement") if isinstance(closure.get("lean_statement"), str) else None,
+        "statement_match_status": "pending_human_review",
+        "axioms_source": audit["axioms_source"],
         "claim_sha256": claim_sha,
         "closure_sha256": closure_sha,
     }
@@ -350,10 +490,26 @@ def _embedded_ledger_ids() -> set[str]:
     return {str(e.get("id", "")).strip().lower() for e in entries if isinstance(e, dict)}
 
 
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+
+def _has_lone_surrogate(obj: Any) -> bool:
+    if isinstance(obj, str):
+        return bool(_SURROGATE_RE.search(obj))
+    if isinstance(obj, dict):
+        return any(_has_lone_surrogate(k) or _has_lone_surrogate(v) for k, v in obj.items())
+    if isinstance(obj, list):
+        return any(_has_lone_surrogate(v) for v in obj)
+    return False
+
+
 def _validate_trap_row(row: Any, idx: int) -> list[str]:
     errs: list[str] = []
     if not isinstance(row, dict):
         return [f"row {idx}: must be an object"]
+    if _has_lone_surrogate(row):
+        # 与 Rust serde_json 一致：孤立代理项（如 "\ud800"）不是合法 Unicode 标量值。
+        return [f"row {idx}: lone UTF-16 surrogate escapes are not valid Unicode"]
     rid = row.get("id")
     if not isinstance(rid, str) or not rid or rid != rid.strip() or not rid.isascii():
         errs.append(f"row {idx}: id must be non-empty trimmed ASCII")
@@ -459,6 +615,43 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
         raise
 
 
+LOCK_TIMEOUT_SECS = 30.0
+
+
+@contextlib.contextmanager
+def _exclusive_lock(target: Path, *, timeout: float = LOCK_TIMEOUT_SECS):
+    """跨进程互斥：在目标旁独占创建 `<name>.lock`（O_CREAT|O_EXCL，纯标准库、跨平台）。
+
+    临时实现：第一战役内核锁（fcntl/msvcrt）合入后替换为其 API。进程崩溃遗留的锁文件会导致
+    后续调用超时失败（fail-closed），需人工确认后删除。
+    """
+    lock = target.with_name(target.name + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            break
+        except FileExistsError:
+            if time.monotonic() > deadline:
+                raise FlywheelError(f"timed out waiting for lock {lock.name}") from None
+            time.sleep(0.02)
+        except PermissionError:
+            # Windows 上锁文件正被删除时可能短暂 PermissionError，视同占用。
+            if time.monotonic() > deadline:
+                raise FlywheelError(f"timed out waiting for lock {lock.name}") from None
+            time.sleep(0.02)
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+        os.close(fd)
+        yield
+    finally:
+        try:
+            os.unlink(lock)
+        except OSError:
+            pass
+
+
 def ingest_failure(
     *,
     package: dict[str, Any],
@@ -479,26 +672,29 @@ def ingest_failure(
     row = {k: trap[k] for k in ("id", "status", "track", "name", "keywords", "tags")}
     row["claim_sha256"] = package["claim_sha256"]
     pack_path = Path(trap_pack_path)
-    existing: list[dict[str, Any]] = []
-    if pack_path.exists() or pack_path.is_symlink():
-        if pack_path.is_symlink() or not pack_path.is_file():
-            raise FlywheelError("trap pack path must be a regular non-symlink file")
-        existing = parse_trap_pack(pack_path.read_bytes(), expected_sha256=expected_trap_pack_sha256)
-    data = serialize_trap_pack(existing + [row])
-    _atomic_write_bytes(pack_path, data)
-    pack_sha = normalized_sha256_hex(data)
-
-    rows = parse_trap_pack(data, expected_sha256=pack_sha)
-    barriers = load_barrier_clusters() + trap_rows_as_barriers(rows)
     state_path = Path(router_state_path)
-    if state_path.exists() or state_path.is_symlink():
-        router = CircuitBreakerRouter.from_state_file(state_path, barriers=barriers)
-    else:
-        router = CircuitBreakerRouter(barriers=barriers)
-    submit = None
-    if isinstance(package.get("proposal"), dict):
-        submit = router.submit_proposal(package["proposal"], estimated_tokens=0, estimated_steps=1)
-    state_sha = router.save_state(state_path)
+    # #26 M3 复审 F3：整个“读陷阱包 → 合并 → 原子替换 → 读熔断器状态 → 提交 → 保存”在同一把锁内完成，
+    # 锁内重新读取最新内容再合并，避免并发回流丢更新。
+    with _exclusive_lock(pack_path):
+        existing: list[dict[str, Any]] = []
+        if pack_path.exists() or pack_path.is_symlink():
+            if pack_path.is_symlink() or not pack_path.is_file():
+                raise FlywheelError("trap pack path must be a regular non-symlink file")
+            existing = parse_trap_pack(pack_path.read_bytes(), expected_sha256=expected_trap_pack_sha256)
+        data = serialize_trap_pack(existing + [row])
+        _atomic_write_bytes(pack_path, data)
+        pack_sha = normalized_sha256_hex(data)
+
+        rows = parse_trap_pack(data, expected_sha256=pack_sha)
+        barriers = load_barrier_clusters() + trap_rows_as_barriers(rows)
+        if state_path.exists() or state_path.is_symlink():
+            router = CircuitBreakerRouter.from_state_file(state_path, barriers=barriers)
+        else:
+            router = CircuitBreakerRouter(barriers=barriers)
+        submit = None
+        if isinstance(package.get("proposal"), dict):
+            submit = router.submit_proposal(package["proposal"], estimated_tokens=0, estimated_steps=1)
+        state_sha = router.save_state(state_path)
     return {
         "outcome": "failed",
         "trap_row": row,

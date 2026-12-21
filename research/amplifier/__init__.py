@@ -12,9 +12,11 @@ from .atlas_to_graph import (
     AtlasGraphError,
     build_theorem_graph,
     load_atlas,
+    recompute_entries_sha256,
     run_e1_real_atlas,
     sample_hidden_step_chains,
     theorem_nodes_from_graph,
+    verify_atlas_provenance,
 )
 from .circuit_breaker import (
     lock_fd_matches_path,
@@ -29,11 +31,13 @@ from .cluster_dispatch import (
     FlywheelError,
     audit_lean_closure,
     build_dispatch_package,
+    clean_dispatch_env,
     ingest_closure,
     ingest_failure,
     lean_closure_sha256,
     normalized_sha256_hex,
     parse_trap_pack,
+    recompute_route_gates,
     serialize_trap_pack,
     stripped_env_keys,
     verify_dispatch_package,
@@ -103,7 +107,8 @@ from .tier2_audit import (
     check_cross_slot_bridge,
     extract_tier2_signature_triple,
 )
-from .tool_discovery import arbitrate_obstacle, discover_new_tools
+from .safe_io import UnsafeOutputPath, atomic_write_bytes, write_new_file_exclusive
+from .tool_discovery import arbitrate_obstacle, counterexample_receipt_check, discover_new_tools
 from .zero_form import translate_zero_form
 
 __all__ = [
@@ -126,8 +131,10 @@ __all__ = [
     "router_state_lock",
     "TACTIC_TAGS",
     "TheoremNode",
+    "UnsafeOutputPath",
     "anonymize_proof_graph",
     "arbitrate_obstacle",
+    "atomic_write_bytes",
     "audit_bridge_lemmas",
     "audit_lean_closure",
     "audit_reasoning_trajectory",
@@ -150,8 +157,10 @@ __all__ = [
     "canonical_json_bytes",
     "check_cross_slot_bridge",
     "check_frey_honesty",
+    "clean_dispatch_env",
     "compute_structure_fingerprint",
     "derive_closure",
+    "counterexample_receipt_check",
     "detect_trivial_bridge_reduction",
     "discover_new_tools",
     "discover_routes",
@@ -176,6 +185,8 @@ __all__ = [
     "normalized_sha256_hex",
     "parse_trap_pack",
     "rank_routes",
+    "recompute_entries_sha256",
+    "recompute_route_gates",
     "render_decision_brief",
     "run_e1_real_atlas",
     "run_replay_suite",
@@ -192,7 +203,9 @@ __all__ = [
     "verify_derivation",
     "verify_ab_receipt",
     "verify_ab_receipt_file",
+    "verify_atlas_provenance",
     "verify_dispatch_package",
     "verify_drop_evidence",
     "verify_synthesized_operator",
+    "write_new_file_exclusive",
 ]

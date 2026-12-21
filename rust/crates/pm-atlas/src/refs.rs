@@ -271,6 +271,8 @@ const BINDER_INTRO: &[&str] = &[
     "∀",
     "∃",
     "∃!",
+    "forall",
+    "exists",
     "Π",
     "Σ",
     "intro",
@@ -493,6 +495,9 @@ fn collect_local_binders(toks: &[Tok], bound: &mut BTreeSet<String>) {
     let mut at_line_start = true;
     let mut cur_indent = 0usize;
     let mut prev_ident: Option<&str> = None;
+    // `generalize h : e = x`：`=` 之后紧跟的名称是新引入的局部名。
+    let mut generalize_active = false;
+    let mut bind_next_ident = false;
 
     for t in toks {
         let line_start_now = at_line_start;
@@ -501,6 +506,8 @@ fn collect_local_binders(toks: &[Tok], bound: &mut BTreeSet<String>) {
             Tok::Newline(ind) => {
                 at_line_start = true;
                 cur_indent = *ind;
+                generalize_active = false;
+                bind_next_ident = false;
                 if depth <= base_depth && matches!(mode, Mode::Intro | Mode::Bar | Mode::WhereField)
                 {
                     mode = Mode::Off;
@@ -511,6 +518,12 @@ fn collect_local_binders(toks: &[Tok], bound: &mut BTreeSet<String>) {
             }
             Tok::Sym(s) => {
                 let s = s.as_str();
+                if generalize_active && s == "=" {
+                    bind_next_ident = true;
+                } else if matches!(s, ";" | "<;>") {
+                    generalize_active = false;
+                    bind_next_ident = false;
+                }
                 if is_open(s) {
                     depth += 1;
                 } else if is_close(s) {
@@ -523,7 +536,21 @@ fn collect_local_binders(toks: &[Tok], bound: &mut BTreeSet<String>) {
                         type_skip_depth = -1;
                     }
                 }
-                if matches!(s, "∀" | "∃" | "λ" | "Π" | "Σ") {
+                if matches!(
+                    s,
+                    "∀" | "∃"
+                        | "λ"
+                        | "Π"
+                        | "Σ"
+                        | "∑"
+                        | "∏"
+                        | "⨆"
+                        | "⨅"
+                        | "⋃"
+                        | "⋂"
+                        | "∫"
+                        | "∮"
+                ) {
                     mode = Mode::Intro;
                     base_depth = depth;
                     type_skip_depth = -1;
@@ -564,6 +591,13 @@ fn collect_local_binders(toks: &[Tok], bound: &mut BTreeSet<String>) {
                 text, after_dot, ..
             } => {
                 let w = text.as_str();
+                if bind_next_ident && !after_dot && single_segment(w) {
+                    bound.insert(w.to_string());
+                }
+                bind_next_ident = false;
+                if w == "generalize" && !after_dot {
+                    generalize_active = true;
+                }
                 // `where` 体：同一字段缩进的行首名称为字段/辅助定义名。
                 if line_start_now && where_seen && depth <= 0 {
                     let fi = *where_indent.get_or_insert(cur_indent);
@@ -593,6 +627,73 @@ fn collect_local_binders(toks: &[Tok], bound: &mut BTreeSet<String>) {
             }
         }
     }
+}
+
+/// 接口符号提取（供原语层判定使用，fail-closed）。
+///
+/// 与 [`extract_referenced_decls`] 不同：**不**丢弃单字符标识符（`Λ`、`μ`、`ℕ` 等记号
+/// 必须参与判定），也不丢弃战术名以外的任何名称；只剔除关键字、绑定名、命名实参与
+/// `?x` 命名洞。以已绑定变量开头的点记号（`p.Prime`）与 `.foo` 形式的匿名点记号
+/// 统一返回为 `.<字段>`，由调用方按 `Nat./Int./Rat./Real.` 白名单判定。
+pub(crate) fn interface_symbols(
+    texts: &[&str],
+    binder_texts: &[&str],
+    extra_bound: &[String],
+    self_names: &[&str],
+) -> BTreeSet<String> {
+    let toks: Vec<Vec<Tok>> = texts.iter().map(|t| tokenize(t)).collect();
+    let mut bound: BTreeSet<String> = extra_bound.iter().cloned().collect();
+    for bt in binder_texts {
+        collect_signature_binders(&tokenize(bt), &mut bound);
+    }
+    for t in &toks {
+        collect_signature_binders(t, &mut bound);
+        collect_local_binders(t, &mut bound);
+    }
+    let mut out = BTreeSet::new();
+    for t in &toks {
+        for (k, tok) in t.iter().enumerate() {
+            let Tok::Ident {
+                text,
+                after_dot,
+                after_question,
+            } = tok
+            else {
+                continue;
+            };
+            if *after_question {
+                continue;
+            }
+            if matches!(t.get(k + 1), Some(Tok::Sym(s)) if s == ":=")
+                && matches!(t.get(k.wrapping_sub(1)), Some(Tok::Sym(s)) if s == "(" || s == "{" || s == ",")
+            {
+                continue;
+            }
+            let name = text.strip_prefix("_root_.").unwrap_or(text);
+            if *after_dot {
+                out.insert(format!(".{name}"));
+                continue;
+            }
+            let head = name.split('.').next().unwrap_or(name);
+            if head == "_" || LEAN_KEYWORDS.contains(&name) || TACTIC_NAMES.contains(&name) {
+                continue;
+            }
+            if self_names.contains(&name) {
+                continue;
+            }
+            if single_segment(name) {
+                if bound.contains(name) {
+                    continue;
+                }
+            } else if bound.contains(head) || head == "this" {
+                let rest = &name[head.len() + 1..];
+                out.insert(format!(".{rest}"));
+                continue;
+            }
+            out.insert(name.to_string());
+        }
+    }
+    out
 }
 
 /// 从签名（已去除声明关键字与声明名）与证明体的屏蔽文本中提取引用标识符。
@@ -733,5 +834,34 @@ mod tests {
         assert!(r.contains(&"self_thm.helper".to_string()));
         assert!(!r.iter().any(|s| s.starts_with('x') && s.len() > 1));
         assert!(!r.contains(&"u_1".to_string()));
+    }
+
+    #[test]
+    fn big_operator_and_generalize_binders_are_not_references() {
+        let r = refs(
+            " (s : Finset ℕ) : ∑ helper ∈ s, helper = ∑ k ∈ s, k",
+            ":= by\n  generalize hg : s.card + 1 = other_helper\n  exact real_lemma other_helper\n",
+        );
+        assert!(r.contains(&"real_lemma".to_string()));
+        assert!(r.contains(&"Finset".to_string()));
+        for bad in ["helper", "other_helper", "hg"] {
+            assert!(!r.contains(&bad.to_string()), "unexpected {bad} in {r:?}");
+        }
+    }
+
+    #[test]
+    fn interface_symbols_keep_notation_letters_and_fields() {
+        let s = interface_symbols(
+            &[" (n : ℕ) (p : ℕ) (hp : p.Prime) : 0 ≤ Λ n ∧ |μ n| ≤ 1 ∧ ∀ m : ℕ, m = m"],
+            &[],
+            &[],
+            &["self_thm"],
+        );
+        for want in ["ℕ", "Λ", "μ", ".Prime"] {
+            assert!(s.contains(want), "missing {want} in {s:?}");
+        }
+        for bad in ["n", "p", "hp", "m"] {
+            assert!(!s.contains(bad), "unexpected {bad} in {s:?}");
+        }
     }
 }

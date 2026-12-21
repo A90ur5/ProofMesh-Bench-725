@@ -11,9 +11,10 @@ use std::time::{Instant, UNIX_EPOCH};
 /// 图谱产物 schema 版本。v2 新增 `AtlasEntry.referenced_decls` 与若干统计字段，
 /// 新字段均带 `#[serde(default)]`，v1 消费方按名取字段时不受影响。
 pub const ATLAS_SCHEMA_VERSION: u32 = 2;
-pub const ATLAS_GENERATOR: &str = "pm-atlas/0.2.0";
+/// 0.3.0：原语层改为严格白名单 + 文件内别名展开（fail-closed），单文件解析 panic 隔离。
+pub const ATLAS_GENERATOR: &str = "pm-atlas/0.3.0";
 /// 增量缓存 schema 版本：解析规则变化时递增，旧缓存整体作废以免复用过期条目。
-pub const ATLAS_CACHE_SCHEMA_VERSION: u32 = 3;
+pub const ATLAS_CACHE_SCHEMA_VERSION: u32 = 4;
 pub const PRIMITIVE_ONLY: &str = "primitive_only";
 pub const NON_PRIMITIVE: &str = "non_primitive";
 
@@ -97,6 +98,9 @@ pub struct AtlasStats {
     #[serde(default)]
     pub files_with_eof_open_scopes: u64,
     pub files_with_sorry: u64,
+    /// 解析器在该文件上 panic 被隔离的文件数（该文件不产出条目，仅记诊断，不拒绝整库）。
+    #[serde(default)]
+    pub files_parse_failed: u64,
     pub bytes_scanned: u64,
     pub decls_total: u64,
     pub decls_with_implicit_assumptions: u64,
@@ -324,6 +328,7 @@ struct WorkerFileResult {
     has_warning: bool,
     eof_open_scopes: bool,
     has_sorry: bool,
+    parse_failed: bool,
 }
 
 fn process_one_file(
@@ -344,6 +349,7 @@ fn process_one_file(
             has_warning: false,
             eof_open_scopes: false,
             has_sorry: false,
+            parse_failed: false,
         };
     };
     let byte_len = meta.len();
@@ -359,6 +365,7 @@ fn process_one_file(
             has_warning: false,
             eof_open_scopes: false,
             has_sorry: false,
+            parse_failed: false,
         };
     }
     let mtime_secs = meta
@@ -380,6 +387,7 @@ fn process_one_file(
             has_warning: false,
             eof_open_scopes: false,
             has_sorry: false,
+            parse_failed: false,
         };
     };
     let content_sha256 = sha256_hex(&raw_bytes);
@@ -400,12 +408,20 @@ fn process_one_file(
                 has_warning: hit.diagnostic.has_warning(),
                 eof_open_scopes: hit.diagnostic.unclosed_frames > 0,
                 has_sorry: hit.file_has_sorry,
+                parse_failed: hit.diagnostic.parse_panicked,
             };
         }
     }
 
     let content = String::from_utf8_lossy(&raw_bytes);
-    let parsed = parse_lean_file(&content);
+    // 单个坏文件只产生该文件诊断，不拖垮整库（审查 F1）。
+    let parsed = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        parse_lean_file(&content)
+    })) {
+        Ok(p) => p,
+        Err(_) => crate::scope::ParsedFile::parse_failed(),
+    };
+    let parse_failed = parsed.diagnostic.parse_panicked;
     let has_warning = parsed.diagnostic.has_warning();
     let eof_open_scopes = parsed.diagnostic.unclosed_frames > 0;
     let entries: Vec<AtlasEntry> = parsed
@@ -432,6 +448,7 @@ fn process_one_file(
         has_warning,
         eof_open_scopes,
         has_sorry: parsed.file_has_sorry,
+        parse_failed,
     }
 }
 
@@ -550,6 +567,9 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
         }
         if res.has_sorry {
             stats.files_with_sorry += 1;
+        }
+        if res.parse_failed {
+            stats.files_parse_failed += 1;
         }
         if res.from_cache {
             stats.cache.cache_hits += 1;
