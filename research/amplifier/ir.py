@@ -76,11 +76,15 @@ def load_json_bounded(path: Path, max_bytes: int = MAX_JSON_BYTES) -> dict[str, 
         raw = f.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise ValueError(f"file size exceeds {max_bytes} bytes")
-    parsed = json.loads(
-        raw.decode("utf-8"),
-        object_pairs_hook=_reject_duplicate_keys,
-        parse_constant=_reject_nonstandard_constant,
-    )
+    try:
+        parsed = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_nonstandard_constant,
+        )
+    except RecursionError as exc:
+        # 深度嵌套 JSON 会让解析器栈溢出：统一按输入非法处理（复审 rev4 P3-3）。
+        raise ValueError(f"JSON nesting too deep in {path}") from exc
     if not isinstance(parsed, dict):
         raise ValueError(f"expected JSON object in {path}")
     return parsed

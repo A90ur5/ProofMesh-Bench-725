@@ -295,7 +295,8 @@ class TestE1RealAtlas(unittest.TestCase):
                 build_theorem_graph(atlas), corpus_kind="real", corpus_label="kb-lean-kits",
                 provenance=verify_atlas_provenance(atlas),
             )
-            self.assertEqual(unverified["measurement_status"], "measured_offline_synthetic")
+            # 来源未核验：绝不标 real（当前全部候选被 V4 结构性拦截，状态为 not_measured）
+            self.assertIn(unverified["measurement_status"], ("measured_offline_synthetic", "not_measured"))
             self.assertTrue(unverified["downgrade_reason"])
             prov = verify_atlas_provenance(atlas, corpus_roots={slot: str(KIT_DIR)})
             self.assertTrue(prov["verified"], prov["reasons"])
@@ -303,9 +304,15 @@ class TestE1RealAtlas(unittest.TestCase):
             g = build_theorem_graph(atlas, exclude_rel_paths=["PrimitiveBridgeSample.lean"])
             self.assertNotIn("PrimitiveBridgeSample.lean", {n["rel_path"] for n in g["nodes"]})
             res = run_e1_real_atlas(g, corpus_kind="real", corpus_label="kb-lean-kits", provenance=prov)
-            self.assertEqual(res["measurement_status"], "measured_real_corpus")
-            self.assertTrue(res["metric"]["is_real_corpus"])
+            self.assertTrue(res["provenance"]["verified"])
             self.assertGreater(res["total_cases"], 0)
+            if res["blocked_candidates"] == res["bridge_candidates_total"] > 0:
+                # atlas 边 relation=unspecified → 全部桥接被 V4 fail-closed：当前无法测得增益（复审第 3 轮 P2-E）
+                self.assertEqual(res["measurement_status"], "not_measured")
+                self.assertEqual(res["not_measured_reason"], "v4_structurally_blocked_unspecified_relation")
+            else:
+                self.assertEqual(res["measurement_status"], "measured_real_corpus")
+                self.assertTrue(res["metric"]["is_real_corpus"])
             self.assertIn("random_pair_expected_rate", res["baselines"])
             self.assertIn("dangling_oracle_rate", res["baselines"])
             for c in res["cases"]:
@@ -327,7 +334,15 @@ class TestE1RealAtlas(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             rb = json.loads((Path(td) / "rb.json").read_text(encoding="utf-8"))
             blind = rb["five_core_metrics"]["blind_breakthrough_reconstruction_rate"]
-            self.assertEqual(blind["measurement_status"], "measured_real_corpus")
+            e1r = rb["levels"]["E1_real_atlas"]
+            if e1r["measurement_status"] == "measured_real_corpus":
+                self.assertEqual(blind["measurement_status"], "measured_real_corpus")
+            else:
+                # 真实图谱当前不可测（V4 结构性拦截）→ 盲重建指标保持合成口径，不得冒充 real
+                self.assertEqual(e1r["not_measured_reason"], "v4_structurally_blocked_unspecified_relation")
+                self.assertEqual(blind["measurement_status"], "measured_offline_synthetic")
+                self.assertFalse(blind["is_real_corpus"])
+                self.assertIn("v4_structurally_blocked_unspecified_relation", blind["note"])
             self.assertEqual(rb["tokens_used_actual"], 0)
 
     def test_replay_without_real_atlas_keeps_synthetic_label(self) -> None:

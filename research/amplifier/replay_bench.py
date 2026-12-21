@@ -749,6 +749,11 @@ def run_replay_suite(
                 "（完整前提集合、结论、前提来源、V4/V5、轨迹核验）；当前生成器只产单前提候选，"
                 "多前提隐藏引理计为未重建（覆盖率见 levels.E1.generator_arity_coverage）；不与 E2 混算。"
                 "未提供真实图谱时不标 real。"
+            )
+            + (
+                f" 真实图谱 E1_real_atlas 未计量：{e1r.get('not_measured_reason') or e1r.get('reason') or e1r.get('downgrade_reason')}"
+                if real_atlas is not None
+                else ""
             ),
         )
 

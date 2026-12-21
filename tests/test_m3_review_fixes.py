@@ -129,26 +129,36 @@ NS = "Parity725.PrimitiveBridgeSample."
 GOAL_DECL = "decl:" + NS + "witness_real_ge_four"
 
 
-def _graph_nodes(spec):
-    """spec: {短名: [引用短名...]}；目标短名固定为 witness_real_ge_four。"""
+def _atlas(spec, *, slots=None, nps=None, kinds=None):
+    """spec: {短名: [引用短名...]}；目标短名固定为 witness_real_ge_four。返回内联最小 pm-atlas JSON。"""
+    slots, nps, kinds = slots or {}, nps or {}, kinds or {}
+    entries = [
+        _entry(str(i), slots.get(name, "s"), NS + name, refs, kind=kinds.get(name, "theorem"),
+               prim=not nps.get(name), nps=nps.get(name, ()))
+        for i, (name, refs) in enumerate(spec.items(), 1)
+    ]
+    atlas = {"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "stats": {}, "entries": entries}
+    atlas["entries_sha256"] = recompute_entries_sha256(atlas)
+    return atlas
+
+
+def _graph_nodes(spec, **kw):
     from research.amplifier.atlas_to_graph import theorem_nodes_from_graph
 
-    entries = [_entry(str(i), "s", NS + name, refs) for i, (name, refs) in enumerate(spec.items(), 1)]
-    graph = build_theorem_graph({"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "stats": {},
-                                 "entries": entries})
-    return theorem_nodes_from_graph(graph)
+    return theorem_nodes_from_graph(build_theorem_graph(_atlas(spec, **kw)))
 
 
 def _facts(*names):
     return ["decl:" + NS + n for n in names]
 
 
-def _closed_ctx(spec, avail):
-    nodes = _graph_nodes(spec)
+def _closed_ctx(spec, avail, **kw):
+    atlas = _atlas(spec, **kw)
+    nodes = _graph_nodes(spec, **kw)
     av = _facts(*avail)
     r = discover_routes(available_facts=av, goal=GOAL_DECL, nodes=nodes, max_depth=8)
     closed = [x for x in r["routes"] if x["closed"]]
-    ctx = {"route": closed[0], "goal": GOAL_DECL, "available_facts": av, "nodes": nodes} if closed else None
+    ctx = {"route": closed[0], "goal": GOAL_DECL, "available_facts": av, "atlas": atlas} if closed else None
     return r, ctx
 
 
@@ -213,7 +223,7 @@ class TestM3ClosedDerivationPipeline(unittest.TestCase):
             {"step_id": 3, "fact": GOAL_DECL, "source": "theorem", "node_id": g, "premise_step_ids": [0, 2]},
         ]}
         fake = {"closed": True, "path_node_ids": [p, q, g], "derivation": cyc}
-        _, pkg = self._dispatch({"route": fake, "goal": GOAL_DECL, "available_facts": _facts("a"), "nodes": nodes})
+        _, pkg = self._dispatch({"route": fake, "goal": GOAL_DECL, "available_facts": _facts("a"), "atlas": _atlas(spec)})
         self.assertEqual(pkg["blocked_reason"], "derivation_check_failed")
         self.assertTrue(any("循环或前向引用" in e for e in pkg["derivation_check"]["errors"]))
 
@@ -269,32 +279,122 @@ class TestM3ClosedDerivationPipeline(unittest.TestCase):
 
     def test_cli_dispatch_and_ingest_with_derivation_context(self):
         _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
-        spec = {"goal": ctx["goal"], "available_facts": ctx["available_facts"], "max_depth": 8,
-                "nodes": [n.to_dict() for n in ctx["nodes"]], "route": ctx["route"]}
+        spec = {"goal": ctx["goal"], "available_facts": ctx["available_facts"], "route": ctx["route"]}
         route = _route(goal_statement=GOAL_DECL)
         with tempfile.TemporaryDirectory() as td:
             tp = Path(td)
             (tp / "route.json").write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")
             (tp / "ctx.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+            (tp / "atlas.json").write_text(json.dumps(ctx["atlas"], ensure_ascii=False), encoding="utf-8")
+            with_nodes = dict(spec, nodes=[])
+            (tp / "nodes.json").write_text(json.dumps(with_nodes, ensure_ascii=False), encoding="utf-8")
             bad = dict(spec, available_facts=_facts("a"))
             (tp / "bad.json").write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
             base = [sys.executable, "-B", "-m", "research.amplifier.cli"]
             common = ["--route", str(tp / "route.json"), "--project-id", "p", "--work-id", "w", "--request-id", "q"]
-            ok = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "ctx.json"),
+            atl = ["--derivation-atlas", str(tp / "atlas.json")]
+            ok = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "ctx.json"), *atl,
                                         "--out", str(tp / "pkg.json")], cwd=REPO_ROOT, env=_env(), capture_output=True)
             self.assertEqual(ok.returncode, 0, ok.stderr.decode("utf-8", "replace"))
-            blocked = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "bad.json")],
-                                     cwd=REPO_ROOT, env=_env(), capture_output=True)
+            blocked = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "bad.json"),
+                                             *atl], cwd=REPO_ROOT, env=_env(), capture_output=True)
             self.assertEqual(blocked.returncode, 3)
+            # 上下文携带 nodes、或缺 --derivation-atlas → 直接拒绝（exit 1）
+            for extra in (["--derivation-context", str(tp / "nodes.json"), *atl],
+                          ["--derivation-context", str(tp / "ctx.json")]):
+                rej = subprocess.run(base + ["dispatch-dry-run", *common, *extra], cwd=REPO_ROOT, env=_env(),
+                                     capture_output=True)
+                self.assertEqual(rej.returncode, 1, extra)
             (tp / "closure.json").write_text(json.dumps(_closure(route), ensure_ascii=False), encoding="utf-8")
             fw = base + ["flywheel-ingest", "--package", str(tp / "pkg.json"), "--record", str(tp / "closure.json"),
                          "--route", str(tp / "route.json"), "--created-at", "2026-12-21T00:00:00Z"]
             self.assertEqual(subprocess.run(fw, cwd=REPO_ROOT, env=_env(), capture_output=True).returncode, 1)
-            good = subprocess.run(fw + ["--derivation-context", str(tp / "ctx.json"), "--out", str(tp / "res.json")],
+            good = subprocess.run(fw + ["--derivation-context", str(tp / "ctx.json"), *atl, "--out", str(tp / "res.json")],
                                   cwd=REPO_ROOT, env=_env(), capture_output=True)
             self.assertEqual(good.returncode, 0, good.stderr.decode("utf-8", "replace"))
             res = json.loads((tp / "res.json").read_text(encoding="utf-8"))
             self.assertTrue(res["graph_patch"]["ops"][0]["node"]["derivation_verified"])
+
+    # ---- 复审第 3 轮 P1-A：推导输入必须绑定 atlas ----
+    CHAIN = {"a": [], "b": ["a"], "witness_real_ge_four": ["b"]}
+
+    def test_a1_missing_premise_smuggled_as_fact_is_rejected(self):
+        """A1：B 有图谱内依赖（未证），把 B 写成可用事实闭合 → 拒绝。"""
+        r, ctx = _closed_ctx(self.CHAIN, ["b"])
+        self.assertTrue(r["has_closed_route"])  # 搜索层面能“闭合”
+        chk = check_route_derivation(ctx, claim_goal=GOAL_DECL)
+        self.assertFalse(chk["ok"])
+        self.assertTrue(any("未展开的图谱内依赖" in e for e in chk["errors"]), chk["errors"])
+        self.assertEqual(self._dispatch(ctx)[1]["blocked_reason"], "derivation_check_failed")
+
+    def test_a1b_goal_given_as_fact_is_rejected(self):
+        """A1b：把目标 G 本身放进可用事实。"""
+        nodes = _graph_nodes(self.CHAIN)
+        g = next(n for n in nodes if n.conclusion == GOAL_DECL)
+        deriv = {"steps": [{"step_id": 0, "fact": GOAL_DECL, "source": "available_fact"}]}
+        fake = {"closed": True, "path_node_ids": [], "derivation": deriv}
+        ctx = {"route": fake, "goal": GOAL_DECL, "available_facts": [GOAL_DECL], "atlas": _atlas(self.CHAIN)}
+        chk = check_route_derivation(ctx, claim_goal=GOAL_DECL)
+        self.assertFalse(chk["ok"])
+        self.assertTrue(g.node_id)
+        self.assertEqual(self._dispatch(ctx)[1]["blocked_reason"], "derivation_check_failed")
+
+    def test_a2_fabricated_node_outside_atlas_is_rejected(self):
+        """A2：调用方自带 (A)→G 伪造节点 → 'nodes' 不被接受；且伪造节点 id 不在 atlas 中也会失败。"""
+        fake_node = TheoremNode("fake-1", "s", "Fake.n", tuple(_facts("a")), GOAL_DECL)
+        r = discover_routes(available_facts=_facts("a"), goal=GOAL_DECL,
+                            nodes=_graph_nodes(self.CHAIN) + [fake_node], max_depth=8)
+        route = next(x for x in r["routes"] if x["closed"])
+        ctx = {"route": route, "goal": GOAL_DECL, "available_facts": _facts("a"), "atlas": _atlas(self.CHAIN)}
+        self.assertFalse(check_route_derivation(dict(ctx, nodes=[fake_node.to_dict()]), claim_goal=GOAL_DECL)["ok"])
+        if "fake-1" in route["path_node_ids"]:
+            self.assertFalse(check_route_derivation(ctx, claim_goal=GOAL_DECL)["ok"])
+
+    def test_assumption_leaf_must_come_from_claim(self):
+        """叶子若不是 atlas 已证叶子声明，只能是 claim.explicit_assumptions。"""
+        r, ctx = _closed_ctx(self.CHAIN, ["b"])
+        ok = check_route_derivation(ctx, claim_goal=GOAL_DECL, claim_assumptions=["decl:" + NS + "b"])
+        self.assertFalse(ok["ok"])  # b 在 atlas 中有未展开依赖，即使声明为假设也不当作已证叶子
+        unknown = {"x": [], "witness_real_ge_four": ["x"]}
+        _, ctx2 = _closed_ctx(unknown, ["x"], kinds={"x": "axiom"})
+        bad = check_route_derivation(ctx2, claim_goal=GOAL_DECL)
+        self.assertFalse(bad["ok"])  # axiom 声明不是已证叶子
+
+    def test_derivation_sha_binds_atlas(self):
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        a = check_route_derivation(ctx, claim_goal=GOAL_DECL)
+        atlas2 = json.loads(json.dumps(ctx["atlas"]))
+        atlas2["entries"].append(_entry("99", "s", NS + "unrelated", []))
+        atlas2["entries_sha256"] = recompute_entries_sha256(atlas2)
+        b = check_route_derivation(dict(ctx, atlas=atlas2), claim_goal=GOAL_DECL)
+        self.assertTrue(a["ok"] and b["ok"])
+        self.assertNotEqual(a["derivation_sha256"], b["derivation_sha256"])
+
+    # ---- P1-B：推导树节点两两 V5；空三元组不推出 primitive_only ----
+    def test_a4_cross_slot_derivation_tree_is_v5_blocked(self):
+        spec = {"a": [], "b": ["a"], "witness_real_ge_four": ["b"]}
+        kw = {"slots": {"b": "openai_math_v4.34.1", "a": "openai_math_v4.34.1"},
+              "nps": {"b": ("ArithmeticFunction.vonMangoldt",), "witness_real_ge_four": ("LSeries",)}}
+        _, ctx = _closed_ctx(spec, ["a"], **kw)
+        chk = check_route_derivation(ctx, claim_goal=GOAL_DECL)
+        self.assertFalse(chk["ok"])
+        self.assertTrue(chk["cross_slot_unaligned"])
+        route, pkg = self._dispatch(ctx)  # theorem_triples 为空
+        self.assertFalse(pkg["dispatchable"])
+
+    def test_empty_triples_do_not_imply_primitive_only(self):
+        route = _route(goal_statement=GOAL_DECL)  # theorem_triples=[]
+        pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q")
+        res = ingest_closure(package=pkg, route_ir=route, closure=_closure(route), created_at="2026-12-21T00:00:00Z")
+        node = res["graph_patch"]["ops"][0]["node"]
+        self.assertFalse(node["primitive_only"])
+        self.assertEqual(res["graph_patch"]["status"], "pending_kernel_recheck")
+        self.assertEqual(res["kb_draft"]["dependency_tier"], "conjectural")
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        route2, pkg2 = self._dispatch(ctx)
+        res2 = ingest_closure(package=pkg2, route_ir=route2, closure=_closure(route2),
+                              created_at="2026-12-21T00:00:00Z", route_derivation=ctx)
+        self.assertTrue(res2["graph_patch"]["ops"][0]["node"]["primitive_only"])
 
     def test_checks_share_structural_budget_scope(self):
         """派发内 V4/V5 重算与推导复核挂在同一个共享预算作用域上（内层复用外层，不另开预算）。"""
@@ -332,7 +432,8 @@ class TestCorpusProvenance(unittest.TestCase):
         prov = verify_atlas_provenance(atlas, corpus_roots={})
         self.assertFalse(prov["verified"])
         res = run_e1_real_atlas(build_theorem_graph(atlas), corpus_kind="real", corpus_label="fake", provenance=prov)
-        self.assertEqual(res["metric"]["measurement_status"], "measured_offline_synthetic")
+        self.assertNotEqual(res["metric"]["measurement_status"], "measured_real_corpus")
+        self.assertIn(res["metric"]["measurement_status"], ("measured_offline_synthetic", "not_measured"))
         self.assertTrue(res.get("downgrade_reason"))
         # 生成器正确但摘要伪造 → 仍降级
         atlas["generator"] = "pm-atlas/0.3.0"
@@ -551,6 +652,47 @@ class TestClosureAuditBypasses(unittest.TestCase):
         for name, extra in payloads.items():
             with self.subTest(payload=name):
                 self.assertTrue(self._bad(extra))
+
+    def test_metaprogramming_kernel_bypasses_detected(self) -> None:
+        """复审第 3 轮 P1-D / rev4 P2-1：run_cmd+addDecl、skipKernelTC、自定义 macro/elab 等元编程旁路。"""
+        payloads = {
+            "rev3_cheat_lean": (
+                "import Lean\nopen Lean Elab Command in\nrun_cmd liftCoreM <| addDecl (.axiomDecl {name := `cheat, "
+                "levelParams := [], type := mkConst ``False, isUnsafe := false})\n"
+                "theorem goldbach_bad : False := cheat\n"
+            ),
+            "skipKernelTC": "set_option debug.skipKernelTC true in\ntheorem bad : 1 = 2 := rfl\n",
+            "run_cmd_addDecl_qualified": (
+                "open Lean in\nrun_cmd Lean.Elab.Command.liftCoreM <| Lean.addDecl (.axiomDecl { name := `cheat4, "
+                "levelParams := [], type := mkConst `False, isUnsafe := false })\n"
+            ),
+            "custom_macro": 'macro "cheat" : tactic => `(tactic| exact (by exact?))\n',
+            "elab_rules": "elab_rules : tactic | `(tactic| cheat) => pure ()\n",
+            "syntax": 'syntax "cheat" : tactic\n',
+            "eval_cmd": "#eval Lean.Environment.contains\n",
+            "initialize": "initialize foo : IO.Ref Nat ← IO.mkRef 0\n",
+            "implemented_by": "@[implemented_by id] def f (n : Nat) : Nat := n\n",
+            "run_elab": "run_elab pure ()\n",
+            "run_meta": "run_meta pure ()\n",
+        }
+        for name, extra in payloads.items():
+            with self.subTest(payload=name):
+                self.assertTrue(self._bad(extra), audit_lean_closure(self.BASE + extra, STD_AXIOMS))
+        cheat = self.BASE + payloads["rev3_cheat_lean"]
+        route = _route(goal_statement="decl:goldbach_bad")
+        pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q")
+        closure = {"schema": "pm-amplifier/flywheel-closure/v1", "outcome": "proved", "claim_sha256": route["claim_sha256"],
+                   "closure_sha256": lean_closure_sha256(cheat), "lean_source": cheat, "decl_name": "goldbach_bad",
+                   "axioms": STD_AXIOMS}
+        with self.assertRaises(FlywheelError):
+            ingest_closure(package=pkg, route_ir=route, closure=closure, created_at="2026-12-21T00:00:00Z")
+
+    def test_ordinary_mathlib_style_proof_passes_metaprogramming_scan(self) -> None:
+        src = (KIT_DIR / "PrimitiveBridgeSample.lean").read_text(encoding="utf-8")
+        audit = audit_lean_closure(src, STD_AXIOMS)
+        self.assertEqual(audit["forbidden_tokens"], [])
+        ok = self.BASE + "set_option maxHeartbeats 400000 in\ntheorem t (n : Nat) : n + 0 = n := by simp\n"
+        self.assertFalse(self._bad(ok))
 
     def test_comments_and_strings_do_not_false_positive(self) -> None:
         ok = self.BASE + '-- sorry\n/- admit /- nested axiom -/ -/\ndef s : String := "sorry axiom"\ndef r : String := r#"sorry"#\n'
@@ -820,6 +962,122 @@ class TestConcurrentFlywheel(unittest.TestCase):
             with mock.patch.object(cd.CircuitBreakerRouter, "from_state_file", classmethod(racing)):
                 with self.assertRaises(cd.FlywheelError):
                     cd.ingest_failure(package=pkg, failure=failure, trap_pack_path=pack, router_state_path=state)
+
+
+
+# ---------------------------------------------------------------------------
+# 复审第 3 轮：P1-C 重新索引来源核验、P2-E E1 结构性不可测、P3 若干
+# ---------------------------------------------------------------------------
+
+
+class TestRound3Provenance(unittest.TestCase):
+    SLOT = "v4.36.0_mathlib-fc4f59e5"
+
+    def test_missing_pm_atlas_binary_is_never_verified(self) -> None:
+        from research.amplifier import atlas_to_graph as ag
+
+        atlas = {"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "entries": []}
+        atlas["entries_sha256"] = recompute_entries_sha256(atlas)
+        with mock.patch.dict(os.environ, {"PM_ATLAS_BIN": ""}), mock.patch.object(ag.shutil, "which", return_value=None):
+            prov = verify_atlas_provenance(atlas, corpus_roots={self.SLOT: str(KIT_DIR)})
+        self.assertFalse(prov["verified"])
+        self.assertTrue(any("unavailable" in r for r in prov["reasons"]))
+
+    @unittest.skipUnless(_atlas_bin(), "PM_ATLAS_BIN 未设置：重新索引来源核验需要 pm-atlas 二进制")
+    def test_reindex_detects_deleted_entry_and_forged_refs_even_with_recomputed_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "atlas.json"
+            subprocess.run([_atlas_bin(), "index", "--root", f"{self.SLOT}={KIT_DIR}", "--out", str(out)],
+                           check=True, capture_output=True)
+            atlas = json.loads(out.read_text(encoding="utf-8"))
+        roots = {self.SLOT: str(KIT_DIR)}
+        self.assertTrue(verify_atlas_provenance(atlas, corpus_roots=roots)["verified"])
+        forged = json.loads(json.dumps(atlas))
+        forged["entries"].pop(0)
+        target = forged["entries"][0]
+        target["referenced_decls"] = sorted(set(target.get("referenced_decls", [])) | {"forged_decl"})
+        forged["entries_sha256"] = recompute_entries_sha256(forged)  # 攻击者重算摘要、源文件原封不动
+        prov = verify_atlas_provenance(forged, corpus_roots=roots)
+        self.assertTrue(prov["entries_sha256_ok"])
+        self.assertFalse(prov["reindex_ok"])
+        self.assertFalse(prov["verified"])
+        g = build_theorem_graph(forged)
+        res = run_e1_real_atlas(g, corpus_kind="real", corpus_label="forged", provenance=prov)
+        self.assertNotEqual(res["metric"]["measurement_status"], "measured_real_corpus")
+
+
+class TestRound3E1AndMisc(unittest.TestCase):
+    def test_all_v4_blocked_candidates_make_e1_not_measured(self) -> None:
+        spec = {f"n{i}": ([f"n{i - 1}"] if i else []) for i in range(6)}
+        atlas = {"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "stats": {},
+                 "entries": [_entry(str(i), "s", "K." + k, ["K." + r for r in v]) for i, (k, v) in enumerate(spec.items())]}
+        res = run_e1_real_atlas(build_theorem_graph(atlas), corpus_kind="synthetic", corpus_label="chain")
+        self.assertGreater(res["bridge_candidates_total"], 0)
+        self.assertEqual(res["blocked_candidates"], res["bridge_candidates_total"])
+        self.assertEqual(res["measurement_status"], "not_measured")
+        self.assertEqual(res["not_measured_reason"], "v4_structurally_blocked_unspecified_relation")
+        self.assertIsNone(res["metric"]["value"])
+        self.assertEqual(res["metric"]["measurement_status"], "not_measured")
+
+    def test_default_exclusion_of_pr_sample(self) -> None:
+        from research.amplifier.atlas_to_graph import DEFAULT_E1_EXCLUDED_REL_PATHS
+
+        self.assertIn("PrimitiveBridgeSample.lean", DEFAULT_E1_EXCLUDED_REL_PATHS)
+        src = (REPO_ROOT / "research" / "amplifier" / "cli.py").read_text(encoding="utf-8")
+        self.assertIn("--no-default-exclude", src)
+
+    def test_five_metrics_record_zero_tokens(self) -> None:
+        res = replay_bench.run_replay_suite()
+        for name, m in res["five_core_metrics"].items():
+            with self.subTest(metric=name):
+                self.assertEqual(m["tokens_used_actual"], 0)
+
+    def test_lock_order_sorted_and_same_path_rejected(self) -> None:
+        import research.amplifier.cluster_dispatch as cd
+
+        with tempfile.TemporaryDirectory() as td:
+            a, b = Path(td) / "z_state.json", Path(td) / "a_pack.jsonl"
+            order = []
+            real = cd.router_state_lock
+
+            def spy(path, **kw):
+                order.append(Path(path).name)
+                return real(path, **kw)
+
+            with mock.patch.object(cd, "router_state_lock", spy):
+                with cd._flywheel_locks(a, b):
+                    pass
+                order_ab = list(order)
+                order.clear()
+                with cd._flywheel_locks(b, a):
+                    pass
+            self.assertEqual(order_ab, ["a_pack.jsonl", "z_state.json"])
+            self.assertEqual(order, ["a_pack.jsonl", "z_state.json"])
+            with self.assertRaises(cd.FlywheelError):
+                with cd._flywheel_locks(a, a):
+                    pass
+
+    def test_dispatch_cli_output_failure_returns_1(self) -> None:
+        route = _route()
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td)
+            (tp / "route.json").write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")
+            (tp / "outdir").mkdir()
+            proc = subprocess.run(
+                [sys.executable, "-B", "-m", "research.amplifier.cli", "dispatch-dry-run", "--route", str(tp / "route.json"),
+                 "--project-id", "p", "--work-id", "w", "--request-id", "q", "--out", str(tp / "outdir")],
+                cwd=REPO_ROOT, env=_env(), capture_output=True)
+            self.assertEqual(proc.returncode, 1, proc.stderr.decode("utf-8", "replace"))
+            self.assertIn("dispatch rejected", proc.stderr.decode("utf-8", "replace"))
+
+    def test_deeply_nested_json_is_value_error(self) -> None:
+        from research.amplifier.ir import load_json_bounded
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "deep.json"
+            path.write_text('{"a":' + "[" * 200000 + "]" * 200000 + "}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_json_bounded(path, max_bytes=1 << 20)
 
 
 if __name__ == "__main__":

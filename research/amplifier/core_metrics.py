@@ -31,6 +31,8 @@ METRIC_KEYS = (
     "measurement_status",
     "is_real_corpus",
     "note",
+    # 实际 Token 消耗：离线确定性计量显式为 0（不是缺省/None），#26 M3 复审第 3 轮 P3。
+    "tokens_used_actual",
 )
 
 VALUABLE_ROUTE_POOL_ID = "m2-valuable-route-pool-v1"
@@ -58,9 +60,14 @@ def make_metric(
     is_real_corpus: bool,
     note: str,
     sample_size: int | None = None,
+    tokens_used_actual: int = 0,
 ) -> dict[str, Any]:
     if measurement_status not in MEASUREMENT_STATUSES:
         raise ValueError(f"invalid measurement_status: {measurement_status!r}")
+    if not isinstance(tokens_used_actual, int) or isinstance(tokens_used_actual, bool) or tokens_used_actual < 0:
+        raise ValueError("tokens_used_actual must be a non-negative int")
+    if measurement_status == "measured_online_llm" and tokens_used_actual <= 0:
+        raise ValueError("measured_online_llm requires tokens_used_actual > 0")
     if measurement_status == "not_measured":
         return {
             "value": None,
@@ -71,6 +78,7 @@ def make_metric(
             "measurement_status": "not_measured",
             "is_real_corpus": False,
             "note": note,
+            "tokens_used_actual": tokens_used_actual,
         }
     if numerator is None or denominator is None or denominator <= 0 or not 0 <= numerator <= denominator:
         raise ValueError("measured metric requires 0 <= numerator <= denominator, denominator > 0")
@@ -85,6 +93,7 @@ def make_metric(
         "measurement_status": measurement_status,
         "is_real_corpus": is_real_corpus,
         "note": note,
+        "tokens_used_actual": tokens_used_actual,
     }
 
 

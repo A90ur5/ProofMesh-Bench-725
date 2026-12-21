@@ -17,7 +17,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
+import shutil
+import subprocess
+import tempfile
 from collections import deque
 from pathlib import Path
 from typing import Any
@@ -35,6 +39,8 @@ SUPPORTED_ATLAS_SCHEMAS = (1, 2)
 FACT_PREFIX = "decl:"
 HIDEABLE_KINDS = ("theorem", "lemma")
 CORPUS_KINDS = ("real", "synthetic")
+# 本 PR 自建的样例工具包文件：默认不计入 E1_real_atlas（防“自己出题自己评”，复审 P2-E）。
+DEFAULT_E1_EXCLUDED_REL_PATHS = ("PrimitiveBridgeSample.lean",)
 
 
 class AtlasGraphError(ValueError):
@@ -90,16 +96,61 @@ def recompute_entries_sha256(atlas: dict[str, Any]) -> str:
     return hashlib.sha256(blob).hexdigest()
 
 
+REINDEX_TIMEOUT_SECS = 900
+
+
+def resolve_pm_atlas_bin(explicit: str | Path | None = None) -> Path | None:
+    """显式参数 → `PM_ATLAS_BIN` → PATH；找不到返回 None（来源核验随之失败，不降级为“信任”）。"""
+    for cand in (explicit, os.environ.get("PM_ATLAS_BIN")):
+        if cand:
+            path = Path(cand)
+            return path if path.is_file() else None
+    found = shutil.which("pm-atlas")
+    return Path(found) if found else None
+
+
+def reindex_entries_sha256(
+    corpus_roots: dict[str, str | Path], *, pm_atlas_bin: str | Path | None = None
+) -> tuple[str | None, str | None]:
+    """用 pm-atlas 在语料根上重新索引，返回 (entries_sha256, error)。只读语料；输出写入临时目录。"""
+    binary = resolve_pm_atlas_bin(pm_atlas_bin)
+    if binary is None:
+        return None, "pm-atlas binary unavailable (arg / PM_ATLAS_BIN / PATH); cannot re-index corpus"
+    with tempfile.TemporaryDirectory(prefix="pm-atlas-reindex-") as tmp:
+        out = Path(tmp) / "atlas.json"
+        cmd = [str(binary), "index"]
+        for slot, root in sorted(corpus_roots.items()):
+            cmd += ["--root", f"{slot}={Path(root)}"]
+        cmd += ["--out", str(out)]
+        keep = {"PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE"}
+        env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=REINDEX_TIMEOUT_SECS, env=env, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return None, f"pm-atlas re-index failed: {exc.__class__.__name__}"
+        if proc.returncode != 0 or not out.is_file():
+            return None, f"pm-atlas re-index exit {proc.returncode}"
+        try:
+            fresh = load_json_bounded(out, max_bytes=MAX_ATLAS_BYTES)
+        except ValueError as exc:
+            return None, f"pm-atlas re-index output unreadable: {exc}"
+        return recompute_entries_sha256(fresh), None
+
+
 def verify_atlas_provenance(
     atlas: dict[str, Any],
     *,
     corpus_roots: dict[str, str | Path] | None = None,
+    pm_atlas_bin: str | Path | None = None,
+    reindex: bool = True,
 ) -> dict[str, Any]:
     """#26 M3 复审 P1-1：真实语料来源核验（只读）。
 
     `verified=True` 当且仅当：生成器为 `pm-atlas/*`；重算 `entries_sha256` 与图谱声明一致；
     提供了每个槽位的语料根目录，且所有被引用源文件（`rel_path`）在根目录下存在、非符号链接、
-    字节 SHA-256 与条目 `file_sha256` 一致。任何一项缺失都不允许把结果标为 `measured_real_corpus`。
+    字节 SHA-256 与条目 `file_sha256` 一致。此外（复审 P1-C）必须能用 pm-atlas 在同一语料根上**重新索引**，且重新索引的 entries_sha256
+    与给定图谱一致——否则删条目/伪造 referenced_decls 后重算摘要即可冒充真实语料；
+    找不到 pm-atlas 二进制时 `verified=False`。任何一项缺失都不允许把结果标为 `measured_real_corpus`。
     """
     reasons: list[str] = []
     gen = atlas.get("generator")
@@ -141,7 +192,21 @@ def verify_atlas_provenance(
         bad = [c for c in checked if not c["ok"]]
         if bad:
             reasons.append(f"{len(bad)} source files failed digest check")
-    verified = generator_ok and digest_ok and bool(roots) and all(c["ok"] for c in checked) and bool(checked)
+    reindexed_sha: str | None = None
+    reindex_ok = False
+    if roots and reindex:
+        reindexed_sha, err = reindex_entries_sha256(roots, pm_atlas_bin=pm_atlas_bin)
+        if err:
+            reasons.append(err)
+        else:
+            reindex_ok = reindexed_sha == recomputed
+            if not reindex_ok:
+                reasons.append("pm-atlas re-index of corpus roots yields different entries_sha256 (atlas edited?)")
+    elif roots and not reindex:
+        reasons.append("re-index disabled; provenance cannot be verified")
+    verified = (
+        generator_ok and digest_ok and bool(roots) and all(c["ok"] for c in checked) and bool(checked) and reindex_ok
+    )
     return {
         "verified": verified,
         "generator": gen,
@@ -149,6 +214,8 @@ def verify_atlas_provenance(
         "entries_sha256_declared": atlas.get("entries_sha256"),
         "entries_sha256_recomputed": recomputed,
         "entries_sha256_ok": digest_ok,
+        "entries_sha256_reindexed": reindexed_sha,
+        "reindex_ok": reindex_ok,
         "corpus_roots": {k: str(v) for k, v in roots.items()},
         "source_files": checked,
         "reasons": reasons,
@@ -518,6 +585,8 @@ def run_e1_real_atlas(
     triggered_v4 = 0
     random_expected_total = 0.0
     oracle_hits = 0
+    bridge_candidates_total = 0
+    bridge_candidates_v4_blocked = 0
     for idx, case in enumerate(sample["cases"]):
         hidden = by_id[case["hidden"]]
         goal_node = by_id[case["goal"]]
@@ -570,6 +639,8 @@ def run_e1_real_atlas(
             if matched_rank is None and r.get("bridge_closes_goal_if_proved"):
                 matched_rank = rank
         bridge_routes = [r for r in disc["routes"] if r.get("bridge_lemma") and not r.get("v4_trivial_bridge")]
+        bridge_candidates_total += sum(1 for r in disc["routes"] if r.get("bridge_lemma"))
+        bridge_candidates_v4_blocked += sum(1 for r in disc["routes"] if r.get("bridge_lemma") and r.get("v4_trivial_bridge"))
         top1 = bool(bridge_routes) and matched_rank is not None and disc["routes"][matched_rank] is bridge_routes[0]
         rebuilt_top1 += int(top1)
         rebuilt_any += int(matched_rank is not None)
@@ -603,6 +674,15 @@ def run_e1_real_atlas(
     status = "not_measured"
     if measured:
         status = "measured_real_corpus" if real_ok else "measured_offline_synthetic"
+    # 复审 P2-E：若全部桥接候选都被 V4 结构性拦截（atlas 边 relation=unspecified），分子恒为 0，
+    # 这不是“测得 0 增益”，而是当前无法测量——显式 not_measured 并给出被拦截候选数。
+    structurally_blocked = (
+        measured and bridge_candidates_total > 0 and bridge_candidates_v4_blocked == bridge_candidates_total
+    )
+    not_measured_reason = None
+    if structurally_blocked:
+        status = "not_measured"
+        not_measured_reason = "v4_structurally_blocked_unspecified_relation"
     downgrade_reason = None
     if measured and corpus_kind == "real" and not real_ok:
         downgrade_reason = "请求 real 但来源核验未通过：" + "; ".join(prov.get("reasons") or ["unknown"])
@@ -614,13 +694,23 @@ def run_e1_real_atlas(
         slot = composition.setdefault(str(res["hidden_rel_path"]), {"nodes": 0, "cases_hidden_here": 0, "top1_hits": 0})
         slot["cases_hidden_here"] += 1
         slot["top1_hits"] += int(res["rebuilt_top1"])
+    countable = measured and not structurally_blocked
     metric = make_metric(
-        numerator=rebuilt_top1 if measured else None,
-        denominator=n if measured else None,
-        dataset_id=dataset_id if measured else None,
+        numerator=rebuilt_top1 if countable else None,
+        denominator=n if countable else None,
+        dataset_id=dataset_id if countable else None,
         measurement_status=status,
         is_real_corpus=status == "measured_real_corpus",
         note=(
+            (
+                "E1_real_atlas 当前无法测得增益：v4_structurally_blocked_unspecified_relation——"
+                f"{n} 个用例的全部 {bridge_candidates_total} 个桥接候选均因 atlas 边 relation=unspecified 被 V4 "
+                f"fail-closed 拦截（其中 {triggered_v4} 个用例的桥接本可重建隐藏步骤），分子结构性恒为 0，不计量。"
+            )
+            if structurally_blocked
+            else None
+        )
+        or (
             (
                 "E1_real_atlas：pm-atlas 图谱自动抽样 B->C->D，隐藏 C；宇宙不由答案结构决定（整图去 C 或祖先闭包+随机干扰），"
                 "α-等价去标识化后盲搜；分子 = 排名第一的非空心、补上即闭合的桥接恰好重建 C 的用例数。"
@@ -629,13 +719,16 @@ def run_e1_real_atlas(
             if measured
             else "无可抽样依赖链或语料为空，未计量"
         ),
-        sample_size=n if measured else None,
+        sample_size=n if countable else None,
     )
     return {
         "level": "E1_real_atlas",
         "corpus_kind": corpus_kind,
         "corpus_label": corpus_label,
         "measurement_status": status,
+        "not_measured_reason": not_measured_reason,
+        "bridge_candidates_total": bridge_candidates_total,
+        "blocked_candidates": bridge_candidates_v4_blocked,
         "downgrade_reason": downgrade_reason,
         "provenance": prov,
         "graph_sha256": graph.get("graph_sha256"),

@@ -24,6 +24,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -145,28 +146,59 @@ def _recompute_route_gates(route_ir: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def check_route_derivation(route_derivation: dict[str, Any], *, claim_goal: str | None = None) -> dict[str, Any]:
+_UNPROVED_ATLAS_KINDS = frozenset({"axiom", "opaque", "constant"})
+
+
+def check_route_derivation(
+    route_derivation: dict[str, Any],
+    *,
+    claim_goal: str | None = None,
+    claim_assumptions: list[str] | tuple[str, ...] = (),
+    pm_atlas_bin: str | Path | None = None,
+) -> dict[str, Any]:
     """闭合路线的推导树复核（第一战役 `derivation_check.verify_derivation`，与搜索代码路径分离）。
 
-    `route_derivation = {route, goal, available_facts, nodes}`：`route` 是 `discover_routes` 输出的闭合路线
-    （须带 `derivation`），`nodes` 为 `TheoremNode` 列表（图谱源）。不信任路线自报的 `closed`：
-    推导树逐步 AND 复核通过、最后一步等于目标、`path_node_ids` 与推导树实际使用的定理一致，且目标与
-    Route IR 的 `goal_statement` 严格归一化相等，才算通过。
+    `route_derivation = {route, goal, available_facts, atlas[, corpus_roots]}`：
+    - `atlas` 是 pm-atlas JSON；**定理节点由本函数从 atlas 重建**（`build_theorem_graph`），调用方给的
+      `nodes` 一律拒绝（复审 P1-A：防止伪造图谱外的 `(A)→G` 节点）。
+    - 推导树实际用到的叶子事实必须是 atlas 中的“叶子已证声明”（无图谱内依赖、非 sorry、非 axiom/opaque）
+      或 Route IR `claim.explicit_assumptions`；目标本身不得作叶子；其余一律拒绝（防止把缺失前提写成事实）。
+    - 推导树用到的全部 atlas 节点两两重跑 V5 `check_cross_slot_bridge`（复审 P1-B）。
+    - `derivation_sha256` 覆盖 (derivation, goal, available_facts, atlas entries_sha256 重算值, graph_sha256)。
+    - 给出 `corpus_roots` 时附带来源核验（pm-atlas 重新索引比对），结果只记录、供下游定级。
     """
+    from .atlas_to_graph import AtlasGraphError, build_theorem_graph, recompute_entries_sha256, theorem_nodes_from_graph
+    from .atlas_to_graph import verify_atlas_provenance
+
+    def fail(errs: list[str]) -> dict[str, Any]:
+        return {"ok": False, "errors": errs, "derivation_sha256": None, "theorem_node_ids": [], "leaf_facts": [],
+                "assumption_leaves": [], "v5_checks": [], "cross_slot_unaligned": False,
+                "atlas_entries_sha256": None, "graph_sha256": None, "atlas_provenance": None,
+                "verifier": "derivation_check.verify_derivation"}
+
     errors: list[str] = []
-    route = route_derivation.get("route") if isinstance(route_derivation, dict) else None
-    goal = route_derivation.get("goal") if isinstance(route_derivation, dict) else None
-    facts = route_derivation.get("available_facts") if isinstance(route_derivation, dict) else None
-    nodes = route_derivation.get("nodes") if isinstance(route_derivation, dict) else None
+    rd = route_derivation if isinstance(route_derivation, dict) else {}
+    route, goal, facts, atlas = rd.get("route"), rd.get("goal"), rd.get("available_facts"), rd.get("atlas")
+    if "nodes" in rd:
+        errors.append("route_derivation.nodes 不被接受：定理节点必须由校验方从 atlas 重建（不信任调用方）")
     if not isinstance(route, dict) or not isinstance(goal, str) or not goal.strip():
         errors.append("route_derivation 需要 route（对象）与非空 goal")
     if not isinstance(facts, list) or not all(isinstance(f, str) for f in facts):
         errors.append("route_derivation.available_facts 必须是字符串列表")
-    if not isinstance(nodes, list):
-        errors.append("route_derivation.nodes 必须是图谱定理列表")
+    if not isinstance(atlas, dict):
+        errors.append("route_derivation.atlas（pm-atlas JSON）必需")
     if errors:
-        return {"ok": False, "errors": errors, "derivation_sha256": None, "theorem_node_ids": [], "leaf_facts": []}
-    assert isinstance(route, dict) and isinstance(goal, str) and isinstance(facts, list) and isinstance(nodes, list)
+        return fail(errors)
+    assert isinstance(route, dict) and isinstance(goal, str) and isinstance(facts, list) and isinstance(atlas, dict)
+    try:
+        graph = build_theorem_graph(atlas)
+    except (AtlasGraphError, KeyError, TypeError, ValueError) as exc:
+        return fail([f"atlas 无法重建图谱: {exc}"])
+    nodes = theorem_nodes_from_graph(graph)
+    gnodes = {d["node_id"]: d for d in graph["nodes"]}
+    by_fact = {normalize_statement_strict(d["conclusion"]): d for d in graph["nodes"]}
+    entries_sha = recompute_entries_sha256(atlas)
+
     if route.get("closed") is not True:
         errors.append("路线不是闭合路线（closed!=true），不能按闭合派发")
     deriv = route.get("derivation")
@@ -176,12 +208,70 @@ def check_route_derivation(route_derivation: dict[str, Any], *, claim_goal: str 
         errors.append("path_node_ids 与推导树实际使用的定理不一致")
     if claim_goal is not None and normalize_statement_strict(goal) != normalize_statement_strict(claim_goal):
         errors.append("推导目标与 Route IR claim.goal_statement 不一致（严格归一化）")
+
+    goal_key = normalize_statement_strict(goal)
+    assumption_keys = {normalize_statement_strict(a) for a in claim_assumptions if isinstance(a, str)}
+    leaf_nodes: list[dict[str, Any]] = []
+    assumption_leaves: list[str] = []
+    for leaf in chk["leaf_facts"]:
+        key = normalize_statement_strict(leaf)
+        if key == goal_key:
+            errors.append(f"目标本身被当作叶子事实: {leaf!r}")
+            continue
+        hit = by_fact.get(key)
+        if hit is not None:
+            if hit["dependency_node_ids"]:
+                errors.append(f"叶子事实 {leaf!r} 在 atlas 中仍有未展开的图谱内依赖（缺失前提不能写成已知事实）")
+            elif hit.get("has_sorry"):
+                errors.append(f"叶子事实 {leaf!r} 对应声明含 sorry")
+            elif str(hit.get("kind")) in _UNPROVED_ATLAS_KINDS:
+                errors.append(f"叶子事实 {leaf!r} 对应 {hit.get('kind')} 声明，不是已证结论")
+            else:
+                leaf_nodes.append(hit)
+        elif key in assumption_keys:
+            assumption_leaves.append(leaf)
+        else:
+            errors.append(f"叶子事实 {leaf!r} 既不是 atlas 已证叶子声明，也不是 claim.explicit_assumptions")
+    used = [gnodes[n] for n in chk["theorem_node_ids"] if n in gnodes]
+    for d in used:
+        if d.get("has_sorry"):
+            errors.append(f"推导用到的声明 {d['qualified_name']} 含 sorry")
+    tree_nodes = {d["node_id"]: d for d in used + leaf_nodes}
+    ids = sorted(tree_nodes)
+    v5_checks = []
+    for i in range(len(ids)):
+        for j in range(i + 1, len(ids)):
+            x, y = tree_nodes[ids[i]], tree_nodes[ids[j]]
+            if x["slot_id"] != y["slot_id"]:
+                v5_checks.append(check_cross_slot_bridge(x, y))
+    unaligned = any(c.get("cross_slot_unaligned") for c in v5_checks)
+    if unaligned:
+        errors.append("推导树跨槽且含非原语符号（V5 cross_slot_unaligned）")
+    provenance = None
+    roots = rd.get("corpus_roots")
+    if isinstance(roots, dict) and roots:
+        provenance = verify_atlas_provenance(atlas, corpus_roots=roots, pm_atlas_bin=pm_atlas_bin)
+    bound = {
+        "derivation": deriv,
+        "goal": goal,
+        "available_facts": sorted(facts),
+        "atlas_entries_sha256": entries_sha,
+        "graph_sha256": graph["graph_sha256"],
+    }
     return {
         "ok": not errors,
         "errors": errors,
-        "derivation_sha256": sha256_hex(canonical_json_bytes(deriv)) if isinstance(deriv, dict) else None,
+        "derivation_sha256": sha256_hex(canonical_json_bytes(bound)) if isinstance(deriv, dict) else None,
         "theorem_node_ids": list(chk["theorem_node_ids"]),
         "leaf_facts": list(chk["leaf_facts"]),
+        "assumption_leaves": assumption_leaves,
+        "tree_primitive_only": bool(tree_nodes) and all(d.get("primitive_only") is True for d in tree_nodes.values()),
+        "v5_checks": v5_checks,
+        "cross_slot_unaligned": unaligned,
+        "atlas_entries_sha256": entries_sha,
+        "graph_sha256": graph["graph_sha256"],
+        "atlas_provenance": None if provenance is None else {
+            "verified": provenance["verified"], "reasons": provenance.get("reasons", [])},
         "verifier": "derivation_check.verify_derivation",
     }
 
@@ -258,7 +348,11 @@ def _build_dispatch_package(
         blocked_reason = decision
     derivation_check = None
     if route_derivation is not None:
-        derivation_check = check_route_derivation(route_derivation, claim_goal=str(claim.get("goal_statement") or ""))
+        derivation_check = check_route_derivation(
+            route_derivation,
+            claim_goal=str(claim.get("goal_statement") or ""),
+            claim_assumptions=list(claim.get("explicit_assumptions") or []),
+        )
         if blocked_reason is None and not derivation_check["ok"]:
             blocked_reason = "derivation_check_failed"
     receipt_sha = sha256_hex(canonical_json_bytes(receipt))
@@ -434,13 +528,34 @@ def lean_closure_sha256(source: str) -> str:
 
 _FORBIDDEN_PROOF_TOKENS = ("sorry", "admit", "sorryAx", "native_decide", "ofReduceBool", "ofReduceNat", "implemented_by", "extern")
 _TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])([A-Za-z_][A-Za-z0-9_']*)")
+# #26 M3 复审 P1-D / rev4 P2-1：元编程/内核旁路。按“点分标识符的任一分量”匹配（词边界），
+# 正常证明不会用到这些名字；一旦出现，静态审计无法保证内核实际检查了目标声明，一律拒绝。
+_META_PROOF_COMPONENTS = frozenset(
+    {
+        "run_cmd", "run_elab", "run_meta", "run_tac", "elab", "elab_rules", "macro", "macro_rules", "syntax",
+        "addDecl", "addAndCompile", "addDeclarationRanges", "initialize", "builtin_initialize",
+        "skipKernelTC", "Elab", "Meta", "Environment", "Kernel", "CoreM", "MetaM", "TermElabM",
+        "CommandElabM", "TacticM", "liftCoreM", "liftTermElabM", "liftCommandElabM", "modifyEnv", "setEnv",
+        "evalExpr", "evalConst", "unsafeCast", "unsafeEvalExpr", "trustCompiler",
+    }
+)
+_DOTTED_RE = re.compile(r"(?<![A-Za-z0-9_'.])([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)")
+_HASH_CMD_RE = re.compile(r"(?<![A-Za-z0-9_'])#(eval!?|exit|reduce_cmd|guard_cmd)(?![A-Za-z0-9_'])")
+_SET_OPTION_DEBUG_RE = re.compile(r"(?<![A-Za-z0-9_'.])set_option\s+(debug\.[A-Za-z0-9_.']+|trust\b|maxRecDepth\b)")
 
 
 def audit_lean_closure(source: str, axioms: list[str]) -> dict[str, Any]:
     """静态词法审计（不替代 Lean 内核）：禁用证明 token、任何修饰/属性前缀下的 `axiom` 声明、非标准公理。"""
     code = strip_lean_noncode(source.replace("\r\n", "\n"))
     toks = [m.group(1) for m in _TOKEN_RE.finditer(code)]
-    forbidden = sorted({t for t in toks if t in _FORBIDDEN_PROOF_TOKENS})
+    forbidden_set = {t for t in toks if t in _FORBIDDEN_PROOF_TOKENS}
+    for m in _DOTTED_RE.finditer(code):
+        for comp in m.group(1).split("."):
+            if comp in _META_PROOF_COMPONENTS:
+                forbidden_set.add(comp)
+    forbidden_set.update("#" + m.group(1) for m in _HASH_CMD_RE.finditer(code))
+    forbidden_set.update("set_option " + m.group(1) for m in _SET_OPTION_DEBUG_RE.finditer(code))
+    forbidden = sorted(forbidden_set)
     sorry = sum(1 for t in toks if t in ("sorry", "admit", "sorryAx"))
     local_axioms = re.findall(r"(?<![A-Za-z0-9_'.])axiom\s+([^\s:(\[{]+)", code)
     unsafe = sum(1 for t in toks if t == "unsafe")
@@ -459,14 +574,14 @@ def audit_lean_closure(source: str, axioms: list[str]) -> dict[str, Any]:
 
 def _kb_draft(*, claim: dict[str, Any], claim_sha: str, closure_sha: str, decl: str, created_at: str) -> tuple[str, dict[str, Any]]:
     validate_kb = load_contract("validate_kb")
-    assumptions = claim.get("explicit_assumptions") or []
     entry = {
         "schema_version": 1,
         "canonical_id": f"m3-flywheel/{claim_sha[:16]}",
         "kind": "attempt",
         "status": "draft",
         "supersedes": None,
-        "dependency_tier": "unconditional" if not assumptions else "conditional_strong_theorem",
+        # 公理列表为自报、无可信内核复跑回执：不得标 unconditional（复审 P1-D），统一记为最弱档。
+        "dependency_tier": "conjectural",
         "depends_on": [],
         "dataset_split": "explore",
         "evidence_level": "formal_pending",
@@ -478,7 +593,7 @@ def _kb_draft(*, claim: dict[str, Any], claim_sha: str, closure_sha: str, decl: 
             "notes": (
                 "仅完成静态词法审计（closure_sha256 绑定、无 sorry/admit/native_decide、无任意修饰下的本地 axiom）；"
                 "#print axioms 列表为回执自报、未经本工具以 Lean 内核复核；Lean 陈述与目标陈述一致性未核验。"
-                "因此自检不记为通过，待 lake 编译回执与人工复核。"
+                "因此自检不记为通过，dependency_tier 记为 conjectural，待可信 lake/内核复跑回执与人工复核。"
             ),
         },
         "independent_review": None,
@@ -539,7 +654,9 @@ def _ingest_closure(
         if route_derivation is None:
             raise FlywheelError("closed-derivation package requires route_derivation for independent re-verification")
         derivation_recheck = check_route_derivation(
-            route_derivation, claim_goal=str(route_ir["claim"].get("goal_statement") or "")
+            route_derivation,
+            claim_goal=str(route_ir["claim"].get("goal_statement") or ""),
+            claim_assumptions=list(route_ir["claim"].get("explicit_assumptions") or []),
         )
         if not derivation_recheck["ok"]:
             raise FlywheelError(f"derivation re-verification failed: {derivation_recheck['errors'][:3]}")
@@ -579,9 +696,15 @@ def _ingest_closure(
     claim = route_ir["claim"]
     # primitive_only 由 claim 三元组 + 源码漂移符号扫描计算，不再硬编码 True。
     triples = [t for t in (claim.get("theorem_triples") or []) if isinstance(t, dict)]
-    triples_primitive = all(
+    # 空三元组不得推出 primitive_only=True（复审 P1-B：all([]) 恒真）。
+    triples_primitive = bool(triples) and all(
         t.get("primitive_only") is True and not (t.get("non_primitive_symbols") or []) for t in triples
     )
+    if derivation_recheck is not None:
+        # 闭合派发：以从 atlas 重建的推导树节点为准（树上所有节点 primitive_only 且 V5 已通过）。
+        triples_primitive = bool(derivation_recheck.get("tree_primitive_only")) and (
+            not triples or triples_primitive
+        )
     primitive_only = bool(triples_primitive and not audit["source_drift_symbols"])
     node = {
         "node_id": f"fw-{closure_sha[:16]}",
@@ -591,7 +714,14 @@ def _ingest_closure(
         "conclusion": f"decl:{decl}",
         "assumptions": list(claim.get("explicit_assumptions") or []),
         "primitive_only": primitive_only,
-        "primitive_only_basis": "claim.theorem_triples + source drift-symbol scan (static, not kernel-checked)",
+        "primitive_only_basis": (
+            "atlas derivation-tree nodes + claim.theorem_triples + source drift-symbol scan (static, not kernel-checked)"
+            if derivation_recheck is not None
+            else "claim.theorem_triples (non-empty required) + source drift-symbol scan (static, not kernel-checked)"
+        ),
+        # 无可信内核复跑回执：节点只是“待复核”，不是已证结论。
+        "verification_status": "pending_kernel_recheck",
+        "trusted_kernel_receipt": None,
         # 不声称“证明了目标陈述”：Lean 陈述与 goal_statement 的一致性尚未核验，须人工复核。
         "claimed_goal_statement": claim.get("goal_statement"),
         "claimed_lean_statement": closure.get("lean_statement") if isinstance(closure.get("lean_statement"), str) else None,
@@ -602,7 +732,14 @@ def _ingest_closure(
         "derivation_sha256": derivation_recheck["derivation_sha256"] if derivation_recheck else None,
         "derivation_verified": bool(derivation_recheck and derivation_recheck["ok"]),
     }
-    patch = {"schema": PATCH_SCHEMA, "claim_sha256": claim_sha, "closure_sha256": closure_sha, "ops": [{"op": "add_node", "node": node}]}
+    patch = {
+        "schema": PATCH_SCHEMA,
+        "status": "pending_kernel_recheck",
+        "apply_policy": "do_not_merge_into_trusted_graph_without_kernel_receipt_and_human_review",
+        "claim_sha256": claim_sha,
+        "closure_sha256": closure_sha,
+        "ops": [{"op": "add_node", "node": node}],
+    }
     patch["patch_sha256"] = sha256_hex(canonical_json_bytes(patch))
     fname, entry = _kb_draft(claim=claim, claim_sha=claim_sha, closure_sha=closure_sha, decl=decl, created_at=created_at)
     return {"outcome": "proved", "audit": audit, "graph_patch": patch, "kb_draft_filename": fname, "kb_draft": entry}
@@ -732,6 +869,19 @@ def trap_rows_as_barriers(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _replace_with_retry(tmp: str, path: Path, *, attempts: int = 50, delay_s: float = 0.02) -> None:
+    """Windows 上目标文件被其他进程短暂只读打开（读者、杀毒/索引扫描）时 `os.replace` 会报 WinError 5/32；
+    在已持有飞轮锁的前提下做有界重试（≤1 s），仍失败则如实抛出。POSIX 上一次即成功。"""
+    for i in range(attempts):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if os.name != "nt" or i == attempts - 1:
+                raise
+            time.sleep(delay_s)
+
+
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
     if path.is_symlink():
         raise FlywheelError(f"symlink target forbidden: {path}")
@@ -742,7 +892,7 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -756,14 +906,17 @@ LOCK_TIMEOUT_SECS = 30.0
 def _flywheel_locks(state_path: Path, pack_path: Path, *, timeout: float = LOCK_TIMEOUT_SECS):
     """#26 M3 复审 F3：复用第一战役内核咨询锁 `circuit_breaker.router_state_lock`（fcntl/msvcrt）。
 
-    固定加锁顺序：先熔断器状态锁 `<state>.lock`，再陷阱包锁 `<pack>.lock`（同一文件只锁一次），
+    加锁顺序按解析后绝对路径排序；状态文件与陷阱包为同一文件时直接拒绝；
     避免死锁；锁由内核随描述符释放，无过期抢锁逻辑。超时/路径链含链接 → `FlywheelError`。
     """
+    if state_path.resolve() == pack_path.resolve():
+        raise FlywheelError("router state file and trap pack must be different files")
+    # 全局一致的加锁顺序：按解析后的绝对路径排序（复审 rev4 P3-1，避免两进程交叉持锁）。
+    ordered = sorted([state_path, pack_path], key=lambda x: str(x.resolve()))
     try:
         with contextlib.ExitStack() as stack:
-            stack.enter_context(router_state_lock(state_path, timeout_s=timeout))
-            if pack_path.resolve() != state_path.resolve():
-                stack.enter_context(router_state_lock(pack_path, timeout_s=timeout))
+            for target in ordered:
+                stack.enter_context(router_state_lock(target, timeout_s=timeout))
             yield
     except RouterStateError as exc:
         raise FlywheelError(f"flywheel lock/state error: {exc}") from exc

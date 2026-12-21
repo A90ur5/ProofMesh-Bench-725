@@ -31,6 +31,7 @@ from .tool_discovery import arbitrate_obstacle, discover_new_tools
 from .zero_form import translate_zero_form
 from .ab_compare import verify_ab_receipt_file
 from .atlas_to_graph import (
+    DEFAULT_E1_EXCLUDED_REL_PATHS,
     MAX_ATLAS_BYTES,
     AtlasGraphError,
     build_theorem_graph,
@@ -157,15 +158,52 @@ def _str_list(value: Any, field: str) -> list[str]:
     return list(value)
 
 
-def _load_derivation_context(path: Path | None) -> dict[str, Any] | None:
-    """读取闭合路线推导上下文：节点按 discover spec 严格校验后转成 TheoremNode。"""
+def _load_derivation_context(
+    path: Path | None,
+    atlas_path: Path | None,
+    corpus_roots: list[str] | None = None,
+    *,
+    max_atlas_bytes: int = MAX_ATLAS_BYTES,
+) -> dict[str, Any] | None:
+    """读取闭合路线推导上下文 `{route, goal, available_facts}` + pm-atlas 图谱（复审 P1-A）。
+
+    定理节点不从上下文读取（含 `nodes` 直接拒绝），由校验方从 `--derivation-atlas` 重建。
+    """
     if path is None:
+        if atlas_path is not None:
+            raise ValueError("--derivation-atlas given without --derivation-context")
         return None
     spec = load_json_bounded(path)
     if not isinstance(spec, dict) or not isinstance(spec.get("route"), dict):
         raise ValueError("derivation context must be an object with a 'route' object")
-    call = _prepare_discover_call({k: v for k, v in spec.items() if k != "route"})
-    return {"route": spec["route"], "goal": call["goal"], "available_facts": call["available_facts"], "nodes": call["nodes"]}
+    if "nodes" in spec:
+        raise ValueError("derivation context must not carry 'nodes'; theorem nodes are rebuilt from --derivation-atlas")
+    if atlas_path is None:
+        raise ValueError("--derivation-atlas (pm-atlas JSON) is required with --derivation-context")
+    goal = spec.get("goal")
+    facts = spec.get("available_facts", [])
+    if not isinstance(goal, str) or not goal.strip():
+        raise TypeError("derivation context goal must be a non-empty string")
+    ctx: dict[str, Any] = {
+        "route": spec["route"],
+        "goal": goal,
+        "available_facts": _str_list(facts, "available_facts"),
+        "atlas": load_atlas(atlas_path, max_bytes=max_atlas_bytes),
+    }
+    roots = _parse_corpus_roots(corpus_roots)
+    if roots:
+        ctx["corpus_roots"] = roots
+    return ctx
+
+
+def _parse_corpus_roots(items: list[str] | None) -> dict[str, str]:
+    roots: dict[str, str] = {}
+    for item in items or []:
+        slot, sep, root = item.partition("=")
+        if not sep or not slot or not root:
+            raise ValueError(f"--corpus-root must be SLOT=PATH: {item!r}")
+        roots[slot] = root
+    return roots
 
 
 def _prepare_discover_call(spec: Any) -> dict[str, Any]:
@@ -304,13 +342,20 @@ def main(argv: list[str] | None = None) -> int:
         "--exclude-rel-path",
         action="append",
         default=None,
-        help="从 E1_real_atlas 语料中剔除的源文件 rel_path（可重复；如本 PR 自建样例）",
+        help="从 E1_real_atlas 语料中额外剔除的源文件 rel_path（可重复）；"
+        "本 PR 自建样例 PrimitiveBridgeSample.lean 默认剔除",
     )
+    p_rb.add_argument(
+        "--no-default-exclude",
+        action="store_true",
+        help="显式关闭默认剔除（把本 PR 自建样例也计入 E1_real_atlas，仅用于对照）",
+    )
+    p_rb.add_argument("--pm-atlas-bin", default=None, help="来源核验重新索引所用 pm-atlas（默认 PM_ATLAS_BIN / PATH）")
     p_rb.add_argument(
         "--max-atlas-bytes",
         type=int,
         default=MAX_ATLAS_BYTES,
-        help="图谱 JSON 大小上限（默认 256 MiB；完整 Mathlib 图谱约 475 MB，建议改用子集）",
+        help="图谱 JSON 大小上限（默认 256 MiB；完整 Mathlib schema v2 图谱实测约 564 MB，需改用子集）",
     )
 
     p_ag = sub.add_parser("atlas-to-graph", help="pm-atlas 图谱 -> TheoremNode 有向图（含 V5 跨槽检查）")
@@ -332,7 +377,9 @@ def main(argv: list[str] | None = None) -> int:
     p_dd.add_argument("--work-id", required=True)
     p_dd.add_argument("--request-id", required=True)
     p_dd.add_argument("--timeout-secs", type=int, default=3600)
-    p_dd.add_argument("--derivation-context", type=Path, default=None, help="闭合路线推导上下文 JSON：discover spec（goal/available_facts/nodes）+ route（discover 输出的闭合路线，含 derivation）；给出时按闭合派发并用推导树校验器复核")
+    p_dd.add_argument("--derivation-context", type=Path, default=None, help="闭合路线推导上下文 JSON：{route（discover 输出的闭合路线，含 derivation）, goal, available_facts}；不得含 nodes")
+    p_dd.add_argument("--derivation-atlas", type=Path, default=None, help="与 --derivation-context 配套的 pm-atlas 图谱 JSON；定理节点由此重建")
+    p_dd.add_argument("--corpus-root", action="append", default=None, metavar="SLOT=PATH", help="可选：图谱来源核验（pm-atlas 重新索引）")
     p_dd.add_argument("--out", type=Path, default=None)
 
     p_fw = sub.add_parser("flywheel-ingest", help="证毕/失败回流：图谱补丁+KB 草稿 或 陷阱包+熔断器刷新")
@@ -341,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
     p_fw.add_argument("--route", type=Path, default=None, help="证毕回流必需：原 GoldbachRoute IR")
     p_fw.add_argument("--created-at", default=None, help="证毕草稿 created_at（ISO Z）；默认当前 UTC")
     p_fw.add_argument("--derivation-context", type=Path, default=None, help="闭合派发包证毕回流必需：同 dispatch-dry-run")
+    p_fw.add_argument("--derivation-atlas", type=Path, default=None, help="同 dispatch-dry-run")
+    p_fw.add_argument("--corpus-root", action="append", default=None, metavar="SLOT=PATH")
     p_fw.add_argument("--kb-draft-dir", type=Path, default=None, help="证毕草稿写出目录（默认不落盘）")
     p_fw.add_argument("--trap-pack", type=Path, default=None, help="失败回流必需：JSONL 陷阱包路径")
     p_fw.add_argument("--expected-trap-sha256", default=None, help="既有陷阱包的固定 CRLF 归一化 SHA-256")
@@ -535,15 +584,13 @@ def main(argv: list[str] | None = None) -> int:
         real = None
         if real_path is not None:
             try:
-                roots: dict[str, str] = {}
-                for item in args.corpus_root or []:
-                    slot, sep, root = item.partition("=")
-                    if not sep or not slot or not root:
-                        raise ValueError(f"--corpus-root must be SLOT=PATH: {item!r}")
-                    roots[slot] = root
+                roots = _parse_corpus_roots(args.corpus_root)
                 atlas = load_atlas(real_path, max_bytes=args.max_atlas_bytes)
-                provenance = verify_atlas_provenance(atlas, corpus_roots=roots)
-                graph = build_theorem_graph(atlas, exclude_rel_paths=args.exclude_rel_path)
+                provenance = verify_atlas_provenance(atlas, corpus_roots=roots, pm_atlas_bin=args.pm_atlas_bin)
+                excluded = list(args.exclude_rel_path or [])
+                if not args.no_default_exclude:
+                    excluded = sorted(set(excluded) | set(DEFAULT_E1_EXCLUDED_REL_PATHS))
+                graph = build_theorem_graph(atlas, exclude_rel_paths=excluded)
             except (AtlasGraphError, OSError, ValueError) as exc:
                 print(f"real atlas rejected (fail-closed): {exc}", file=sys.stderr)
                 return 1
@@ -582,12 +629,14 @@ def main(argv: list[str] | None = None) -> int:
                 work_id=args.work_id,
                 request_id=args.request_id,
                 timeout_secs=args.timeout_secs,
-                route_derivation=_load_derivation_context(args.derivation_context),
+                route_derivation=_load_derivation_context(
+                    args.derivation_context, args.derivation_atlas, args.corpus_root
+                ),
             )
-        except (DispatchError, OSError, ValueError, TypeError, KeyError) as exc:
+            _write_json(pkg, args.out)
+        except (DispatchError, OSError, ValueError, TypeError, KeyError, AtlasGraphError) as exc:
             print(f"dispatch rejected: {exc}", file=sys.stderr)
             return 1
-        _write_json(pkg, args.out)
         return 0 if pkg["dispatchable"] else 3
 
     if args.cmd == "flywheel-ingest":
@@ -605,7 +654,9 @@ def main(argv: list[str] | None = None) -> int:
                     route_ir=load_json_bounded(args.route),
                     closure=record,
                     created_at=created,
-                    route_derivation=_load_derivation_context(args.derivation_context),
+                    route_derivation=_load_derivation_context(
+                        args.derivation_context, args.derivation_atlas, args.corpus_root
+                    ),
                 )
                 if args.kb_draft_dir is not None:
                     args.kb_draft_dir.mkdir(parents=True, exist_ok=True)
@@ -629,10 +680,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
             else:
                 raise FlywheelError("record outcome must be 'proved' or 'failed'")
+            _write_json(res, args.out)
         except (FlywheelError, DispatchError, RouterStateError, OSError, ValueError, TypeError, KeyError) as exc:
             print(f"flywheel-ingest rejected: {exc}", file=sys.stderr)
             return 1
-        _write_json(res, args.out)
         return 0
 
     if args.cmd == "verify-ab-receipt":
