@@ -138,6 +138,50 @@ class Phase2KitsAndAbTests(unittest.TestCase):
             errs_u = check_lean_kit.check_meta_and_consumer(unterm_path)
             self.assertTrue(any("unterminated Lean comment or string literal" in e for e in errs_u), errs_u)
 
+            # 8. expert_reviewed must reject non-bool truthy values ("false", 1) and blank audit ref.
+            (d / "Clean.lean").write_text("theorem ok : True := trivial\n", encoding="utf-8")
+            for bad_val in (False, "false", "true", 1):
+                exp_meta = {
+                    "schema_version": 1,
+                    "kit_name": "expert-bool-check",
+                    "status": "expert_reviewed",
+                    "upstream_repo": "openai/math",
+                    "commit_sha": "a" * 40,
+                    "slot_id": "v4.34.1_mathlib-d13f23b7",
+                    "dependency_tier": "unconditional",
+                    "consumer_file": "Clean.lean",
+                    "checks_required": {
+                        "statement_scope_audit_ref": "kb/entries/reviewed.d/audit.json",
+                        "constant_reachability_check": bad_val,
+                        "downstream_import_and_call": bad_val,
+                    },
+                }
+                exp_path = d / "exp-meta.json"
+                exp_path.write_text(json.dumps(exp_meta), encoding="utf-8")
+                errs_e = check_lean_kit.check_meta_and_consumer(exp_path)
+                self.assertTrue(any("constant_reachability_check=true" in e for e in errs_e), (bad_val, errs_e))
+                self.assertTrue(any("downstream_import_and_call=true" in e for e in errs_e), (bad_val, errs_e))
+
+            blank_ref_meta = {
+                "schema_version": 1,
+                "kit_name": "expert-blank-ref",
+                "status": "expert_reviewed",
+                "upstream_repo": "openai/math",
+                "commit_sha": "a" * 40,
+                "slot_id": "v4.34.1_mathlib-d13f23b7",
+                "dependency_tier": "unconditional",
+                "consumer_file": "Clean.lean",
+                "checks_required": {
+                    "statement_scope_audit_ref": "   ",
+                    "constant_reachability_check": True,
+                    "downstream_import_and_call": True,
+                },
+            }
+            blank_path = d / "blank-meta.json"
+            blank_path.write_text(json.dumps(blank_ref_meta), encoding="utf-8")
+            errs_b = check_lean_kit.check_meta_and_consumer(blank_path)
+            self.assertTrue(any("statement_scope_audit_ref" in e for e in errs_b), errs_b)
+
     def test_e6_handoff_real_stage_rejects_cleartext_http_and_oversized_report(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             rep = Path(td) / "rep.json"

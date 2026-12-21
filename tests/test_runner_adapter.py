@@ -230,6 +230,8 @@ class RunnerAdapterTests(unittest.TestCase):
         secret_vars = (
             "PM_BRIDGE_TOKEN",
             "GITHUB_TOKEN",
+            "GH_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
             "PROOFMESH_TOKEN",
             "OPENAI_API_KEY",
             "ANTHROPIC_API_KEY",

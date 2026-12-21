@@ -299,11 +299,12 @@ def check_meta_and_consumer(meta_path: Path, *, root_dir: Path | None = None) ->
 
     # 3. Promotion guard: cannot claim expert_reviewed without scope audit ref.
     if meta.get("status") == "expert_reviewed":
-        if not checks.get("statement_scope_audit_ref"):
+        audit_ref = checks.get("statement_scope_audit_ref")
+        if not isinstance(audit_ref, str) or not audit_ref.strip():
             errs.append(f"{label}: status='expert_reviewed' requires statement_scope_audit_ref")
-        if not checks.get("constant_reachability_check"):
+        if checks.get("constant_reachability_check") is not True:
             errs.append(f"{label}: status='expert_reviewed' requires constant_reachability_check=true")
-        if not checks.get("downstream_import_and_call"):
+        if checks.get("downstream_import_and_call") is not True:
             errs.append(f"{label}: status='expert_reviewed' requires downstream_import_and_call=true")
 
     return errs
