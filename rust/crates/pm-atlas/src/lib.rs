@@ -14,6 +14,7 @@
 pub mod eval;
 pub mod index;
 pub mod lexer;
+pub mod refs;
 pub mod scope;
 
 pub use eval::{
@@ -23,7 +24,9 @@ pub use eval::{
 pub use index::{
     build_atlas, query_atlas, AtlasCache, AtlasCacheEntry, AtlasEntry, AtlasIndex, AtlasStats,
     AtlasTriple, CacheStats, CorpusRootSpec, IndexOptions, QueryOptions, QueryResponse,
-    ATLAS_GENERATOR, ATLAS_SCHEMA_VERSION, NON_PRIMITIVE, PRIMITIVE_ONLY,
+    ATLAS_CACHE_SCHEMA_VERSION, ATLAS_GENERATOR, ATLAS_SCHEMA_VERSION, NON_PRIMITIVE,
+    PRIMITIVE_ONLY,
 };
 pub use lexer::{normalize_crlf, strip_lean_comments_and_strings, LexResult};
+pub use refs::extract_referenced_decls;
 pub use scope::{parse_lean_file, ParsedDecl, ParsedFile, ScopeDiagnostic, ASSUMPTION_PATTERNS};

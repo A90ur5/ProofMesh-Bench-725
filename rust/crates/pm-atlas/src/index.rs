@@ -8,8 +8,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
-pub const ATLAS_SCHEMA_VERSION: u32 = 1;
-pub const ATLAS_GENERATOR: &str = "pm-atlas/0.1.0";
+/// 图谱产物 schema 版本。v2 新增 `AtlasEntry.referenced_decls` 与若干统计字段，
+/// 新字段均带 `#[serde(default)]`，v1 消费方按名取字段时不受影响。
+pub const ATLAS_SCHEMA_VERSION: u32 = 2;
+pub const ATLAS_GENERATOR: &str = "pm-atlas/0.2.0";
+/// 增量缓存 schema 版本：解析规则变化时递增，旧缓存整体作废以免复用过期条目。
+pub const ATLAS_CACHE_SCHEMA_VERSION: u32 = 3;
 pub const PRIMITIVE_ONLY: &str = "primitive_only";
 pub const NON_PRIMITIVE: &str = "non_primitive";
 
@@ -66,6 +70,9 @@ pub struct AtlasEntry {
     pub has_sorry: bool,
     pub local_axioms: Vec<String>,
     pub triple: AtlasTriple,
+    /// 签名与证明体中（非注释、非字符串区）引用的标识符，去重排序；近似规则见 `refs` 模块文档。
+    #[serde(default)]
+    pub referenced_decls: Vec<String>,
 }
 
 /// 增量缓存统计。
@@ -86,6 +93,9 @@ pub struct AtlasStats {
     pub files_skipped_oversize: u64,
     pub files_unreadable: u64,
     pub files_with_warnings: u64,
+    /// 文件末尾仍有未关闭的 `section` / `namespace`（Lean 4 合法，仅作信息统计，不计入告警）。
+    #[serde(default)]
+    pub files_with_eof_open_scopes: u64,
     pub files_with_sorry: u64,
     pub bytes_scanned: u64,
     pub decls_total: u64,
@@ -299,6 +309,7 @@ fn build_entry(slot_id: &str, rel_path: &str, file_sha256: &str, d: ParsedDecl) 
         has_sorry: d.has_sorry,
         local_axioms: d.local_axioms,
         triple,
+        referenced_decls: d.referenced_decls,
     }
 }
 
@@ -311,6 +322,7 @@ struct WorkerFileResult {
     oversize: bool,
     unreadable: bool,
     has_warning: bool,
+    eof_open_scopes: bool,
     has_sorry: bool,
 }
 
@@ -330,6 +342,7 @@ fn process_one_file(
             oversize: false,
             unreadable: true,
             has_warning: false,
+            eof_open_scopes: false,
             has_sorry: false,
         };
     };
@@ -344,6 +357,7 @@ fn process_one_file(
             oversize: true,
             unreadable: false,
             has_warning: false,
+            eof_open_scopes: false,
             has_sorry: false,
         };
     }
@@ -364,6 +378,7 @@ fn process_one_file(
             oversize: false,
             unreadable: true,
             has_warning: false,
+            eof_open_scopes: false,
             has_sorry: false,
         };
     };
@@ -374,11 +389,6 @@ fn process_one_file(
             && hit.mtime_secs == mtime_secs
             && hit.content_sha256 == content_sha256
         {
-            let has_warning = hit.diagnostic.unterminated_block_comment
-                || hit.diagnostic.unterminated_string
-                || hit.diagnostic.unterminated_french_quote
-                || hit.diagnostic.unmatched_end_count > 0
-                || hit.diagnostic.unclosed_frames > 0;
             return WorkerFileResult {
                 cache_key,
                 cache_entry: Some(hit.clone()),
@@ -387,7 +397,8 @@ fn process_one_file(
                 from_cache: true,
                 oversize: false,
                 unreadable: false,
-                has_warning,
+                has_warning: hit.diagnostic.has_warning(),
+                eof_open_scopes: hit.diagnostic.unclosed_frames > 0,
                 has_sorry: hit.file_has_sorry,
             };
         }
@@ -395,11 +406,8 @@ fn process_one_file(
 
     let content = String::from_utf8_lossy(&raw_bytes);
     let parsed = parse_lean_file(&content);
-    let has_warning = parsed.diagnostic.unterminated_block_comment
-        || parsed.diagnostic.unterminated_string
-        || parsed.diagnostic.unterminated_french_quote
-        || parsed.diagnostic.unmatched_end_count > 0
-        || parsed.diagnostic.unclosed_frames > 0;
+    let has_warning = parsed.diagnostic.has_warning();
+    let eof_open_scopes = parsed.diagnostic.unclosed_frames > 0;
     let entries: Vec<AtlasEntry> = parsed
         .decls
         .into_iter()
@@ -422,6 +430,7 @@ fn process_one_file(
         oversize: false,
         unreadable: false,
         has_warning,
+        eof_open_scopes,
         has_sorry: parsed.file_has_sorry,
     }
 }
@@ -430,7 +439,11 @@ fn load_cache(path: &Path) -> AtlasCache {
     let Ok(bytes) = fs::read(to_fs_path(path)) else {
         return AtlasCache::default();
     };
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    let cache: AtlasCache = serde_json::from_slice(&bytes).unwrap_or_default();
+    if cache.schema_version != ATLAS_CACHE_SCHEMA_VERSION {
+        return AtlasCache::default();
+    }
+    cache
 }
 
 /// 并发构建两级图谱的 Tier-1 静态索引，输出严格确定性排序。
@@ -480,7 +493,7 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
     } else {
         let chunks: Vec<&[DiscoveredFile]> = discovered.chunks(chunk_size).collect();
         let prev_ref = &prev_cache.files;
-        let per_thread: Vec<Vec<WorkerFileResult>> = std::thread::scope(|s| {
+        let per_thread: Result<Vec<Vec<WorkerFileResult>>, String> = std::thread::scope(|s| {
             let handles: Vec<_> = chunks
                 .into_iter()
                 .map(|chunk| {
@@ -495,10 +508,14 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().unwrap_or_default())
+                .map(|h| {
+                    h.join()
+                        .map_err(|_| "index worker thread panicked".to_string())
+                })
                 .collect()
         });
-        for batch in per_thread {
+        // 工作线程 panic 必须显式报错，不能静默丢弃整块文件导致不同线程数产物不一致。
+        for batch in per_thread? {
             worker_results.extend(batch);
         }
     }
@@ -510,7 +527,7 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
         ..AtlasStats::default()
     };
     let mut next_cache = AtlasCache {
-        schema_version: ATLAS_SCHEMA_VERSION,
+        schema_version: ATLAS_CACHE_SCHEMA_VERSION,
         files: BTreeMap::new(),
     };
     let mut entries = Vec::new();
@@ -527,6 +544,9 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
         }
         if res.has_warning {
             stats.files_with_warnings += 1;
+        }
+        if res.eof_open_scopes {
+            stats.files_with_eof_open_scopes += 1;
         }
         if res.has_sorry {
             stats.files_with_sorry += 1;

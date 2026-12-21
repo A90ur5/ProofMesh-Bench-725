@@ -223,6 +223,7 @@ mod tests {
                     primitive_layer: "primitive_only".into(),
                     non_primitive_symbols: vec![],
                 },
+                referenced_decls: vec![],
             }],
         };
         let truth = AssumptionGroundTruth {

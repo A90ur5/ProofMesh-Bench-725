@@ -8,6 +8,7 @@
 //! - 底层原语类型层（`primitive_only` vs `non_primitive`）静态判定。
 
 use crate::lexer::strip_lean_comments_and_strings;
+use crate::refs::extract_referenced_decls;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -264,7 +265,16 @@ struct ScopeFrame {
     omitted: Vec<String>,
 }
 
+/// 诊断定位行号最多记录条数。
+const MAX_ISSUE_LINES: usize = 8;
+
 /// 单个文件解析出的诊断信息。
+///
+/// 口径说明（M3-1）：Lean 4 允许 `namespace` / `section`（含 `noncomputable section`、
+/// `public section`）在文件末尾隐式关闭，因此 `unclosed_frames`（文件末尾仍打开的全部
+/// 作用域帧数，字段语义保持不变）只作信息统计；真正计入告警的是未闭合的 `mutual` 块
+/// （`unclosed_mutual_frames`）、找不到匹配帧的 `end`（`unmatched_end_count`）与名称
+/// 不匹配但可在更深栈帧中恢复的 `end`（`end_name_mismatch_count`），见 [`Self::has_warning`]。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ScopeDiagnostic {
     pub unterminated_block_comment: bool,
@@ -272,6 +282,31 @@ pub struct ScopeDiagnostic {
     pub unterminated_french_quote: bool,
     pub unmatched_end_count: usize,
     pub unclosed_frames: usize,
+    #[serde(default)]
+    pub unclosed_mutual_frames: usize,
+    #[serde(default)]
+    pub end_name_mismatch_count: usize,
+    /// 触发作用域告警的行号（1 起，最多 8 条），便于定位。
+    #[serde(default)]
+    pub issue_lines: Vec<u64>,
+}
+
+impl ScopeDiagnostic {
+    /// 是否存在需要人工关注的词法/作用域告警。
+    pub fn has_warning(&self) -> bool {
+        self.unterminated_block_comment
+            || self.unterminated_string
+            || self.unterminated_french_quote
+            || self.unmatched_end_count > 0
+            || self.end_name_mismatch_count > 0
+            || self.unclosed_mutual_frames > 0
+    }
+
+    fn note_line(&mut self, line_no: usize) {
+        if self.issue_lines.len() < MAX_ISSUE_LINES {
+            self.issue_lines.push(line_no as u64);
+        }
+    }
 }
 
 /// 单个 Lean 声明的静态解析结果（含作用域展开）。
@@ -296,6 +331,9 @@ pub struct ParsedDecl {
     pub non_primitive_symbols: Vec<String>,
     pub has_sorry: bool,
     pub local_axioms: Vec<String>,
+    /// 签名与证明体（非注释/非字符串区）中引用的标识符，去重排序；规则见 `refs` 模块。
+    #[serde(default)]
+    pub referenced_decls: Vec<String>,
 }
 
 /// 单文件解析总结果。
@@ -466,7 +504,16 @@ fn strip_decl_modifiers(mut line: &str) -> &str {
         };
         if matches!(
             first,
-            "private" | "protected" | "noncomputable" | "partial" | "unsafe" | "scoped" | "local"
+            "private"
+                | "protected"
+                | "noncomputable"
+                | "partial"
+                | "unsafe"
+                | "scoped"
+                | "local"
+                | "public"
+                | "meta"
+                | "nonrec"
         ) {
             line = rest;
             continue;
@@ -629,19 +676,60 @@ fn find_top_level_colon(text: &str) -> Option<(&str, &str)> {
     }
     None
 }
+/// 不会出现在“新顶层命令”行首、而是延续上一条声明的关键字。
+const CONTINUATION_WORDS: &[&str] = &[
+    "where",
+    "deriving",
+    "extends",
+    "with",
+    "then",
+    "else",
+    "by",
+    "fun",
+    "from",
+    "at",
+    "using",
+    "termination_by",
+    "decreasing_by",
+];
 
-/// 查找顶层声明头结束位置（`:=`、`where` 或 `|`）。
+/// 判断一行（已屏蔽注释/字符串）是否开启了新的顶层命令：
+/// 非缩进，且以字母 / `_` / `@` / `#` / `«` 开头，且不是声明延续关键字。
+fn is_new_command_line(line: &str) -> bool {
+    if line.starts_with(' ') || line.starts_with('\t') {
+        return false;
+    }
+    let Some(first) = line.chars().next() else {
+        return false;
+    };
+    if !(first.is_alphabetic() || first == '_' || first == '@' || first == '#' || first == '«') {
+        return false;
+    }
+    let word = split_first_word(line).map(|(w, _)| w).unwrap_or("");
+    !CONTINUATION_WORDS.contains(&word)
+}
+
+/// 查找顶层声明头结束位置（`:=`、`where` 或行首 `|` 模式分支）。
+///
+/// 返回 `(行号, 列字节偏移)`；列为 `None` 表示无体声明（如 `axiom`），签名止于该行行尾。
 fn find_decl_body_start(lines: &[&str], start_line: usize) -> (usize, Option<usize>) {
     let mut depth = 0i32;
     for (offset, &line) in lines[start_line..].iter().enumerate() {
         let abs_line = start_line + offset;
+        // 续行首个非空字符为 `|`：模式匹配定义 / 归纳构造子的体从此开始。
+        if offset > 0 && depth == 0 {
+            let t = line.trim_start();
+            if t.starts_with('|') && !t.starts_with("||") {
+                return (abs_line, Some(line.len() - t.len()));
+            }
+        }
         let chars: Vec<(usize, char)> = line.char_indices().collect();
         let mut i = 0;
         while i < chars.len() {
             let (byte_idx, ch) = chars[i];
             match ch {
-                '(' | '{' | '[' => depth += 1,
-                ')' | '}' | ']' if depth > 0 => {
+                '(' | '{' | '[' | '⟨' | '⦃' => depth += 1,
+                ')' | '}' | ']' | '⟩' | '⦄' if depth > 0 => {
                     depth -= 1;
                 }
                 ':' if depth == 0 && chars.get(i + 1).map(|&(_, c)| c) == Some('=') => {
@@ -659,38 +747,10 @@ fn find_decl_body_start(lines: &[&str], start_line: usize) -> (usize, Option<usi
             }
             i += 1;
         }
-        // 避免无体声明（如 axiom）无限吞行：下一行若遇到新顶层关键字则停止。
-        if offset > 0 {
-            let next_opt = lines.get(abs_line + 1);
-            if let Some(next_line) = next_opt {
-                let t = strip_decl_modifiers(next_line);
-                if let Some((w, _)) = split_first_word(t) {
-                    if matches!(
-                        w,
-                        "theorem"
-                            | "lemma"
-                            | "def"
-                            | "abbrev"
-                            | "axiom"
-                            | "structure"
-                            | "class"
-                            | "inductive"
-                            | "instance"
-                            | "section"
-                            | "namespace"
-                            | "end"
-                            | "variable"
-                            | "variables"
-                            | "open"
-                            | "universe"
-                            | "universes"
-                            | "include"
-                            | "omit"
-                            | "import"
-                    ) {
-                        return (abs_line, None);
-                    }
-                }
+        // 无体声明（如 `axiom`）：下一行若开启新顶层命令则签名到此为止（含首行）。
+        if let Some(next_line) = lines.get(abs_line + 1) {
+            if is_new_command_line(next_line) {
+                return (abs_line, None);
             }
         }
         // 单声明头部安全上限，避免异常文件造成超大字符串。
@@ -729,83 +789,125 @@ fn bracket_balance(text: &str) -> i32 {
     depth
 }
 
-fn pop_scope_frame(stack: &mut Vec<ScopeFrame>, end_name: Option<&str>) -> bool {
-    let Some(name) = end_name else {
-        return stack.pop().is_some();
-    };
-    // 1. 优先精确匹配最近同名帧；
-    if let Some(pos) = stack.iter().rposition(|f| f.name.as_deref() == Some(name)) {
-        stack.truncate(pos);
-        return true;
+fn new_frame(kind: FrameKind, name: Option<String>) -> ScopeFrame {
+    ScopeFrame {
+        kind,
+        name,
+        variables: Vec::new(),
+        opens: Vec::new(),
+        universes: Vec::new(),
+        included: Vec::new(),
+        omitted: Vec::new(),
     }
-    // 2. 兼容 Lean 4 分段关闭 `namespace A.B.C`（如 `end C` 或 `end B.C`）。
-    let suffix = format!(".{name}");
-    if let Some(pos) = stack.iter().rposition(|f| {
-        f.kind == FrameKind::Namespace
-            && f.name
-                .as_deref()
-                .map(|n| n.ends_with(&suffix))
-                .unwrap_or(false)
-    }) {
-        if let Some(full) = stack[pos].name.clone() {
-            if let Some(prefix) = full.strip_suffix(&suffix) {
-                stack.truncate(pos + 1);
-                stack[pos].name = Some(prefix.to_string());
-                return true;
-            }
-        }
-        stack.truncate(pos);
-        return true;
-    }
-    false
 }
 
-/// 收集两行位置之间的证明体文本（用于识别 `sorry` 与证明体条件假设）。
+/// 把 `A.B.C` 拆为名称分量（`«»` 内的点不拆分）。
+fn split_name_components(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quote = false;
+    for ch in name.chars() {
+        match ch {
+            '«' => {
+                in_quote = true;
+                cur.push(ch);
+            }
+            '»' => {
+                in_quote = false;
+                cur.push(ch);
+            }
+            '.' if !in_quote => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            _ => cur.push(ch),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// 按 Lean 4 语义压入 `namespace A.B` / `section A.B`：每个名称分量一帧。
+fn push_named_frames(stack: &mut Vec<ScopeFrame>, kind: FrameKind, name: Option<&str>) {
+    match name.map(split_name_components) {
+        Some(comps) if !comps.is_empty() => {
+            for c in comps {
+                stack.push(new_frame(kind, Some(c)));
+            }
+        }
+        _ => stack.push(new_frame(kind, None)),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EndOutcome {
+    /// 与栈顶帧精确匹配（Lean 4 合法）。
+    Exact,
+    /// 名称不匹配栈顶，但在更深处找到匹配帧并恢复（Lean 4 会报错；记告警）。
+    Recovered,
+    /// 找不到可关闭的帧。
+    Unmatched,
+}
+
+fn pop_scope_frame(stack: &mut Vec<ScopeFrame>, end_name: Option<&str>) -> EndOutcome {
+    let Some(name) = end_name else {
+        return match stack.last() {
+            None => EndOutcome::Unmatched,
+            Some(f) if f.name.is_none() => {
+                stack.pop();
+                EndOutcome::Exact
+            }
+            Some(_) => {
+                // 匿名 `end` 关闭具名帧：Lean 4 报错，但仍弹出以继续解析。
+                stack.pop();
+                EndOutcome::Recovered
+            }
+        };
+    };
+    let comps = split_name_components(name);
+    let k = comps.len();
+    if k == 0 {
+        return EndOutcome::Unmatched;
+    }
+    let matches_at = |stack: &[ScopeFrame], pos: usize| {
+        stack[pos..pos + k]
+            .iter()
+            .zip(comps.iter())
+            .all(|(f, c)| f.name.as_deref() == Some(c.as_str()) && f.kind != FrameKind::Mutual)
+    };
+    if stack.len() >= k && matches_at(stack, stack.len() - k) {
+        stack.truncate(stack.len() - k);
+        return EndOutcome::Exact;
+    }
+    if stack.len() > k {
+        if let Some(pos) = (0..stack.len() - k).rev().find(|&p| matches_at(stack, p)) {
+            stack.truncate(pos);
+            return EndOutcome::Recovered;
+        }
+    }
+    EndOutcome::Unmatched
+}
+
+/// 收集两行位置之间的证明体文本（用于识别 `sorry`、证明体条件假设与引用标识符）。
 fn collect_body_slice(
     lines: &[&str],
     body_start_line: usize,
     body_start_col: Option<usize>,
 ) -> String {
     let mut buf = String::new();
-    if let Some(col) = body_start_col {
-        if let Some(first) = lines.get(body_start_line) {
-            let safe_col = col.min(first.len());
-            buf.push_str(&first[safe_col..]);
-            buf.push('\n');
-        }
+    let Some(col) = body_start_col else {
+        return buf;
+    };
+    if let Some(first) = lines.get(body_start_line) {
+        buf.push_str(first.get(col.min(first.len())..).unwrap_or(""));
+        buf.push('\n');
     }
     for &line in lines.iter().skip(body_start_line + 1) {
-        let stripped = strip_decl_modifiers(line);
-        let is_top_level = !line.starts_with(' ') && !line.starts_with('\t');
-        if is_top_level {
-            if let Some((w, _)) = split_first_word(stripped) {
-                if matches!(
-                    w,
-                    "theorem"
-                        | "lemma"
-                        | "def"
-                        | "abbrev"
-                        | "axiom"
-                        | "structure"
-                        | "class"
-                        | "inductive"
-                        | "instance"
-                        | "section"
-                        | "namespace"
-                        | "end"
-                        | "variable"
-                        | "variables"
-                        | "open"
-                        | "universe"
-                        | "universes"
-                        | "include"
-                        | "omit"
-                        | "import"
-                        | "example"
-                ) {
-                    break;
-                }
-            }
+        if is_new_command_line(line) {
+            break;
         }
         buf.push_str(line);
         buf.push('\n');
@@ -814,6 +916,77 @@ fn collect_body_slice(
         }
     }
     buf
+}
+
+/// 若行（去修饰后）形如 `KW ... in REST`，返回 `(KW 与 in 之间的部分, REST)`。
+fn split_in_prefix(rest: &str) -> Option<(&str, &str)> {
+    let mut search_from = 0usize;
+    while let Some(rel) = rest[search_from..].find("in") {
+        let pos = search_from + rel;
+        let before_ok = pos == 0 || rest[..pos].ends_with(char::is_whitespace);
+        let after = &rest[pos + 2..];
+        let after_ok = after.is_empty() || after.starts_with(char::is_whitespace);
+        if before_ok && after_ok {
+            return Some((&rest[..pos], after.trim_start()));
+        }
+        search_from = pos + 2;
+    }
+    None
+}
+
+fn ident_tokens(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .filter(|t| is_valid_ident_start(t))
+        .map(str::to_string)
+        .collect()
+}
+
+/// 截取声明名：允许字母数字、`_`、`'`、`!`、`?`、下标、`.` 与 `«...»` 段；
+/// 遇到 `.{`（universe 参数）、括号或冒号即止。
+fn clean_decl_name(word: &str) -> String {
+    let mut out = String::new();
+    let mut in_quote = false;
+    let chars: Vec<char> = word.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        if in_quote {
+            out.push(c);
+            if c == '»' {
+                in_quote = false;
+            }
+            continue;
+        }
+        if c == '«' {
+            in_quote = true;
+            out.push(c);
+            continue;
+        }
+        let ok = c.is_alphanumeric()
+            || matches!(c, '_' | '\'' | '!' | '?')
+            || ('\u{2080}'..='\u{209C}').contains(&c)
+            || (c == '.' && chars.get(i + 1).map(|n| *n != '{').unwrap_or(false));
+        if !ok {
+            break;
+        }
+        out.push(c);
+    }
+    out.trim_end_matches('.').to_string()
+}
+
+/// 支持索引的声明关键字。
+fn is_decl_keyword(kw: &str) -> bool {
+    matches!(
+        kw,
+        "theorem"
+            | "lemma"
+            | "def"
+            | "abbrev"
+            | "axiom"
+            | "structure"
+            | "class"
+            | "inductive"
+            | "instance"
+            | "opaque"
+    )
 }
 
 /// 对单个 Lean 4 文件执行作用域感知静态解析。
@@ -830,273 +1003,288 @@ pub fn parse_lean_file(source: &str) -> ParsedFile {
 
     // 根文件级隐式作用域帧。
     let mut stack: Vec<ScopeFrame> = Vec::new();
-    let mut file_frame = ScopeFrame {
-        kind: FrameKind::Section,
-        name: None,
-        variables: Vec::new(),
-        opens: Vec::new(),
-        universes: Vec::new(),
-        included: Vec::new(),
-        omitted: Vec::new(),
-    };
-    // `omit x in` / `include x in` 仅作用于紧随其后的单个声明。
+    let mut file_frame = new_frame(FrameKind::Section, None);
+    // `omit x in` / `include x in` / `open X in` 仅作用于紧随其后的单个命令。
     let mut pending_included: Vec<String> = Vec::new();
     let mut pending_omitted: Vec<String> = Vec::new();
+    let mut pending_opens: Vec<String> = Vec::new();
 
     let mut idx = 0usize;
     while idx < masked_lines.len() {
         let raw_line = masked_lines[idx];
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() {
-            idx += 1;
-            continue;
-        }
-        let is_indented = raw_line.starts_with(' ') || raw_line.starts_with('\t');
-        let line_no_mod = strip_decl_modifiers(trimmed);
-        let Some((kw, rest)) = split_first_word(line_no_mod) else {
-            idx += 1;
-            continue;
-        };
-
         // 仅在非缩进（顶层）行处理作用域与声明关键字，避免误把证明体 `have`/`let` 当声明。
-        if is_indented {
+        if raw_line.trim().is_empty() || raw_line.starts_with(' ') || raw_line.starts_with('\t') {
             idx += 1;
             continue;
         }
-
-        match kw {
-            "import" => {
-                if let Some((mod_name, _)) = split_first_word(rest) {
-                    parsed.imports.push(mod_name.to_string());
-                }
-                idx += 1;
-            }
-            "namespace" => {
-                let ns_name = split_first_word(rest).map(|(w, _)| w.to_string());
-                stack.push(ScopeFrame {
-                    kind: FrameKind::Namespace,
-                    name: ns_name,
-                    variables: Vec::new(),
-                    opens: Vec::new(),
-                    universes: Vec::new(),
-                    included: Vec::new(),
-                    omitted: Vec::new(),
-                });
-                idx += 1;
-            }
-            "section" => {
-                let sec_name = split_first_word(rest).map(|(w, _)| w.to_string());
-                stack.push(ScopeFrame {
-                    kind: FrameKind::Section,
-                    name: sec_name,
-                    variables: Vec::new(),
-                    opens: Vec::new(),
-                    universes: Vec::new(),
-                    included: Vec::new(),
-                    omitted: Vec::new(),
-                });
-                idx += 1;
-            }
-            "mutual" => {
-                stack.push(ScopeFrame {
-                    kind: FrameKind::Mutual,
-                    name: None,
-                    variables: Vec::new(),
-                    opens: Vec::new(),
-                    universes: Vec::new(),
-                    included: Vec::new(),
-                    omitted: Vec::new(),
-                });
-                idx += 1;
-            }
-            "end" => {
-                let end_name = split_first_word(rest).map(|(w, _)| w);
-                if !pop_scope_frame(&mut stack, end_name) {
-                    parsed.diagnostic.unmatched_end_count += 1;
-                }
-                pending_included.clear();
-                pending_omitted.clear();
-                idx += 1;
-            }
-            "variable" | "variables" => {
-                let (stmt, end_idx) = collect_multiline_statement(&masked_lines, idx, rest);
-                let binders = split_top_level_binders(&stmt);
-                let target = stack.last_mut().unwrap_or(&mut file_frame);
-                for b in binders {
-                    target.variables.push(b);
-                }
-                idx = end_idx + 1;
-            }
-            "open" => {
-                let cleaned = rest.strip_prefix("scoped ").unwrap_or(rest);
-                let target = stack.last_mut().unwrap_or(&mut file_frame);
-                for tok in cleaned.split_whitespace() {
-                    if tok == "in" || tok == "hiding" || tok == "renaming" {
-                        break;
-                    }
-                    if is_valid_ident_start(tok) {
-                        target.opens.push(tok.to_string());
+        let mut next_idx = idx + 1;
+        let mut cur: &str = raw_line.trim_end();
+        // 同一行内的 `open X in` / `set_option o v in` / `omit x in` 前缀链。
+        loop {
+            let line_no_mod = strip_decl_modifiers(cur);
+            let Some((kw, rest)) = split_first_word(line_no_mod) else {
+                break;
+            };
+            match kw {
+                "import" => {
+                    if let Some((mod_name, _)) = split_first_word(rest) {
+                        parsed.imports.push(mod_name.to_string());
                     }
                 }
-                idx += 1;
-            }
-            "universe" | "universes" => {
-                let target = stack.last_mut().unwrap_or(&mut file_frame);
-                for tok in rest.split_whitespace() {
-                    if is_valid_ident_start(tok) {
-                        target.universes.push(tok.to_string());
-                    }
+                "namespace" => {
+                    let ns_name = split_first_word(rest).map(|(w, _)| w);
+                    push_named_frames(&mut stack, FrameKind::Namespace, ns_name);
                 }
-                idx += 1;
-            }
-            "include" => {
-                let mut names = Vec::new();
-                let mut is_single_decl = false;
-                for tok in rest.split_whitespace() {
-                    if tok == "in" {
-                        is_single_decl = true;
-                        break;
-                    }
-                    if is_valid_ident_start(tok) {
-                        names.push(tok.to_string());
-                    }
+                "section" => {
+                    let sec_name = split_first_word(rest).map(|(w, _)| w);
+                    push_named_frames(&mut stack, FrameKind::Section, sec_name);
                 }
-                if is_single_decl {
-                    pending_included.extend(names);
-                } else {
+                "mutual" => {
+                    stack.push(new_frame(FrameKind::Mutual, None));
+                }
+                "end" => {
+                    let end_name = split_first_word(rest).map(|(w, _)| w);
+                    match pop_scope_frame(&mut stack, end_name) {
+                        EndOutcome::Exact => {}
+                        EndOutcome::Recovered => {
+                            parsed.diagnostic.end_name_mismatch_count += 1;
+                            parsed.diagnostic.note_line(idx + 1);
+                        }
+                        EndOutcome::Unmatched => {
+                            parsed.diagnostic.unmatched_end_count += 1;
+                            parsed.diagnostic.note_line(idx + 1);
+                        }
+                    }
+                    pending_included.clear();
+                    pending_omitted.clear();
+                    pending_opens.clear();
+                }
+                "variable" | "variables" => {
+                    let (stmt, end_idx) = collect_multiline_statement(&masked_lines, idx, rest);
+                    let binders = split_top_level_binders(&stmt);
                     let target = stack.last_mut().unwrap_or(&mut file_frame);
-                    target.included.extend(names);
+                    target.variables.extend(binders);
+                    next_idx = end_idx + 1;
                 }
-                idx += 1;
-            }
-            "omit" => {
-                let mut names = Vec::new();
-                let mut is_single_decl = false;
-                for tok in rest.split_whitespace() {
-                    if tok == "in" {
-                        is_single_decl = true;
-                        break;
-                    }
-                    if is_valid_ident_start(tok) {
-                        names.push(tok.to_string());
-                    }
-                }
-                if is_single_decl {
-                    pending_omitted.extend(names);
-                } else {
-                    let target = stack.last_mut().unwrap_or(&mut file_frame);
-                    target.omitted.extend(names);
-                }
-                idx += 1;
-            }
-            "theorem" | "lemma" | "def" | "abbrev" | "axiom" | "structure" | "class" => {
-                let Some((decl_name, _after_name)) = split_first_word(rest) else {
-                    idx += 1;
-                    continue;
-                };
-                if !is_valid_ident_start(decl_name) {
-                    idx += 1;
-                    continue;
-                }
-                let (sig_end_line, body_col) = find_decl_body_start(&masked_lines, idx);
-                let mut raw_sig = String::new();
-                for ln in idx..=sig_end_line {
-                    let src_ln = norm_lines.get(ln).copied().unwrap_or("");
-                    let slice = if ln == sig_end_line {
-                        if let Some(col) = body_col {
-                            let safe = col.min(src_ln.len());
-                            &src_ln[..safe]
-                        } else {
-                            src_ln
+                "open" | "export" => {
+                    let cleaned = rest.strip_prefix("scoped ").unwrap_or(rest);
+                    if let Some((names, remainder)) = split_in_prefix(cleaned) {
+                        pending_opens.extend(ident_tokens(names));
+                        if !remainder.is_empty() {
+                            cur = remainder;
+                            continue;
                         }
                     } else {
-                        src_ln
-                    };
-                    if !raw_sig.is_empty() {
-                        raw_sig.push(' ');
+                        let target = stack.last_mut().unwrap_or(&mut file_frame);
+                        for tok in cleaned.split_whitespace() {
+                            if tok == "hiding" || tok == "renaming" {
+                                break;
+                            }
+                            if is_valid_ident_start(tok) {
+                                target.opens.push(tok.to_string());
+                            }
+                        }
                     }
-                    raw_sig.push_str(slice.trim());
                 }
-                let signature = collapse_whitespace(&raw_sig);
-                let body_text = collect_body_slice(&masked_lines, sig_end_line, body_col);
-
-                // 组合根文件作用域与当前栈帧。
-                let mut full_stack = Vec::with_capacity(stack.len() + 1);
-                full_stack.push(file_frame.clone());
-                full_stack.extend(stack.iter().cloned());
-
-                let ns = current_namespace(&stack);
-                let qualified_name = if ns.is_empty() {
-                    decl_name.to_string()
-                } else {
-                    format!("{ns}.{decl_name}")
-                };
-                if kw == "axiom" {
-                    parsed.file_axioms.push(qualified_name.clone());
+                "set_option" => {
+                    if let Some((_, remainder)) = split_in_prefix(rest) {
+                        if !remainder.is_empty() {
+                            cur = remainder;
+                            continue;
+                        }
+                    }
                 }
-
-                let scope_variables =
-                    collect_scope_vars(&full_stack, &pending_included, &pending_omitted);
-                pending_included.clear();
-                pending_omitted.clear();
-                let opens = collect_opens(&full_stack);
-                let universes = collect_universes(&full_stack);
-
-                let explicit_set = detect_assumptions(&signature);
-                let scope_joined = scope_variables.join(" ");
-                let mut implicit_set = detect_assumptions(&scope_joined);
-                // 避免在显式与隐式列表中混淆来源：隐式单独记录，全集取并集。
-                let mut body_set = detect_assumptions(&body_text);
-                // 若变量本身就在显式签名里出现且是假设标签，已在 explicit 中记录。
-                for ex in &explicit_set {
-                    body_set.remove(ex);
+                "universe" | "universes" => {
+                    let target = stack.last_mut().unwrap_or(&mut file_frame);
+                    target.universes.extend(ident_tokens(rest));
                 }
-                let mut all_set: BTreeSet<String> = BTreeSet::new();
-                all_set.extend(explicit_set.iter().cloned());
-                all_set.extend(implicit_set.iter().cloned());
-                all_set.extend(body_set.iter().cloned());
-                // 若本文件声明为 `axiom ERH`，该声明自身应被标为显式假设源。
-                if kw == "axiom" {
-                    let ax_self = detect_assumptions(decl_name);
-                    implicit_set.extend(ax_self.iter().cloned());
-                    all_set.extend(ax_self);
+                "include" | "omit" => {
+                    let (names, remainder) = match split_in_prefix(rest) {
+                        Some((names, remainder)) => (ident_tokens(names), Some(remainder)),
+                        None => (ident_tokens(rest), None),
+                    };
+                    match (kw, remainder) {
+                        ("include", Some(_)) => pending_included.extend(names),
+                        ("omit", Some(_)) => pending_omitted.extend(names),
+                        ("include", None) => stack
+                            .last_mut()
+                            .unwrap_or(&mut file_frame)
+                            .included
+                            .extend(names),
+                        _ => stack
+                            .last_mut()
+                            .unwrap_or(&mut file_frame)
+                            .omitted
+                            .extend(names),
+                    }
+                    if let Some(rem) = remainder {
+                        if !rem.is_empty() {
+                            cur = rem;
+                            continue;
+                        }
+                    }
                 }
+                kw if is_decl_keyword(kw) => {
+                    let mut rest = rest;
+                    if kw == "class" {
+                        if let Some(("inductive", r)) = split_first_word(rest) {
+                            rest = r;
+                        }
+                    }
+                    if kw == "instance" {
+                        // 跳过 `instance (priority := n)`。
+                        if rest.starts_with('(') {
+                            let close = rest.find(')').map(|p| p + 1).unwrap_or(rest.len());
+                            rest = rest[close..].trim_start();
+                        }
+                    }
+                    let Some((raw_name, after_name)) = split_first_word(rest) else {
+                        break;
+                    };
+                    // 匿名实例（`instance : C` / `instance [..] : C`）无稳定名称，不建条目。
+                    if !is_valid_ident_start(raw_name) {
+                        break;
+                    }
+                    let mut decl_name = clean_decl_name(raw_name);
+                    if decl_name.is_empty() {
+                        break;
+                    }
+                    // 名称后紧跟的 `.{u}` / `(x` 等残余文本也属于签名。
+                    let name_tail = &raw_name[decl_name.len()..];
+                    let after_name_masked = format!("{name_tail} {after_name}");
+                    let is_root = decl_name.starts_with("_root_.");
+                    if is_root {
+                        decl_name = decl_name["_root_.".len()..].to_string();
+                    }
 
-                let (primitive_only, non_primitive_symbols) =
-                    classify_primitive_layer(&signature, &scope_variables);
-                let has_sorry = has_sorry_token(&body_text);
+                    let (sig_end_line, body_col) = find_decl_body_start(&masked_lines, idx);
+                    // 签名从当前命令（去掉 `open .. in` 前缀后）起始处摘录原文。
+                    let head_off = cur.as_ptr() as usize - raw_line.as_ptr() as usize;
+                    let mut raw_sig = String::new();
+                    let mut masked_sig = after_name_masked.clone();
+                    for ln in idx..=sig_end_line {
+                        let src_ln = norm_lines.get(ln).copied().unwrap_or("");
+                        let m_ln = masked_lines.get(ln).copied().unwrap_or("");
+                        let start = if ln == idx { head_off } else { 0 };
+                        let end = if ln == sig_end_line {
+                            body_col.unwrap_or(src_ln.len())
+                        } else {
+                            src_ln.len()
+                        };
+                        let slice = src_ln.get(start.min(end)..end).unwrap_or("");
+                        if !raw_sig.is_empty() {
+                            raw_sig.push(' ');
+                        }
+                        raw_sig.push_str(slice.trim());
+                        if ln > idx {
+                            masked_sig.push('\n');
+                            masked_sig.push_str(m_ln.get(..end.min(m_ln.len())).unwrap_or(""));
+                        } else if ln == sig_end_line && body_col.is_some() {
+                            // 首行即含 `:=`：截掉体部分。
+                            let line_end = m_ln.get(body_col.unwrap_or(0)..).unwrap_or("");
+                            if let Some(stripped) = masked_sig.strip_suffix(line_end) {
+                                masked_sig = stripped.to_string();
+                            }
+                        }
+                    }
+                    let signature = collapse_whitespace(&raw_sig);
+                    let body_text = collect_body_slice(&masked_lines, sig_end_line, body_col);
 
-                parsed.decls.push(ParsedDecl {
-                    qualified_name,
-                    decl_name: decl_name.to_string(),
-                    namespace: ns,
-                    kind: kw.to_string(),
-                    line_no: (idx + 1) as u64,
-                    signature,
-                    scope_variables,
-                    opens,
-                    universes,
-                    imports: parsed.imports.clone(),
-                    explicit_assumptions: explicit_set.into_iter().collect(),
-                    implicit_scope_assumptions: implicit_set.into_iter().collect(),
-                    body_assumptions: body_set.into_iter().collect(),
-                    unconditional: all_set.is_empty() && !has_sorry && kw != "axiom",
-                    all_assumptions: all_set.into_iter().collect(),
-                    primitive_only,
-                    non_primitive_symbols,
-                    has_sorry,
-                    local_axioms: Vec::new(),
-                });
+                    // 组合根文件作用域与当前栈帧。
+                    let mut full_stack = Vec::with_capacity(stack.len() + 1);
+                    full_stack.push(file_frame.clone());
+                    full_stack.extend(stack.iter().cloned());
 
-                idx = sig_end_line + 1;
+                    let ns = current_namespace(&stack);
+                    let qualified_name = if ns.is_empty() || is_root {
+                        decl_name.clone()
+                    } else {
+                        format!("{ns}.{decl_name}")
+                    };
+                    if kw == "axiom" {
+                        parsed.file_axioms.push(qualified_name.clone());
+                    }
+
+                    let scope_variables =
+                        collect_scope_vars(&full_stack, &pending_included, &pending_omitted);
+                    pending_included.clear();
+                    pending_omitted.clear();
+                    let mut opens = collect_opens(&full_stack);
+                    opens.append(&mut pending_opens);
+                    opens.sort();
+                    opens.dedup();
+                    let universes = collect_universes(&full_stack);
+
+                    let explicit_set = detect_assumptions(&signature);
+                    let scope_joined = scope_variables.join(" ");
+                    let mut implicit_set = detect_assumptions(&scope_joined);
+                    // 避免在显式与隐式列表中混淆来源：隐式单独记录，全集取并集。
+                    let mut body_set = detect_assumptions(&body_text);
+                    for ex in &explicit_set {
+                        body_set.remove(ex);
+                    }
+                    let mut all_set: BTreeSet<String> = BTreeSet::new();
+                    all_set.extend(explicit_set.iter().cloned());
+                    all_set.extend(implicit_set.iter().cloned());
+                    all_set.extend(body_set.iter().cloned());
+                    // 若本文件声明为 `axiom ERH`，该声明自身应被标为显式假设源。
+                    if kw == "axiom" {
+                        let ax_self = detect_assumptions(&decl_name);
+                        implicit_set.extend(ax_self.iter().cloned());
+                        all_set.extend(ax_self);
+                    }
+
+                    let (primitive_only, non_primitive_symbols) =
+                        classify_primitive_layer(&signature, &scope_variables);
+                    let has_sorry = has_sorry_token(&body_text);
+
+                    let scope_binder_names: Vec<String> = scope_variables
+                        .iter()
+                        .flat_map(|v| extract_binder_names(v))
+                        .collect();
+                    let referenced_decls = extract_referenced_decls(
+                        &masked_sig,
+                        &body_text,
+                        &[decl_name.as_str(), qualified_name.as_str()],
+                        &scope_binder_names,
+                        &universes,
+                    );
+
+                    parsed.decls.push(ParsedDecl {
+                        qualified_name,
+                        decl_name,
+                        namespace: ns,
+                        kind: kw.to_string(),
+                        line_no: (idx + 1) as u64,
+                        signature,
+                        scope_variables,
+                        opens,
+                        universes,
+                        imports: parsed.imports.clone(),
+                        explicit_assumptions: explicit_set.into_iter().collect(),
+                        implicit_scope_assumptions: implicit_set.into_iter().collect(),
+                        body_assumptions: body_set.into_iter().collect(),
+                        unconditional: all_set.is_empty() && !has_sorry && kw != "axiom",
+                        all_assumptions: all_set.into_iter().collect(),
+                        primitive_only,
+                        non_primitive_symbols,
+                        has_sorry,
+                        local_axioms: Vec::new(),
+                        referenced_decls,
+                    });
+
+                    next_idx = sig_end_line + 1;
+                }
+                _ => {}
             }
-            _ => {
-                idx += 1;
-            }
+            break;
         }
+        idx = next_idx;
     }
 
     parsed.diagnostic.unclosed_frames = stack.len();
+    parsed.diagnostic.unclosed_mutual_frames =
+        stack.iter().filter(|f| f.kind == FrameKind::Mutual).count();
     let file_axioms_snapshot = parsed.file_axioms.clone();
     if !file_axioms_snapshot.is_empty() {
         for d in &mut parsed.decls {
@@ -1226,5 +1414,162 @@ theorem after_all (n : Nat) : n = n := rfl
             .find(|d| d.qualified_name == "after_all")
             .unwrap();
         assert!(after.unconditional);
+    }
+
+    fn names(parsed: &ParsedFile) -> Vec<&str> {
+        parsed
+            .decls
+            .iter()
+            .map(|d| d.qualified_name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn eof_open_public_and_noncomputable_sections_are_not_warnings() {
+        // Lean 4 允许文件末尾不关闭 section / namespace；`public` / `@[expose]` 修饰需剥离。
+        let src = r#"
+module
+@[expose] public section
+noncomputable section
+namespace Foo.Bar
+theorem t (n : Nat) : n = n := rfl
+"#;
+        let parsed = parse_lean_file(src);
+        assert_eq!(names(&parsed), vec!["Foo.Bar.t"]);
+        assert_eq!(parsed.diagnostic.unclosed_frames, 4);
+        assert_eq!(parsed.diagnostic.unmatched_end_count, 0);
+        assert!(!parsed.diagnostic.has_warning());
+    }
+
+    #[test]
+    fn multi_component_end_and_mismatch_and_unmatched_are_reported() {
+        let ok = parse_lean_file(
+            "namespace Batteries.BinaryHeap\ndef x : Nat := 1\nend Batteries.BinaryHeap\n",
+        );
+        assert_eq!(ok.diagnostic.unclosed_frames, 0);
+        assert!(!ok.diagnostic.has_warning());
+        assert_eq!(names(&ok), vec!["Batteries.BinaryHeap.x"]);
+
+        // `end A` 跳过了内层 `section S`：Lean 4 报错，这里记为可恢复的名称不匹配。
+        let mism = parse_lean_file("namespace A\nsection S\nend A\ndef y : Nat := 1\n");
+        assert_eq!(mism.diagnostic.end_name_mismatch_count, 1);
+        assert_eq!(mism.diagnostic.issue_lines, vec![3]);
+        assert!(mism.diagnostic.has_warning());
+        assert_eq!(names(&mism), vec!["y"]);
+
+        let unmatched = parse_lean_file("def z : Nat := 1\nend Nope\n");
+        assert_eq!(unmatched.diagnostic.unmatched_end_count, 1);
+        assert!(unmatched.diagnostic.has_warning());
+
+        let open_mutual = parse_lean_file("mutual\ndef a : Nat := 1\n");
+        assert_eq!(open_mutual.diagnostic.unclosed_mutual_frames, 1);
+        assert!(open_mutual.diagnostic.has_warning());
+    }
+
+    #[test]
+    fn inductive_structure_instance_and_anonymous_end_keep_scope() {
+        let src = r#"
+namespace N
+inductive Color where
+  | red
+  | green
+  deriving Repr
+structure P where
+  x : Nat
+class inductive Good : Nat → Prop
+  | zero : Good 0
+instance (priority := 100) instNamed : Inhabited Color := ⟨Color.red⟩
+instance : Inhabited P := ⟨⟨0⟩⟩
+opaque secret : Nat
+section
+theorem inner : True := trivial
+end
+theorem outer : True := trivial
+end N
+"#;
+        let parsed = parse_lean_file(src);
+        assert!(!parsed.diagnostic.has_warning());
+        assert_eq!(parsed.diagnostic.unclosed_frames, 0);
+        assert_eq!(
+            names(&parsed),
+            vec![
+                "N.Color",
+                "N.P",
+                "N.Good",
+                "N.instNamed",
+                "N.secret",
+                "N.inner",
+                "N.outer"
+            ]
+        );
+        let kinds: Vec<&str> = parsed.decls.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(kinds[0], "inductive");
+        assert_eq!(kinds[2], "class");
+    }
+
+    #[test]
+    fn comments_strings_and_doc_comments_do_not_affect_scope() {
+        let src = r##"
+/-! 模块文档：namespace Fake
+end Fake -/
+/-- 文档注释里的 `end` 与 /- 嵌套 -/ 注释
+end Other -/
+theorem a (s : String := "end Q\nnamespace R") : True := trivial
+/- 外层 /- 内层 end X -/ 仍在注释中 namespace Y -/
+def b : String := r#"section Z"# ++ "«end»"
+"##;
+        let parsed = parse_lean_file(src);
+        assert!(!parsed.diagnostic.has_warning());
+        assert_eq!(parsed.diagnostic.unclosed_frames, 0);
+        assert_eq!(names(&parsed), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn bodyless_axiom_does_not_swallow_next_decl_and_open_in_is_local() {
+        let src = r#"
+axiom ERH : Prop
+theorem uses (h : ERH) : True := trivial
+open Real in
+theorem with_open : True := trivial
+open Nat in theorem same_line : True := trivial
+theorem no_open.{u} (α : Sort u) : True := trivial
+"#;
+        let parsed = parse_lean_file(src);
+        assert_eq!(
+            names(&parsed),
+            vec!["ERH", "uses", "with_open", "same_line", "no_open"]
+        );
+        assert_eq!(parsed.decls[2].opens, vec!["Real".to_string()]);
+        assert_eq!(parsed.decls[3].opens, vec!["Nat".to_string()]);
+        assert!(parsed.decls[4].opens.is_empty());
+        assert!(parsed.decls[1]
+            .explicit_assumptions
+            .contains(&"ERH".to_string()));
+    }
+
+    #[test]
+    fn referenced_decls_are_extracted_from_code_only() {
+        let src = r#"
+theorem foo (n : Nat) (h : 0 < n) : Nat.succ n ≠ 0 := by
+  -- 注释里的 Fake.lemma 不应出现
+  have hx : n ≠ 0 := Nat.pos_iff_ne_zero.mp h
+  exact Nat.succ_ne_zero «weird.name» "String.length"
+"#;
+        let parsed = parse_lean_file(src);
+        let refs = &parsed.decls[0].referenced_decls;
+        assert!(refs.contains(&"Nat.succ".to_string()));
+        assert!(refs.contains(&"Nat.pos_iff_ne_zero.mp".to_string()));
+        assert!(refs.contains(&"Nat.succ_ne_zero".to_string()));
+        assert!(refs.contains(&"«weird.name»".to_string()));
+        assert!(!refs
+            .iter()
+            .any(|r| r.contains("Fake") || r == "String.length"));
+        assert!(!refs
+            .iter()
+            .any(|r| r == "hx" || r == "n" || r == "h" || r == "foo"));
+        let mut sorted = refs.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(&sorted, refs);
     }
 }
