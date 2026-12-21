@@ -13,9 +13,10 @@
    - **V4 保证边界（已披露限制）**：
      1. `relation` 标签依赖上游可信输入：把改名/定义展开错标为 `implication` 会被放行；攻击者自行提供 `theorem_nodes` 时 V4 可以被构造性地通过（PASS）。
      2. 图外定义名包装 G（如 `gb_strong n`，其定义不在图谱中）归入第 1 条：V4 无法看到定义体。
-     3. 超出语法层的逻辑等价不识别（De Morgan、`↔ True` 包裹、量词对偶等）。当前识别范围仅为：α-改名、交换律（`+ * = ≠ ∧ ∨`）、∃/∀ 绑定顺序、∧/∀/∃ 结构弱化（∧-消去、∨-引入、∃-引入、→-弱化、∀-特化到作用域变量）、假设集合包含；解析器内建的 `¬¬`、`∧ True`、`∨ False` 化简。`tests/test_m2_audit_fixes.py::TestRound7Hardening::test_known_undetected_variants_documented_limitations` 以“断言当前放行”的方式固定这些已知不识别的变形，防止误以为已覆盖。
+     3. 超出语法层的逻辑等价不识别（De Morgan、`↔ True` 包裹、量词对偶等）。当前识别范围仅为：α-改名、交换律（`+ * = ≠ ∧ ∨`）、∃/∀ 绑定顺序、同元数 ∃ 对齐（绑定变量个数相同，可交换顺序）、∧/∀ 结构弱化（∧-消去、∨-引入、→-弱化、∀-特化到作用域变量）、假设集合包含；解析器内建的 `¬¬`、`∧ True`、`∨ False` 化简。**第八轮明确不识别**（未新增 ∃-引入规则）：额外的 ∃ 绑定变量（`∃ p q r, … ∧ r = r`）、把 ∃ 拆进合取（`∃ p, prime p ∧ (∃ q, …)`）、算术恒等填充（`p + q + 0 = n`）；`tests/test_m2_audit_fixes.py::TestRound7Hardening::test_known_undetected_variants_documented_limitations` 以“断言当前放行”的方式固定这些已知不识别的变形，防止误以为已覆盖。
      4. `difficulty_drop_mechanism` 只做字面检查（存在性 + 按实义词数的最小信息量门禁），不做语义校验。
      5. 表面相近的桥接允许自报 `classical_tool_reducible`（类别标签仅作描述），安全性由证据链的结构判定（显式非弱化 implication 步、等价核加强版判定、回推路径判定）承担。
+     6. **结构判定的计算预算（第八轮）**：结构蕴含/弱化判定按 (节点, 绑定环境) 记忆化粗键、陈述解析结果 LRU 缓存，并在一次 `discover_routes` / `audit_bridge_lemmas` 调用内共享 `STRUCTURAL_CHECK_BUDGET_STEPS = 200000` 步的访问预算（单独调用 `structurally_implies` / `is_structural_weakening` 时为 20000 步）。预算耗尽时两个方向都 fail-closed：加强版判定视为“加强”（拦截），弱化判定视为“弱化”（不计入降难），并记原因代码 `structural_check_budget_exhausted`。因此极端构造的输入可能被保守拦截，但不会因预算耗尽而放行；50 个重型节点的 discover 回归在数秒内完成（`TestRound8Hardening`）。CLI 写标准输出一律用 UTF-8 字节，GBK 控制台下输出 `⇒`/`∀` 不再报 `UnicodeEncodeError`。
    - `rank_routes`：按 **验证成本 / 假设强度 / 结构新颖性** 三维确定性打分排序；未闭合且桥接右侧等价于或包含 `G` 的路线强制 `v4_trivial_bridge = true`、加 `goal_equivalent_bridge_penalty`，且永不计入 `has_nontrivial_bridge`；
    - `extract_disconnect_feedback`：结构化输出断点原因代码与下一轮搜索启发权重。
 2. **`research/amplifier/tool_discovery.py`（四态 `Gap-vs-Invention Arbiter` + `Mathematical Tool Discovery`）**：

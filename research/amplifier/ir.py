@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import functools
 import hashlib
 import itertools
 import json
@@ -181,6 +184,7 @@ V4_REASON_VACUOUS_MECHANISM = "vacuous_drop_mechanism"
 V4_REASON_INVALID_LEMMA = "invalid_lemma_object"
 V4_REASON_EQUIVALENCE_ONLY = "equivalence_only_reduction"
 V4_REASON_STRENGTHENED_GOAL = "strengthened_goal_subgoal"
+V4_REASON_STRUCTURAL_BUDGET = "structural_check_budget_exhausted"
 
 # 图谱定理索引：由图谱节点生成并带摘要封装，V4 复核与 GoldbachRoute IR 只接受该形态。
 THEOREM_INDEX_KIND = "pm725.theorem_index.v1"
@@ -744,7 +748,14 @@ class _Parser:
 
 
 def parse_statement(text: str, strict: bool = False) -> Any | None:
-    """把陈述解析为规范 AST；无法解析时返回 `None`（调用方须按保守路径处理）。"""
+    """把陈述解析为规范 AST；无法解析时返回 `None`（调用方须按保守路径处理）。
+
+    AST 由不可变元组构成，按 (文本, 模式) 做有界 LRU 缓存，避免同一陈述在一次审计中被反复解析。"""
+    return _parse_statement_cached(str(text), bool(strict))
+
+
+@functools.lru_cache(maxsize=4096)
+def _parse_statement_cached(text: str, strict: bool) -> Any | None:
     tokens = _equiv_tokens(text, strict)
     if not tokens:
         return None
@@ -879,6 +890,20 @@ def is_structural_weakening(premises: list[str], conclusion: str) -> bool:
     →-弱化（结论为 `X → C`，C 是某前提或其合取项）。不再使用“结论原子不增”这类启发式，
     以免误杀归纳、参数收紧等诚实经典步骤。无法解析时返回 False。
     """
+    budget = _current_budget()
+    cache_key = (tuple(str(p) for p in premises), str(conclusion))
+    if budget is not None and cache_key in budget.weakening_cache:
+        return budget.weakening_cache[cache_key]
+    with structural_check_scope() as scope:
+        try:
+            verdict = _is_structural_weakening(premises, conclusion, scope)
+        except _StructuralBudgetExhausted:
+            verdict = True  # 预算耗尽 fail-closed：视为弱化（不计入降难）
+        scope.weakening_cache[cache_key] = verdict
+    return verdict
+
+
+def _is_structural_weakening(premises: list[str], conclusion: str, scope: "_StructuralBudget") -> bool:
     concl = parse_statement(conclusion)
     prems = [parse_statement(p) for p in premises]
     if concl is None or not prems or any(p is None for p in prems):
@@ -971,10 +996,72 @@ def _coarse_key(node: Any, env: dict[str, str], depth: int = 0) -> str:
     return _render(node)
 
 
+# 结构判定的共享预算：一次 discover_routes / V4 审计调用内的全部结构蕴含与弱化判定共用一个
+# “访问步数”预算（每次递归一步），粗键按 (节点对象, 绑定环境) 记忆化。预算耗尽时 fail-closed：
+# 加强版判定视为“加强”（拦截），弱化判定视为“弱化”（不计降难），并记 structural_check_budget_exhausted。
+STRUCTURAL_CHECK_BUDGET_STEPS = 200_000
+STANDALONE_CHECK_BUDGET_STEPS = 20_000
+
+
+class _StructuralBudgetExhausted(Exception):
+    pass
+
+
+class _StructuralBudget:
+    def __init__(self, steps: int) -> None:
+        self.remaining = steps
+        self.exhausted = False
+        self.weakening_cache: dict[Any, bool] = {}
+
+    def spend(self) -> None:
+        self.remaining -= 1
+        if self.remaining < 0:
+            self.exhausted = True
+            raise _StructuralBudgetExhausted()
+
+
+_STRUCTURAL_BUDGET: contextvars.ContextVar["_StructuralBudget | None"] = contextvars.ContextVar(
+    "pm725_structural_budget", default=None
+)
+
+
+def _current_budget() -> "_StructuralBudget | None":
+    return _STRUCTURAL_BUDGET.get()
+
+
+@contextlib.contextmanager
+def structural_check_scope(steps: int | None = None):
+    """进入（或复用外层的）结构判定预算作用域；顶层作用域默认 STANDALONE_CHECK_BUDGET_STEPS 步。"""
+    current = _STRUCTURAL_BUDGET.get()
+    if current is not None:
+        yield current
+        return
+    scope = _StructuralBudget(STANDALONE_CHECK_BUDGET_STEPS if steps is None else steps)
+    token = _STRUCTURAL_BUDGET.set(scope)
+    try:
+        yield scope
+    finally:
+        _STRUCTURAL_BUDGET.reset(token)
+
+
 class _ImpliesCtx:
-    def __init__(self) -> None:
+    def __init__(self, scope: _StructuralBudget | None = None) -> None:
         self.fresh = 0
-        self.budget = 20000
+        # 未显式给出时挂到当前作用域（无作用域时用独立的小预算）
+        self.scope = scope or _current_budget() or _StructuralBudget(STANDALONE_CHECK_BUDGET_STEPS)
+        self.keys: dict[Any, str] = {}
+
+    @property
+    def budget(self) -> int:
+        """共享预算剩余步数（只读，便于诊断）。"""
+        return self.scope.remaining
+
+    def key(self, node: Any, env: dict[str, str]) -> str:
+        ck = (id(node), tuple(sorted(env.items())))
+        got = self.keys.get(ck)
+        if got is None:
+            got = self.keys[ck] = _coarse_key(node, env)
+        return got
 
     def label(self) -> str:
         self.fresh += 1
@@ -994,10 +1081,8 @@ def _structurally_implies(
     """小型结构蕴含 C ⊢ K（hyps 为 K 侧已引入的假设）。只覆盖：粗键相等、∧/∨ 引入消去、
     同类量词（绑定变量全排列对齐，≤4 个时穷举）、∀ 特化为新变量 / ∃ 消去为新变量、
     → 的假设集合包含（C 的每个假设须由 K 的某个假设蕴含）。不做 De Morgan、¬¬ 之外的逻辑等价。"""
-    cx.budget -= 1
-    if cx.budget < 0:
-        return False
-    if _coarse_key(c, ce) == _coarse_key(k, ke):
+    cx.scope.spend()
+    if cx.key(c, ce) == cx.key(k, ke):
         return True
     ct, kt = c[0], k[0]
     if kt == "and" and all(_structurally_implies(c, ce, x, ke, hyps, cx) for x in k[1]):
@@ -1041,7 +1126,11 @@ def structurally_implies(stronger: str, weaker: str) -> bool:
     c, k = parse_statement(stronger, strict=True), parse_statement(weaker, strict=True)
     if c is None or k is None:
         return False
-    return _structurally_implies(c, {}, k, {}, [], _ImpliesCtx())
+    with structural_check_scope() as scope:
+        try:
+            return _structurally_implies(c, {}, k, {}, [], _ImpliesCtx())
+        except _StructuralBudgetExhausted:
+            return True  # 预算耗尽 fail-closed（该函数只用于拦截方向）
 
 
 def goal_core_bodies(goal_statement: str, equivalent_statements: list[str]) -> list[Any]:
@@ -1062,7 +1151,11 @@ def subgoal_strengthens_goal(subgoal: str, core_bodies: list[Any], known_facts: 
         return False
     # 已知事实可用来消去子目标的额外假设（如 `aux → G'` 且 aux 已知），因此作为 K 侧初始假设。
     facts = [(f, {}) for f in (parse_statement(x, strict=True) for x in (known_facts or [])) if f is not None]
-    return any(_structurally_implies(node, {}, k, {}, list(facts), _ImpliesCtx()) for k in core_bodies)
+    with structural_check_scope() as scope:
+        try:
+            return any(_structurally_implies(node, {}, k, {}, list(facts), _ImpliesCtx()) for k in core_bodies)
+        except _StructuralBudgetExhausted:
+            return True  # 预算耗尽 fail-closed：视为加强版（拦截）
 
 
 def statement_resembles_goal(statement: str, goal_statement: str) -> bool:
@@ -1379,6 +1472,12 @@ def _verify_drop_evidence(
             f"[{V4_REASON_EQUIVALENCE_ONLY}] 图谱中存在 G ⇒ … ⇒ reduced_subgoal 的回推路径（全部前提由 G 推出或为已知事实），"
             "reduced_subgoal 与 G 互推，只是等价改写"
         )
+    scope = _current_budget()
+    if scope is not None and scope.exhausted:
+        errors.append(
+            f"[{V4_REASON_STRUCTURAL_BUDGET}] 结构判定预算已耗尽（本次调用共享 {STRUCTURAL_CHECK_BUDGET_STEPS} 步），"
+            "按 fail-closed 拦截：不认可为非平凡降难"
+        )
     return errors
 
 
@@ -1450,7 +1549,13 @@ def audit_bridge_lemmas(
     )
 
 
-def audit_bridge_lemmas_trusted_index(
+def audit_bridge_lemmas_trusted_index(**kwargs: Any) -> list[dict[str, Any]]:
+    """见 `_audit_bridge_lemmas_trusted_index`；整个审计共享一个结构判定预算。"""
+    with structural_check_scope(STRUCTURAL_CHECK_BUDGET_STEPS):
+        return _audit_bridge_lemmas_trusted_index(**kwargs)
+
+
+def _audit_bridge_lemmas_trusted_index(
     *,
     goal_statement: str,
     bridge_lemmas: list[dict[str, Any]],
@@ -1586,6 +1691,8 @@ def audit_bridge_lemmas_trusted_index(
                     add(V4_REASON_EQUIVALENCE_ONLY, "降难证据链只由可能等价改写/结构性弱化步骤构成")
                 if any(e.startswith(f"[{V4_REASON_STRENGTHENED_GOAL}]") for e in ev_errors):
                     add(V4_REASON_STRENGTHENED_GOAL, "reduced_subgoal 是 G（或其等价核）的加强版")
+                if any(e.startswith(f"[{V4_REASON_STRUCTURAL_BUDGET}]") for e in ev_errors):
+                    add(V4_REASON_STRUCTURAL_BUDGET, "结构判定预算耗尽，fail-closed")
                 add(V4_REASON_MISSING_DROP_EVIDENCE, prefix + "；".join(ev_errors))
 
         results.append({"lemma_id": lid, "trivial": bool(codes), "reason_codes": codes, "reasons": reasons})

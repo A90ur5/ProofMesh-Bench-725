@@ -27,6 +27,8 @@ from typing import Any
 
 from .derivation_check import duplicate_node_ids, verify_derivation
 from .ir import (
+    STRUCTURAL_CHECK_BUDGET_STEPS,
+    structural_check_scope,
     EQUIVALENCE_RELATIONS,
     RELATION_UNSPECIFIED,
     REQUIRE_NONEMPTY_PREMISES,
@@ -641,7 +643,14 @@ def extract_disconnect_feedback(
     }
 
 
-def discover_routes(
+def discover_routes(**kwargs: Any) -> dict[str, Any]:
+    """执行双向组合搜索（见 `_discover_routes`）。整个调用内的结构判定（弱化降级、V4 加强版判定）
+    共享一个访问步数预算；耗尽时 fail-closed，相关桥接记 `structural_check_budget_exhausted`。"""
+    with structural_check_scope(STRUCTURAL_CHECK_BUDGET_STEPS):
+        return _discover_routes(**kwargs)
+
+
+def _discover_routes(
     *,
     available_facts: list[str],
     goal: str,

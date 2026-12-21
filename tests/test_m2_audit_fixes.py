@@ -1560,6 +1560,10 @@ class TestRound7Hardening(unittest.TestCase):
             "de_morgan_not_forall_not": pre + "(~ (forall p q, ~ (prime p /\\ prime q /\\ p + q = n))) /\\ extra n",
             "iff_true_wrapper": pre + f"(({self.E}) <-> True) /\\ extra n",
             "out_of_graph_definition_name": pre + "gb_strong n",
+            # 第八轮：∃ 识别只限同元数对齐，以下变形当前不识别（未新增 ∃-引入规则）。
+            "extra_exists_binder": pre + "(exists p q r, prime p /\\ prime q /\\ p + q = n /\\ r = r) /\\ extra n",
+            "exists_split_into_conjunction": pre + "(exists p, prime p /\\ (exists q, prime q /\\ p + q = n)) /\\ extra n",
+            "additive_zero_padding": pre + "(exists p q, prime p /\\ prime q /\\ p + q + 0 = n) /\\ extra n",
         }
         for name, sub in known_limits.items():
             with self.subTest(name):
@@ -1581,6 +1585,91 @@ class TestRound7Hardening(unittest.TestCase):
             with mock.patch.object(cli, "discover_routes", side_effect=ValueError("duplicate theorem node_id")):
                 with mock.patch("sys.stderr"):
                     self.assertEqual(cli.main(argv), 2)
+
+
+
+class TestRound8Hardening(unittest.TestCase):
+    """第八轮复审：结构判定共享步数预算 + 记忆化（防 CPU DoS），预算耗尽两个方向都 fail-closed；
+    CLI 在 GBK 等控制台编码下仍以 UTF-8 输出。"""
+
+    @staticmethod
+    def _heavy_nodes(count: int) -> list:
+        big = " ∧ ".join(f"(f{i} x + g{i} y * h{i} z = k{i})" for i in range(120))
+        burn = " ".join(f"∀ a{i} b{i} c{i} d{i}," for i in range(6)) + " (" + big + ")"
+        return [
+            TheoremNode(f"n{i}", "s", f"heavy{i}", (burn,), "∀ n, " + big.replace("k0", f"q{i}"), relation="implication")
+            for i in range(count)
+        ]
+
+    def test_heavy_structural_nodes_finish_within_time_budget(self) -> None:
+        import time
+
+        nodes = self._heavy_nodes(50)
+        start = time.perf_counter()
+        res = discover_routes(available_facts=["a"], goal="goldbach", nodes=nodes, max_depth=3, max_bridges=5)
+        elapsed = time.perf_counter() - start
+        self.assertLess(elapsed, 30.0, f"discover over 50 heavy nodes took {elapsed:.1f}s")
+        self.assertFalse(res["has_nontrivial_bridge"])
+
+    def test_budget_exhaustion_fails_closed_in_both_directions(self) -> None:
+        from research.amplifier import ir
+
+        g = "forall n : nat, even n -> n > 2 -> goldbach n"
+        weaker = "forall n : nat, even n -> n > 2 -> exists p q, prime p /\\ prime q /\\ p + q = n"
+        # 正常预算：诚实的弱化子目标不判为加强版，换字母的结论也不判为弱化
+        self.assertFalse(ir.structurally_implies("minor_arc_bound", g))
+        self.assertFalse(ir.is_structural_weakening(["P a"], "Q a"))
+        with ir.structural_check_scope(0) as scope:
+            self.assertTrue(ir.structurally_implies("minor_arc_bound", g))  # 加强版方向：视为加强（拦截）
+            self.assertTrue(ir.is_structural_weakening(["P a"], "Q a"))  # 弱化方向：视为弱化（不计降难）
+            self.assertTrue(scope.exhausted)
+        # 审计层：预算耗尽时桥接被拦截并记录原因代码
+        graph = [
+            {"node_id": "s", "premises": ["minor_arc_bound"], "conclusion": weaker, "relation": "implication"},
+            {"node_id": "u", "premises": [weaker], "conclusion": g},
+        ]
+        evidence = build_drop_evidence(
+            kind="shift_localized",
+            reduced_subgoal="minor_arc_bound",
+            reduction_steps=[{k: v for k, v in n.items() if k != "relation"} for n in graph],
+        )
+        lemma = {
+            "id": "L",
+            "statement": "F => minor_arc_bound",
+            "premise": "F",
+            "conclusion": "minor_arc_bound",
+            "difficulty_drop_kind": "shift_localized",
+            "difficulty_drop_mechanism": "minor arc dispersion bound localises the binary shift",
+            "forward_steps": 1,
+            "difficulty_drop_evidence": evidence,
+        }
+        ok = ir.audit_bridge_lemmas(goal_statement=g, bridge_lemmas=[lemma], theorem_nodes=graph, known_facts=["F"])
+        self.assertFalse(ok[0]["trivial"], ok[0]["reasons"])
+        with ir.structural_check_scope(0):
+            blocked = ir.audit_bridge_lemmas(goal_statement=g, bridge_lemmas=[lemma], theorem_nodes=graph, known_facts=["F"])
+        self.assertTrue(blocked[0]["trivial"])
+        self.assertIn("structural_check_budget_exhausted", blocked[0]["reason_codes"])
+
+    def test_cli_writes_utf8_even_on_gbk_console(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "spec.json"
+            node = {"node_id": "g", "premises": ["A"], "conclusion": "G", "relation": "implication"}
+            spec.write_text(
+                json.dumps({"goal": "G", "available_facts": ["A", "事实 ⇒ ∀ x, P x"], "nodes": [node]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            env = dict(os.environ)
+            env["PYTHONIOENCODING"] = "gbk"
+            proc = subprocess.run(
+                [sys.executable, "-m", "research.amplifier.cli", "discover", "--spec", str(spec)],
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+            out = json.loads(proc.stdout.decode("utf-8"))
+            self.assertIn("事实 ⇒ ∀ x, P x", out["available_facts"])
 
 
 if __name__ == "__main__":

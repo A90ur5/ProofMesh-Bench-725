@@ -62,7 +62,15 @@ def _write_json(obj: Any, out: Path | None) -> None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(text.encode("utf-8"))
     else:
-        sys.stdout.write(text)
+        # 始终按 UTF-8 输出：GBK 等控制台编码无法表示 `⇒`/`∀` 等记号，直接写文本层会抛 UnicodeEncodeError。
+        # 有底层字节缓冲区时写 UTF-8 字节；测试替换成的 StringIO 等纯文本流仍按文本写入。
+        buffer = getattr(sys.stdout, "buffer", None)
+        if buffer is None:
+            sys.stdout.write(text)
+        else:
+            sys.stdout.flush()
+            buffer.write(text.encode("utf-8"))
+            buffer.flush()
 
 
 def _positive_seconds(text: str) -> float:
