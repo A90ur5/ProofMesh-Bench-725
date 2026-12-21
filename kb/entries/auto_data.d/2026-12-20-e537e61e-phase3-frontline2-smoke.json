@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "canonical_id": "attempt:2026-12-20/phase3-frontline2-smoke",
+  "kind": "attempt",
+  "status": "machine_checked",
+  "supersedes": null,
+  "dependency_tier": "unconditional",
+  "depends_on": [],
+  "dataset_split": "regression_seed",
+  "evidence_level": "numerical",
+  "created_at": "2026-12-20T14:15:00Z",
+  "author": "ClaydenPyridine",
+  "author_self_check": {
+    "passed": true,
+    "command": "pm-math-core cegis-eval|dual-rep-eval|tensor-sandbox",
+    "notes": "All three Phase 3 Frontline II kernels verified deterministically; equivalence & Frobenius conservation passed."
+  },
+  "independent_review": null,
+  "summary": "Phase 3 战线 II 三算核（CEGIS / 四表示等价追踪 / 反射张量沙盒）确定性冒烟记录；仅作有限数值证据与工程回归基线。",
+  "evidence_refs": [
+    "docs/PHASE3_MATH_ENGINES.md",
+    "contracts/runner-v1/examples/mathcore-phase3-job.json"
+  ],
+  "metrics": {
+    "cegis_report_sha256": "2b4f7f6bf5e93ebbcf039c93a979216fbe15419bb963a87466e8b9bc0d27d7cf",
+    "dual_rep_report_sha256": "bd96036d98ca87b1530e882ef07ec9a80b141c68be39e5eb32f01372a805fdd5",
+    "dual_rep_bottleneck": "fourier_major_minor_cs",
+    "tensor_report_sha256": "143292a0c3efe8f6892022ad40456546adce9ae42b79085f697852d89d8aeda7",
+    "hankel_srank_gap": 0.785526,
+    "bilinear_srank_gap": 0.157889
+  }
+}

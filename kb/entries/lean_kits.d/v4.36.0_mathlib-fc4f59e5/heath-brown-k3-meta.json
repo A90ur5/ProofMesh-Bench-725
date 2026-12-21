@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "kit_name": "heath-brown-algebraic-kit-v436",
+  "status": "machine_verified_statement_pending",
+  "upstream_repo": "ProofMesh-org/ProofMesh-Bench-725",
+  "commit_sha": "f6e5c15f5346f7752667002b376e76f48df41314",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "reference_pattern": "ProofMesh#828",
+  "consumer_file": "HeathBrownAlgebraicKit.lean",
+  "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+  "declaration": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+  "declarations_verified": [
+    "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "Parity725.HeathBrownKit.heath_brown_k4_identity",
+    "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+    "Parity725.HeathBrownKit.intDirichletRing"
+  ],
+  "dependency_tier": "unconditional",
+  "declared_constants": [
+    "Parity725.HeathBrownKit.DirichletRing",
+    "Parity725.HeathBrownKit.linearCombo",
+    "Parity725.HeathBrownKit.intDirichletRing"
+  ],
+  "axioms_observed": [
+    "propext",
+    "Quot.sound"
+  ],
+  "checks_required": {
+    "downstream_import_and_call": false,
+    "print_axioms_standard_only": true,
+    "constant_reachability_check": true,
+    "consumer_receipt_sha256": "23a0ad84f3acaff164ea56ec4e7f95d6c3bae9b0ed78ebd4ce0e1828ef1aab64",
+    "statement_scope_audit_ref": null
+  },
+  "forbidden_conditional_constants": [
+    "EffectiveABC",
+    "ClassicalABC",
+    "SharpHigherABC",
+    "ERH"
+  ]
+}

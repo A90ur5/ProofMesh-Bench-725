@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/pm-barrier-ledger",
+    "crates/pm-math-core",
     "crates/pm-parity-lab",
     "crates/pm-parity-daemon",
     "crates/pm-success-miner",

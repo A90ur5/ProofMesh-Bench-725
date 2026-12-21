@@ -1329,7 +1329,7 @@ mod tests {
         );
         assert_eq!(
             pm_barrier_ledger::ledger_snapshot_sha256(),
-            "f76f4d8c61116db5c91908e96638cf31bb3052b11461dcf8a200a432b492342c"
+            "cc96980021f6195aed2f310935821e6fb7ab7e29ed4a715c64e5c81a00b75479"
         );
     }
 }

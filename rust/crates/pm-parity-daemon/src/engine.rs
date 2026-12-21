@@ -9,10 +9,10 @@ use crate::memory::memory_sample;
 use crate::report::render_report;
 use crate::spec::{CampaignSpec, SubtaskKind, SubtaskSpec, TargetSpec, TaskSpec};
 use crate::state::{
-    append_event, event, file_sha256, is_terminal_task_state, BarrierState, CheckpointPayload,
-    StateLayout, StoredLimits, DAEMON_VERSION, RUN_CANDIDATE_BUDGET_EXHAUSTED, RUN_COMPLETED,
-    RUN_MEMORY_WATERMARK_EXCEEDED, RUN_TIME_BUDGET_EXHAUSTED, STATUS_BARRIER_SKIPPED,
-    STATUS_COMPLETED, STATUS_FAILED, STATUS_IN_PROGRESS,
+    append_event, event, file_sha256, is_terminal_task_state, read_and_repair_events, BarrierState,
+    CheckpointPayload, StateLayout, StoredLimits, DAEMON_VERSION, RUN_CANDIDATE_BUDGET_EXHAUSTED,
+    RUN_COMPLETED, RUN_MEMORY_WATERMARK_EXCEEDED, RUN_TIME_BUDGET_EXHAUSTED,
+    STATUS_BARRIER_SKIPPED, STATUS_COMPLETED, STATUS_FAILED, STATUS_IN_PROGRESS,
 };
 use crate::DaemonError;
 use pm_barrier_ledger::{
@@ -156,6 +156,7 @@ pub fn resume_campaign(state_dir: &Path) -> Result<RunOutcome, DaemonError> {
     payload.stop_reason = None;
     let run_id = new_run_id(now_unix_ms());
     let mut runtime = Runtime::new(layout, spec, payload, limits, run_id, true);
+    let compensated = runtime.reconcile_event_gaps()?;
     runtime.emit(
         "resume_started",
         json!({
@@ -163,6 +164,7 @@ pub fn resume_campaign(state_dir: &Path) -> Result<RunOutcome, DaemonError> {
             "run_count": runtime.payload.run_count,
             "candidate_cost_spent": runtime.payload.candidate_cost_spent,
             "subtasks_completed": runtime.payload.subtasks_completed,
+            "compensated_events": compensated,
         }),
     )?;
     runtime.persist()?;
@@ -295,6 +297,151 @@ impl Runtime {
 
     fn emit(&self, name: &str, fields: Value) -> Result<(), DaemonError> {
         append_event(&self.layout, event(&self.run_id, name, fields)).map_err(DaemonError::new)
+    }
+
+    /// Reconcile event-log gaps left when a crash occurred after `checkpoint.json`
+    /// was atomically persisted but before the matching event line was appended to
+    /// `campaign_events.jsonl`.
+    ///
+    /// Compensation is strictly at-most-once across repeated resumes: if the event
+    /// is already present in `campaign_events.jsonl`, nothing is emitted.
+    fn reconcile_event_gaps(&self) -> Result<usize, DaemonError> {
+        let (existing, repaired_torn_tail) =
+            read_and_repair_events(&self.layout).map_err(DaemonError::new)?;
+        let mut logged_subtask_completed: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut logged_subtask_failed: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut logged_task_completed: BTreeSet<String> = BTreeSet::new();
+        let mut logged_task_skipped: BTreeSet<String> = BTreeSet::new();
+
+        for item in &existing {
+            let Some(kind) = item.get("event").and_then(Value::as_str) else {
+                continue;
+            };
+            let task_id = item
+                .get("task_id")
+                .and_then(Value::as_str)
+                .map(ToString::to_string);
+            let subtask_id = item
+                .get("subtask_id")
+                .and_then(Value::as_str)
+                .map(ToString::to_string);
+            match kind {
+                "subtask_completed" => {
+                    if let (Some(t), Some(s)) = (task_id, subtask_id) {
+                        logged_subtask_completed.insert((t, s));
+                    }
+                }
+                "subtask_failed" => {
+                    if let (Some(t), Some(s)) = (task_id, subtask_id) {
+                        logged_subtask_failed.insert((t, s));
+                    }
+                }
+                "task_completed" => {
+                    if let Some(t) = task_id {
+                        logged_task_completed.insert(t);
+                    }
+                }
+                "task_skipped_barrier" => {
+                    if let Some(t) = task_id {
+                        logged_task_skipped.insert(t);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let mut compensated = 0usize;
+        if repaired_torn_tail {
+            self.emit(
+                "event_log_tail_repaired",
+                json!({
+                    "reason": "truncated_trailing_jsonl_line",
+                    "recomputed": false,
+                }),
+            )?;
+        }
+
+        for task in &self.payload.tasks {
+            for subtask in &task.subtasks {
+                let key = (task.task_id.clone(), subtask.subtask_id.clone());
+                if subtask.state == STATUS_COMPLETED && !logged_subtask_completed.contains(&key) {
+                    self.emit(
+                        "subtask_completed",
+                        json!({
+                            "task_id": task.task_id,
+                            "subtask_id": subtask.subtask_id,
+                            "kind": subtask.kind,
+                            "result_rel_path": subtask.result_rel_path,
+                            "result_sha256": subtask.result_sha256,
+                            "elapsed_ms": subtask.elapsed_ms,
+                            "candidate_cost": subtask.candidate_cost,
+                            "compensated": true,
+                            "compensation_reason": "checkpoint_persisted_before_event_append",
+                            "recomputed": false,
+                        }),
+                    )?;
+                    compensated += 1;
+                } else if subtask.state == STATUS_FAILED && !logged_subtask_failed.contains(&key) {
+                    self.emit(
+                        "subtask_failed",
+                        json!({
+                            "task_id": task.task_id,
+                            "subtask_id": subtask.subtask_id,
+                            "error": subtask.error,
+                            "elapsed_ms": subtask.elapsed_ms,
+                            "task_state": task.state,
+                            "compensated": true,
+                            "compensation_reason": "checkpoint_persisted_before_event_append",
+                            "recomputed": false,
+                        }),
+                    )?;
+                    compensated += 1;
+                }
+            }
+
+            if task.state == STATUS_BARRIER_SKIPPED && !logged_task_skipped.contains(&task.task_id)
+            {
+                let hit_ids = task
+                    .barrier
+                    .as_ref()
+                    .map(|barrier| barrier.hit_ids.clone())
+                    .unwrap_or_default();
+                self.emit(
+                    "task_skipped_barrier",
+                    json!({
+                        "task_id": task.task_id,
+                        "reason": "barrier_ledger_hit",
+                        "circuit_breaker": true,
+                        "ran_any_subtask": false,
+                        "hit_ids": hit_ids,
+                        "compensated": true,
+                        "compensation_reason": "checkpoint_persisted_before_event_append",
+                        "recomputed": false,
+                    }),
+                )?;
+                compensated += 1;
+            } else if task.state == STATUS_COMPLETED
+                && !logged_task_completed.contains(&task.task_id)
+            {
+                self.emit(
+                    "task_completed",
+                    json!({
+                        "task_id": task.task_id,
+                        "request_rel_path": task.request_rel_path,
+                        "task_summary_rel_path": task.task_summary_rel_path,
+                        "config_sha256": task.config_sha256,
+                        "source_sha256": task.source_sha256,
+                        "report_sha256": task.report_sha256,
+                        "compensated": true,
+                        "compensation_reason": "checkpoint_persisted_before_event_append",
+                        "recomputed": false,
+                    }),
+                )?;
+                compensated += 1;
+            }
+        }
+
+        Ok(compensated)
     }
 
     fn time_exhausted(&self) -> bool {

@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "source_id": "openai-math",
+  "repo": "openai/math",
+  "commit": "25d68c071b4859f800ddbe07a3d51f37830104d2",
+  "license": "Apache-2.0",
+  "slot_id": "v4.34.1_mathlib-d13f23b7",
+  "lean_toolchain": "leanprover/lean4:v4.34.1",
+  "lean_toolchain_blob_sha": "ba8ebf2dbaf6a668cd2a0e086186d6d569b69ff5",
+  "lakefile_path": "lean/lakefile.lean",
+  "lakefile_blob_sha": "11e6a3677278a61cdf5b81552e26c24d8ea110f8",
+  "mathlib_rev": "d13f23b723b8a846827a245b89c10fc7d3f11612",
+  "scope_note": "Isolated v4.34.1 slot for ABC (Family 383) and ExtendedRiemannHypothesis (Family 384). Do NOT mix into v4.36.0_mathlib-fc4f59e5.",
+  "captured_at": "2026-12-20T14:02:00Z",
+  "files": [
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Basic.lean",
+      "blob_sha": "cf144e7d451f9ab5c3f776253006a5a6eb203803",
+      "size": 690
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Certificate.lean",
+      "blob_sha": "926c08303a4c4542cb2dce73f92a1458a22b859f",
+      "size": 1375
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/DiscriminantBound.lean",
+      "blob_sha": "b8296e95e2990fe668a813c42e1b6e5ccd01ddc3",
+      "size": 4976
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/FiniteObstruction.lean",
+      "blob_sha": "3a70238a5d8ed8ee447a1e39cbd4477ff030d2c3",
+      "size": 493
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/HeightBounds.lean",
+      "blob_sha": "7a9585b2134ed4bb019946d690d2fcac73402625",
+      "size": 1842
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/HeightNormalization.lean",
+      "blob_sha": "2fa30f88362fd9d00f28d5f6579f53c19546b9aa",
+      "size": 2461
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Homogeneous.lean",
+      "blob_sha": "9b4e660cebefff5e502a3728eaec1869c2161893",
+      "size": 4085
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/LogRootDiscriminant.lean",
+      "blob_sha": "fe56b482bebf4444858b570b212d9637bce6103e",
+      "size": 720
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Main.lean",
+      "blob_sha": "fe9a60fa35e0bef290d18abef6be023a296c2cd2",
+      "size": 4844
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Obstruction.lean",
+      "blob_sha": "f366bb8f2a86a68b859afb7d4e2d6e182eb6c514",
+      "size": 2160
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/PlaceExtension.lean",
+      "blob_sha": "e85239f233516b3c46057b29728b120fbce7379e",
+      "size": 1147
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Polar.lean",
+      "blob_sha": "e8ef3154f7ac8e2236ec7b3aa2f4cc0a4acf9a00",
+      "size": 1911
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Probes.lean",
+      "blob_sha": "89843a819950ce9fa648680fc29635882307af83",
+      "size": 3590
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Scale.lean",
+      "blob_sha": "aa2f4f8eac4b61e92f601b8ff2233eadd52e93a1",
+      "size": 1696
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/ScaleBounds.lean",
+      "blob_sha": "98854da281ab27a12e333419f44c05dc4257abbd",
+      "size": 1967
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/ScaleLogs.lean",
+      "blob_sha": "e1d34f1d563571848ab5d1ed722edf5ebeac7969",
+      "size": 1586
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/ScalePower.lean",
+      "blob_sha": "6d08a1ffbc0438e341a59238c754f39704ec57f6",
+      "size": 546
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ABC/Seed.lean",
+      "blob_sha": "3400bd2cf6ad3273e445aeb68180fc1517df1812",
+      "size": 1364
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ExtendedRiemannHypothesis/DedekindZeta.lean",
+      "blob_sha": "f034e934198a49e64af6bade7d4ae5953b8b2c41",
+      "size": 4599
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ExtendedRiemannHypothesis/FormalConjectures.lean",
+      "blob_sha": "f6bed7af5853dd363e17084382ad94a6ee6f7b09",
+      "size": 12793
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ExtendedRiemannHypothesis/HolomorphicIntegral.lean",
+      "blob_sha": "bb0cb95feab518a5eabe4297df1e6aa65fd17f2c",
+      "size": 2769
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ExtendedRiemannHypothesis/Main.lean",
+      "blob_sha": "647e16bc70d89ee5466093b564b7050b7d869db9",
+      "size": 2489
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ExtendedRiemannHypothesis/Rational.lean",
+      "blob_sha": "4d8dc2cf382dc96e3c87f679b9e6ca680c2319a9",
+      "size": 4027
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ExtendedRiemannHypothesis/Rectangle.lean",
+      "blob_sha": "ae2e3cd8d2edcaf8504708774fe419b9471e01de",
+      "size": 11088
+    },
+    {
+      "path": "lean/OAI/NumberTheory/ExtendedRiemannHypothesis/SeriesBlocks.lean",
+      "blob_sha": "4852587de66d8cbe50f4290799a408031b945800",
+      "size": 4624
+    }
+  ]
+}

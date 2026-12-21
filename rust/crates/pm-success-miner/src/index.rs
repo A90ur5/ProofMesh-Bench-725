@@ -574,10 +574,12 @@ mod tests {
         );
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
 
-        // A trailing separator forces rename to require a directory at the target.
-        assert!(old.write_to_path(&path.join("")).is_err());
+        // A rename onto an existing directory must fail and clean up its temp file.
+        let blocked = dir.join("blocked");
+        fs::create_dir(&blocked).unwrap();
+        assert!(old.write_to_path(&blocked).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), new.to_canonical_json());
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "job_id": "job-front2-dual-rep-lichtman",
+  "runner_kind": "front2_dual_rep",
+  "project_id": "demo",
+  "work_id": "work-front2-dual-rep-smoke",
+  "work_version": 1,
+  "bench_id": "parity-725",
+  "manifest_version": "0.1.0",
+  "request_id": "req-front2-dual-rep-lichtman",
+  "capability": "lab725:holdout-check",
+  "environment_id": "python-front2-v1",
+  "timeout_secs": 30,
+  "resource_limits": {
+    "max_memory_mb": 256,
+    "max_cpus": 1,
+    "max_output_bytes": 1048576,
+    "network": "none"
+  },
+  "params": {
+    "track": "R",
+    "lichtman": true
+  }
+}

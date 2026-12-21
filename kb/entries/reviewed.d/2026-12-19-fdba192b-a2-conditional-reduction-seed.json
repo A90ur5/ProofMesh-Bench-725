@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "canonical_id": "seed:2026-12-19/a2-w14-conditional-reduction",
+  "kind": "gap",
+  "status": "expert_reviewed",
+  "supersedes": null,
+  "dependency_tier": "conditional_strong_theorem",
+  "depends_on": [],
+  "dataset_split": "regression_seed",
+  "evidence_level": "heuristic",
+  "created_at": "2026-12-19T18:00:00Z",
+  "author": "public-test-2026-12-19-a2",
+  "author_self_check": {
+    "passed": true,
+    "command": "archived from 2026-12-19 public test w14",
+    "notes": "2/2 accepted (M3); deepest conditional derivation seed from 12-19."
+  },
+  "independent_review": {
+    "reviewer": "ClaydenPyridine",
+    "verdict": "approved",
+    "reviewed_at": "2026-12-20T13:35:00Z",
+    "notes": "Core analytic estimate unproved; tagged conditional_strong_theorem to enforce monotonic tier checks."
+  },
+  "summary": "12-19 公测 A2（w14）假设清单与条件推导种子：全场最深推导路径（M3），但核心解析估计仍未证明，归档为回归种子用于 Track-R 缺口编译测试。",
+  "evidence_refs": [
+    "https://github.com/ProofMesh-org/ProofMesh-Bench-725/issues/9"
+  ],
+  "gap_bounds": {
+    "normalization": "conditional_reduction_gap",
+    "n0": null,
+    "delta_min": null,
+    "max_attempts": 10,
+    "baseline_script_sha256": null,
+    "state": "open"
+  }
+}

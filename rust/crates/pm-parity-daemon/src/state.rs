@@ -376,6 +376,78 @@ pub fn append_event(layout: &StateLayout, event: Value) -> Result<(), String> {
         .map_err(|error| format!("append campaign event failed: {error}"))
 }
 
+/// Read `campaign_events.jsonl`, failing closed on any corrupted non-final line.
+///
+/// Splits raw bytes on `\n` *before* UTF-8 decoding so a mid-append crash that
+/// tore a multi-byte UTF-8 character on the final line is cleanly stripped and
+/// repaired atomically rather than wedging recovery permanently.
+/// Returns `(valid_events, repaired_torn_tail)`.
+pub fn read_and_repair_events(layout: &StateLayout) -> Result<(Vec<Value>, bool), String> {
+    let path = layout.events();
+    if !path.exists() {
+        return Ok((Vec::new(), false));
+    }
+    let raw =
+        fs::read(&path).map_err(|error| format!("read {} failed: {error}", path.display()))?;
+    let non_empty: Vec<&[u8]> = raw
+        .split(|&b| b == b'\n')
+        .map(|slice| {
+            let mut start = 0usize;
+            let mut end = slice.len();
+            while start < end && slice[start].is_ascii_whitespace() {
+                start += 1;
+            }
+            while end > start && slice[end - 1].is_ascii_whitespace() {
+                end -= 1;
+            }
+            &slice[start..end]
+        })
+        .filter(|slice| !slice.is_empty())
+        .collect();
+    let mut events = Vec::with_capacity(non_empty.len());
+    let mut valid_lines: Vec<String> = Vec::with_capacity(non_empty.len());
+    let mut repaired_torn_tail = false;
+
+    for (idx, line_bytes) in non_empty.iter().enumerate() {
+        let is_last = idx + 1 == non_empty.len();
+        let parsed = std::str::from_utf8(line_bytes)
+            .map_err(|err| format!("invalid UTF-8: {err}"))
+            .and_then(|line| {
+                serde_json::from_str::<Value>(line)
+                    .map(|val| (line.to_string(), val))
+                    .map_err(|err| err.to_string())
+            });
+        match parsed {
+            Ok((line, val)) => {
+                events.push(val);
+                valid_lines.push(line);
+            }
+            Err(_) if is_last => {
+                repaired_torn_tail = true;
+            }
+            Err(error) => {
+                return Err(format!(
+                    "corrupted campaign_events.jsonl line {}: {error}",
+                    idx + 1
+                ));
+            }
+        }
+    }
+
+    let missing_trailing_nl = !raw.is_empty() && !raw.ends_with(b"\n");
+    if repaired_torn_tail || missing_trailing_nl {
+        let mut rebuilt = String::new();
+        for line in valid_lines {
+            rebuilt.push_str(&line);
+            rebuilt.push('\n');
+        }
+        atomic_write(&path, rebuilt.as_bytes())
+            .map_err(|error| format!("repair {} failed: {error}", path.display()))?;
+    }
+
+    Ok((events, repaired_torn_tail))
+}
+
 pub fn event(run_id: &str, name: &str, fields: Value) -> Value {
     let mut object = serde_json::Map::new();
     object.insert("ts_unix_ms".to_string(), json!(now_unix_ms()));

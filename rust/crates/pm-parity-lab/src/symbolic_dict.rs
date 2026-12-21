@@ -99,8 +99,8 @@ struct PairTerm(usize, i8);
 
 fn key_for(left: &DictTerm, right: &DictTerm, p: i8, q: i8) -> [i8; 9] {
     let mut key = [0i8; 9];
-    for index in 0..9 {
-        key[index] = p * left.mask[index] + q * right.mask[index];
+    for (index, slot) in key.iter_mut().enumerate() {
+        *slot = p * left.mask[index] + q * right.mask[index];
     }
     key
 }

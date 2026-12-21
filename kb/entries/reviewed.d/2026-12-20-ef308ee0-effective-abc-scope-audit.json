@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "canonical_id": "audit:2026-12-20/openai-math-effective-abc-scope-pending",
+  "kind": "statement_scope_audit",
+  "status": "machine_verified_statement_pending",
+  "supersedes": null,
+  "refutes": null,
+  "dependency_tier": "conditional_strong_theorem",
+  "depends_on": [
+    "upstream:openai-math@25d68c07/lean/OAI/NumberTheory/ABC"
+  ],
+  "dataset_split": "explore",
+  "evidence_level": "formal_pending",
+  "created_at": "2026-12-20T14:03:00Z",
+  "author": "ClaydenPyridine",
+  "author_self_check": {
+    "passed": true,
+    "command": "python kb/scripts/check_lean_kit.py --kb-root kb",
+    "notes": "Pinned openai/math commit and Mathlib rev in isolated v4.34.1 slot; semantic statement equivalence audit still pending."
+  },
+  "independent_review": null,
+  "summary": "openai/math（v4.34.1, Mathlib d13f23b7）Family 383 EffectiveABC 声明语义核对单（初始待审态）。补齐人工定义/量词/假设等价核对与 #828 式下游消费回执前，严禁升格为一级无条件输入。",
+  "evidence_refs": [
+    "kb/snapshots/openai-math.json",
+    "kb/entries/lean_kits.d/v4.34.1_mathlib-d13f23b7/effective-abc-meta.json"
+  ]
+}

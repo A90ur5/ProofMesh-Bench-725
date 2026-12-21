@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "job_id": "mathv2-identity-golden-001",
+  "runner_kind": "math_v2_identity_synth",
+  "timeout_secs": 60,
+  "resource_limits": {
+    "max_memory_mb": 256,
+    "max_cpus": 1,
+    "max_output_bytes": 262144,
+    "network": false
+  },
+  "params": {
+    "compute_tier": "lite",
+    "n": 10000,
+    "z": 23,
+    "k": 3
+  }
+}
