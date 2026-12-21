@@ -1,10 +1,13 @@
 -- ProofMesh-Bench-725 Lean 4.36.0 Algebraic Kit (unconditional, zero sorry, zero custom axioms).
 --
--- Proves four foundational algebraic identities used by `pm-math-core`:
---   1. `vaughan_four_term_identity` (exact four-term Vaughan split)
---   2. `heath_brown_k2_identity`    (generalized Heath-Brown identity, k = 2)
---   3. `heath_brown_k3_identity`    (generalized Heath-Brown identity, k = 3)
---   4. `selberg_farkas_obstruction` (exact linear-span parity obstruction certificate)
+-- Proves six algebraic theorems plus a concrete `Int` ring consistency witness:
+--   1. `vaughan_four_term_identity`  (exact four-term Vaughan split)
+--   2. `heath_brown_k2_identity`     (generalized Heath-Brown identity, k = 2)
+--   3. `heath_brown_k3_identity`     (generalized Heath-Brown identity, k = 3)
+--   4. `heath_brown_k4_identity`     (generalized Heath-Brown identity, k = 4)
+--   5. `selberg_farkas_obstruction`  (linear-span parity obstruction certificate)
+--   6. `bilinear_breaks_obstruction` (list-annihilation refutation helper lemma)
+--   7. `intDirichletRing`            (concrete satisfiability witness on `Int`)
 --
 -- Stated over an abstract commutative ring `DirichletRing` (zero Mathlib cold-build
 -- dependency); downstream Mathlib users instantiate it directly with `ArithmeticFunction`.
@@ -385,9 +388,183 @@ theorem selberg_farkas_obstruction
   rw [← heq]
   exact vanish terms h_annih
 
+/-- Theorem 5: Exact generalized Heath-Brown identity for `k = 4` on `n < z^4`:
+    `lam = 4*t1 - 6*t2 + 4*t3 - t4` derived directly from `(1 - mu_le * zeta)^4 * lam = 0`. -/
+theorem heath_brown_k4_identity
+    (mu_le lam zeta bigL : R)
+    (h_lam_zeta : D.mul lam zeta = bigL)
+    (h_trunc :
+      let w := sub D D.one (D.mul mu_le zeta)
+      D.mul (D.mul w (D.mul w (D.mul w w))) lam = D.zero) :
+    let t1 := D.mul mu_le bigL
+    let t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL
+    let t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL
+    let t4 :=
+      D.mul
+        (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le)
+          (D.mul (D.mul zeta zeta) zeta))
+        bigL
+    let two_t1 := D.add t1 t1
+    let four_t1 := D.add two_t1 two_t1
+    let two_t2 := D.add t2 t2
+    let four_t2 := D.add two_t2 two_t2
+    let six_t2 := D.add four_t2 two_t2
+    let two_t3 := D.add t3 t3
+    let four_t3 := D.add two_t3 two_t3
+    lam = sub D (D.add (sub D four_t1 six_t2) four_t3) t4 := by
+  intro t1 t2 t3 t4 two_t1 four_t1 two_t2 four_t2 six_t2 two_t3 four_t3
+  let x := D.mul mu_le zeta
+  let w := sub D D.one x
+  have hx1 : D.mul x lam = t1 := by
+    change D.mul (D.mul mu_le zeta) lam = D.mul mu_le bigL
+    rw [D.mul_assoc, D.mul_comm zeta lam, h_lam_zeta]
+  have hx2 : D.mul x t1 = t2 := by
+    change D.mul (D.mul mu_le zeta) (D.mul mu_le bigL) =
+      D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL
+    rw [← D.mul_assoc, D.mul_assoc mu_le zeta mu_le, D.mul_comm zeta mu_le, ← D.mul_assoc mu_le mu_le zeta]
+  have hx3 : D.mul x t2 = t3 := by
+    change D.mul (D.mul mu_le zeta) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) =
+      D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL
+    rw [← D.mul_assoc]
+    congr 1
+    calc
+      D.mul (D.mul mu_le zeta) (D.mul (D.mul mu_le mu_le) zeta)
+          = D.mul mu_le (D.mul zeta (D.mul (D.mul mu_le mu_le) zeta)) := D.mul_assoc ..
+      _ = D.mul mu_le (D.mul (D.mul mu_le mu_le) (D.mul zeta zeta)) := by
+            congr 1
+            rw [← D.mul_assoc zeta, D.mul_comm zeta (D.mul mu_le mu_le), D.mul_assoc]
+      _ = D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta) := by
+            rw [← D.mul_assoc, ← D.mul_assoc mu_le mu_le mu_le]
+  have hx4 : D.mul x t3 = t4 := by
+    change D.mul (D.mul mu_le zeta)
+        (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) = t4
+    rw [← D.mul_assoc]
+    change D.mul (D.mul (D.mul mu_le zeta) (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta))) bigL =
+      D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL
+    congr 1
+    let m3 := D.mul (D.mul mu_le mu_le) mu_le
+    let z2 := D.mul zeta zeta
+    calc
+      D.mul (D.mul mu_le zeta) (D.mul m3 z2)
+          = D.mul mu_le (D.mul zeta (D.mul m3 z2)) := D.mul_assoc ..
+      _ = D.mul mu_le (D.mul m3 (D.mul zeta z2)) := by
+            congr 1
+            rw [← D.mul_assoc zeta m3 z2, D.mul_comm zeta m3, D.mul_assoc m3 zeta z2]
+      _ = D.mul (D.mul mu_le m3) (D.mul zeta z2) := (D.mul_assoc ..).symm
+      _ = D.mul (D.mul m3 mu_le) (D.mul z2 zeta) := by
+            rw [D.mul_comm mu_le m3, D.mul_comm zeta z2]
+  -- Derive step-down `(1 - x)^3 * lam = x * ((1 - x)^3 * lam)`.
+  let u3 := D.mul w (D.mul w (D.mul w lam))
+  have hw4 : D.mul w u3 = D.zero := by
+    change D.mul w (D.mul w (D.mul w (D.mul w lam))) = D.zero
+    have : D.mul (D.mul w (D.mul w (D.mul w w))) lam =
+        D.mul w (D.mul w (D.mul w (D.mul w lam))) := by
+      simp only [D.mul_assoc]
+    rw [← this]
+    exact h_trunc
+  -- Helper: expand `w * z = z - x * z`.
+  have mul_w : ∀ z : R, D.mul w z = sub D z (D.mul x z) := fun z => by
+    change D.mul (sub D D.one x) z = sub D z (D.mul x z)
+    rw [sub_right_distrib, D.one_mul]
+  have comm_add : ∀ a b c : R, D.add a (D.add b c) = D.add b (D.add a c) := fun a b c => by
+    rw [← D.add_assoc, D.add_comm a b, D.add_assoc]
+  have hx_two_t1 : D.mul x two_t1 = two_t2 := by
+    change D.mul x (D.add t1 t1) = D.add t2 t2
+    rw [D.left_distrib, hx2]
+  have hx_two_t2 : D.mul x two_t2 = two_t3 := by
+    change D.mul x (D.add t2 t2) = D.add t3 t3
+    rw [D.left_distrib, hx3]
+  -- Simplify `(1 - x)^2 * lam` and `(1 - x)^3 * lam` cleanly in right-associated form.
+  have step1 : D.mul w lam = sub D lam t1 := by rw [mul_w, hx1]
+  have step2 : D.mul w (D.mul w lam) = D.add (sub D lam two_t1) t2 := by
+    rw [step1, mul_w, sub_left_distrib, hx1, hx2]
+    simp only [sub, two_t1]
+    rw [neg_add_distrib, neg_neg, D.add_assoc lam, ← D.add_assoc (D.neg t1) (D.neg t1) t2, neg_add_distrib,
+        D.add_assoc lam]
+  have step3 : u3 = sub D (D.add (sub D lam (D.add two_t1 t1)) (D.add two_t2 t2)) t3 := by
+    change D.mul w (D.mul w (D.mul w lam)) = _
+    rw [step2, mul_w, D.left_distrib, sub_left_distrib, hx1, hx_two_t1, hx3]
+    simp only [sub, two_t1, two_t2]
+    repeat rw [neg_add_distrib]
+    repeat rw [neg_neg]
+    simp only [D.add_assoc]
+    congr 1
+    -- Left:  -t1 + (-t1 + (t2 + (-t1 + (t2 + (t2 + -t3)))))
+    -- Right: -t1 + (-t1 + (-t1 + (t2 + (t2 + (t2 + -t3)))))
+    congr 2
+    exact comm_add t2 (D.neg t1) _
+  have hxu3 :
+      D.mul x u3 = sub D (D.add (sub D t1 (D.add two_t2 t2)) (D.add two_t3 t3)) t4 := by
+    rw [step3, sub_left_distrib, D.left_distrib, sub_left_distrib]
+    simp only [two_t1, two_t2, two_t3, D.left_distrib, hx1, hx2, hx3, hx4]
+  have hdiff : sub D u3 (D.mul x u3) = D.zero := by
+    rw [← mul_w]
+    exact hw4
+  -- Isolate `lam` directly by verifying the RHS equals `hdiff`.
+  let rhs_term := sub D (D.add (sub D four_t1 six_t2) four_t3) t4
+  have goal_eq_diff : sub D lam rhs_term = sub D u3 (D.mul x u3) := by
+    rw [hxu3, step3]
+    simp only [rhs_term, sub, four_t1, two_t1, six_t2, four_t2, two_t2, four_t3, two_t3]
+    repeat rw [neg_add_distrib]
+    repeat rw [neg_neg]
+    simp only [D.add_assoc]
+    congr 1
+    -- Rearrange RHS tail into `4*(-t1) + 6*t2 + 4*(-t3) + t4`.
+    -- RHS tail after `lam`:
+    --   (-t1)^3 + t2^3 + (-t3) + (-t1) + t2^3 + (-t3)^3 + t4
+    symm
+    congr 3
+    -- Move the 4th `(-t1)` left across three `t2`s and one `(-t3)`.
+    calc
+      D.add t2 (D.add t2 (D.add t2 (D.add (D.neg t3) (D.add (D.neg t1)
+        (D.add t2 (D.add t2 (D.add t2 (D.add (D.neg t3) (D.add (D.neg t3) (D.add (D.neg t3) t4))))))))))
+          = D.add (D.neg t1) (D.add t2 (D.add t2 (D.add t2 (D.add (D.neg t3)
+              (D.add t2 (D.add t2 (D.add t2 (D.add (D.neg t3) (D.add (D.neg t3) (D.add (D.neg t3) t4)))))))))) := by
+              rw [comm_add (D.neg t3) (D.neg t1), comm_add t2 (D.neg t1),
+                  comm_add t2 (D.neg t1), comm_add t2 (D.neg t1)]
+      _ = D.add (D.neg t1) (D.add t2 (D.add t2 (D.add t2
+              (D.add t2 (D.add t2 (D.add t2 (D.add (D.neg t3) (D.add (D.neg t3) (D.add (D.neg t3) (D.add (D.neg t3) t4)))))))))) := by
+              congr 4
+              -- Move the 1st `(-t3)` right across three `t2`s.
+              rw [comm_add (D.neg t3) t2]
+              congr 1
+              rw [comm_add (D.neg t3) t2]
+              congr 1
+              exact comm_add (D.neg t3) t2 _
+  exact eq_of_sub_eq_zero D (goal_eq_diff.trans hdiff)
+
+/-- Helper lemma (converse check to `selberg_farkas_obstruction`): if an
+    extended dictionary list contains an element `a_new` with `phi a_new ≠ 0`,
+    then `phi` no longer annihilates every element of the list. -/
+theorem bilinear_breaks_obstruction
+    {V : Type} (phi : V → Int) (dict : List V) (a_new : V)
+    (h_break : phi a_new ≠ 0) :
+    ¬ (∀ a ∈ a_new :: dict, phi a = 0) := by
+  intro h_all
+  exact h_break (h_all a_new (List.mem_cons_self ..))
+
+/-- Concrete witness that `DirichletRing` axioms are satisfiable and consistent. -/
+def intDirichletRing : DirichletRing Int where
+  zero := 0
+  one := 1
+  add := (· + ·)
+  neg := (- ·)
+  mul := (· * ·)
+  add_assoc := Int.add_assoc
+  add_comm := Int.add_comm
+  zero_add := Int.zero_add
+  add_neg := Int.add_right_neg
+  mul_assoc := Int.mul_assoc
+  mul_comm := Int.mul_comm
+  one_mul := Int.one_mul
+  left_distrib := Int.mul_add
+
 #print axioms vaughan_four_term_identity
 #print axioms heath_brown_k2_identity
 #print axioms heath_brown_k3_identity
+#print axioms heath_brown_k4_identity
 #print axioms selberg_farkas_obstruction
+#print axioms bilinear_breaks_obstruction
+#print axioms intDirichletRing
 
 end Parity725.HeathBrownKit

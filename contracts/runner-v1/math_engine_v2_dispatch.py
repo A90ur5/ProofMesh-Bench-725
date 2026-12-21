@@ -38,10 +38,12 @@ MATH_V2_RUNNER_KINDS = {
     "math_v2_identity_synth",
     "math_v2_expander_dispersion",
     "math_v2_inequality_audit",
+    "math_v3_operator_discovery",
+    "math_v3_large_sieve",
 }
 
-IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 
 ALLOWED_JOB_KEYS = {
     "schema_version",
@@ -77,6 +79,7 @@ COMPUTE_TIER_MAX_N = {
 SENSITIVE_ENV_EXACT = {
     "GITHUB_TOKEN",
     "GH_TOKEN",
+    "DATABASE_URL",
     "PROOFMESH_TOKEN",
     "PROOFMESH_HOST_TOKEN",
     "PROOFMESH_MEMBER_PAT",
@@ -86,7 +89,16 @@ SENSITIVE_ENV_EXACT = {
     "PROOFMESH_API_TOKEN",
     "PROOFMESH_DATABASE_URL",
 }
-SENSITIVE_ENV_SUFFIXES = ("_TOKEN", "_PAT", "_SECRET", "_PASSWORD")
+SENSITIVE_ENV_SUFFIXES = (
+    "_TOKEN",
+    "_PAT",
+    "_SECRET",
+    "_PASSWORD",
+    "_API_KEY",
+    "_ACCESS_KEY",
+    "_PRIVATE_KEY",
+    "_DATABASE_URL",
+)
 
 
 def canonical_json_bytes(obj: Any) -> bytes:
@@ -142,13 +154,16 @@ def _is_strict_int(val: Any) -> bool:
 
 
 def _is_strict_number(val: Any) -> bool:
-    return (isinstance(val, (int, float)) and not isinstance(val, bool)) and math.isfinite(
-        float(val)
-    )
+    if not isinstance(val, (int, float)) or isinstance(val, bool):
+        return False
+    try:
+        return math.isfinite(float(val))
+    except (OverflowError, ValueError):
+        return False
 
 
 def _require_path_safe_id(val: Any, label: str, errs: list[str]) -> None:
-    if not isinstance(val, str) or not IDENTIFIER_RE.match(val):
+    if not isinstance(val, str) or not IDENTIFIER_RE.fullmatch(val):
         errs.append(f"{label} must match {IDENTIFIER_RE.pattern}, got {val!r}")
     elif ".." in val or "/" in val or "\\" in val:
         errs.append(f"{label} contains forbidden path traversal chars: {val!r}")
@@ -165,9 +180,26 @@ def validate_job(job: Any) -> list[str]:
     if unknown:
         errs.append(f"unknown keys: {unknown}")
 
-    if job.get("schema_version") != 1:
-        errs.append("schema_version must be 1")
+    sv = job.get("schema_version")
+    if not _is_strict_int(sv) or sv != 1:
+        errs.append("schema_version must be integer 1")
     _require_path_safe_id(job.get("job_id"), "job_id", errs)
+
+    for opt_id in (
+        "project_id",
+        "work_id",
+        "bench_id",
+        "manifest_version",
+        "request_id",
+        "capability",
+        "environment_id",
+    ):
+        if opt_id in job and job[opt_id] is not None:
+            _require_path_safe_id(job[opt_id], opt_id, errs)
+    if "work_version" in job and job["work_version"] is not None:
+        wv = job["work_version"]
+        if not _is_strict_int(wv) or wv <= 0:
+            errs.append("work_version must be a positive int")
 
     rk = job.get("runner_kind")
     if rk not in MATH_V2_RUNNER_KINDS:
@@ -181,6 +213,9 @@ def validate_job(job: Any) -> list[str]:
     if not isinstance(limits, dict):
         errs.append("resource_limits must be an object")
     else:
+        bad_lim = sorted(set(limits.keys()) - {"max_memory_mb", "max_cpus", "max_output_bytes", "network"})
+        if bad_lim:
+            errs.append(f"unknown resource_limits keys: {bad_lim}")
         for key in ("max_memory_mb", "max_cpus", "max_output_bytes"):
             val = limits.get(key)
             if not _is_strict_int(val) or val <= 0:
@@ -225,8 +260,8 @@ def validate_job(job: Any) -> list[str]:
         k = params.get("k")
         if not _is_strict_int(n) or not (20 <= n <= max_n):
             errs.append(f"params.n must be int in 20..={max_n}")
-        if not _is_strict_int(z) or z < 2:
-            errs.append("params.z must be int >= 2")
+        if not _is_strict_int(z) or not (2 <= z <= max_n):
+            errs.append(f"params.z must be int in 2..={max_n}")
         if not _is_strict_int(k) or k not in (2, 3, 4):
             errs.append("params.k must be int in {2, 3, 4}")
         if (
@@ -234,7 +269,7 @@ def validate_job(job: Any) -> list[str]:
             and _is_strict_int(z)
             and _is_strict_int(k)
             and k in (2, 3, 4)
-            and z >= 2
+            and 2 <= z <= max_n
             and n >= z**k
         ):
             errs.append(f"heath-brown domain violated: require n < z^k ({n} >= {z}^{k})")
@@ -283,6 +318,61 @@ def validate_job(job: Any) -> list[str]:
             errs.append("params.q_max must be int >= 1")
         elif _is_strict_int(n) and q_max > n:
             errs.append("params.q_max must be <= params.n")
+
+    elif rk == "math_v3_operator_discovery":
+        allowed_p = {"compute_tier", "n", "z", "u", "v"}
+        bad_p = sorted(set(params.keys()) - allowed_p)
+        if bad_p:
+            errs.append(f"unknown params for {rk}: {bad_p}")
+        n = params.get("n")
+        z = params.get("z")
+        u = params.get("u")
+        v = params.get("v")
+        for label, val in (("n", n), ("z", z), ("u", u), ("v", v)):
+            if not _is_strict_int(val):
+                errs.append(f"params.{label} must be an int")
+        if all(_is_strict_int(x) for x in (n, z, u, v)):
+            if not (200 <= n <= max_n):
+                errs.append(f"params.n must be in 200..={max_n}")
+            if not (2 <= z <= max_n) or u < 1 or v < 1 or u >= n or v >= n:
+                errs.append(f"require 2 <= z <= {max_n} and 1 <= u, v < n")
+            elif n >= z**3:
+                errs.append(f"operator-discovery domain violated: require n < z^3 ({n} >= {z}^3)")
+
+    elif rk == "math_v3_large_sieve":
+        allowed_p = {"compute_tier", "n", "q_max", "q_split", "q_char", "rough_z", "u", "v"}
+        bad_p = sorted(set(params.keys()) - allowed_p)
+        if bad_p:
+            errs.append(f"unknown params for {rk}: {bad_p}")
+        n = params.get("n")
+        q_max = params.get("q_max")
+        q_split = params.get("q_split")
+        q_char = params.get("q_char")
+        rough_z = params.get("rough_z")
+        u = params.get("u")
+        v = params.get("v")
+        for label, val in (
+            ("n", n),
+            ("q_max", q_max),
+            ("q_split", q_split),
+            ("q_char", q_char),
+            ("rough_z", rough_z),
+            ("u", u),
+            ("v", v),
+        ):
+            if not _is_strict_int(val):
+                errs.append(f"params.{label} must be an int")
+        if all(_is_strict_int(x) for x in (n, q_max, q_split, q_char, rough_z, u, v)):
+            if not (50 <= n <= max_n):
+                errs.append(f"params.n must be in 50..={max_n}")
+            if not (2 <= q_max <= min(256, n)):
+                errs.append("params.q_max must be in 2..=min(256, n)")
+            if not (1 <= q_split < q_max):
+                errs.append("require 1 <= q_split < q_max")
+            if not (3 <= q_char <= min(256, n)):
+                errs.append("params.q_char must be in 3..=min(256, n)")
+            if not (2 <= rough_z <= max_n) or u < 1 or v < 1 or u >= n or v >= n:
+                errs.append(f"require 2 <= rough_z <= {max_n} and 1 <= u, v < n")
 
     return errs
 
@@ -364,6 +454,44 @@ def build_cli_args(job: dict[str, Any], out_path: Path) -> list[str]:
             "--out",
             str(out_path),
         ]
+    if rk == "math_v3_operator_discovery":
+        return [
+            "operator-discovery",
+            "--n",
+            str(p["n"]),
+            "--z",
+            str(p["z"]),
+            "--u",
+            str(p["u"]),
+            "--v",
+            str(p["v"]),
+            "--timeout-secs",
+            timeout,
+            "--out",
+            str(out_path),
+        ]
+    if rk == "math_v3_large_sieve":
+        return [
+            "large-sieve",
+            "--n",
+            str(p["n"]),
+            "--q-max",
+            str(p["q_max"]),
+            "--q-split",
+            str(p["q_split"]),
+            "--q-char",
+            str(p["q_char"]),
+            "--rough-z",
+            str(p["rough_z"]),
+            "--u",
+            str(p["u"]),
+            "--v",
+            str(p["v"]),
+            "--timeout-secs",
+            timeout,
+            "--out",
+            str(out_path),
+        ]
     raise ValueError(f"unsupported runner_kind: {rk}")
 
 
@@ -425,6 +553,40 @@ def _extract_engine_metrics(rk: str, payload: dict[str, Any]) -> tuple[str, dict
             "lichtman_joint_exponent": opt.get("joint_exponent"),
             "trap_rejected": trap_ok,
         }
+    if rk == "math_v3_operator_discovery":
+        ids = summary.get("identities_rediscovered") or []
+        all_exact = len(ids) == 2 and all(item.get("exact_verified") for item in ids)
+        dim_red = bool(summary.get("obstruction_dim_reduced"))
+        verdict = (
+            "discovery_loop_verified"
+            if all_exact and dim_red
+            else ("identities_verified_no_admission" if all_exact else "discovery_failed")
+        )
+        return verdict, {
+            "content_sha256": payload.get("content_sha256"),
+            "report_sha256": summary.get("report_sha256"),
+            "deduplicated_count": summary.get("deduplicated_count"),
+            "round1_admitted_operator": summary.get("round1_admitted_operator"),
+            "obstruction_dim_reduced": dim_red,
+        }
+    if rk == "math_v3_large_sieve":
+        add_rows = summary.get("additive_rows") or []
+        mul_rows = summary.get("multiplicative_rows") or []
+        add_ok = bool(add_rows) and all(r.get("bound_holds") for r in add_rows)
+        mul_ok = bool(mul_rows) and all(
+            r.get("bound_holds") and float(r.get("max_parseval_rel_err", 1.0)) < 1e-8
+            for r in mul_rows
+        )
+        verdict = "large_sieve_verified" if add_ok and mul_ok else "large_sieve_failed"
+        return verdict, {
+            "content_sha256": payload.get("content_sha256"),
+            "report_sha256": summary.get("report_sha256"),
+            "farey_point_count": summary.get("farey_point_count"),
+            "odd_prime_moduli_count": summary.get("odd_prime_moduli_count"),
+            "lambda_vs_rough_even_char_energy_ratio": summary.get(
+                "lambda_vs_rough_even_char_energy_ratio"
+            ),
+        }
     raise ValueError(f"unsupported runner_kind: {rk}")
 
 
@@ -471,15 +633,29 @@ def run_job(
     with tempfile.TemporaryDirectory(prefix="pm_math_v2_") as tmp_dir:
         out_json = Path(tmp_dir) / "engine_out.json"
         cmd = [str(exe), *build_cli_args(job, out_json)]
-        proc = subprocess.run(
-            cmd,
-            env=clean_env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=int(job["timeout_secs"]) + 5,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=int(job["timeout_secs"]) + 5,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            duration_ms = int((time.monotonic() - t0) * 1000)
+            res = {
+                **base_result,
+                "ok": False,
+                "verdict": "engine_timeout",
+                "failure_class": "timeout",
+                "metrics": {"duration_ms": duration_ms},
+                "diagnostics": "pm-math-core subprocess exceeded timeout_secs",
+                "summary": {},
+            }
+            res["result_sha256"] = compute_result_sha256(res)
+            return res
         duration_ms = int((time.monotonic() - t0) * 1000)
         if proc.returncode != 0:
             res = {
@@ -494,7 +670,21 @@ def run_job(
             res["result_sha256"] = compute_result_sha256(res)
             return res
 
-        payload = json.loads(out_json.read_text(encoding="utf-8"))
+        max_out = int(job["resource_limits"]["max_output_bytes"])
+        out_size = out_json.stat().st_size
+        if out_size > max_out:
+            res = {
+                **base_result,
+                "ok": False,
+                "verdict": "output_too_large",
+                "failure_class": "resource_limit_exceeded",
+                "metrics": {"duration_ms": duration_ms, "output_bytes": out_size},
+                "diagnostics": f"engine output {out_size} bytes exceeds max_output_bytes={max_out}",
+                "summary": {},
+            }
+            res["result_sha256"] = compute_result_sha256(res)
+            return res
+        payload = _load_json_strict(out_json)
 
     verdict, metrics = _extract_engine_metrics(job["runner_kind"], payload)
     metrics["duration_ms"] = duration_ms
@@ -526,7 +716,11 @@ def verify_receipt(
             errs.append(
                 f"{key} mismatch: recorded={recorded_result.get(key)!r} vs fresh={fresh.get(key)!r}"
             )
-    rec_csha = (recorded_result.get("metrics") or {}).get("content_sha256")
+    rec_metrics = recorded_result.get("metrics")
+    if not isinstance(rec_metrics, dict):
+        errs.append("recorded_result.metrics must be an object")
+        return False, errs
+    rec_csha = rec_metrics.get("content_sha256")
     fr_csha = (fresh.get("metrics") or {}).get("content_sha256")
     if rec_csha != fr_csha:
         errs.append(f"content_sha256 mismatch: recorded={rec_csha!r} vs fresh={fr_csha!r}")

@@ -137,6 +137,69 @@ class MathEngineV2BoundaryTests(unittest.TestCase):
         self.assertEqual(chains["circular_parity_reduction_trap"]["reachability_status"], "REJECTED_CIRCULAR_PARITY")
         self.assertEqual(chains["lichtman_dual_rep_complementarity_model"]["reachability_status"], "conditional_missing_bridge")
 
+        # 5. Math Engine v3: autonomous operator discovery + closed-loop nullspace reduction.
+        disc_job = json.loads((EXAMPLES_DIR / "mathv3-discovery-job.json").read_text(encoding="utf-8"))
+        rd = self.disp.run_job(disc_job, binary=self.bin_path)
+        self.assertEqual(rd["verdict"], "discovery_loop_verified")
+        ids = {x["family_name"]: x for x in rd["summary"]["identities_rediscovered"]}
+        self.assertEqual(ids["vaughan_four_term"]["integer_coefficients"], [1, 1, -1, 1])
+        self.assertEqual(ids["heath_brown_k3"]["integer_coefficients"], [3, -3, 1])
+        self.assertTrue(rd["summary"]["obstruction_dim_reduced"])
+        self.assertLess(rd["summary"]["round1_nullspace_dim"], rd["summary"]["round0_nullspace_dim"])
+        ok_d, errs_d = self.disp.verify_receipt(disc_job, rd, binary=self.bin_path)
+        self.assertTrue(ok_d, f"discovery receipt verify failed: {errs_d}")
+
+        # 6. Math Engine v3: Montgomery-Vaughan additive & multiplicative large sieve.
+        ls_job = json.loads((EXAMPLES_DIR / "mathv3-largesieve-job.json").read_text(encoding="utf-8"))
+        rls = self.disp.run_job(ls_job, binary=self.bin_path)
+        self.assertEqual(rls["verdict"], "large_sieve_verified")
+        self.assertTrue(all(row["bound_holds"] for row in rls["summary"]["additive_rows"]))
+        self.assertTrue(all(row["max_parseval_rel_err"] < 1e-10 for row in rls["summary"]["multiplicative_rows"]))
+        ok_ls, errs_ls = self.disp.verify_receipt(ls_job, rls, binary=self.bin_path)
+        self.assertTrue(ok_ls, f"large sieve receipt verify failed: {errs_ls}")
+
+    def test_v3_validator_rejects_bad_params(self) -> None:
+        disc = json.loads((EXAMPLES_DIR / "mathv3-discovery-job.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.disp.validate_job(disc), [])
+        bad_dom = copy.deepcopy(disc)
+        bad_dom["params"]["z"] = 10  # 10^3 = 1000 <= 4000
+        self.assertTrue(any("z^3" in e for e in self.disp.validate_job(bad_dom)))
+
+        ls = json.loads((EXAMPLES_DIR / "mathv3-largesieve-job.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.disp.validate_job(ls), [])
+        bad_split = copy.deepcopy(ls)
+        bad_split["params"]["q_split"] = bad_split["params"]["q_max"]
+        self.assertTrue(self.disp.validate_job(bad_split))
+        bad_bool = copy.deepcopy(ls)
+        bad_bool["params"]["q_char"] = True
+        self.assertTrue(self.disp.validate_job(bad_bool))
+
+        # Regression checks for adversarial audit findings (P0/P1).
+        bad_schema = copy.deepcopy(ls)
+        bad_schema["schema_version"] = True
+        self.assertTrue(self.disp.validate_job(bad_schema))
+        bad_nl = copy.deepcopy(ls)
+        bad_nl["job_id"] = "abc\n"
+        self.assertTrue(self.disp.validate_job(bad_nl))
+        bad_opt = copy.deepcopy(ls)
+        bad_opt["work_id"] = "../../etc/passwd"
+        self.assertTrue(self.disp.validate_job(bad_opt))
+        bad_q_gt_n = copy.deepcopy(ls)
+        bad_q_gt_n["params"]["n"] = 50
+        bad_q_gt_n["params"]["q_max"] = 256
+        bad_q_gt_n["params"]["q_char"] = 256
+        self.assertTrue(self.disp.validate_job(bad_q_gt_n))
+        bad_z_huge = copy.deepcopy(disc)
+        bad_z_huge["params"]["z"] = 2**32
+        self.assertTrue(self.disp.validate_job(bad_z_huge))
+        sieve_huge = json.loads((EXAMPLES_DIR / "mathv2-sieve-job.json").read_text(encoding="utf-8"))
+        sieve_huge["params"]["theta"] = 10**400
+        self.assertTrue(self.disp.validate_job(sieve_huge))
+        env = self.disp.build_clean_env(
+            {"PATH": "/bin", "OPENAI_API_KEY": "sk-dummy", "DATABASE_URL": "postgres://x", "AWS_SECRET_ACCESS_KEY": "aws"}
+        )
+        self.assertEqual(env, {"PATH": "/bin"})
+
     def test_committed_repro_receipt_integrity_if_present(self) -> None:
         receipt_path = REPO_ROOT / "research" / "math_engine_v2" / "repro_receipt_2026-12-21.json"
         if not receipt_path.is_file():

@@ -18,6 +18,8 @@ use pm_math_core::expander_dispersion::{
 use pm_math_core::harman::evaluate_harman_region;
 use pm_math_core::identity_synth::synthesize_identity_and_obstruction;
 use pm_math_core::inequality_engine::evaluate_inequality_audit;
+use pm_math_core::large_sieve::{evaluate_large_sieve, LargeSieveParams};
+use pm_math_core::operator_discovery::run_operator_discovery;
 use pm_math_core::sieve_integral::evaluate_harman_parity_deficit;
 use pm_math_core::tensor_sandbox::evaluate_tensor_sandbox;
 use pm_math_core::{sha256_hex, CoreError, CoreResult, Deadline};
@@ -350,6 +352,55 @@ fn run_cli(args: &[String]) -> CoreResult<()> {
                     "schema_version": 1,
                     "engine": "pm-math-core",
                     "mode": "inequality_audit",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "operator-discovery" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let z = parse_u32(rest, "--z", Some(17))?;
+            let u = parse_u32(rest, "--u", Some(15))?;
+            let v = parse_u32(rest, "--v", Some(20))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = run_operator_discovery(&basis, n, z, u, v, &deadline)?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "operator_discovery",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "large-sieve" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let q_max = parse_u32(rest, "--q-max", Some(32))?;
+            let q_split = parse_u32(rest, "--q-split", Some(8))?;
+            let q_char = parse_u32(rest, "--q-char", Some(47))?;
+            let rough_z = parse_u32(rest, "--rough-z", Some(10))?;
+            let u = parse_u32(rest, "--u", Some(15))?;
+            let v = parse_u32(rest, "--v", Some(20))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = evaluate_large_sieve(
+                &basis,
+                LargeSieveParams {
+                    n,
+                    q_max,
+                    q_split,
+                    q_char,
+                    rough_z,
+                    u,
+                    v,
+                },
+                &deadline,
+            )?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "large_sieve",
                     "summary": rep,
                 }),
                 out,

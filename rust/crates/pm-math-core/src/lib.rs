@@ -29,6 +29,8 @@ pub mod expander_dispersion;
 pub mod harman;
 pub mod identity_synth;
 pub mod inequality_engine;
+pub mod large_sieve;
+pub mod operator_discovery;
 pub mod sieve_integral;
 pub mod tensor_sandbox;
 
