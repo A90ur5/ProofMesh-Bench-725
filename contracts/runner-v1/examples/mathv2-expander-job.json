@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "job_id": "mathv2-expander-golden-001",
+  "runner_kind": "math_v2_expander_dispersion",
+  "timeout_secs": 60,
+  "resource_limits": {
+    "max_memory_mb": 512,
+    "max_cpus": 1,
+    "max_output_bytes": 262144,
+    "network": false
+  },
+  "params": {
+    "compute_tier": "lite",
+    "n": 20000,
+    "p_min": 2,
+    "p_max": 47,
+    "q_max": 30,
+    "u": 20,
+    "v": 25
+  }
+}

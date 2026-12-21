@@ -25,7 +25,15 @@ pub mod cegis;
 pub mod correlate;
 pub mod dual_rep;
 pub mod exact;
+pub mod exceptional_set;
+pub mod expander_dispersion;
 pub mod harman;
+pub mod harman_optimizer;
+pub mod identity_synth;
+pub mod inequality_engine;
+pub mod large_sieve;
+pub mod operator_discovery;
+pub mod sieve_integral;
 pub mod tensor_sandbox;
 
 use sha2::{Digest, Sha256};

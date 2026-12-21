@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "kit_name": "circle-method-sieve-kit-v436",
+  "status": "machine_verified_statement_pending",
+  "upstream_repo": "ProofMesh-org/ProofMesh-Bench-725",
+  "commit_sha": "f6e5c15f5346f7752667002b376e76f48df41314",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "reference_pattern": "ProofMesh#828",
+  "consumer_file": "CircleMethodSieveKit.lean",
+  "source_sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+  "declaration": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+  "declarations_verified": [
+    "Parity725.CircleMethodSieveKit.variance_identity_int",
+    "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+    "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+    "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes"
+  ],
+  "dependency_tier": "unconditional",
+  "declared_constants": [
+    "Parity725.CircleMethodSieveKit.sumList",
+    "Parity725.CircleMethodSieveKit.sumSqList",
+    "Parity725.CircleMethodSieveKit.sumSqCentered",
+    "Parity725.CircleMethodSieveKit.countExceeding"
+  ],
+  "axioms_observed": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "checks_required": {
+    "downstream_import_and_call": false,
+    "print_axioms_standard_only": true,
+    "constant_reachability_check": true,
+    "consumer_receipt_sha256": "a3a24c66af50ef1ad82f16e714920d293eb1e8889e7cd19b797af4cad52dffaa",
+    "statement_scope_audit_ref": null
+  },
+  "forbidden_conditional_constants": [
+    "EffectiveABC",
+    "ClassicalABC",
+    "SharpHigherABC",
+    "ERH"
+  ]
+}

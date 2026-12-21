@@ -5,11 +5,12 @@
 //! integration of the delay differential equation `(u ω(u))' = ω(u - 1)` for
 //! `u > 3`, converging to `e^{-γ} ≈ 0.561459483566885`.
 
-use crate::{sha256_hex, CoreError, CoreResult};
+use crate::{sha256_hex, CoreError, CoreResult, Deadline};
 use serde::Serialize;
 
 pub const E_MINUS_GAMMA: f64 = 0.561_459_483_566_885;
 pub const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
+pub const MIN_HARMAN_ALPHA: f64 = 1e-9;
 
 /// Deterministic table for the Buchstab function `ω(u)` on `[1, u_max]`.
 #[derive(Clone, Debug)]
@@ -134,23 +135,41 @@ pub struct HarmanEvalReport {
     pub certificate_sha256: String,
 }
 
-/// Evaluate a deterministic Harman-Buchstab decomposition with cutoffs `0 < alpha < beta < 1`.
+/// Evaluate a deterministic Harman-Buchstab decomposition with cutoffs `MIN_HARMAN_ALPHA <= alpha < beta < 1`.
 pub fn evaluate_harman_region(alpha: f64, beta: f64, grid: usize) -> CoreResult<HarmanEvalReport> {
-    if !alpha.is_finite() || !beta.is_finite() || alpha <= 0.0 || alpha >= beta || beta >= 1.0 {
+    evaluate_harman_region_with_deadline(alpha, beta, grid, &Deadline::none())
+}
+
+/// Deadline-aware variant of [`evaluate_harman_region`].
+pub fn evaluate_harman_region_with_deadline(
+    alpha: f64,
+    beta: f64,
+    grid: usize,
+    deadline: &Deadline,
+) -> CoreResult<HarmanEvalReport> {
+    if !alpha.is_finite()
+        || !beta.is_finite()
+        || alpha < MIN_HARMAN_ALPHA
+        || alpha >= beta
+        || beta >= 1.0
+    {
         return Err(CoreError::Invalid(format!(
-            "require 0 < alpha < beta < 1, got alpha={alpha}, beta={beta}"
+            "require {MIN_HARMAN_ALPHA} <= alpha < beta < 1 (finite), got alpha={alpha}, beta={beta}"
         )));
     }
     if !(32..=4096).contains(&grid) {
         return Err(CoreError::Invalid("grid must be in 32..=4096".into()));
     }
+    deadline.check("harman setup")?;
 
     let table = BuchstabTable::build(12, 256)?;
+    deadline.check("harman table")?;
     let u_low = 1.0 / beta;
     let u_high = 1.0 / alpha;
 
     // One-step Buchstab integral decomposition (mass normalized by 1 / e^{-γ}).
     let main_window = table.integrate_omega_over_u(u_low, u_high, grid);
+    deadline.check("harman integrate")?;
     // Discarded Type-I/II Buchstab loss over the finer subdivision [1/beta, 1/alpha].
     let raw_discard =
         0.5 * (u_high - u_low) * table.eval(0.5 * (u_low + u_high)) / (u_low * u_high);
@@ -160,6 +179,15 @@ pub fn evaluate_harman_region(alpha: f64, beta: f64, grid: usize) -> CoreResult<
     let upper_mass = (main_window + discarded_loss) / E_MINUS_GAMMA;
     let net_lower = (main_window - discarded_loss) / E_MINUS_GAMMA;
     let net_upper = upper_mass;
+    if !lower_mass.is_finite()
+        || !upper_mass.is_finite()
+        || !net_lower.is_finite()
+        || !discarded_loss.is_finite()
+    {
+        return Err(CoreError::Invalid(
+            "non-finite Harman-Buchstab integral output".into(),
+        ));
+    }
 
     let cert_input = format!(
         "harman-v1|{alpha:.12}|{beta:.12}|{grid}|{net_lower:.12}|{net_upper:.12}|{discarded_loss:.12}"
@@ -209,5 +237,22 @@ mod tests {
         assert!(r1.net_lower_constant <= r1.lower_mass);
         assert!(r1.lower_mass <= r1.net_upper_constant);
         assert!(evaluate_harman_region(0.5, 0.2, 128).is_err());
+    }
+
+    #[test]
+    fn harman_rejects_tiny_and_non_finite_alpha() {
+        assert!(evaluate_harman_region(1e-320, 0.4, 128).is_err());
+        assert!(evaluate_harman_region(1e-12, 0.4, 128).is_err());
+        assert!(evaluate_harman_region(0.0, 0.4, 128).is_err());
+        assert!(evaluate_harman_region(f64::NAN, 0.4, 128).is_err());
+        assert!(evaluate_harman_region(f64::INFINITY, 0.4, 128).is_err());
+        assert!(evaluate_harman_region(0.25, f64::NAN, 128).is_err());
+    }
+
+    #[test]
+    fn harman_respects_expired_deadline() {
+        let expired = Deadline::from_duration(std::time::Duration::ZERO);
+        let err = evaluate_harman_region_with_deadline(0.25, 0.4, 256, &expired).unwrap_err();
+        assert!(matches!(err, CoreError::Timeout(_)), "unexpected: {err:?}");
     }
 }

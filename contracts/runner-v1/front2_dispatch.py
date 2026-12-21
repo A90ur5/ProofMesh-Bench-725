@@ -202,13 +202,7 @@ def run_front2_job(
         adapter_mod.atomic_write_json(out_path, res)
         return 3
 
-    clean_env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith("DATABASE_URL")
-        and not k.startswith("PROOFMESH_DATABASE_URL")
-        and not k.startswith("PG")
-    }
+    clean_env = adapter_mod.build_clean_env()
 
     with tempfile.TemporaryDirectory(prefix="pm725-front2-") as work_dir:
         rep_tmp = Path(work_dir) / artifact_name
@@ -252,9 +246,9 @@ def run_front2_job(
             adapter_mod.atomic_write_json(out_path, res)
             return 3
 
-        rep_bytes = rep_tmp.read_bytes().replace(b"\r\n", b"\n")
         max_out = job["resource_limits"]["max_output_bytes"]
-        if len(rep_bytes) > max_out:
+        rep_bytes, read_err = adapter_mod.read_bounded_report(rep_tmp, max_out)
+        if rep_bytes is None:
             elapsed = int((time.monotonic() - start) * 1000)
             res = adapter_mod.build_result(
                 job=job,
@@ -263,7 +257,7 @@ def run_front2_job(
                 failure_class="resource_limit",
                 trusted_execution=True,
                 duration_ms=elapsed,
-                diagnostics=f"report bytes {len(rep_bytes)} exceeds max_output_bytes={max_out}",
+                diagnostics=read_err or f"report exceeded max_output_bytes={max_out}",
             )
             adapter_mod.atomic_write_json(out_path, res)
             return 3

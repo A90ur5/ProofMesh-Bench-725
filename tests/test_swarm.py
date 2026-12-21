@@ -32,6 +32,13 @@ class MathSwarmTests(unittest.TestCase):
             swarm_cli.freeze_candidate(c2)["candidate_digest"],
         )
 
+        first = swarm_cli.freeze_candidate(c1)
+        reparented = swarm_cli.freeze_candidate(dict(c1, parent_digest="a" * 64))
+        changed = swarm_cli.freeze_candidate(dict(c1, n0=12))
+        self.assertNotEqual(first["candidate_digest"], reparented["candidate_digest"])
+        self.assertEqual(first["math_fingerprint"], reparented["math_fingerprint"])
+        self.assertNotEqual(first["math_fingerprint"], changed["math_fingerprint"])
+
     def test_f2_commit_reveal_recusal_and_precedence(self) -> None:
         va = {"reviewer": "rev-a", "reviewer_holder": "h-a", "candidate_digest": "d1", "verdict": "strict_counterexample"}
         vb = {"reviewer": "rev-b", "reviewer_holder": "h-b", "candidate_digest": "d1", "verdict": "incomplete_input"}
@@ -90,6 +97,35 @@ class MathSwarmTests(unittest.TestCase):
         self.assertEqual(r1["v2_revised_verdict"], "inapplicable")
         self.assertEqual(r1["v2_ablation_verdict"], "strict_counterexample")
         self.assertEqual(r1["selberg_model_verdict"], "strict_counterexample")
+
+    def test_f3_witness_n_bounds_and_load_json_bounded_guards(self) -> None:
+        import tempfile
+
+        cand = {
+            "id": "bound-test",
+            "n0_kind": "explicit",
+            "n0": 4,
+            "hypotheses_used": ["h1"],
+            "parameter_domain": {"lower": 4, "upper": 10_000_000},
+            "predicate": {"kind": "even_goldbach_lower_bound", "min_pairs": 1},
+        }
+        # n > MAX_WITNESS_N must be rejected immediately (no O(n^{3/2}) DoS).
+        res_huge = swarm_cli.check_witness(cand, {"n": swarm_cli.MAX_WITNESS_N + 2})
+        self.assertEqual(res_huge["verdict"], "incomplete_input")
+        # n < 2 and bool n rejected.
+        self.assertEqual(swarm_cli.check_witness(cand, {"n": 1})["verdict"], "incomplete_input")
+        self.assertEqual(swarm_cli.check_witness(cand, {"n": True})["verdict"], "incomplete_input")
+
+        with tempfile.TemporaryDirectory() as td:
+            nan_p = Path(td) / "nan.json"
+            nan_p.write_text('{"x": NaN}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                swarm_cli.load_json_bounded(nan_p)
+
+            big_p = Path(td) / "big.json"
+            big_p.write_bytes(b"{" + b" " * (swarm_cli.MAX_DATA_BYTES + 32) + b"}")
+            with self.assertRaises(ValueError):
+                swarm_cli.load_json_bounded(big_p)
 
 
 if __name__ == "__main__":

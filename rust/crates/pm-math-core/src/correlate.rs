@@ -8,6 +8,9 @@ use crate::{CoreError, CoreResult, Deadline};
 use serde::Serialize;
 use std::f64::consts::PI;
 
+/// Maximum allowed major-arc denominator cutoff `q_max` to bound per-bin scan work.
+pub const MAX_MAJOR_ARC_Q: u32 = 10_000;
+
 /// Lightweight complex number in IEEE-754 `f64`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Complex64 {
@@ -59,12 +62,22 @@ impl std::ops::Mul for Complex64 {
 /// Forward (`inverse == false`): `X[k] = Σ_{j} x[j] * exp(-2πi j k / M)`.
 /// Inverse (`inverse == true`):  `x[j] = (1/M) * Σ_{k} X[k] * exp(+2πi j k / M)`.
 pub fn fft_in_place(buf: &mut [Complex64], inverse: bool) -> CoreResult<()> {
+    fft_in_place_with_deadline(buf, inverse, &Deadline::none())
+}
+
+/// Deadline-aware variant of [`fft_in_place`] with periodic cooperative timeout checks.
+pub fn fft_in_place_with_deadline(
+    buf: &mut [Complex64],
+    inverse: bool,
+    deadline: &Deadline,
+) -> CoreResult<()> {
     let m = buf.len();
     if m == 0 || !m.is_power_of_two() {
         return Err(CoreError::Invalid(format!(
             "FFT buffer length {m} must be a non-zero power of two"
         )));
     }
+    deadline.check("fft setup")?;
     if m == 1 {
         return Ok(());
     }
@@ -72,6 +85,9 @@ pub fn fft_in_place(buf: &mut [Complex64], inverse: bool) -> CoreResult<()> {
     // Bit-reversal permutation.
     let mut j = 0usize;
     for i in 1..m {
+        if i & 0x3fff == 0 {
+            deadline.check("fft bit-reversal")?;
+        }
         let mut bit = m >> 1;
         while j & bit != 0 {
             j ^= bit;
@@ -86,10 +102,14 @@ pub fn fft_in_place(buf: &mut [Complex64], inverse: bool) -> CoreResult<()> {
     let sign = if inverse { 1.0 } else { -1.0 };
     let mut len = 2usize;
     while len <= m {
+        deadline.check("fft stage")?;
         let ang = sign * 2.0 * PI / (len as f64);
         let w_len = Complex64::new(ang.cos(), ang.sin());
         let half = len >> 1;
         for start in (0..m).step_by(len) {
+            if start & 0x3fff == 0 {
+                deadline.check("fft butterfly")?;
+            }
             let mut w = Complex64::new(1.0, 0.0);
             for offset in 0..half {
                 let u = buf[start + offset];
@@ -116,6 +136,15 @@ pub fn fft_in_place(buf: &mut [Complex64], inverse: bool) -> CoreResult<()> {
 ///
 /// Output has length `f.len() + g.len() - 1` (or empty if either input is empty).
 pub fn reflected_convolution_fft(f: &[f64], g: &[f64]) -> CoreResult<Vec<f64>> {
+    reflected_convolution_fft_with_deadline(f, g, &Deadline::none())
+}
+
+/// Deadline-aware variant of [`reflected_convolution_fft`].
+pub fn reflected_convolution_fft_with_deadline(
+    f: &[f64],
+    g: &[f64],
+    deadline: &Deadline,
+) -> CoreResult<Vec<f64>> {
     if f.is_empty() || g.is_empty() {
         return Ok(Vec::new());
     }
@@ -129,12 +158,12 @@ pub fn reflected_convolution_fft(f: &[f64], g: &[f64]) -> CoreResult<Vec<f64>> {
     for (i, &v) in g.iter().enumerate() {
         fb[i].re = v;
     }
-    fft_in_place(&mut fa, false)?;
-    fft_in_place(&mut fb, false)?;
+    fft_in_place_with_deadline(&mut fa, false, deadline)?;
+    fft_in_place_with_deadline(&mut fb, false, deadline)?;
     for i in 0..m {
         fa[i] = fa[i] * fb[i];
     }
-    fft_in_place(&mut fa, true)?;
+    fft_in_place_with_deadline(&mut fa, true, deadline)?;
     Ok(fa.into_iter().take(out_len).map(|c| c.re).collect())
 }
 
@@ -191,12 +220,16 @@ fn gcd_u32(mut a: u32, mut b: u32) -> u32 {
 }
 
 /// Major-arc predicate on the FFT grid `α = k / M`:
-/// `∃ 1 <= q <= q_max, gcd(a, q) = 1` with `|α - a/q| <= q_max / (q * N)`.
+/// `∃ 1 <= q <= min(q_max, MAX_MAJOR_ARC_Q), gcd(a, q) = 1` with `|α - a/q| <= q_cap / (q * N)`.
 pub fn is_major_arc(k: usize, m: usize, n: u32, q_max: u32) -> bool {
+    let q_cap = q_max.min(MAX_MAJOR_ARC_Q);
+    if q_cap == 0 || m == 0 || n == 0 {
+        return false;
+    }
     let alpha = (k as f64) / (m as f64);
     let n_f = n as f64;
-    let qm_f = q_max as f64;
-    for q in 1..=q_max {
+    let qm_f = q_cap as f64;
+    for q in 1..=q_cap {
         let q_f = q as f64;
         let a = (alpha * q_f).round() as i64;
         if a < 0 {
@@ -252,8 +285,10 @@ pub fn compute_minor_arc_energy(
             "minor arc input slice too short for n={n}"
         )));
     }
-    if q_max == 0 {
-        return Err(CoreError::Invalid("q_max must be >= 1".into()));
+    if q_max == 0 || q_max > MAX_MAJOR_ARC_Q {
+        return Err(CoreError::Invalid(format!(
+            "q_max must be in 1..={MAX_MAJOR_ARC_Q}, got {q_max}"
+        )));
     }
     if shift_len == 0 || shift_len > 30 {
         return Err(CoreError::Invalid(
@@ -270,7 +305,7 @@ pub fn compute_minor_arc_energy(
         time_l2 += val * val;
     }
     // Note: e(+2πi n k / M) corresponds to M * IFFT(f)[k].
-    fft_in_place(&mut s_buf, true)?;
+    fft_in_place_with_deadline(&mut s_buf, true, deadline)?;
     let m_f = m as f64;
     for c in &mut s_buf {
         c.re *= m_f;
@@ -406,7 +441,7 @@ pub fn evaluate_parity_spectrum(
     let mut rows = Vec::new();
     for w in suite.all_vectors() {
         deadline.check("parity spectrum fft")?;
-        let conv = reflected_convolution_fft(&w.values, &lam_vec)?;
+        let conv = reflected_convolution_fft_with_deadline(&w.values, &lam_vec, deadline)?;
         let mut sum = 0.0f64;
         let mut sum_sq = 0.0f64;
         let mut max_abs = 0.0f64;
@@ -510,5 +545,30 @@ mod tests {
         assert!((rep.major_arc_l2 + rep.minor_arc_l2 - rep.total_l2_energy).abs() < 1e-12);
         assert!((rep.g2_zero_abs - 6.0).abs() < 1e-12);
         assert_eq!(rep.major_bins + rep.minor_bins, rep.fft_grid_m);
+    }
+
+    #[test]
+    fn minor_arc_rejects_excessive_q_max() {
+        let basis = ArithmeticBasis::build(64, &Deadline::none()).unwrap();
+        let lam_w =
+            build_weight_vector(&basis, ControlKind::VonMangoldt, Normalization::Raw).unwrap();
+        let err = compute_minor_arc_energy(
+            "von_mangoldt",
+            &lam_w.values,
+            64,
+            MAX_MAJOR_ARC_Q + 1,
+            4,
+            &Deadline::none(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::Invalid(_)), "unexpected: {err:?}");
+    }
+
+    #[test]
+    fn fft_respects_expired_deadline() {
+        let mut buf = vec![Complex64::new(1.0, 0.0); 16];
+        let expired = Deadline::from_duration(std::time::Duration::ZERO);
+        let err = fft_in_place_with_deadline(&mut buf, false, &expired).unwrap_err();
+        assert!(matches!(err, CoreError::Timeout(_)), "unexpected: {err:?}");
     }
 }

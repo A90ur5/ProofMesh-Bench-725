@@ -1,0 +1,33 @@
+{
+  "author": "ClaydenPyridine",
+  "author_self_check": {
+    "command": "python research/math_engine_v2/repro_receipt.py --write-kb",
+    "notes": "All 4 golden runner-v1 jobs verified bit-identically via cold rerun; status capped at 'draft' until independent third-party reproduction (#9).",
+    "passed": true
+  },
+  "canonical_id": "attempt:2026-12-21/math-engine-v2-multiscale-repro",
+  "created_at": "2026-12-21T07:30:00Z",
+  "dataset_split": "regression_seed",
+  "dependency_tier": "unconditional",
+  "depends_on": [],
+  "evidence_level": "numerical",
+  "evidence_refs": [
+    "docs/MATH_ENGINE_V2.md",
+    "research/math_engine_v2/repro_receipt_2026-12-21.json"
+  ],
+  "independent_review": null,
+  "kind": "attempt",
+  "metrics": {
+    "bv_50k_max_ap_diff": 0.015075239248397035,
+    "chen_lower_constant": 0.34475793405741917,
+    "expander_50k_gap_retention": 11.001435096830239,
+    "golden_bit_identical_count": 4,
+    "hb_k3_50k_max_err": 6.394884621840902e-14,
+    "max_n_tested": 50000,
+    "receipt_sha256": "2e78fedc5c2e82f25efe56cabb43705125f3f73373e2390252b9f32db0e177b6"
+  },
+  "schema_version": 1,
+  "status": "draft",
+  "summary": "Math Engine v2 多尺度实算与独立冷复跑回执（N 最高 50,000）：含 Harman-Buchstab 单调性、Heath-Brown k=3 与自动 Farkas、稀疏扩张图谱隙与 BV 色散以及不等式审计；status 按 #9 规范封顶 draft。",
+  "supersedes": null
+}

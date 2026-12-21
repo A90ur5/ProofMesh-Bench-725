@@ -12,13 +12,17 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "contracts" / "pm-bridge"))
-from client import BridgeError, PMBridgeClient  # noqa: E402
+from client import BridgeError, LOOPBACK_HOSTS, PMBridgeClient  # noqa: E402
+
+MAX_REPORT_BYTES = 2 * 1024 * 1024  # 2 MiB
 
 EXCERPT_KEYS = (
     "candidate_id",
@@ -50,6 +54,47 @@ def build_probe_report_excerpt(full_report: dict[str, Any]) -> tuple[str, str]:
     return text, sha
 
 
+def _reject_nonstandard_json_constant(const: str) -> Any:
+    raise ValueError(f"non-standard JSON constant forbidden: {const}")
+
+
+def _load_report_bounded(report_path: Path) -> dict[str, Any]:
+    if report_path.is_symlink():
+        raise ValueError(f"report_path must not be a symlink: {report_path}")
+    st = report_path.lstat()
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"report_path must be a regular file: {report_path}")
+    if st.st_size > MAX_REPORT_BYTES:
+        raise ValueError(f"report_path size {st.st_size} exceeds {MAX_REPORT_BYTES} bytes limit")
+    with report_path.open("rb") as f:
+        raw = f.read(MAX_REPORT_BYTES + 1)
+    if len(raw) > MAX_REPORT_BYTES:
+        raise ValueError(f"report_path size exceeds {MAX_REPORT_BYTES} bytes limit")
+    data = json.loads(raw.decode("utf-8"), parse_constant=_reject_nonstandard_json_constant)
+    if not isinstance(data, dict):
+        raise ValueError("report JSON must be an object")
+    return data
+
+
+def _validate_real_stage_url(base_url: str, *, allow_loopback_http: bool = False) -> None:
+    parsed = urllib.parse.urlsplit(base_url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"invalid PM_BASE_URL port: {exc}") from exc
+    if scheme == "https":
+        if not host or port == 0:
+            raise ValueError("stage='real' requires a valid https:// PM_BASE_URL")
+        return
+    if allow_loopback_http and scheme == "http" and host in LOOPBACK_HOSTS and port not in (None, 0):
+        return
+    raise ValueError(
+        "stage='real' requires https:// PM_BASE_URL (cleartext http:// forbidden without explicit allow_loopback_http)"
+    )
+
+
 def run_handoff(
     *,
     stage: str,
@@ -63,13 +108,16 @@ def run_handoff(
     token: str | None = None,
     outbox_dir: Path | None = None,
     confirm_real: bool = False,
+    allow_loopback_http: bool = False,
 ) -> dict[str, Any]:
     if stage not in ("dry-run", "sandbox", "real"):
         raise ValueError(f"invalid stage: {stage!r}")
-    if stage == "real" and (not confirm_real or not token or base_url.startswith("http://127.0.0.1:0")):
-        raise ValueError("stage='real' requires --confirm-real, PM_BRIDGE_TOKEN, and real PM_BASE_URL")
+    if stage == "real":
+        if not confirm_real or not token or base_url.startswith("http://127.0.0.1:0"):
+            raise ValueError("stage='real' requires --confirm-real, PM_BRIDGE_TOKEN, and real PM_BASE_URL")
+        _validate_real_stage_url(base_url, allow_loopback_http=allow_loopback_http)
 
-    full_report = json.loads(report_path.read_text(encoding="utf-8"))
+    full_report = _load_report_bounded(report_path)
     excerpt_text, excerpt_sha = build_probe_report_excerpt(full_report)
     cfg_sha = full_report["config_sha256"]
 
@@ -115,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-url", default=os.environ.get("PM_BASE_URL", "http://127.0.0.1:0"))
     parser.add_argument("--outbox-dir", type=Path, default=None)
     parser.add_argument("--confirm-real", action="store_true")
+    parser.add_argument("--allow-loopback-http", action="store_true")
     args = parser.parse_args(argv)
 
     token = os.environ.get("PM_BRIDGE_TOKEN")
@@ -131,8 +180,9 @@ def main(argv: list[str] | None = None) -> int:
             token=token,
             outbox_dir=args.outbox_dir,
             confirm_real=args.confirm_real,
+            allow_loopback_http=args.allow_loopback_http,
         )
-    except (BridgeError, ValueError, KeyError) as exc:
+    except (BridgeError, ValueError, KeyError, OSError) as exc:
         print(f"e6_handoff error: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))

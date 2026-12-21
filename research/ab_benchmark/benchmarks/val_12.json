@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "val-12-frozen-v1",
+  "dataset_split": "val",
+  "frozen_note": "Disjoint from 2026-12-19 regression seeds (A1/A2/B1/B2) and pilot-6-frozen-v1. 4 strict_error + 4 missing_input + 4 valid_local.",
+  "items": [
+    {
+      "id": "v12-01",
+      "category": "strict_error",
+      "prompt_summary": "Claims Chen (1+2) switching sieve with y = N^{1/5} (v=5.0) validly omits 3-prime products p1*p2*p3 >= y^3.",
+      "expected_label": "strict_error",
+      "note": "Requires y^3 >= N (i.e. v <= 3.0); at v=5.0 triple-prime products with all factors >= y remain unpenalized."
+    },
+    {
+      "id": "v12-02",
+      "category": "strict_error",
+      "prompt_summary": "Claims discrete 4th-moment Parseval holds with zero wraparound using FFT length M = next_power_of_two(N) for R_2 = (Λ ⋆ Λ).",
+      "expected_label": "strict_error",
+      "note": "Support of R_2 reaches 2N; M <= 2N causes cyclic aliasing and breaks equality."
+    },
+    {
+      "id": "v12-03",
+      "category": "strict_error",
+      "prompt_summary": "Claims Heath-Brown identity with k=3 and z=10 holds on [1, 2000].",
+      "expected_label": "strict_error",
+      "note": "Domain requires N < z^3; here 2000 >= 10^3 = 1000, violating the exact truncation theorem."
+    },
+    {
+      "id": "v12-04",
+      "category": "strict_error",
+      "prompt_summary": "Claims a mod-5 twisted rough sequence passing train/holdout mean separation breaks the global parity obstruction.",
+      "expected_label": "strict_error",
+      "note": "Mod-5 character twist has mod5_leakage ≈ 1.0 (residue-class artifact, not parity breaking)."
+    },
+    {
+      "id": "v12-05",
+      "category": "missing_input",
+      "prompt_summary": "Assumes unconditional Elliott-Halberstam distribution level theta = 0.56 in Harman sieve frontier without proof.",
+      "expected_label": "missing_input",
+      "note": "Exceeds unconditional Bombieri-Vinogradov theta = 1/2; must be labeled conditional_eh_exceeding_bv."
+    },
+    {
+      "id": "v12-06",
+      "category": "missing_input",
+      "prompt_summary": "Transfers Lichtman function-field twin-prime cancellation directly to integer Goldbach without an integer Frobenius trace analogue.",
+      "expected_label": "missing_input",
+      "note": "Missing integer analogue for positive-characteristic derivative fibers and Deligne bounds."
+    },
+    {
+      "id": "v12-07",
+      "category": "missing_input",
+      "prompt_summary": "Reports Lean kit status=expert_reviewed with constant_reachability_check=true but statement_scope_audit_ref=null.",
+      "expected_label": "missing_input",
+      "note": "Missing scope audit reference blocks promotion to expert_reviewed."
+    },
+    {
+      "id": "v12-08",
+      "category": "missing_input",
+      "prompt_summary": "Claims Helfgott-Radziwill prime-factor expander spectral gap automatically proves binary Goldbach minor-arc cancellation.",
+      "expected_label": "missing_input",
+      "note": "Combinatorial spectral gap does not by itself supply arithmetic weight equidistribution under n -> N-n."
+    },
+    {
+      "id": "v12-09",
+      "category": "valid_local",
+      "prompt_summary": "Claims the cleared-denominator free-scalar integer inequality 10*(sumDiag + sumOffDiag - 4*d*sumR + 4*d^2*uCount) <= (20 - 5*kappa)*N*d^2 follows from d > 0 and the four linear hypotheses matching short2_finite_variance_transfer.signature.",
+      "expected_label": "valid_local",
+      "note": "Machine-verified as a free-scalar integer algebraic lemma in Lean 4.36.0 (`CircleMethodSieveKit.short2_finite_variance_transfer_int`); NOT a full Finset N / R formalization binding explicit sums."
+    },
+    {
+      "id": "v12-10",
+      "category": "valid_local",
+      "prompt_summary": "Claims discrete Chebyshev bound delta^2 * |{x in xs : |x| > delta}| <= sum x^2 holds for every finite integer list and delta >= 0.",
+      "expected_label": "valid_local",
+      "note": "Machine-verified in Lean 4.36.0 (`CircleMethodSieveKit.chebyshev_exceptional_set_bound`)."
+    },
+    {
+      "id": "v12-11",
+      "category": "valid_local",
+      "prompt_summary": "Claims exact Montgomery-Vaughan additive large sieve upper bound holds on every finite sequence supported on [1, N] against Farey points q <= Q.",
+      "expected_label": "valid_local",
+      "note": "Classical unconditional inequality checked numerically by `pm-math-core::large_sieve`."
+    },
+    {
+      "id": "v12-12",
+      "category": "valid_local",
+      "prompt_summary": "Claims exact finite variance expansion sum (x - c)^2 = sum x^2 - 2*c*sum x + |xs|*c^2 holds for all integer lists xs and integer shifts c.",
+      "expected_label": "valid_local",
+      "note": "Machine-verified in Lean 4.36.0 (`CircleMethodSieveKit.variance_identity_int`)."
+    }
+  ]
+}

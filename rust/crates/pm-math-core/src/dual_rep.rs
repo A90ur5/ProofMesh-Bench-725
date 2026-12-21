@@ -10,7 +10,9 @@
 
 use crate::adversary::{build_weight_vector, ControlKind, Normalization};
 use crate::arithmetic::{vaughan_decomposition, ArithmeticBasis};
-use crate::correlate::{fft_in_place, is_major_arc, reflected_dot, Complex64};
+use crate::correlate::{
+    fft_in_place_with_deadline, is_major_arc, reflected_dot, Complex64, MAX_MAJOR_ARC_Q,
+};
 use crate::{sha256_hex, CoreError, CoreResult, Deadline};
 use serde::Serialize;
 use std::f64::consts::PI;
@@ -95,8 +97,11 @@ pub fn evaluate_dual_representations(
             basis.limit()
         )));
     }
-    if q_max == 0 || q_max > basis.limit() {
-        return Err(CoreError::Invalid("q_max out of range".into()));
+    if q_max == 0 || q_max > basis.limit() || q_max > MAX_MAJOR_ARC_Q {
+        return Err(CoreError::Invalid(format!(
+            "q_max={q_max} must be in 1..={}",
+            basis.limit().min(MAX_MAJOR_ARC_Q)
+        )));
     }
     deadline.check("dual_rep setup")?;
 
@@ -124,8 +129,8 @@ pub fn evaluate_dual_representations(
         s_lam[k].re = lam_w.values[k];
         s_liouv[k].re = liouv[k];
     }
-    fft_in_place(&mut s_lam, false)?;
-    fft_in_place(&mut s_liouv, false)?;
+    fft_in_place_with_deadline(&mut s_lam, false, deadline)?;
+    fft_in_place_with_deadline(&mut s_liouv, false, deadline)?;
     deadline.check("dual_rep fft")?;
 
     let inv_m = 1.0 / (m as f64);
@@ -134,6 +139,9 @@ pub fn evaluate_dual_representations(
     let mut f_minor = 0.0f64;
     let mut cs_minor = 0.0f64;
     for k in 0..m {
+        if k & 0x0fff == 0 {
+            deadline.check("dual_rep major arc scan")?;
+        }
         let prod = s_lam[k] * s_liouv[k];
         let ang = two_pi_n_over_m * (k as f64);
         let phase = Complex64::new(ang.cos(), ang.sin());

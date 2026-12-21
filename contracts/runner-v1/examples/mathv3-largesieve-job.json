@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "job_id": "mathv3-largesieve-golden-001",
+  "runner_kind": "math_v3_large_sieve",
+  "timeout_secs": 60,
+  "resource_limits": {
+    "max_memory_mb": 512,
+    "max_cpus": 1,
+    "max_output_bytes": 262144,
+    "network": false
+  },
+  "params": {
+    "compute_tier": "lite",
+    "n": 4000,
+    "q_max": 32,
+    "q_split": 8,
+    "q_char": 47,
+    "rough_z": 10,
+    "u": 15,
+    "v": 20
+  }
+}
