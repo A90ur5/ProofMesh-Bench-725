@@ -1,0 +1,136 @@
+"""`research/amplifier` 统一命令行入口（零硬编码个人路径）。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from .decision_brief import render_decision_brief
+from .ir import load_json_bounded, validate_goldbach_route_ir
+from .tier2_audit import check_cross_slot_bridge
+from .zero_form import translate_zero_form
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def find_pm_atlas_bin(explicit: str | None = None) -> Path:
+    """按 显式参数 -> PM_ATLAS_BIN -> Cargo release/debug -> PATH 顺序探测 `pm-atlas`。"""
+    if explicit:
+        p = Path(explicit)
+        if not p.is_file():
+            raise FileNotFoundError(f"explicit --pm-atlas-bin not found: {p}")
+        return p
+    env_bin = os.environ.get("PM_ATLAS_BIN")
+    if env_bin:
+        p = Path(env_bin)
+        if not p.is_file():
+            raise FileNotFoundError(f"PM_ATLAS_BIN not found: {p}")
+        return p
+    exe = "pm-atlas.exe" if os.name == "nt" else "pm-atlas"
+    for cand in (
+        REPO_ROOT / "rust" / "target" / "release" / exe,
+        REPO_ROOT / "rust" / "target" / "debug" / exe,
+    ):
+        if cand.is_file():
+            return cand
+    found = shutil.which("pm-atlas")
+    if found:
+        return Path(found)
+    raise FileNotFoundError("pm-atlas binary not found; set PM_ATLAS_BIN or build rust/crates/pm-atlas")
+
+
+def _write_json(obj: Any, out: Path | None) -> None:
+    text = json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False) + "\n"
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(text.encode("utf-8"))
+    else:
+        sys.stdout.write(text)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="#26 v2.1 M1 Research Amplifier CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_in = sub.add_parser("intake", help="零表单自然语言转译为 Proposal IR")
+    p_in.add_argument("--text", required=True)
+    p_in.add_argument("--atlas", type=Path, default=None)
+    p_in.add_argument("--query", default="")
+    p_in.add_argument("--pm-atlas-bin", default=None)
+    p_in.add_argument("--out", type=Path, default=None)
+
+    p_br = sub.add_parser("brief", help="由 GoldbachRoute IR 渲染一页纸决策卡")
+    p_br.add_argument("--route", type=Path, required=True)
+    p_br.add_argument("--out", type=Path, default=None)
+    p_br.add_argument("--markdown-out", type=Path, default=None)
+
+    p_cs = sub.add_parser("check-cross-slot", help="V5 跨槽原语边界核验")
+    p_cs.add_argument("--a", type=Path, required=True)
+    p_cs.add_argument("--b", type=Path, required=True)
+    p_cs.add_argument("--out", type=Path, default=None)
+
+    p_ev = sub.add_parser("eval-assumptions", help="调用 pm-atlas eval-assumptions")
+    p_ev.add_argument("--atlas", type=Path, required=True)
+    p_ev.add_argument("--truth", type=Path, required=True)
+    p_ev.add_argument("--pm-atlas-bin", default=None)
+    p_ev.add_argument("--out", type=Path, default=None)
+
+    args = parser.parse_args(argv)
+    if args.cmd == "intake":
+        hits: list[dict[str, Any]] = []
+        if args.atlas is not None:
+            bin_path = find_pm_atlas_bin(args.pm_atlas_bin)
+            proc = subprocess.run(
+                [str(bin_path), "query", "--atlas", str(args.atlas), "--query", args.query, "--limit", "5"],
+                check=True,
+                capture_output=True,
+                encoding="utf-8",
+            )
+            hits = json.loads(proc.stdout).get("hits", [])
+        proposal = translate_zero_form(args.text, atlas_hits=hits)
+        _write_json(proposal, args.out)
+        return 0
+
+    if args.cmd == "brief":
+        route_ir = load_json_bounded(args.route)
+        validate_goldbach_route_ir(route_ir)
+        brief = render_decision_brief(route_ir)
+        if args.markdown_out is not None:
+            args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
+            args.markdown_out.write_bytes(brief["markdown"].encode("utf-8"))
+        _write_json(brief, args.out)
+        return 0
+
+    if args.cmd == "check-cross-slot":
+        entry_a = load_json_bounded(args.a)
+        entry_b = load_json_bounded(args.b)
+        result = check_cross_slot_bridge(entry_a, entry_b)
+        _write_json(result, args.out)
+        return 1 if result["cross_slot_unaligned"] else 0
+
+    if args.cmd == "eval-assumptions":
+        bin_path = find_pm_atlas_bin(args.pm_atlas_bin)
+        cmd = [
+            str(bin_path),
+            "eval-assumptions",
+            "--atlas",
+            str(args.atlas),
+            "--truth",
+            str(args.truth),
+        ]
+        if args.out is not None:
+            cmd.extend(["--out", str(args.out)])
+        proc = subprocess.run(cmd, check=False)
+        return proc.returncode
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
