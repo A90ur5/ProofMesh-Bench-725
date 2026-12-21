@@ -1,5 +1,21 @@
-"""ProofMesh-Bench-725 #26 v2.1 人机多智能体科研放大器模块（M1 + M2，零第三方依赖）。"""
+"""ProofMesh-Bench-725 #26 v2.1 人机多智能体科研放大器模块（M1 + M2 + M3，零第三方依赖）。"""
 
+from .ab_compare import (
+    AB_RECEIPT_SCHEMA,
+    ABReceiptError,
+    build_ab_receipt,
+    build_not_measured_receipt,
+    verify_ab_receipt,
+    verify_ab_receipt_file,
+)
+from .atlas_to_graph import (
+    AtlasGraphError,
+    build_theorem_graph,
+    load_atlas,
+    run_e1_real_atlas,
+    sample_hidden_step_chains,
+    theorem_nodes_from_graph,
+)
 from .circuit_breaker import (
     lock_fd_matches_path,
     CircuitBreakerRouter,
@@ -7,6 +23,20 @@ from .circuit_breaker import (
     check_state_path_chain,
     load_barrier_clusters,
     router_state_lock,
+)
+from .cluster_dispatch import (
+    DispatchError,
+    FlywheelError,
+    audit_lean_closure,
+    build_dispatch_package,
+    ingest_closure,
+    ingest_failure,
+    lean_closure_sha256,
+    normalized_sha256_hex,
+    parse_trap_pack,
+    serialize_trap_pack,
+    stripped_env_keys,
+    verify_dispatch_package,
 )
 from .core_metrics import (
     MEASUREMENT_STATUSES,
@@ -60,7 +90,11 @@ from .operator_synthesis import (
 )
 from .replay_bench import (
     DEFAULT_FORBIDDEN_LEAK_TERMS,
+    FREY_CURVE_EQUATION,
+    FREY_DISCRIMINANT,
     anonymize_proof_graph,
+    check_frey_honesty,
+    frey_curve_discriminant,
     audit_reasoning_trajectory,
     run_replay_suite,
 )
@@ -73,10 +107,17 @@ from .tool_discovery import arbitrate_obstacle, discover_new_tools
 from .zero_form import translate_zero_form
 
 __all__ = [
+    "ABReceiptError",
+    "AB_RECEIPT_SCHEMA",
     "ARBITER_STATES",
     "AUTONOMY_LEVELS",
+    "AtlasGraphError",
     "CircuitBreakerRouter",
     "DEFAULT_FORBIDDEN_LEAK_TERMS",
+    "DispatchError",
+    "FREY_CURVE_EQUATION",
+    "FREY_DISCRIMINANT",
+    "FlywheelError",
     "GENERIC_CONSTRUCTION_RULES",
     "MEASUREMENT_STATUSES",
     "PRIMITIVE_TYPE_PREFIXES",
@@ -88,6 +129,7 @@ __all__ = [
     "anonymize_proof_graph",
     "arbitrate_obstacle",
     "audit_bridge_lemmas",
+    "audit_lean_closure",
     "audit_reasoning_trajectory",
     "bind_theorem_index",
     "theorem_index_from_nodes",
@@ -97,12 +139,17 @@ __all__ = [
     "duplicate_node_ids",
     "lock_fd_matches_path",
     "backward_expand",
+    "build_ab_receipt",
+    "build_dispatch_package",
     "build_drop_evidence",
     "build_theorem_index",
     "build_goldbach_route_ir",
+    "build_not_measured_receipt",
     "build_proposal_ir",
+    "build_theorem_graph",
     "canonical_json_bytes",
     "check_cross_slot_bridge",
+    "check_frey_honesty",
     "compute_structure_fingerprint",
     "derive_closure",
     "detect_trivial_bridge_reduction",
@@ -113,6 +160,11 @@ __all__ = [
     "extract_disconnect_feedback",
     "extract_tier2_signature_triple",
     "forward_expand",
+    "frey_curve_discriminant",
+    "ingest_closure",
+    "ingest_failure",
+    "lean_closure_sha256",
+    "load_atlas",
     "load_barrier_clusters",
     "load_json_bounded",
     "make_metric",
@@ -121,16 +173,26 @@ __all__ = [
     "normalize_statement_for_equivalence",
     "normalize_statement_strict",
     "parse_statement",
+    "normalized_sha256_hex",
+    "parse_trap_pack",
     "rank_routes",
     "render_decision_brief",
+    "run_e1_real_atlas",
     "run_replay_suite",
+    "sample_hidden_step_chains",
+    "serialize_trap_pack",
     "sha256_hex",
+    "stripped_env_keys",
     "synthesize_breaking_operator",
+    "theorem_nodes_from_graph",
     "translate_zero_form",
     "unwrap_theorem_index",
     "validate_goldbach_route_ir",
     "validate_proposal_ir",
     "verify_derivation",
+    "verify_ab_receipt",
+    "verify_ab_receipt_file",
+    "verify_dispatch_package",
     "verify_drop_evidence",
     "verify_synthesized_operator",
 ]

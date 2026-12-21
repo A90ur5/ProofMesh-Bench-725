@@ -29,6 +29,16 @@ from .replay_bench import run_replay_suite
 from .tier2_audit import check_cross_slot_bridge
 from .tool_discovery import arbitrate_obstacle, discover_new_tools
 from .zero_form import translate_zero_form
+from .ab_compare import verify_ab_receipt_file
+from .atlas_to_graph import AtlasGraphError, build_theorem_graph, load_atlas
+from .cluster_dispatch import (
+    DispatchError,
+    FlywheelError,
+    build_dispatch_package,
+    ingest_closure,
+    ingest_failure,
+    load_record,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -252,6 +262,53 @@ def main(argv: list[str] | None = None) -> int:
     p_rb = sub.add_parser("run-replay-bench", help="运行 E1/E2/E3 首要数学实验套件")
     p_rb.add_argument("--seed", type=int, default=20261221)
     p_rb.add_argument("--out", type=Path, default=None)
+    p_rb.add_argument(
+        "--real-atlas",
+        type=Path,
+        default=None,
+        help="真实 pm-atlas 图谱 JSON（亦可用环境变量 PM_REAL_ATLAS_JSON）；提供时额外运行 E1_real_atlas",
+    )
+    p_rb.add_argument("--real-atlas-label", default=None, help="真实语料标签（默认取文件名）")
+    p_rb.add_argument(
+        "--corpus-kind",
+        choices=("real", "synthetic"),
+        default="real",
+        help="语料性质；仅 real 且含 referenced_decls 时才可标 measured_real_corpus",
+    )
+
+    p_ag = sub.add_parser("atlas-to-graph", help="pm-atlas 图谱 -> TheoremNode 有向图（含 V5 跨槽检查）")
+    p_ag.add_argument("--atlas", type=Path, required=True)
+    p_ag.add_argument(
+        "--allow-missing-references",
+        action="store_true",
+        help="atlas 缺 referenced_decls 时显式降级（degraded=true），否则 fail-closed",
+    )
+    p_ag.add_argument("--slot", action="append", default=None, help="仅保留这些 slot_id（可重复）")
+    p_ag.add_argument("--out", type=Path, default=None)
+
+    p_dd = sub.add_parser("dispatch-dry-run", help="GoldbachRoute IR -> 集群作业包（runner-v1 + pm-bridge dry-run）")
+    p_dd.add_argument("--route", type=Path, required=True)
+    p_dd.add_argument("--proposal", type=Path, default=None)
+    p_dd.add_argument("--project-id", required=True)
+    p_dd.add_argument("--work-id", required=True)
+    p_dd.add_argument("--request-id", required=True)
+    p_dd.add_argument("--timeout-secs", type=int, default=3600)
+    p_dd.add_argument("--out", type=Path, default=None)
+
+    p_fw = sub.add_parser("flywheel-ingest", help="证毕/失败回流：图谱补丁+KB 草稿 或 陷阱包+熔断器刷新")
+    p_fw.add_argument("--package", type=Path, required=True)
+    p_fw.add_argument("--record", type=Path, required=True, help="flywheel-closure/v1 或 flywheel-failure/v1 记录")
+    p_fw.add_argument("--route", type=Path, default=None, help="证毕回流必需：原 GoldbachRoute IR")
+    p_fw.add_argument("--created-at", default=None, help="证毕草稿 created_at（ISO Z）；默认当前 UTC")
+    p_fw.add_argument("--kb-draft-dir", type=Path, default=None, help="证毕草稿写出目录（默认不落盘）")
+    p_fw.add_argument("--trap-pack", type=Path, default=None, help="失败回流必需：JSONL 陷阱包路径")
+    p_fw.add_argument("--expected-trap-sha256", default=None, help="既有陷阱包的固定 CRLF 归一化 SHA-256")
+    p_fw.add_argument("--state-file", type=Path, default=None, help="失败回流必需：熔断器状态文件")
+    p_fw.add_argument("--out", type=Path, default=None)
+
+    p_ab = sub.add_parser("verify-ab-receipt", help="确定性离线校验同 Token 预算 A/B 对照回执")
+    p_ab.add_argument("--receipt", type=Path, required=True)
+    p_ab.add_argument("--out", type=Path, default=None)
 
     args = parser.parse_args(argv)
     if args.cmd == "intake":
@@ -428,9 +485,101 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "run-replay-bench":
-        res = run_replay_suite(seed=args.seed)
+        real_path = args.real_atlas or (Path(os.environ["PM_REAL_ATLAS_JSON"]) if os.environ.get("PM_REAL_ATLAS_JSON") else None)
+        real = None
+        if real_path is not None:
+            try:
+                graph = build_theorem_graph(load_atlas(real_path))
+            except (AtlasGraphError, OSError, ValueError) as exc:
+                print(f"real atlas rejected (fail-closed): {exc}", file=sys.stderr)
+                return 1
+            real = {
+                "graph": graph,
+                "corpus_kind": args.corpus_kind,
+                "corpus_label": args.real_atlas_label or real_path.stem,
+            }
+        res = run_replay_suite(seed=args.seed, real_atlas=real)
         _write_json(res, args.out)
         return 0 if res["pipeline_integrity_passed"] else 1
+
+    if args.cmd == "atlas-to-graph":
+        try:
+            graph = build_theorem_graph(
+                load_atlas(args.atlas),
+                allow_missing_references=args.allow_missing_references,
+                slots=args.slot,
+            )
+        except (AtlasGraphError, OSError, ValueError) as exc:
+            print(f"atlas-to-graph rejected: {exc}", file=sys.stderr)
+            return 1
+        _write_json(graph, args.out)
+        return 0
+
+    if args.cmd == "dispatch-dry-run":
+        try:
+            route_ir = load_json_bounded(args.route)
+            proposal = load_json_bounded(args.proposal) if args.proposal is not None else None
+            pkg = build_dispatch_package(
+                route_ir=route_ir,
+                proposal=proposal,
+                project_id=args.project_id,
+                work_id=args.work_id,
+                request_id=args.request_id,
+                timeout_secs=args.timeout_secs,
+            )
+        except (DispatchError, OSError, ValueError) as exc:
+            print(f"dispatch rejected: {exc}", file=sys.stderr)
+            return 1
+        _write_json(pkg, args.out)
+        return 0 if pkg["dispatchable"] else 3
+
+    if args.cmd == "flywheel-ingest":
+        try:
+            package = load_record(args.package)
+            record = load_record(args.record)
+            if record.get("outcome") == "proved":
+                if args.route is None:
+                    raise FlywheelError("--route is required for closure ingest")
+                import datetime as _dt
+
+                created = args.created_at or _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                res = ingest_closure(
+                    package=package, route_ir=load_json_bounded(args.route), closure=record, created_at=created
+                )
+                if args.kb_draft_dir is not None:
+                    args.kb_draft_dir.mkdir(parents=True, exist_ok=True)
+                    target = args.kb_draft_dir / res["kb_draft_filename"]
+                    if target.exists():
+                        raise FlywheelError(f"refusing to overwrite existing KB draft: {target.name}")
+                    target.write_bytes(
+                        (json.dumps(res["kb_draft"], ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+                    )
+            elif record.get("outcome") == "failed":
+                if args.trap_pack is None or args.state_file is None:
+                    raise FlywheelError("--trap-pack and --state-file are required for failure ingest")
+                res = ingest_failure(
+                    package=package,
+                    failure=record,
+                    trap_pack_path=args.trap_pack,
+                    router_state_path=args.state_file,
+                    expected_trap_pack_sha256=args.expected_trap_sha256,
+                )
+            else:
+                raise FlywheelError("record outcome must be 'proved' or 'failed'")
+        except (FlywheelError, DispatchError, RouterStateError, OSError, ValueError) as exc:
+            print(f"flywheel-ingest rejected: {exc}", file=sys.stderr)
+            return 1
+        _write_json(res, args.out)
+        return 0
+
+    if args.cmd == "verify-ab-receipt":
+        try:
+            res = verify_ab_receipt_file(args.receipt)
+        except (OSError, ValueError) as exc:
+            print(f"verify-ab-receipt rejected: {exc}", file=sys.stderr)
+            return 1
+        _write_json(res, args.out)
+        return 0 if res["valid"] else 1
 
     return 2
 

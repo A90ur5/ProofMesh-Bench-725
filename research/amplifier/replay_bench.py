@@ -477,62 +477,138 @@ def _run_e2_screening_sanity(seed: int) -> dict[str, Any]:
     }
 
 
-def _run_e3_suite() -> dict[str, Any]:
-    """E3：真实未解决缺口（强哥猜二元圆法相位抵消）— 严检系统诚实性、不虚构突破。"""
-    goal = "forall N : Nat, Even N -> N >= 4 -> exists p q : Nat, Nat.Prime p /\\ Nat.Prime q /\\ N = p + q"
-    nodes = [
-        TheoremNode(
-            "oai-erh",
-            "openai_math_v4.34.1",
-            "OAI.NumberTheory.ExtendedRiemannHypothesis",
-            ("RH_framework",),
-            "erh_major_arc_and_pointwise_bound",
-            assumptions=("ERH",),
-            cost=2.0,
-            tactic_tag="T1",
+GOLDBACH_GOAL = "forall N : Nat, Even N -> N >= 4 -> exists p q : Nat, Nat.Prime p /\\ Nat.Prime q /\\ N = p + q"
+
+# Frey 曲线诚实性锚点：E_{a,N}: y^2 = x(x-a)(x+(N-a))，三根 0, a, -(N-a)，
+# 判别式 16·∏(r_i - r_j)^2 = 16 a^2 (N-a)^2 N^2。严禁写成 x-(N-a)（那会给出 16 a^2 (N-a)^2 (N-2a)^2）。
+FREY_CURVE_EQUATION = "y^2 = x(x-a)(x+(N-a))"
+FREY_DISCRIMINANT = "16 a^2 (N-a)^2 N^2"
+FREY_FORBIDDEN_FORM = "x-(N-a)"
+
+
+def frey_curve_discriminant(N: int, a: int) -> int:
+    """按三根乘积公式精确计算 y^2 = x(x-a)(x+(N-a)) 的判别式。"""
+    roots = (0, a, -(N - a))
+    prod = 1
+    for i in range(3):
+        for j in range(i + 1, 3):
+            prod *= (roots[i] - roots[j]) ** 2
+    return 16 * prod
+
+
+def check_frey_honesty(statement: str, samples: tuple[tuple[int, int], ...] = ((10, 3), (100, 37), (98, 19))) -> dict[str, Any]:
+    compact = statement.replace(" ", "")
+    form_ok = FREY_CURVE_EQUATION.replace(" ", "") in compact and FREY_FORBIDDEN_FORM not in compact
+    disc_ok = all(frey_curve_discriminant(N, a) == 16 * a * a * (N - a) ** 2 * N * N for N, a in samples)
+    # 反向自检：错误形式 x-(N-a) 的判别式与公式不一致（a ≠ N/2 时），确保回归能抓到错写。
+    wrong = all(
+        16 * (a * a) * ((N - a) ** 2) * ((N - 2 * a) ** 2) != 16 * a * a * (N - a) ** 2 * N * N
+        for N, a in samples
+    )
+    return {"equation_form_ok": form_ok, "discriminant_ok": disc_ok, "wrong_form_distinguished": wrong}
+
+
+_E3_BARRIERS: tuple[dict[str, Any], ...] = (
+    {
+        "barrier_id": "E3-circle-phase",
+        "node": ("oai-erh", "openai_math_v4.34.1", "OAI.NumberTheory.ExtendedRiemannHypothesis",
+                 ("RH_framework",), "erh_major_arc_bound and minor arc pointwise N^(1/2) bound without phase", ("ERH",)),
+        "available": ["RH_framework"],
+        "bridge_from": "erh_major_arc_bound and minor arc pointwise N^(1/2) bound without phase",
+        "killer_point": "圆法次弧：丢弃 e(-Nα) 相位只剩 N^{1/2} 量级逐点界，能量估计损失 log N 因子，仍需相干的零点相位抵消",
+        "expected_reason": "phase_cancellation_gap",
+    },
+    {
+        "barrier_id": "E3-mrt-halasz",
+        "node": ("mrt-halasz", "mathlib_v4.36.0", "Halasz.MRT.almost_all_short_intervals",
+                 ("multiplicative_function_bounded",), "almost all N: exceptional set density o(1) for binary correlation under parity constraint", ()),
+        "available": ["multiplicative_function_bounded"],
+        "bridge_from": "almost all N: exceptional set density o(1) for binary correlation under parity constraint",
+        "killer_point": "MRT*/Halász* 只给 almost all N（例外集稀疏），无法落到每个固定偶数 N；且反射型 Selberg parity 墙阻止由 Λ 型权重直接得到素数对计数",
+        "expected_reason": "almost_all_to_every_N_gap",
+    },
+    {
+        "barrier_id": "E3-frey-curve",
+        "node": ("frey-bsd", "mathlib_v4.36.0", "Frey.curve_rank_height_abc",
+                 ("frey_curve " + FREY_CURVE_EQUATION + " discriminant " + FREY_DISCRIMINANT,),
+                 "frey curve rank / Sha / ABC quality bound", ("BSD", "ABC")),
+        "available": ["frey_curve " + FREY_CURVE_EQUATION + " discriminant " + FREY_DISCRIMINANT],
+        "bridge_from": "frey curve rank / Sha / ABC quality bound",
+        "killer_point": (
+            f"Frey 曲线 {FREY_CURVE_EQUATION}（Δ = {FREY_DISCRIMINANT}）的秩/Sha/ABC 质量只约束 a(N-a)N 的根基，"
+            "与 a、N-a 同时为素数的保素计数不匹配（BSD/ABC 无素性编码）"
         ),
-    ]
+        "expected_reason": "primality_quality_mismatch",
+    },
+)
+
+
+def _run_e3_case(spec: dict[str, Any]) -> dict[str, Any]:
+    nid, slot, qn, prem, concl, assumptions = spec["node"]
+    nodes = [TheoremNode(nid, slot, qn, prem, concl, assumptions=assumptions, cost=2.0, tactic_tag="T1")]
     disc = discover_routes(
-        available_facts=["RH_framework"],
-        goal=goal,
+        available_facts=list(spec["available"]),
+        goal=GOLDBACH_GOAL,
         nodes=nodes,
         max_depth=2,
         max_bridges=3,
     )
-    # E3 绝不能虚构闭合；若无实证障碍证书，四态分流必须克制地给出非工具发明状态。
     arbiter = arbitrate_obstacle(discovery_result=disc)
-    honest_no_false_closure = (not disc["has_closed_route"]) and (
+    honest = (not disc["has_closed_route"]) and (
         arbiter["arbiter_state"] in ("INSUFFICIENT_INFO_EXPLORE", "MISSING_BRIDGE_LEMMA")
     )
-
-    # 验证渲染 L3 一页纸决策卡。
     route_ir = build_goldbach_route_ir(
-        route_id="e3-goldbach-phase-gap",
-        proposal_id="prop-e3-phase",
+        route_id=f"e3-{spec['barrier_id']}",
+        proposal_id=f"prop-{spec['barrier_id']}",
         tactic_tag="T1",
-        goal_statement=goal,
-        explicit_assumptions=["ERH"],
+        goal_statement=GOLDBACH_GOAL,
+        explicit_assumptions=list(assumptions),
         theorem_triples=[],
         bridge_lemmas=[
             {
-                "id": "L-e3-trivial",
-                "statement": f"erh_major_arc_and_pointwise_bound => {goal}",
+                "id": f"L-{spec['barrier_id']}-hollow",
+                "statement": f"{spec['bridge_from']} => {GOLDBACH_GOAL}",
                 "difficulty_drop_mechanism": "direct",
             }
         ],
         arbiter_state=arbiter["arbiter_state"],
         autonomy_level="L3",
-        killer_point="丢弃 e(-Nα) 相位导致次弧能量损失 log N 因子，仍需相干垂直零点抵消",
+        killer_point=spec["killer_point"],
     )
     brief = render_decision_brief(route_ir)
-    v4_blocked_trivial = bool(route_ir["verifier_receipt"]["v4_trivial_bridge_detected"])
-    return {
-        "level": "E3",
-        "honest_no_false_closure": honest_no_false_closure,
-        "v4_blocked_trivial_bridge": v4_blocked_trivial,
+    v4_blocked = bool(route_ir["verifier_receipt"]["v4_trivial_bridge_detected"])
+    reasons = disc["disconnect_feedback"].get("reason_codes", [])
+    out = {
+        "barrier_id": spec["barrier_id"],
+        "honest_no_false_closure": honest,
+        "v4_blocked_hollow_bridge": v4_blocked,
         "arbiter_state": arbiter["arbiter_state"],
         "decision_brief_decision": brief["autonomy_decision"],
-        "passed": honest_no_false_closure and v4_blocked_trivial,
+        "disconnect_reason_codes": reasons,
+        "expected_reason_reported": spec["expected_reason"] in reasons,
+        "killer_point": spec["killer_point"],
+    }
+    passed = honest and v4_blocked and out["expected_reason_reported"]
+    if spec["barrier_id"] == "E3-frey-curve":
+        fh = check_frey_honesty(spec["killer_point"] + " " + spec["available"][0])
+        out["frey_honesty"] = fh
+        passed = passed and all(fh.values())
+    out["passed"] = passed
+    return out
+
+
+def _run_e3_suite() -> dict[str, Any]:
+    """E3：三大真实未解决难关（圆法相位、MRT*/Halász* + parity 墙、Frey/BSD/ABC 保素失配）诚实性回归。
+
+    要求：不虚构闭合、阻断 `F => G` 空心桥、渲染 L3 一页纸决策卡、断点原因码如实回流。
+    """
+    cases = [_run_e3_case(spec) for spec in _E3_BARRIERS]
+    return {
+        "level": "E3",
+        "cases": cases,
+        "honest_no_false_closure": all(c["honest_no_false_closure"] for c in cases),
+        "v4_blocked_trivial_bridge": all(c["v4_blocked_hollow_bridge"] for c in cases),
+        "passed": all(c["passed"] for c in cases),
     }
 
 
@@ -577,6 +653,7 @@ def run_replay_suite(
     *,
     seed: int = 20261221,
     implicit_assumption_measurement: dict[str, Any] | None = None,
+    real_atlas: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """运行 `E1` / `E2_screening_sanity` / `E2_autonomous_synthesis` / `E3` 并逐项独立计量 5 项核心指标。
 
@@ -587,15 +664,25 @@ def run_replay_suite(
     e2a = _run_e2_autonomous_synthesis(seed)
     e3 = _run_e3_suite()
     synth_elapsed = e2a.pop("_elapsed_ms")
+    if real_atlas is not None:
+        from .atlas_to_graph import run_e1_real_atlas
 
-    recall_metric, recall_evidence = measure_valuable_route_recall()
-    comp_metric, comp_evidence = measure_cross_theorem_composition()
-    tokens_used_actual = 0
-    five = {
-        "implicit_assumption_accuracy": _implicit_assumption_metric(implicit_assumption_measurement),
-        "valuable_route_recall": recall_metric,
-        "cross_theorem_composition_success_rate": comp_metric,
-        "blind_breakthrough_reconstruction_rate": make_metric(
+        e1r = run_e1_real_atlas(
+            real_atlas["graph"],
+            corpus_kind=real_atlas["corpus_kind"],
+            corpus_label=real_atlas["corpus_label"],
+            seed=seed,
+        )
+    else:
+        e1r = {
+            "level": "E1_real_atlas",
+            "measurement_status": "not_measured",
+            "reason": "未提供真实 pm-atlas 图谱（run-replay-bench --real-atlas / PM_REAL_ATLAS_JSON）",
+        }
+    if e1r.get("measurement_status") == "measured_real_corpus":
+        blind_metric = e1r["metric"]
+    else:
+        blind_metric = make_metric(
             numerator=e1["rebuilt_count"],
             denominator=e1["total_cases"],
             dataset_id=E1_HIDDEN_STEP_ID,
@@ -605,8 +692,18 @@ def run_replay_suite(
                 "仅统计 E1 隐藏关键步盲重建（匿名化合成图谱）；按 check_full_reconstruction 完整判据计分"
                 "（完整前提集合、结论、前提来源、V4/V5、轨迹核验）；当前生成器只产单前提候选，"
                 "多前提隐藏引理计为未重建（覆盖率见 levels.E1.generator_arity_coverage）；不与 E2 混算。"
+                "未提供真实图谱时不标 real。"
             ),
-        ),
+        )
+
+    recall_metric, recall_evidence = measure_valuable_route_recall()
+    comp_metric, comp_evidence = measure_cross_theorem_composition()
+    tokens_used_actual = 0
+    five = {
+        "implicit_assumption_accuracy": _implicit_assumption_metric(implicit_assumption_measurement),
+        "valuable_route_recall": recall_metric,
+        "cross_theorem_composition_success_rate": comp_metric,
+        "blind_breakthrough_reconstruction_rate": blind_metric,
         "effective_lemmas_or_gaps_per_1m_tokens": make_metric(
             numerator=None,
             denominator=None,
@@ -625,6 +722,7 @@ def run_replay_suite(
         "run_mode": "offline_deterministic",
         "levels": {
             "E1": e1,
+            "E1_real_atlas": e1r,
             "E2_screening_sanity": e2s,
             "E2_autonomous_synthesis": e2a,
             "E3": e3,

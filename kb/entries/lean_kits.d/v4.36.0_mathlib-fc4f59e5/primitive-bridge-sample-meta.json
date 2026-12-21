@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "kit_name": "primitive-bridge-sample-v436",
+  "status": "machine_verified_statement_pending",
+  "upstream_repo": "ProofMesh-org/ProofMesh-Bench-725",
+  "commit_sha": "f6e5c15f5346f7752667002b376e76f48df41314",
+  "authored_on_base_commit": "d94cee390bca69b5573a77ed7a9f877f4976bc72",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "reference_pattern": "ProofMesh#828",
+  "consumer_file": "PrimitiveBridgeSample.lean",
+  "source_sha256": "58426386351b8b02e48a135c506948a6a658d1e39b59a0c900c359a6f8ec8ee2",
+  "declaration": "Parity725.PrimitiveBridgeSample.witness_real_ge_four",
+  "declarations_verified": [
+    "Parity725.PrimitiveBridgeSample.goldbach_witness_four",
+    "Parity725.PrimitiveBridgeSample.witness_ge_four",
+    "Parity725.PrimitiveBridgeSample.witness_cast_int",
+    "Parity725.PrimitiveBridgeSample.witness_cast_rat",
+    "Parity725.PrimitiveBridgeSample.witness_cast_real",
+    "Parity725.PrimitiveBridgeSample.witness_real_ge_four"
+  ],
+  "dependency_tier": "unconditional",
+  "primitive_only": true,
+  "exposed_interface_symbols": [
+    "Nat",
+    "Int",
+    "Rat",
+    "Real",
+    "Nat.Prime"
+  ],
+  "non_primitive_symbols": [],
+  "declared_constants": [
+    "Parity725.PrimitiveBridgeSample.GoldbachWitness"
+  ],
+  "axioms_observed": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "local_compile_note": "commit 时本机以 Lean 4.36.0 + 只读 Mathlib fc4f59e5 缓存对源文件副本执行 lean 单文件编译：0 error / 0 warning，#print axioms 全部落在 propext/Classical.choice/Quot.sound 子集内；未做 lake 下游 import 消费回执。",
+  "checks_required": {
+    "downstream_import_and_call": false,
+    "print_axioms_standard_only": true,
+    "constant_reachability_check": true,
+    "consumer_receipt_sha256": null,
+    "statement_scope_audit_ref": null
+  },
+  "forbidden_conditional_constants": [
+    "EffectiveABC",
+    "ClassicalABC",
+    "SharpHigherABC",
+    "ERH",
+    "GRH"
+  ]
+}
