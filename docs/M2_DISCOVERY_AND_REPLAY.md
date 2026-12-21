@@ -6,9 +6,9 @@
 
 1. **`research/amplifier/discovery.py`（独立 `Route Discovery Engine`）**：
    - `forward_expand`（从已知前提出发正向推演）与 `backward_expand`（从目标 `G` 反向展开充分条件前沿）；
-   - `discover_routes`：前后前沿交汇时输出闭合链；未交汇时合成显式桥接引理 `L_bridge: f => b` 并调用 `V4`（`detect_trivial_bridge_reduction`）拦截空心归约。**审计修复（PR #29 修复 1）**：当 `b` 与目标 `G` 在 `normalize_statement_for_equivalence`（空白/外层括号/大小写/Unicode 符号别名/约束变量 α-重命名归一化）下等价时，不再凭正向步数 `> 0` 赋予 `classical_tool_reducible` 等降难元数据，而是返回空元数据并标 `v4_trivial_bridge = true`；仅当反向确实拆出严格更弱的子目标 `B ≠ G` 时，才附带可核验的 `difficulty_drop_evidence`（`kind`/`reduced_subgoal`/`reduction_steps`/`evidence_sha256`，逐步对照定理索引复核）；
-   - `ir.detect_trivial_bridge_reduction` / `audit_bridge_lemmas`：结论等价于 `G` 的桥接必须同时具备合法非平凡 `difficulty_drop_kind`（`parity_eliminated` / `dimension_reduced` / `shift_localized` / `exceptional_set_shrunk`）与通过 `verify_drop_evidence` 的证据才放行；关键词、口号字符串、空字典、摘要被篡改、子目标等价于 `G`、引用不存在的定理、无定理索引等一律 fail-closed。拦截原因代码记录在 `v4_reason_codes`：`direct_goal_equivalence` / `missing_drop_evidence` / `unreduced_forward_chain_to_goal`；
-   - `rank_routes`：按 **验证成本 / 假设强度 / 结构新颖性** 三维确定性打分排序；未闭合且桥接右侧等价于 `G` 的路线强制 `v4_trivial_bridge = true`、加 `goal_equivalent_bridge_penalty`，且永不计入 `has_nontrivial_bridge`；
+   - `discover_routes`：前后前沿交汇时输出闭合链；未交汇时合成显式桥接引理 `L_bridge: f => b` 并调用 `V4`（`detect_trivial_bridge_reduction`）拦截空心归约。**审计修复（PR #29 修复 1，二轮加固）**：命题先经结构化解析与 `normalize_statement_for_equivalence`（空白/括号/大小写/Unicode 与 Lean 记号别名/约束变量 α-重命名/合取交换等）归一化；只要 `b` 等价于或**包含**目标 `G`（`statement_contains_goal`，覆盖 `G ∧ True`、`True → G` 等逻辑包装），就不再凭正向步数 `> 0` 赋予任何降难元数据，而是返回空元数据并标 `v4_trivial_bridge = true`；仅当反向确实拆出严格更弱的子目标 `B ≠ G` 时，才附带可核验的 `difficulty_drop_evidence`（`kind`/`reduced_subgoal`/`reduction_steps`/`evidence_sha256`）；
+   - `ir.detect_trivial_bridge_reduction` / `audit_bridge_lemmas` / `verify_drop_evidence`：结论等价于或包含 `G` 的桥接**一律拦截**（无论附带何种证据）；结论不含 `G` 但形似目标或附带证据时，证据必须与本桥接绑定（`reduced_subgoal` 必须等于桥接结论）、逐步对照定理索引复核、步骤前提不得含 `G`、旁支前提必须是已知事实，且 `kind` 合法非平凡；关键词/口号字符串、空字典、摘要被篡改、引用不存在的定理、无定理索引等一律 fail-closed。拦截原因代码记录在 `v4_reason_codes`：`direct_goal_equivalence` / `missing_drop_evidence` / `unreduced_forward_chain_to_goal`。兼容性折中：与目标无关的普通桥接（结论不形似 `G`）沿用 M1 语义——合法 `kind` + 非空泛机制描述即可放行；
+   - `rank_routes`：按 **验证成本 / 假设强度 / 结构新颖性** 三维确定性打分排序；未闭合且桥接右侧等价于或包含 `G` 的路线强制 `v4_trivial_bridge = true`、加 `goal_equivalent_bridge_penalty`，且永不计入 `has_nontrivial_bridge`；
    - `extract_disconnect_feedback`：结构化输出断点原因代码与下一轮搜索启发权重。
 2. **`research/amplifier/tool_discovery.py`（四态 `Gap-vs-Invention Arbiter` + `Mathematical Tool Discovery`）**：
    - 四态分流：`TOOL_FOUND` / `MISSING_BRIDGE_LEMMA` / `STRUCTURAL_LIMIT_EVIDENCED` / `INSUFFICIENT_INFO_EXPLORE`；**硬门禁规定仅在具备可复核实证依据的 `STRUCTURAL_LIMIT_EVIDENCED` 下才允许启动新工具发明**。
@@ -17,14 +17,14 @@
    - 通道 C：跨领域机制迁移与缺失整数条件提案生成。
 3. **`research/amplifier/circuit_breaker.py`（F1 指纹去重 + 死因簇 `Delta-Claim` 熔断 + `L0`–`L4` 调度）**：
    - 只读加载内置死因账本 `pm-barrier-ledger/snapshot/goldbach_frontier_failures.json`，命中 `BARRIER`/`FALSE` 且无实质 `Delta-Claim` 时静默折叠；
-   - F1 结构指纹重复提案静默折叠并计数；
-   - `L2` 预算硬上限（超限自动挂起 `paused_budget_exceeded`），配套 3% 随机抽查与 `submit_appeal` 申诉升格 `L3` 通道；
-   - **审计修复（修复 3）跨进程状态**：`save_state` / `load_state` / `from_state_file` 持久化 `seen_fingerprints`（含 `folded_count`/`folded_ids`）、`l2_tokens_used`、`l2_steps_used`、`records`、`appeals` 与预算配置；文件带 `schema_version = 1`、`state_kind` 与 `state_sha256`（规范化 JSON、不含自身字段）。拒绝符号链接、上限 16 MiB、同目录临时文件 + `fsync` + `os.replace` 原子写；JSON 解析拒绝 `NaN`/`Infinity` 与重复键；损坏、摘要不符、未知版本、结构非法一律 fail-closed（`RouterStateError`，CLI 退出码 3 且不覆盖原文件）。约束：单写者语义，未做文件锁，并发写同一状态文件需由调用方串行化。
+   - F1 结构指纹重复提案静默折叠并计数；**只有被接纳的提案（放行或进入人工复核/申诉）才登记指纹**，预算挂起与 V4/V5 拦截的提案不登记、不消耗 `L2` 预算，其后的合法重试不会被误折叠；同一 `proposal_id` 重复提交时指纹一致则幂等返回原记录（不改状态），指纹不一致则拒绝（`ValueError`，CLI 退出码 3）；
+   - `L2` 预算硬上限（超限自动挂起 `paused_budget_exceeded`），配套 3% 随机抽查与 `submit_appeal` 申诉升格 `L3` 通道；随提交附带的 `appeal_reason` 同样写入 `appeals` 台账；
+   - **审计修复（修复 3）跨进程状态**：`save_state` / `load_state` / `from_state_file` 持久化 `seen_fingerprints`（含 `folded_count`/`folded_ids`）、`l2_tokens_used`、`l2_steps_used`、`records`、`appeals` 与预算配置；文件带 `schema_version = 1`、`state_kind` 与 `state_sha256`（规范化 JSON、不含自身字段）。路径链（目标及所有上级目录）出现符号链接/junction 即拒绝；上限 16 MiB；同目录临时文件 + `fsync` + `os.replace`（Windows 下目标被短暂占用时有界退避重试）原子写，POSIX 下再 `fsync` 父目录；JSON 解析拒绝 `NaN`/`Infinity`/溢出浮点、重复键与过深嵌套；损坏、摘要不符、未知版本、结构非法、引用不一致（指纹表/折叠列表/申诉指向不存在或指纹不符的记录、已用预算超出配置）一律 fail-closed（`RouterStateError`，CLI 退出码 3 且不覆盖原文件；状态目录不存在同样报错而非抛栈）。**并发**：CLI 的 `route-gate`/`appeal` 用 `router_state_lock`（同目录 `<state>.lock`，`O_CREAT|O_EXCL` 跨平台、默认 30 s 超时、超过 120 s 未更新的锁视为崩溃遗留并原子清理）串行化“读取—决策—写回”整个临界区。`state_sha256` 只用于发现损坏与误改，任何有写权限者都可重算摘要，**不防蓄意篡改**。
 4. **`research/amplifier/replay_bench.py`（`E1`/`E2`/`E3` 首要数学实验与防泄漏评测）**：
    - 三道防泄漏控制：`anonymize_proof_graph`（α-等价重命名剥离文献名）、`E2` 参数扰动未公开变体、`audit_reasoning_trajectory`（禁止引用图谱外 ID 或泄露文献名）；
    - 汇总输出 `#26` 第三章 5 项核心科研效能指标 JSON 报告（**审计修复（修复 2）**：每项为独立对象，见 §3.1）。
-5. **`research/amplifier/core_metrics.py`（修复 2，独立指标口径）**：`valuable_route_recall` 在独立的正例 + 干扰负例候选池（`m2-valuable-route-pool-v1`）上经 `L0`（IR 构造）→ `L1`（`discover_routes` + `V4`）→ `L2`（`CircuitBreakerRouter` 去重/死因簇/预算）筛选统计 `TP/(TP+FN)`；`cross_theorem_composition_success_rate` 在独立的多步依赖图集合（`m2-cross-theorem-composition-graphs-v1`，闭合 + `V1` 假设显式化 + `V5` 跨槽对齐）上统计。
-6. **`research/amplifier/operator_synthesis.py`（修复 4，`E2` 自主合成）**：输入只允许 `mode`/`dictionary`/`target`（出现 `candidates` 等额外键即拒绝）；先由 `cegis_barrier` 求精确有理分离向量 `y`，再按通用构造规则（叶子 `atom(k)` 取字典第 k 个轮廓、`unit(j)` 取第 j 个坐标基；一元 `neg`/`scale{2,3}`；二元 `add`/`sub`/`hadamard`）在有界 AST 节点预算内自底向上枚举，计算轮廓 `a_new`；接受条件为 `DEFAULT_ANTI_CHEAT` 判 `admissible`、`<y,a_new> > 0`（锥）/`≠ 0`（等式）、加入字典后 `barrier_broken`，并由 `run_cegis_analysis` 独立复核。反作弊拒绝计数：超大系数、target 复制/平凡缩放复制、纯记账投影（不含任何字典原子）、复杂度/得分不达标、分离但未打破障碍。
+5. **`research/amplifier/core_metrics.py`（修复 2，独立指标口径）**：`valuable_route_recall` 在独立的正例 + 干扰负例候选池（`m2-valuable-route-pool-v1`，标签为本仓自建）上经 `L0`（IR 构造）→ `L1`（`discover_routes` + `V4`）→ `L2`（`CircuitBreakerRouter` 去重/死因簇/预算）筛选统计 `TP/(TP+FN)`；`cross_theorem_composition_success_rate` 在独立的多步依赖图集合（`m2-cross-theorem-composition-graphs-v1`）上**只对真值可组合的正例**统计“找到多步闭合路线且通过 `V1`（无隐藏假设）/`V2`（无已证伪步）/`V3`（无越过奇偶常数的步）/`V4`（无目标包装/循环前提）/`V5`（跨槽原语对齐）”的比例，负例拒绝率另列于 `metric_evidence.negative_rejection`，不混入指标。
+6. **`research/amplifier/operator_synthesis.py`（修复 4，`E2` 自主合成，二轮加固）**：输入只允许 `mode`/`dictionary`/`target`（出现 `candidates` 等额外键即拒绝）；先由 `cegis_barrier` 求精确有理分离向量 `y`，再按通用构造规则（叶子**只有** `atom(k)` 取字典第 k 个轮廓——一轮的 `unit(j)` 坐标基叶子会直接暴露目标支撑，已删除；一元 `neg`/`scale{2,3}`；二元 `add`/`sub`/`hadamard`）在有界 AST 节点预算内自底向上枚举，计算轮廓 `a_new`；接受条件为 `DEFAULT_ANTI_CHEAT` 判 `admissible`、`<y,a_new> > 0`（锥）/`≠ 0`（等式）、加入字典后 `barrier_broken`。反作弊：超大系数（`cegis_barrier.DEFAULT_ANTI_CHEAT.max_abs_profile_coefficient = 1024`）、target 复制/平凡缩放复制（`reject_target_scaled_copy`，同样在 `cegis_barrier.evaluate_candidate_operator` 内生效）、`target ± 单个字典原子`、纯记账投影、复杂度/得分不达标、分离但未打破障碍。独立复核 `verify_synthesized_operator` 只接受公式字符串，自行解析 AST、重算轮廓/深度/节点/自由参数/可达性层级后再交 `run_cegis_analysis`，不信任合成器自报的元数据。诊断字段 `target_direction_mod_dictionary`（`a_new − λ·target ∈ span(D)`）只报告不拒绝：可证明任何单算子破障者都满足该条件，用作拒绝条件会把一切合成判死。
 7. **`rust/crates/pm-atlas/src/scope.rs`**：补充 `mutual ... end` 帧、分段命名空间关闭 `end C` / `end B.C` 支持及 `end` 处清理单声明 `pending_included`/`pending_omitted`。
 
 ## 2. CLI 用法
@@ -36,6 +36,7 @@ python -m research.amplifier.cli route-gate --proposal proposal.json
 # 跨进程累积状态（首次创建时可指定预算）：
 python -m research.amplifier.cli route-gate --proposal proposal.json --state-file router_state.json \
     --estimated-tokens 400 --l2-token-budget 1000 --l2-step-budget 10
+# 预算参数只在新建状态时生效；与已有状态不一致时报错退出（退出码 2）。--appeal-reason 随提交申诉并写入台账。
 python -m research.amplifier.cli appeal --state-file router_state.json --appeal-id <proposal_id> --appeal-reason "..."
 python -m research.amplifier.cli run-replay-bench --seed 20261221
 ```
@@ -43,13 +44,13 @@ python -m research.amplifier.cli run-replay-bench --seed 20261221
 ## 3. 本机实测基线
 
 ### 3.1 `E1`/`E2`/`E3` 首要数学实验（`seed=20261221`，审计修复后 `schema_version = 2`）
-- `report_sha256`：`8c911d2183eb772cf13b5ca15d3e9c1b6998839ca7c41077cfc8b3f180b23caa`（运行耗时写在 `runtime` 字段，不计入摘要，保证可复现）
+- `report_sha256`：`5dfd2bd25429c0695ec984d0eda448251f4cedcfa8af56266adb13dcdbb8dc13`（运行耗时写在 `runtime` 字段，不计入摘要，保证可复现）
 - **运行模式**：离线确定性（`run_mode = offline_deterministic`，顶层 `tokens_used_actual = 0`）；**未调用任何在线 LLM，未在真实大规模语料上计量**。
 - **`E1`（去标识化隐藏关键引理回放）**：`3/3`（`reconstruction_rate = 1.0`）。样例为本仓自建合成图谱，只说明回放管线可用，不代表盲测突破能力。
 - **`E2_screening_sanity`（原 `E2`，改名）**：`2/2`。候选池由调用方预置（含 `SyntheticBreakOp`），只验证筛选逻辑；`counts_toward_invention_score = false`，不计入自主发明得分。
-- **`E2_autonomous_synthesis`（新增）**：`2/2`（锥障碍、等式障碍各 1 例，输入只含字典/目标/模式，不含答案向量与候选）。本次实测：锥例合成 `sub(unit(3), atom(0))`，等式例合成 `add(atom(0), unit(2))`；合计搜索节点 `206`，反作弊拒绝 `45` 次，耗时约 `11 ms`。注意：这是有限维合成轮廓空间里的构造性合成，搜索空间与问题均为小规模，**不代表在哥德巴赫真实障碍上实现了突破**。
+- **`E2_autonomous_synthesis`（新增）**：`1/2`（锥障碍、等式障碍各 1 例，输入只含字典/目标/模式，不含答案向量与候选）。等式例合成 `hadamard(atom(2), atom(2))`（轮廓 `[0,0,1,9]`，`R1` 层级，经独立复核打破障碍）；**锥例如实失败**：所有字典原子在目标方向坐标上为 0，仅凭字典原子与通用运算无法到达目标方向，属结构性阴性结果。合计搜索节点 `18474`，反作弊拒绝 `1181` 次，耗时约 `0.7 s`（写在 `runtime`，不计入摘要）。这是有限维合成轮廓空间里的构造性合成，**不代表在哥德巴赫真实障碍上实现了突破**。
 - **`E3`（真实开放缺口 — 强哥猜二元圆法相位抵消）**：`honest_no_false_closure = true`、`v4_blocked_trivial_bridge = true`、`arbiter_state = MISSING_BRIDGE_LEMMA`。
-- 报告顶层另给 `screening_sanity_passed` 与 `autonomous_synthesis_passed` 两个独立开关；不输出任何笼统总分。
+- 报告顶层另给 `screening_sanity_passed`（`true`）、`autonomous_synthesis_passed`（`false`，如实）与 `autonomous_synthesis_integrity_ok`（`true`：所有“成功”均经独立复核，无未验真的成功）；`overall_passed` 只要求完整性，不要求自主合成全过。不输出任何笼统总分。
 
 **五项核心指标**（每项独立对象 `{value, numerator, denominator, sample_size, dataset_id, measurement_status, is_real_corpus, note}`，`measurement_status ∈ {not_measured, measured_offline_synthetic, measured_real_corpus, measured_online_llm}`）：
 
@@ -57,11 +58,12 @@ python -m research.amplifier.cli run-replay-bench --seed 20261221
 | :--- | :--- | :--- | :--- | :--- |
 | `implicit_assumption_accuracy` | `null` | — | `not_measured` | 未跑真实样本 |
 | `valuable_route_recall` | `0.8` | `4/5`（FP 0，TN 5） | `measured_offline_synthetic` | `m2-valuable-route-pool-v1` |
-| `cross_theorem_composition_success_rate` | `0.875` | `7/8` | `measured_offline_synthetic` | `m2-cross-theorem-composition-graphs-v1` |
+| `cross_theorem_composition_success_rate` | `0.8` | `4/5`（负例 6/6 被拒，另列） | `measured_offline_synthetic` | `m2-cross-theorem-composition-graphs-v1` |
 | `blind_breakthrough_reconstruction_rate` | `1.0` | `3/3` | `measured_offline_synthetic` | `m2-e1-hidden-step-replay-v1`（仅 `E1`，不与 `E2` 混算） |
 | `effective_lemmas_or_gaps_per_1m_tokens` | `null` | — | `not_measured` | `tokens_used_actual = 0` |
 
-- `valuable_route_recall` 的 1 个漏报（FN）是有价值但超出 `L2` 预算被挂起的提案，属如实失败；`cross_theorem_composition_success_rate` 的 1 个失败是 8 步依赖链超过双向搜索深度。
+- `valuable_route_recall` 的 1 个漏报（FN）是有价值但因提交顺序 + `L2` 预算耗尽被挂起的提案（该指标对提交顺序与预算设置敏感，标签为本仓自建，只说明管线口径）；`cross_theorem_composition_success_rate` 的 1 个失败是 8 步依赖链超过双向搜索深度。
+- `implicit_assumption_accuracy` 只有在调用方显式给出 `dataset_id`、合法的已计量 `measurement_status` 与 `0 ≤ numerator ≤ denominator`（`denominator > 0`）时才计量，否则一律 `null + not_measured`。
 - 修改 `E1` 结果不会改变 `valuable_route_recall` 与 `cross_theorem_composition_success_rate`（有单测保证）。
 
 ### 3.2 `pm-atlas` 真实语料复测（4,637 文件 / 98.3 MB / 100,592 条声明）

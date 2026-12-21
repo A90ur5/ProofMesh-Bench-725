@@ -32,8 +32,13 @@ from research.amplifier import (  # noqa: E402
     run_replay_suite,
     synthesize_breaking_operator,
 )
+from research.amplifier.operator_synthesis import (  # noqa: E402
+    GENERIC_CONSTRUCTION_RULES,
+    target_plus_single_atom,
+    verify_synthesized_operator,
+)
 from research.amplifier import replay_bench  # noqa: E402
-from research.amplifier.core_metrics import METRIC_KEYS  # noqa: E402
+from research.amplifier.core_metrics import METRIC_KEYS, measure_cross_theorem_composition  # noqa: E402
 from research.front2 import cegis_barrier  # noqa: E402
 
 GOLDBACH = "forall N : Nat, Even N -> N >= 4 -> exists p q : Nat, Nat.Prime p /\\ Nat.Prime q /\\ N = p + q"
@@ -143,7 +148,14 @@ class TestV4TrivialBridge(unittest.TestCase):
         self.assertTrue(ranked[0]["bridge_rhs_goal_equivalent"])
 
     def test_forged_or_vacuous_evidence_rejected(self) -> None:
-        index = {"b1": {"premises": ["B"], "conclusion": "G"}}
+        # 证据必须与桥接本身绑定：桥接写成 F ⇒ B（B 为反向拆出的严格更弱子目标），证据链 B ⇒ G。
+        index = {
+            "b1": {"premises": ["B"], "conclusion": "G"},
+            "s1": {"premises": ["S"], "conclusion": "G"},
+            "selfref": {"premises": ["B", "G"], "conclusion": "G"},
+            "wrap": {"premises": ["B /\\ True"], "conclusion": "G"},
+            "mix": {"premises": ["B", "Unproved"], "conclusion": "G"},
+        }
         good = build_drop_evidence(
             kind="dimension_reduced",
             reduced_subgoal="B",
@@ -151,45 +163,116 @@ class TestV4TrivialBridge(unittest.TestCase):
         )
         base = {
             "id": "L",
-            "statement": "F => G",
+            "statement": "F => B",
             "premise": "F",
-            "conclusion": "G",
+            "conclusion": "B",
             "difficulty_drop_kind": "dimension_reduced",
             "difficulty_drop_mechanism": "反向经 b1 把 G 拆为 B",
             "forward_steps": 1,
         }
-        ok = audit_bridge_lemmas(goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": good}], theorem_index=index)
+        ok = audit_bridge_lemmas(
+            goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": good}], theorem_index=index
+        )
         self.assertFalse(ok[0]["trivial"], ok)
+
+        def ev(sub: str, nid: str, prem: list[str], kind: str = "dimension_reduced") -> dict:
+            return build_drop_evidence(
+                kind=kind, reduced_subgoal=sub, reduction_steps=[{"node_id": nid, "premises": prem, "conclusion": "G"}]
+            )
 
         forged_cases = {
             "slogan_string": "parity eliminated, huge difficulty drop",
             "empty_dict": {},
-            "subgoal_is_goal": build_drop_evidence(
-                kind="dimension_reduced", reduced_subgoal="( g )",
-                reduction_steps=[{"node_id": "b1", "premises": ["B"], "conclusion": "G"}],
-            ),
+            "subgoal_is_goal": ev("( g )", "b1", ["B"]),
             "unknown_theorem": build_drop_evidence(
                 kind="dimension_reduced", reduced_subgoal="B",
                 reduction_steps=[{"node_id": "ghost", "premises": ["B"], "conclusion": "G"}],
             ),
             "tampered_digest": {**good, "reduced_subgoal": "C"},
-            "trivial_kind": build_drop_evidence(
-                kind="classical_tool_reducible", reduced_subgoal="B",
-                reduction_steps=[{"node_id": "b1", "premises": ["B"], "conclusion": "G"}],
-            ),
+            "kind_mismatch": ev("B", "b1", ["B"], kind="classical_tool_reducible"),
             "empty_chain": build_drop_evidence(kind="dimension_reduced", reduced_subgoal="B", reduction_steps=[]),
-            "circular_premise": build_drop_evidence(
-                kind="dimension_reduced", reduced_subgoal="F",
-                reduction_steps=[{"node_id": "b1", "premises": ["B"], "conclusion": "G"}],
-            ),
+            "circular_premise": ev("F", "b1", ["B"]),
+            "unbound_other_theorem": ev("S", "s1", ["S"]),
+            "self_referential_theorem": ev("B", "selfref", ["B", "G"]),
+            "unproved_side_premise": ev("B", "mix", ["B", "Unproved"]),
         }
-        for name, ev in forged_cases.items():
-            res = audit_bridge_lemmas(goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": ev}], theorem_index=index)
+        for name, e in forged_cases.items():
+            res = audit_bridge_lemmas(
+                goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": e}], theorem_index=index
+            )
             self.assertTrue(res[0]["trivial"], name)
             self.assertIn("missing_drop_evidence", res[0]["reason_codes"], name)
         # 没有 theorem_index 时 fail-closed。
         res = audit_bridge_lemmas(goal_statement="G", bridge_lemmas=[{**base, "difficulty_drop_evidence": good}])
         self.assertTrue(res[0]["trivial"])
+        # 结论仍为 G 的桥接：即使附带结构完全合法的证据也一律拦截（证据不能为 F ⇒ G 背书）。
+        for e in (good, ev("S", "s1", ["S"]), ev("B /\\ True", "wrap", ["B /\\ True"])):
+            res = audit_bridge_lemmas(
+                goal_statement="G",
+                bridge_lemmas=[{**base, "statement": "F => G", "conclusion": "G", "difficulty_drop_evidence": e}],
+                theorem_index=index,
+            )
+            self.assertTrue(res[0]["trivial"])
+            self.assertIn("unreduced_forward_chain_to_goal", res[0]["reason_codes"])
+
+    def test_lean_style_and_logical_rewrites_of_goal_blocked(self) -> None:
+        # 审查员 P1-1 反例：结论为 G 的各种等价/弱改写 + 合法 kind + 空泛机制 + 无证据，全部须拦截。
+        g = "forall n : nat, even n -> n > 2 -> goldbach n"
+        rewrites = [
+            "∀ (n : ℕ), even n → n > 2 → goldbach n",
+            "forall n : nat, n > 2 -> even n -> goldbach n",
+            "forall n : nat, even n -> 2 < n -> goldbach n",
+            "forall n : nat, even n -> n >= 3 -> goldbach n",
+            "(forall n : nat, even n -> n > 2 -> goldbach n) /\\ True",
+            "not not (forall n : nat, even n -> n > 2 -> goldbach n)",
+            "forall n : nat, even n /\\ n > 2 -> goldbach n",
+            "forall n : nat, even n ⟶ n > 2 ⟶ goldbach n",
+            "forall n : nat, even\u200b n -> n > 2 -> goldbach n",
+            "True -> forall n : nat, even n -> n > 2 -> goldbach n",
+            "forall m : nat, even m -> m > 2 -> goldbach m",
+        ]
+        for r in rewrites:
+            for kw in ({"conclusion": r, "statement": f"F => {r}"}, {"statement": f"F => {r}"}):
+                res = audit_bridge_lemmas(
+                    goal_statement=g,
+                    bridge_lemmas=[
+                        {
+                            "id": "L",
+                            "premise": "F",
+                            "difficulty_drop_kind": "parity_eliminated",
+                            "difficulty_drop_mechanism": "trivial",
+                            "forward_steps": 1,
+                            **kw,
+                        }
+                    ],
+                )
+                self.assertTrue(res[0]["trivial"], (r, kw))
+        # 只给 statement 的各种蕴含写法。
+        for st in ("F ⟶ G", "F ⊢ G", "if F then G", "G ⟸ F", "G <- F", "F implies G", "F =>G"):
+            res = audit_bridge_lemmas(
+                goal_statement="G",
+                bridge_lemmas=[{"id": "L", "statement": st, "difficulty_drop_kind": "parity_eliminated",
+                                "difficulty_drop_mechanism": "引入新的双线性分解显著降低难度"}],
+            )
+            self.assertTrue(res[0]["trivial"], st)
+        # 结论不等价于 G 但只是表面改写/空泛机制：同样拦截。
+        for concl, mech in (("G /\\ True", "trivial"), ("True -> G", "TODO"), ("G'", "direct")):
+            res = audit_bridge_lemmas(
+                goal_statement="G",
+                bridge_lemmas=[{"id": "L", "statement": f"F => {concl}", "conclusion": concl,
+                                "difficulty_drop_kind": "parity_eliminated", "difficulty_drop_mechanism": mech}],
+            )
+            self.assertTrue(res[0]["trivial"], concl)
+
+    def test_wrapper_theorem_in_graph_cannot_fake_nontrivial_bridge(self) -> None:
+        g = "forall n : nat, even n -> n > 2 -> goldbach n"
+        for wrapper_premise in (f"({g}) /\\ True", "forall n : nat, n > 2 -> even n -> goldbach n"):
+            nodes = [
+                TheoremNode("f0", "s", "AtoF", ("A",), "F", cost=1.0),
+                TheoremNode("w", "s", "Wrap", (wrapper_premise,), g, cost=1.0),
+            ]
+            res = discover_routes(available_facts=["A"], goal=g, nodes=nodes, max_depth=3, max_bridges=10)
+            self.assertFalse(res["has_nontrivial_bridge"], wrapper_premise)
 
     def test_route_ir_receipt_records_reason_codes(self) -> None:
         route = build_goldbach_route_ir(
@@ -272,6 +355,53 @@ class TestFiveCoreMetrics(unittest.TestCase):
         self.assertEqual(new["blind_breakthrough_reconstruction_rate"]["numerator"], 0)
         self.assertFalse(changed["overall_passed"])
 
+    def test_composition_metric_counts_positives_only_and_rejects_v1_to_v5_negatives(self) -> None:
+        metric, evidence = measure_cross_theorem_composition()
+        rows = {r["graph_id"]: r for r in evidence["rows"]}
+        positives = [r for r in rows.values() if r["expected_composable"]]
+        self.assertEqual(metric["denominator"], len(positives))
+        self.assertEqual(metric["numerator"], sum(r["system_composed"] for r in positives))
+        # 超出双向搜索深度的长链如实失败，因而指标 < 1。
+        self.assertFalse(rows["C8-chain-beyond-bidirectional-depth"]["system_composed"])
+        self.assertLess(metric["value"], 1.0)
+        # 每类负例都被对应的 V 检查拒绝，且负例拒绝率不混入指标分母。
+        expected_fail = {
+            "C3-cross-slot-unaligned": "v5_ok",
+            "C4-hidden-assumption": "v1_ok",
+            "C9-refuted-step": "v2_ok",
+            "C10-parity-constant-violation": "v3_ok",
+            "C11-circular-goal-premise": "v4_ok",
+        }
+        for gid, check in expected_fail.items():
+            self.assertFalse(rows[gid]["system_composed"], gid)
+            self.assertFalse(rows[gid]["checks"].get(check, True), (gid, rows[gid]["checks"]))
+        self.assertFalse(rows["C6-missing-middle-step"]["system_composed"])
+        neg = evidence["negative_rejection"]
+        self.assertEqual(neg["correctly_rejected"], neg["negative_total"])
+
+    def test_implicit_assumption_metric_requires_explicit_dataset_and_status(self) -> None:
+        bad_inputs = [
+            {"numerator": 3, "denominator": 4},
+            {"numerator": 3, "denominator": 4, "dataset_id": "x"},
+            {"numerator": 3, "denominator": 4, "measurement_status": "measured_real_corpus"},
+            {"numerator": 3, "denominator": 4, "dataset_id": " ", "measurement_status": "measured_real_corpus"},
+            {"numerator": 3, "denominator": 4, "dataset_id": "x", "measurement_status": "not_measured"},
+            {"numerator": 3, "denominator": 4, "dataset_id": "x", "measurement_status": "made_up"},
+            {"numerator": 5, "denominator": 4, "dataset_id": "x", "measurement_status": "measured_real_corpus"},
+            {"numerator": True, "denominator": 4, "dataset_id": "x", "measurement_status": "measured_real_corpus"},
+            {"numerator": 0, "denominator": 0, "dataset_id": "x", "measurement_status": "measured_real_corpus"},
+        ]
+        for m in bad_inputs:
+            out = replay_bench._implicit_assumption_metric(m)
+            self.assertIsNone(out["value"], m)
+            self.assertEqual(out["measurement_status"], "not_measured", m)
+        ok = replay_bench._implicit_assumption_metric(
+            {"numerator": 3, "denominator": 4, "dataset_id": "real-set-v1", "measurement_status": "measured_real_corpus"}
+        )
+        self.assertEqual(ok["value"], 0.75)
+        self.assertTrue(ok["is_real_corpus"])
+        self.assertEqual(ok["dataset_id"], "real-set-v1")
+
     def test_report_hash_is_deterministic(self) -> None:
         again = run_replay_suite(seed=20261221)
         self.assertEqual(again["report_sha256"], self.report["report_sha256"])
@@ -293,7 +423,8 @@ def _cli(args: list[str]) -> subprocess.CompletedProcess:
 class TestRouterStatePersistence(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = Path(self._tmp.name)
+        # 解析真实路径：状态路径链上不允许出现符号链接/junction（如 macOS 的 /tmp）。
+        self.tmp = Path(self._tmp.name).resolve()
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -434,9 +565,213 @@ class TestRouterStatePersistence(unittest.TestCase):
         self.assertIn("state_sha256 mismatch", r_bad.stderr)
         self.assertEqual(state.read_bytes(), before)
 
+    def test_concurrent_route_gate_processes_serialize_budget(self) -> None:
+        # 并发 8 个子进程写同一状态文件：锁保证无丢失更新，放行总消耗恰好不超预算。
+        state = self.tmp / "conc_state.json"
+        seed = self._proposal("cc-seed", ["ref-seed"])
+        r0 = _cli(["route-gate", "--proposal", str(seed), "--estimated-tokens", "100", "--state-file", str(state),
+                   "--l2-token-budget", "500", "--l2-step-budget", "100", "--out", str(self.tmp / "o-seed.json")])
+        self.assertEqual(r0.returncode, 0, r0.stderr)
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        n = 8
+        procs = []
+        for i in range(n):
+            prop = self._proposal(f"cc-{i}", [f"ref-cc-{i}"])
+            procs.append(subprocess.Popen(
+                [sys.executable, "-m", "research.amplifier.cli", "route-gate", "--proposal", str(prop),
+                 "--estimated-tokens", "100", "--state-file", str(state), "--out", str(self.tmp / f"o-{i}.json")],
+                cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            ))
+        for proc in procs:
+            _, err = proc.communicate(timeout=120)
+            self.assertEqual(proc.returncode, 0, err.decode("utf-8", "replace"))
+        actions = [json.loads((self.tmp / f"o-{i}.json").read_text(encoding="utf-8"))["action"] for i in range(n)]
+        self.assertEqual(actions.count("auto_approved_within_budget"), 4)
+        self.assertEqual(actions.count("paused_budget_exceeded"), n - 4)
+        saved = json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual(saved["l2_tokens_used"], 500)
+        self.assertEqual(saved["l2_steps_used"], 5)
+        self.assertEqual(len(saved["records"]), n + 1)
+        CircuitBreakerRouter.from_state_file(state)
+        leftovers = [x.name for x in self.tmp.iterdir() if x.name.startswith(".conc_state") or x.suffix == ".lock"]
+        self.assertEqual(leftovers, [])
+
+    def test_lock_timeout_and_stale_lock_recovery(self) -> None:
+        from research.amplifier import router_state_lock
+
+        state = self.tmp / "locked.json"
+        lock = self.tmp / "locked.json.lock"
+        lock.write_text(json.dumps({"pid": 1, "token": "other"}), encoding="utf-8")
+        with self.assertRaises(RouterStateError) as ctx:
+            with router_state_lock(state, timeout_s=0.2):
+                pass
+        self.assertIn("timed out", str(ctx.exception))
+        self.assertTrue(lock.exists(), "a live foreign lock must not be removed")
+        old = lock.stat().st_mtime - 3600
+        os.utime(lock, (old, old))
+        with router_state_lock(state, timeout_s=2.0, stale_after_s=60.0):
+            self.assertTrue(lock.exists())
+        self.assertFalse(lock.exists())
+
+    def test_only_admitted_proposals_register_fingerprint(self) -> None:
+        router = CircuitBreakerRouter(barriers=[], l2_token_budget=100, l2_step_budget=10, audit_rate=0.0)
+        big = build_proposal_ir(title="t", natural_summary="s", tactic_tag="T2", candidate_refs=["r"], proposal_id="big")
+        self.assertEqual(router.submit_proposal(big, estimated_tokens=500)["action"], "paused_budget_exceeded")
+        self.assertEqual(router.seen_fingerprints, {})
+        self.assertEqual(router.l2_tokens_used, 0)
+        retry = build_proposal_ir(title="t", natural_summary="s", tactic_tag="T2", candidate_refs=["r"],
+                                  proposal_id="big-retry")
+        self.assertEqual(router.submit_proposal(retry, estimated_tokens=50)["action"], "auto_approved_within_budget")
+        dup = build_proposal_ir(title="t", natural_summary="s", tactic_tag="T2", candidate_refs=["r"], proposal_id="dup")
+        self.assertEqual(router.submit_proposal(dup)["action"], "folded_duplicate_fingerprint")
+        # V4 拦截同样不登记、不消耗预算。
+        other = build_proposal_ir(title="o", natural_summary="o", tactic_tag="T2", candidate_refs=["o"], proposal_id="v4")
+        self.assertEqual(router.submit_proposal(other, estimated_tokens=10, v4_trivial_bridge=True)["action"],
+                         "blocked_v4_trivial_bridge")
+        self.assertNotIn(other["structure_fingerprint"], router.seen_fingerprints)
+        self.assertEqual(router.l2_tokens_used, 50)
+
+    def test_duplicate_proposal_id_is_idempotent_or_rejected(self) -> None:
+        router = CircuitBreakerRouter(barriers=[], l2_token_budget=1000, l2_step_budget=10, audit_rate=0.0)
+        a = build_proposal_ir(title="a", natural_summary="a", tactic_tag="T2", candidate_refs=["x"], proposal_id="a")
+        b = build_proposal_ir(title="b", natural_summary="b", tactic_tag="T2", candidate_refs=["x"], proposal_id="b")
+        router.submit_proposal(a, estimated_tokens=100)
+        router.submit_proposal(b)
+        again = router.submit_proposal(b)
+        self.assertTrue(again["duplicate_submission"])
+        self.assertEqual(again["action"], "folded_duplicate_fingerprint")
+        fp = a["structure_fingerprint"]
+        self.assertEqual(router.seen_fingerprints[fp]["folded_ids"], ["b"])
+        self.assertEqual(router.seen_fingerprints[fp]["folded_count"], 1)
+        self.assertTrue(router.submit_proposal(a, estimated_tokens=100)["duplicate_submission"])
+        self.assertEqual(router.l2_tokens_used, 100)
+        changed = build_proposal_ir(title="a2", natural_summary="other", tactic_tag="T2", candidate_refs=["zzz"],
+                                    proposal_id="a")
+        with self.assertRaises(ValueError):
+            router.submit_proposal(changed)
+        self.assertEqual(router.records["a"]["structure_fingerprint"], fp)
+
+    def test_route_gate_appeal_reason_is_recorded_in_appeals(self) -> None:
+        router = CircuitBreakerRouter(barriers=[], audit_rate=0.0)
+        p = build_proposal_ir(title="p", natural_summary="p", tactic_tag="T2", candidate_refs=["x"], proposal_id="p")
+        res = router.submit_proposal(p, appeal_reason="新证据显示该结构适用区间不同")
+        self.assertEqual(res["action"], "escalated_appeal_to_l3")
+        self.assertEqual(len(router.appeals), 1)
+        self.assertEqual(router.appeals[0]["proposal_id"], "p")
+        with self.assertRaises(ValueError):
+            router.submit_proposal(
+                build_proposal_ir(title="q", natural_summary="q", tactic_tag="T2", candidate_refs=["q"],
+                                  proposal_id="q"),
+                appeal_reason="短",
+            )
+        # CLI 路径同样写入申诉台账。
+        state = self.tmp / "ap_state.json"
+        prop = self._proposal("cli-ap", ["ref-ap"])
+        r = _cli(["route-gate", "--proposal", str(prop), "--state-file", str(state),
+                  "--appeal-reason", "结构相同但适用区间不同", "--out", str(self.tmp / "ap.json")])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(json.loads(state.read_text(encoding="utf-8"))["appeals"]), 1)
+
+    def test_budget_flags_conflicting_with_existing_state_rejected(self) -> None:
+        state = self.tmp / "bud_state.json"
+        p1 = self._proposal("bud-1", ["ref-b1"])
+        p2 = self._proposal("bud-2", ["ref-b2"])
+        r1 = _cli(["route-gate", "--proposal", str(p1), "--state-file", str(state), "--l2-token-budget", "100",
+                   "--out", str(self.tmp / "b1.json")])
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        before = state.read_bytes()
+        r2 = _cli(["route-gate", "--proposal", str(p2), "--state-file", str(state), "--l2-token-budget", "999999",
+                   "--out", str(self.tmp / "b2.json")])
+        self.assertEqual(r2.returncode, 2)
+        self.assertIn("conflict", r2.stderr)
+        self.assertEqual(state.read_bytes(), before)
+        r3 = _cli(["route-gate", "--proposal", str(p2), "--state-file", str(state), "--l2-token-budget", "100",
+                   "--out", str(self.tmp / "b3.json")])
+        self.assertEqual(r3.returncode, 0, r3.stderr)
+
+    def test_nonfinite_deep_and_inconsistent_states_fail_closed(self) -> None:
+        from research.amplifier.circuit_breaker import _state_digest
+
+        router = CircuitBreakerRouter(barriers=[])
+        p = build_proposal_ir(title="p", natural_summary="p", tactic_tag="T2", candidate_refs=["x"], proposal_id="p")
+        router.submit_proposal(p, estimated_tokens=1)
+        path = self.tmp / "s.json"
+        router.save_state(path)
+        good = json.loads(path.read_text(encoding="utf-8"))
+        body = {k: v for k, v in good.items() if k != "state_sha256"}
+
+        def expect_reject(text: str, label: str) -> None:
+            bad = self.tmp / f"bad-{label}.json"
+            bad.write_text(text, encoding="utf-8")
+            with self.assertRaises(RouterStateError, msg=label):
+                CircuitBreakerRouter.from_state_file(bad)
+
+        expect_reject(json.dumps(good).replace('"l2_tokens_used": 1', '"l2_tokens_used": 1e400'), "overflow-float")
+        expect_reject("[" * 200000 + "]" * 200000, "deep-nesting")
+        ghost = json.loads(json.dumps(body))
+        fp = p["structure_fingerprint"]
+        ghost["seen_fingerprints"][fp]["folded_ids"] = ["ghost"]
+        ghost["seen_fingerprints"][fp]["folded_count"] = 1
+        expect_reject(json.dumps({**ghost, "state_sha256": _state_digest(ghost)}), "dangling-folded-id")
+        orphan = json.loads(json.dumps(body))
+        orphan["appeals"] = [{"proposal_id": "nobody"}]
+        expect_reject(json.dumps({**orphan, "state_sha256": _state_digest(orphan)}), "orphan-appeal")
+        over = json.loads(json.dumps(body))
+        over["l2_tokens_used"] = over["config"]["l2_token_budget"] + 1
+        expect_reject(json.dumps({**over, "state_sha256": _state_digest(over)}), "usage-over-budget")
+        with self.assertRaises(RouterStateError):
+            router.save_state(self.tmp / "no_such_dir" / "s.json")
+        r = _cli(["route-gate", "--proposal", str(self._proposal("nd", ["n"])),
+                  "--state-file", str(self.tmp / "no_such_dir" / "s.json")])
+        self.assertEqual(r.returncode, 3)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_symlinked_ancestor_directory_rejected(self) -> None:
+        real_dir = self.tmp / "real_dir"
+        real_dir.mkdir()
+        link_dir = self.tmp / "link_dir"
+        try:
+            os.symlink(real_dir, link_dir, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation not permitted on this platform")
+        router = CircuitBreakerRouter(barriers=[])
+        with self.assertRaises(RouterStateError):
+            router.save_state(link_dir / "nested.json")
+        router.save_state(real_dir / "nested.json")
+        with self.assertRaises(RouterStateError):
+            CircuitBreakerRouter.from_state_file(link_dir / "nested.json")
+
 
 class TestE2AutonomousSynthesis(unittest.TestCase):
-    def test_inputs_carry_no_answer_and_synthesis_breaks_barrier(self) -> None:
+    def _check_breaks(self, problem: dict, synth: dict) -> None:
+        a_new = [Fraction(v) for v in synth["profile"]]
+        dict_vecs = [[Fraction(v) for v in d["profile"]] for d in problem["dictionary"]]
+        target = [Fraction(v) for v in problem["target"]]
+        mode = problem["mode"]
+        self.assertNotIn(a_new, dict_vecs)
+        self.assertFalse(replay_bench_parallel(a_new, target))
+        self.assertFalse(target_plus_single_atom(a_new, target, dict_vecs))
+        self.assertLessEqual(synth["ast_depth"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_ast_depth"])
+        self.assertLessEqual(synth["node_count"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_node_count"])
+        self.assertLessEqual(synth["free_params"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_free_params"])
+        # 测试侧独立复核：y 来自 cegis_barrier，<y, a_new> 符合模式要求，加入后障碍被打破。
+        synth_fn = (
+            cegis_barrier.synthesize_equality_barrier if mode == "equality" else cegis_barrier.synthesize_farkas_cone_barrier
+        )
+        barrier = synth_fn(dict_vecs, target)
+        self.assertEqual(barrier["status"], "barrier_found")
+        ip = cegis_barrier.dot(barrier["separator"], a_new)
+        self.assertTrue(ip > 0 if mode == "cone" else ip != 0)
+        after = synth_fn(dict_vecs + [a_new], target)
+        self.assertEqual(after["status"], "barrier_broken")
+        ver = cegis_barrier.verify_barrier_certificate(
+            dict_vecs + [a_new], target, after["separator"], after["primal_witness"], mode
+        )
+        self.assertTrue(ver["verified"])
+
+    def test_inputs_carry_no_answer_and_primitives_do_not_leak_target(self) -> None:
+        # 通用原语只含字典原子叶子：不再提供 unit(j) 这类暴露目标支撑坐标的叶子。
+        self.assertEqual(GENERIC_CONSTRUCTION_RULES["leaf_kinds"], ["atom"])
         for seed in (20261221, 7, 11):
             for problem in (replay_bench._e2_cone_problem(seed), replay_bench._e2_equality_problem(seed)):
                 self.assertEqual(set(problem), {"mode", "dictionary", "target"})
@@ -444,39 +779,29 @@ class TestE2AutonomousSynthesis(unittest.TestCase):
                 self.assertNotIn("SyntheticBreakOp", blob)
                 self.assertNotIn("candidates", blob)
                 rep = synthesize_breaking_operator(problem)
-                self.assertTrue(rep["passed"], rep)
-                synth = rep["synthesized"]
-                a_new = [Fraction(v) for v in synth["profile"]]
-                dict_vecs = [[Fraction(v) for v in d["profile"]] for d in problem["dictionary"]]
-                target = [Fraction(v) for v in problem["target"]]
-                # 合成结果不是输入中的任何向量，也不是目标的复制/缩放。
-                self.assertNotIn(a_new, dict_vecs)
-                self.assertFalse(replay_bench_parallel(a_new, target))
-                self.assertLessEqual(synth["ast_depth"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_ast_depth"])
-                self.assertLessEqual(synth["node_count"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_node_count"])
-                self.assertLessEqual(synth["free_params"], cegis_barrier.DEFAULT_ANTI_CHEAT["max_free_params"])
-                # 测试侧独立复核：y 来自 cegis_barrier，<y, a_new> 符合模式要求，加入后障碍被打破。
-                mode = problem["mode"]
-                barrier = (
-                    cegis_barrier.synthesize_equality_barrier(dict_vecs, target)
-                    if mode == "equality"
-                    else cegis_barrier.synthesize_farkas_cone_barrier(dict_vecs, target)
-                )
-                self.assertEqual(barrier["status"], "barrier_found")
-                ip = cegis_barrier.dot(barrier["separator"], a_new)
-                self.assertTrue(ip > 0 if mode == "cone" else ip != 0)
-                after = (
-                    cegis_barrier.synthesize_equality_barrier(dict_vecs + [a_new], target)
-                    if mode == "equality"
-                    else cegis_barrier.synthesize_farkas_cone_barrier(dict_vecs + [a_new], target)
-                )
-                self.assertEqual(after["status"], "barrier_broken")
-                ver = cegis_barrier.verify_barrier_certificate(
-                    dict_vecs + [a_new], target, after["separator"], after["primal_witness"], mode
-                )
-                self.assertTrue(ver["verified"])
-                self.assertTrue(rep["independent_verification"]["verified"])
                 self.assertGreater(rep["search_nodes_expanded"], 0)
+                if rep["synthesized"]:
+                    self.assertNotIn("unit(", rep["synthesized"]["formula"])
+
+    def test_equality_case_breaks_barrier_with_independent_verification(self) -> None:
+        for seed in (20261221, 7, 11):
+            problem = replay_bench._e2_equality_problem(seed)
+            rep = synthesize_breaking_operator(problem)
+            self.assertTrue(rep["passed"], rep)
+            self._check_breaks(problem, rep["synthesized"])
+            iv = rep["independent_verification"]
+            self.assertTrue(iv["verified"])
+            self.assertEqual(iv["recomputed"]["profile"], rep["synthesized"]["profile"])
+            # 诊断字段：任何单算子破障者都满足 a_new − λ·target ∈ span(D)（定理），故只报告不拒绝。
+            self.assertTrue(iv["target_direction_mod_dictionary"])
+
+    def test_cone_case_fails_honestly_without_leaky_primitives(self) -> None:
+        # 锥题所有字典原子第 4 坐标为 0：仅凭字典原子与通用运算不可达目标方向，须如实失败。
+        for seed in (20261221, 7, 11):
+            rep = synthesize_breaking_operator(replay_bench._e2_cone_problem(seed))
+            self.assertFalse(rep["passed"])
+            self.assertIsNone(rep["synthesized"])
+            self.assertIn("结构性阴性结果", rep["note"])
 
     def test_preset_answer_keys_rejected(self) -> None:
         problem = replay_bench._e2_cone_problem(20261221)
@@ -484,16 +809,46 @@ class TestE2AutonomousSynthesis(unittest.TestCase):
             synthesize_breaking_operator({**problem, "candidates": [{"profile": ["0", "0", "0", "1"]}]})
 
     def test_anti_goodhart_rejects_copies_and_huge_coefficients(self) -> None:
-        problem = replay_bench._e2_cone_problem(20261221)
-        rep = synthesize_breaking_operator(problem)
+        # 目标方向可由字典差得到：target 复制与 target ± 单个字典原子必须被拒，且不得因此“通过”。
+        copy_prone = {"mode": "cone", "dictionary": [{"profile": ["1", "1", "0"]}, {"profile": ["1", "0", "0"]}],
+                      "target": ["0", "2", "0"]}
+        rep = synthesize_breaking_operator(copy_prone)
         rej = rep["anti_cheat_rejections"]
         self.assertGreater(rej["target_copy_or_scaled_copy"], 0)
-        self.assertGreater(rej["bookkeeping_projection_only"], 0)
+        self.assertGreater(rej["target_plus_single_atom"], 0)
+        self.assertFalse(rep["passed"])
         tight = synthesize_breaking_operator(
-            {"mode": "cone", "dictionary": [{"profile": ["1", "0"]}], "target": ["0", "100"]},
+            {"mode": "equality", "dictionary": [{"profile": ["5", "0", "0"]}, {"profile": ["0", "7", "0"]}],
+             "target": ["0", "0", "1"]},
             budget={"max_abs_coefficient": 2},
         )
         self.assertGreater(tight["anti_cheat_rejections"]["coefficient_cap"], 0)
+
+    def test_independent_verifier_recomputes_from_ast_and_rejects_forgeries(self) -> None:
+        problem = replay_bench._e2_equality_problem(20261221)
+        for formula in ("unit(3)", "sub(unit(3), atom(0))", "atom(9)", "scale(1000, atom(0))", "target()", "atom(0"):
+            self.assertFalse(verify_synthesized_operator(problem, formula)["verified"], formula)
+        good = verify_synthesized_operator(problem, "hadamard(atom(2), atom(2))")
+        self.assertTrue(good["verified"], good)
+        self.assertEqual(good["recomputed"]["analytic_reachability_tier"], "R1_known_local_reduction")
+        # cegis_barrier 自身也拒绝超大系数与目标缩放复制（即便自报 R0、深度 1）。
+        spec = {
+            "spec_id": "forged", "mode": "cone",
+            "dictionary": [{"profile": ["1", "0", "0", "0"]}, {"profile": ["0", "1", "0", "0"]},
+                           {"profile": ["3", "-3", "1", "0"]}],
+            "target": ["0", "0", "0", "2"],
+            "candidates": [
+                {"id": "huge", "profile": ["1", "0", "0", "1000000"], "ast_depth": 1, "node_count": 1,
+                 "free_params": 0, "human_readable_formula": "x",
+                 "analytic_reachability_tier": "R0_classical_established"},
+                {"id": "tcopy", "profile": ["0", "0", "0", "2"], "ast_depth": 1, "node_count": 1,
+                 "free_params": 0, "human_readable_formula": "target",
+                 "analytic_reachability_tier": "R0_classical_established"},
+            ],
+        }
+        out = cegis_barrier.run_cegis_analysis(spec)
+        self.assertEqual({c["classification"] for c in out["candidates"]}, {"rejected_goodhart_complexity"})
+        self.assertNotEqual(out["closure"]["status"], "barrier_broken_by_admissible")
 
     def test_report_separates_screening_and_autonomous(self) -> None:
         report = run_replay_suite(seed=20261221)
@@ -505,8 +860,13 @@ class TestE2AutonomousSynthesis(unittest.TestCase):
         self.assertGreater(auto["search_nodes_expanded_total"], 0)
         self.assertGreater(auto["anti_cheat_rejections_total"], 0)
         self.assertIn("e2_autonomous_synthesis_elapsed_ms", report["runtime"])
+        # 如实：等式题合成成功、锥题失败 ⇒ 自主合成未全部通过，但完整性（无未验真的“成功”）成立。
+        self.assertEqual(auto["passed_cases"], 1)
+        self.assertFalse(report["autonomous_synthesis_passed"])
+        self.assertTrue(report["autonomous_synthesis_integrity_ok"])
         for case in auto["cases"]:
             self.assertEqual(case["input_keys"], ["dictionary", "mode", "target"])
+
 
 
 def replay_bench_parallel(u: list[Fraction], v: list[Fraction]) -> bool:

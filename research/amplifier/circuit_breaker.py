@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
 import re
+import socket
 import tempfile
+import time
+import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +30,22 @@ EMBEDDED_LEDGER_REL = "rust/crates/pm-barrier-ledger/snapshot/goldbach_frontier_
 ROUTER_STATE_SCHEMA_VERSION = 1
 ROUTER_STATE_KIND = "pm725.circuit_breaker_router.state"
 MAX_ROUTER_STATE_BYTES = 16 * 1024 * 1024
+# 跨进程互斥：同目录 `<state>.lock`（O_CREAT|O_EXCL），超时报错；超过 stale 阈值未更新的锁视为崩溃遗留。
+DEFAULT_STATE_LOCK_TIMEOUT_S = 30.0
+STATE_LOCK_STALE_AFTER_S = 120.0
+_REPLACE_RETRIES = 8
+
+# 只有被接纳进流水线（放行或进入人工复核）的提案才登记结构指纹；
+# 预算暂停 / V4 / V5 拦截的提案不登记，避免其后的合法重试被误折叠。
+FINGERPRINT_REGISTERING_ACTIONS = frozenset(
+    {
+        "auto_approved",
+        "auto_approved_within_budget",
+        "escalated_appeal_to_l3",
+        "pending_human_decision_brief",
+        "pending_human_review_and_formal_verification",
+    }
+)
 
 _TRIVIAL_DELTA_PHRASES = {"none", "n/a", "tbd", "todo", "retry", "same", "无", "重试", "优化"}
 
@@ -87,7 +108,90 @@ class RouterStateError(ValueError):
 
 
 def _state_digest(state_without_digest: dict[str, Any]) -> str:
+    """规范化 JSON 的 SHA-256。仅用于发现损坏/误改：持有写权限者可重算摘要，故不防蓄意篡改。"""
     return sha256_hex(canonical_json_bytes(state_without_digest))
+
+
+def _is_link_like(p: Path) -> bool:
+    is_junction = getattr(p, "is_junction", None)
+    return p.is_symlink() or bool(is_junction and is_junction())
+
+
+def check_state_path_chain(path: str | os.PathLike[str]) -> Path:
+    """返回绝对路径；目标及其全部上级目录中出现符号链接 / junction 即拒绝（请改用解析后的真实路径）。"""
+    target = Path(os.path.abspath(os.fspath(path)))
+    for comp in (target, *target.parents):
+        if _is_link_like(comp):
+            raise RouterStateError(f"symlink/junction in state path forbidden: {comp}")
+    return target
+
+
+def _read_lock_holder(lock: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(lock.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _break_stale_lock(lock: Path, stale_after_s: float) -> None:
+    try:
+        age = time.time() - lock.stat().st_mtime
+    except OSError:
+        return
+    if age <= stale_after_s:
+        return
+    # 先原子改名再删除，避免多个等待者同时删除新持有者的锁。
+    graveyard = lock.with_name(f"{lock.name}.stale.{uuid.uuid4().hex}")
+    try:
+        os.rename(lock, graveyard)
+        os.unlink(graveyard)
+    except OSError:
+        pass
+
+
+@contextlib.contextmanager
+def router_state_lock(
+    path: str | os.PathLike[str],
+    *,
+    timeout_s: float = DEFAULT_STATE_LOCK_TIMEOUT_S,
+    stale_after_s: float = STATE_LOCK_STALE_AFTER_S,
+) -> Iterator[Path]:
+    """跨平台进程间互斥锁，覆盖“读取—决策—写回”整个临界区；超时抛 `RouterStateError`。"""
+    target = check_state_path_chain(path)
+    if not target.parent.is_dir():
+        raise RouterStateError(f"state directory does not exist: {target.parent}")
+    lock = target.with_name(f"{target.name}.lock")
+    token = uuid.uuid4().hex
+    holder = {"pid": os.getpid(), "host": socket.gethostname(), "token": token, "created_unix": time.time()}
+    deadline = time.monotonic() + timeout_s
+    delay = 0.005
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
+            break
+        except (FileExistsError, PermissionError):
+            # Windows 上锁文件处于“删除挂起”状态时会报 PermissionError，同样视为占用。
+            _break_stale_lock(lock, stale_after_s)
+            if time.monotonic() >= deadline:
+                raise RouterStateError(
+                    f"timed out after {timeout_s}s waiting for state lock {lock} (holder: {_read_lock_holder(lock)})"
+                ) from None
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
+        except OSError as exc:
+            raise RouterStateError(f"cannot create state lock {lock}: {exc}") from exc
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(json.dumps(holder, sort_keys=True).encode("utf-8"))
+        yield target
+    finally:
+        current = _read_lock_holder(lock)
+        if current is None or current.get("token") == token:
+            try:
+                os.unlink(lock)
+            except OSError:
+                pass
 
 
 def _require_nonneg_int(value: Any, name: str) -> int:
@@ -147,6 +251,20 @@ def _validate_state_payload(state: dict[str, Any]) -> None:
         isinstance(a, dict) and isinstance(a.get("proposal_id"), str) for a in appeals
     ):
         raise RouterStateError("appeals malformed")
+    # 引用一致性：指纹表、折叠列表、申诉都必须指向已有记录，且指纹一致。
+    for fp, entry in seen.items():
+        ids = [entry["canonical_proposal_id"], *entry["folded_ids"]]
+        if len(set(ids)) != len(ids):
+            raise RouterStateError(f"seen_fingerprints[{fp!r}] has duplicate proposal ids")
+        for pid in ids:
+            rec = records.get(pid)
+            if rec is None or rec.get("structure_fingerprint") != fp:
+                raise RouterStateError(f"seen_fingerprints[{fp!r}] references unknown/mismatched record {pid!r}")
+    for a in appeals:
+        if a["proposal_id"] not in records:
+            raise RouterStateError(f"appeal references unknown record {a['proposal_id']!r}")
+    if state["l2_tokens_used"] > cfg["l2_token_budget"] or state["l2_steps_used"] > cfg["l2_step_budget"]:
+        raise RouterStateError("recorded L2 usage exceeds configured budget")
 
 
 class CircuitBreakerRouter:
@@ -180,14 +298,33 @@ class CircuitBreakerRouter:
         cross_slot_unaligned: bool = False,
         appeal_reason: str | None = None,
     ) -> dict[str, Any]:
-        """提交提案并依次执行：F1 指纹去重 → 死因簇 `Delta-Claim` 熔断 → `L0`–`L4` 放行。"""
+        """提交提案并依次执行：F1 指纹去重 → 死因簇 `Delta-Claim` 熔断 → `L0`–`L4` 放行。
+
+        同一 `proposal_id` 重复提交：指纹一致则幂等返回原记录（不改状态；带申诉理由时转为申诉），
+        指纹不一致则抛 `ValueError`（拒绝覆盖既有记录）。
+        """
         pid = str(proposal["proposal_id"])
         fp = str(proposal["structure_fingerprint"])
         level = str(proposal.get("autonomy_level", "L2"))
         delta_claim = proposal.get("delta_claim")
+        appeal_active = isinstance(appeal_reason, str) and bool(appeal_reason.strip())
+        if appeal_reason is not None and appeal_active and len(appeal_reason.strip()) < 6:
+            raise ValueError("appeal reason must be at least 6 characters")
+
+        # 0. 重复 proposal_id：幂等，不覆盖、不重复折叠。
+        prev = self.records.get(pid)
+        if prev is not None:
+            if prev.get("structure_fingerprint") != fp:
+                raise ValueError(f"proposal_id {pid!r} already recorded with a different structure fingerprint")
+            replay = json.loads(json.dumps(prev))
+            if appeal_active:
+                assert appeal_reason is not None
+                appeal = self.submit_appeal(pid, appeal_reason)
+                return {**json.loads(json.dumps(self.records[pid])), "duplicate_submission": True, "appeal": appeal}
+            return {**replay, "duplicate_submission": True}
 
         # 1. F1 结构指纹去重（除非显式申诉，否则静默折叠）。
-        if fp in self.seen_fingerprints and not appeal_reason:
+        if fp in self.seen_fingerprints and not appeal_active:
             seen = self.seen_fingerprints[fp]
             seen["folded_count"] += 1
             seen["folded_ids"].append(pid)
@@ -206,7 +343,7 @@ class CircuitBreakerRouter:
 
         # 2. 死因簇熔断：命中 BARRIER/FALSE 且无实质 Delta-Claim 时静默折叠。
         ledger_hits = _match_ledger_barriers(proposal, self.barriers)
-        if ledger_hits and not _is_substantive_delta_claim(delta_claim) and not appeal_reason:
+        if ledger_hits and not _is_substantive_delta_claim(delta_claim) and not appeal_active:
             bucket = int(sha256_hex(pid.encode("utf-8"))[:8], 16) / 0x100000000
             random_audit = bucket < self.audit_rate
             res = {
@@ -220,17 +357,15 @@ class CircuitBreakerRouter:
             self.records[pid] = res
             return res
 
-        # 3. `L2` 预算硬上限检查。
+        # 3. `L2` 预算硬上限检查（只有真正放行的 L2 提案才计入消耗）。
+        tokens = max(int(estimated_tokens), 0)
+        steps = max(int(estimated_steps), 0)
         budget_ok = True
         if level == "L2":
-            if (
-                self.l2_tokens_used + max(estimated_tokens, 0) > self.l2_token_budget
-                or self.l2_steps_used + max(estimated_steps, 0) > self.l2_step_budget
-            ):
-                budget_ok = False
-            else:
-                self.l2_tokens_used += max(estimated_tokens, 0)
-                self.l2_steps_used += max(estimated_steps, 0)
+            budget_ok = (
+                self.l2_tokens_used + tokens <= self.l2_token_budget
+                and self.l2_steps_used + steps <= self.l2_step_budget
+            )
 
         gate = evaluate_autonomy_gate(
             route_id=pid,
@@ -241,10 +376,14 @@ class CircuitBreakerRouter:
             audit_rate=self.audit_rate,
             appeal_reason=appeal_reason,
         )
-        self.seen_fingerprints.setdefault(
-            fp,
-            {"canonical_proposal_id": pid, "folded_count": 0, "folded_ids": []},
-        )
+        if gate["decision"] == "auto_approved_within_budget":
+            self.l2_tokens_used += tokens
+            self.l2_steps_used += steps
+        if gate["decision"] in FINGERPRINT_REGISTERING_ACTIONS:
+            self.seen_fingerprints.setdefault(
+                fp,
+                {"canonical_proposal_id": pid, "folded_count": 0, "folded_ids": []},
+            )
         res = {
             "proposal_id": pid,
             "structure_fingerprint": fp,
@@ -258,6 +397,18 @@ class CircuitBreakerRouter:
             "l2_steps_used": self.l2_steps_used,
         }
         self.records[pid] = res
+        if appeal_active:
+            # 随提交一并申诉：与 submit_appeal 一样写入申诉台账。
+            assert appeal_reason is not None
+            self.appeals.append(
+                {
+                    "proposal_id": pid,
+                    "previous_action": "submitted_with_appeal",
+                    "new_action": gate["decision"],
+                    "requires_human": gate["requires_human"],
+                    "reason": appeal_reason.strip(),
+                }
+            )
         return res
 
     def submit_appeal(self, proposal_id: str, reason: str) -> dict[str, Any]:
@@ -280,7 +431,7 @@ class CircuitBreakerRouter:
         self.appeals.append(appeal)
         return appeal
 
-    # ---- 跨进程持久化（单写者；并发写入需由调用方串行化） ----
+    # ---- 跨进程持久化：CLI 用 router_state_lock 串行化“读取—决策—写回” ----
 
     def to_state(self) -> dict[str, Any]:
         """导出完整可持久化状态（含 `state_sha256`，不含死因账本本身）。"""
@@ -299,53 +450,80 @@ class CircuitBreakerRouter:
             "appeals": self.appeals,
         }
         # 通过规范化往返做深拷贝，同时提前暴露 NaN/Infinity 等不可序列化值。
-        body = json.loads(canonical_json_bytes(body).decode("utf-8"))
+        try:
+            body = json.loads(canonical_json_bytes(body).decode("utf-8"))
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise RouterStateError(f"router state is not serializable: {exc}") from exc
         return {**body, "state_sha256": _state_digest(body)}
 
     def save_state(self, path: str | os.PathLike[str]) -> str:
-        """原子写入状态文件：拒绝符号链接目标，同目录临时文件 + `os.replace`。返回 `state_sha256`。"""
-        target = Path(path)
-        if target.is_symlink():
-            raise RouterStateError(f"symlink state file forbidden: {target}")
+        """原子写入状态文件：拒绝路径链上的符号链接/junction，同目录临时文件 + fsync + `os.replace`。
+
+        返回 `state_sha256`。任何 I/O 失败统一抛 `RouterStateError`，原文件保持不变。
+        """
+        target = check_state_path_chain(path)
         if target.exists() and not target.is_file():
             raise RouterStateError(f"state path is not a regular file: {target}")
-        parent = target.parent if str(target.parent) else Path(".")
-        if parent.is_symlink():
-            raise RouterStateError(f"symlink state directory forbidden: {parent}")
+        parent = target.parent
+        if not parent.is_dir():
+            raise RouterStateError(f"state directory does not exist: {parent}")
         state = self.to_state()
         data = json.dumps(state, sort_keys=True, ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8") + b"\n"
         if len(data) > MAX_ROUTER_STATE_BYTES:
             raise RouterStateError(f"state size {len(data)} exceeds {MAX_ROUTER_STATE_BYTES} bytes")
-        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(parent))
+        try:
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(parent))
+        except OSError as exc:
+            raise RouterStateError(f"cannot create temporary state file in {parent}: {exc}") from exc
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp_name, target)
-        except BaseException:
-            try:
+            for attempt in range(_REPLACE_RETRIES):
+                try:
+                    os.replace(tmp_name, target)
+                    break
+                except PermissionError:
+                    # Windows：目标被其他进程短暂打开时 os.replace 会失败，有界退避重试。
+                    if attempt == _REPLACE_RETRIES - 1:
+                        raise
+                    time.sleep(0.02 * (attempt + 1))
+            if os.name != "nt":
+                dir_fd = os.open(parent, os.O_RDONLY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+        except OSError as exc:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp_name)
-            except FileNotFoundError:
-                pass
+            raise RouterStateError(f"cannot write router state {target}: {exc}") from exc
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
             raise
         return str(state["state_sha256"])
 
     def load_state(self, path: str | os.PathLike[str]) -> None:
-        """从状态文件恢复；损坏、摘要不符、未知版本、NaN/Infinity、重复键一律 fail-closed。"""
-        target = Path(path)
+        """从状态文件恢复；损坏、摘要不符、未知版本、NaN/Infinity、重复键、过深嵌套、引用不一致一律 fail-closed。"""
+        target = check_state_path_chain(path)
         try:
             raw = load_json_bounded(target, max_bytes=MAX_ROUTER_STATE_BYTES)
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
-            raise RouterStateError(f"cannot load router state {target}: {exc}") from exc
-        version = raw.get("schema_version")
-        if isinstance(version, bool) or version != ROUTER_STATE_SCHEMA_VERSION:
-            raise RouterStateError(f"unknown router state schema_version: {version!r}")
-        digest = raw.get("state_sha256")
-        body = {k: v for k, v in raw.items() if k != "state_sha256"}
-        if not isinstance(digest, str) or _state_digest(body) != digest:
-            raise RouterStateError("router state_sha256 mismatch (corrupted or tampered)")
-        _validate_state_payload(body)
+            if not isinstance(raw, dict):
+                raise RouterStateError("router state must be a JSON object")
+            version = raw.get("schema_version")
+            if isinstance(version, bool) or version != ROUTER_STATE_SCHEMA_VERSION:
+                raise RouterStateError(f"unknown router state schema_version: {version!r}")
+            digest = raw.get("state_sha256")
+            body = {k: v for k, v in raw.items() if k != "state_sha256"}
+            if not isinstance(digest, str) or _state_digest(body) != digest:
+                raise RouterStateError("router state_sha256 mismatch (corrupted or edited outside the router)")
+            _validate_state_payload(body)
+        except RouterStateError:
+            raise
+        except (OSError, UnicodeDecodeError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
+            raise RouterStateError(f"cannot load router state {target}: {type(exc).__name__}: {exc}") from exc
         cfg = body["config"]
         self.l2_token_budget = cfg["l2_token_budget"]
         self.l2_step_budget = cfg["l2_step_budget"]

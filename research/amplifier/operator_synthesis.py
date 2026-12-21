@@ -3,33 +3,43 @@
 与 `E2_screening_sanity`（从预置候选池中筛选）严格区分：
 - 输入仅含 `mode`、`dictionary`、`target` 与通用构造规则（原语/运算符/预算），
   不含任何候选答案向量或命名算子；
+- **叶子只允许已有字典算子 `atom(k)`**。上一版的坐标投影叶子 `unit(j)` 直接暴露了目标的支撑坐标
+  （等价于间接泄露答案方向），已移除；运算（取负/整数倍/加/减/逐点乘积）与具体题目无关；
 - 先由 `research.front2.cegis_barrier` 求精确有理分离向量 `y`，再自底向上枚举表达式，
-  按 `<y, a_new>` 筛选，并经反作弊（超大系数、目标复制/平凡缩放、纯簿记投影、复杂度）过滤；
-- 候选最终由 `cegis_barrier.run_cegis_analysis` 独立复核：分离性、`DEFAULT_ANTI_CHEAT`
-  复杂度门禁，以及加入字典后 `barrier_broken` 的闭合证书。
+  按 `<y, a_new>` 筛选，并经反作弊（超大系数、目标复制/平凡缩放、`target ± 单个字典原子`、复杂度）过滤；
+- 候选最终由 `verify_synthesized_operator` **从 AST 公式重新计算** 轮廓、深度、节点数、自由参数、
+  可达性等级与簿记标记（不信任搜索端自报元数据），再交 `cegis_barrier.run_cegis_analysis` 复核分离性、
+  `DEFAULT_ANTI_CHEAT`（含系数上限与目标复制拒绝）以及加入字典后 `barrier_broken` 的闭合证书。
+
+关于“a_new − λ·target ∈ span(dictionary)”式复制判定：对单个新增算子而言，打破等式障碍
+（target ∈ span(D ∪ {a_new})）**等价于**存在 λ≠0 使 a_new − λ·target ∈ span(D)；锥障碍同理蕴含该式。
+因此该式不能单独作为拒绝条件（否则任何破障算子都会被拒），本模块把它作为诊断字段
+`target_direction_mod_dictionary` 如实报告，防泄露依靠原语来源约束（叶子仅限字典原子）。
 
 注意：这是在声明的有限轮廓空间内的代数/锥分离合成，不构成任何解析数论意义上的突破。
 """
 
 from __future__ import annotations
 
+import re
 import time
 from fractions import Fraction
 from typing import Any
 
 from research.front2 import cegis_barrier
 
-# 通用构造规则：与具体题目无关，只依赖维数 `dim` 与字典大小。
-# 叶子：`atom(k)` = 已有字典算子 k 的轮廓；`unit(j)` = 第 j 个不变量坐标的投影权重。
-# 运算：取负、加、减、整数倍缩放（引入 1 个自由参数）、逐点乘积。
+# 通用构造规则：与具体题目无关，只依赖字典大小。
+# 叶子：`atom(k)` = 已有字典算子 k 的轮廓（不提供任何坐标投影/目标相关叶子）。
+# 运算：取负、整数倍缩放（引入 1 个自由参数）、加、减、逐点乘积。
 GENERIC_CONSTRUCTION_RULES: dict[str, Any] = {
-    "leaf_kinds": ["atom", "unit"],
+    "leaf_kinds": ["atom"],
     "unary_ops": ["neg", "scale"],
     "binary_ops": ["add", "sub", "hadamard"],
     "scale_constants": [2, 3],
-    # 叶子的解析可达性分层（规则级声明，非针对任何题目）：
-    # 已有字典算子视为 R0；坐标投影视为 R1（已知局部约化），纯坐标投影组合视为簿记投影。
-    "leaf_reachability": {"atom": "R0_classical_established", "unit": "R1_known_local_reduction"},
+    # 解析可达性分层（规则级声明，非针对任何题目）：字典算子为 R0；线性组合保持 R0；
+    # 逐点乘积（已知算子的双线性复合）记为 R1。
+    "leaf_reachability": {"atom": "R0_classical_established"},
+    "op_reachability": {"hadamard": "R1_known_local_reduction"},
 }
 
 DEFAULT_SEARCH_BUDGET: dict[str, Any] = {
@@ -40,6 +50,8 @@ DEFAULT_SEARCH_BUDGET: dict[str, Any] = {
 
 _TIER_ORDER = ["R0_classical_established", "R1_known_local_reduction", "R2_open_or_unproved_conjecture", "insufficient_evidence"]
 
+MAX_FORMULA_CHARS = 2048
+
 
 def _worst_tier(a: str, b: str) -> str:
     return a if _TIER_ORDER.index(a) >= _TIER_ORDER.index(b) else b
@@ -47,30 +59,56 @@ def _worst_tier(a: str, b: str) -> str:
 
 def _is_parallel(u: list[Fraction], v: list[Fraction]) -> bool:
     """u 是否为 v 的非零标量倍（含精确复制）。"""
-    ratio: Fraction | None = None
-    for a, b in zip(u, v):
-        if b == 0:
-            if a != 0:
-                return False
+    return cegis_barrier.is_scaled_copy(u, v)
+
+
+def _rank(rows: list[list[Fraction]]) -> int:
+    m = [list(r) for r in rows if any(x != 0 for x in r)]
+    if not m:
+        return 0
+    rank = 0
+    cols = len(m[0])
+    for c in range(cols):
+        piv = next((i for i in range(rank, len(m)) if m[i][c] != 0), None)
+        if piv is None:
             continue
-        r = a / b
-        if ratio is None:
-            ratio = r
-        elif r != ratio:
-            return False
-    return ratio is not None and ratio != 0
+        m[rank], m[piv] = m[piv], m[rank]
+        for i in range(len(m)):
+            if i != rank and m[i][c] != 0:
+                f = m[i][c] / m[rank][c]
+                m[i] = [a - f * b for a, b in zip(m[i], m[rank])]
+        rank += 1
+        if rank == len(m):
+            break
+    return rank
 
 
-def _leaves(dictionary: list[list[Fraction]], dim: int) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for k, vec in enumerate(dictionary):
-        out.append({"formula": f"atom({k})", "profile": list(vec), "depth": 1, "nodes": 1, "params": 0,
-                    "tier": GENERIC_CONSTRUCTION_RULES["leaf_reachability"]["atom"], "uses_atom": True})
-    for j in range(dim):
-        prof = [Fraction(1 if i == j else 0) for i in range(dim)]
-        out.append({"formula": f"unit({j})", "profile": prof, "depth": 1, "nodes": 1, "params": 0,
-                    "tier": GENERIC_CONSTRUCTION_RULES["leaf_reachability"]["unit"], "uses_atom": False})
-    return out
+def _in_span(v: list[Fraction], basis: list[list[Fraction]]) -> bool:
+    return _rank(basis + [v]) == _rank(basis)
+
+
+def target_plus_single_atom(a: list[Fraction], target: list[Fraction], dictionary: list[list[Fraction]]) -> bool:
+    """a 是否形如 λ·target + c·d_k（λ≠0，至多一个字典原子）：审查员指出的“target ± 字典原子”复制模式。"""
+    if _is_parallel(a, target):
+        return True
+    for d in dictionary:
+        # a ∈ span{target, d} 且 a 不在 span{d} 内 ⇒ 目标分量非零。
+        if _in_span(a, [target, d]) and not _in_span(a, [d]):
+            return True
+    return False
+
+
+def target_direction_mod_dictionary(a: list[Fraction], target: list[Fraction], dictionary: list[list[Fraction]]) -> bool:
+    """诊断：是否存在 λ≠0 使 a − λ·target ∈ span(D)。对任何单算子破障者恒为真（见模块文档），仅作报告。"""
+    return _in_span(a, dictionary + [target]) and not _in_span(a, dictionary)
+
+
+def _leaves(dictionary: list[list[Fraction]]) -> list[dict[str, Any]]:
+    tier = GENERIC_CONSTRUCTION_RULES["leaf_reachability"]["atom"]
+    return [
+        {"formula": f"atom({k})", "profile": list(vec), "depth": 1, "nodes": 1, "params": 0, "tier": tier, "uses_atom": True}
+        for k, vec in enumerate(dictionary)
+    ]
 
 
 def _combine_unary(op: str, e: dict[str, Any], c: int | None = None) -> dict[str, Any]:
@@ -94,10 +132,85 @@ def _combine_binary(op: str, a: dict[str, Any], b: dict[str, Any]) -> dict[str, 
         prof = [x - y for x, y in zip(a["profile"], b["profile"])]
     else:
         prof = [x * y for x, y in zip(a["profile"], b["profile"])]
+    tier = _worst_tier(a["tier"], b["tier"])
+    tier = _worst_tier(tier, GENERIC_CONSTRUCTION_RULES["op_reachability"].get(op, tier))
     return {"formula": f"{op}({a['formula']}, {b['formula']})", "profile": prof,
             "depth": max(a["depth"], b["depth"]) + 1, "nodes": a["nodes"] + b["nodes"] + 1,
-            "params": a["params"] + b["params"], "tier": _worst_tier(a["tier"], b["tier"]),
+            "params": a["params"] + b["params"], "tier": tier,
             "uses_atom": a["uses_atom"] or b["uses_atom"]}
+
+
+_TOKEN_RE = re.compile(r"\s*(?:(?P<name>[a-z]+)|(?P<int>-?\d+)|(?P<p>[(),]))")
+
+
+def _tokenize_formula(formula: str) -> list[str]:
+    if not isinstance(formula, str) or not formula or len(formula) > MAX_FORMULA_CHARS:
+        raise ValueError("formula must be a non-empty string within the length cap")
+    pos = 0
+    out: list[str] = []
+    while pos < len(formula):
+        m = _TOKEN_RE.match(formula, pos)
+        if not m or m.end() == pos:
+            if formula[pos:].strip() == "":
+                break
+            raise ValueError(f"unexpected character in formula at {pos}")
+        out.append(m.group("name") or m.group("int") or m.group("p"))
+        pos = m.end()
+    return out
+
+
+def evaluate_formula(formula: str, dictionary: list[list[Fraction]]) -> dict[str, Any]:
+    """独立验真：只按通用构造规则从 AST 重算轮廓与元数据；未知叶子（如 unit/target）一律拒绝。"""
+    toks = _tokenize_formula(formula)
+    pos = 0
+
+    def expect(t: str) -> None:
+        nonlocal pos
+        if pos >= len(toks) or toks[pos] != t:
+            raise ValueError(f"formula parse error: expected {t!r}")
+        pos += 1
+
+    def parse(depth: int) -> dict[str, Any]:
+        nonlocal pos
+        if depth > 64:
+            raise ValueError("formula nesting too deep")
+        if pos >= len(toks):
+            raise ValueError("formula truncated")
+        name = toks[pos]
+        pos += 1
+        expect("(")
+        if name == "atom":
+            k = int(toks[pos])
+            pos += 1
+            expect(")")
+            if not (0 <= k < len(dictionary)):
+                raise ValueError(f"atom index {k} out of range")
+            return _leaves(dictionary)[k]
+        if name == "neg":
+            e = parse(depth + 1)
+            expect(")")
+            return _combine_unary("neg", e)
+        if name == "scale":
+            c = int(toks[pos])
+            pos += 1
+            if c not in GENERIC_CONSTRUCTION_RULES["scale_constants"]:
+                raise ValueError(f"scale constant {c} not in generic construction rules")
+            expect(",")
+            e = parse(depth + 1)
+            expect(")")
+            return _combine_unary("scale", e, c)
+        if name in GENERIC_CONSTRUCTION_RULES["binary_ops"]:
+            a = parse(depth + 1)
+            expect(",")
+            b = parse(depth + 1)
+            expect(")")
+            return _combine_binary(name, a, b)
+        raise ValueError(f"primitive {name!r} is not an admissible generic construction rule")
+
+    expr = parse(0)
+    if pos != len(toks):
+        raise ValueError("trailing tokens in formula")
+    return expr
 
 
 def _as_candidate(expr: dict[str, Any], idx: int) -> dict[str, Any]:
@@ -110,9 +223,83 @@ def _as_candidate(expr: dict[str, Any], idx: int) -> dict[str, Any]:
         "free_params": expr["params"],
         "human_readable_formula": expr["formula"],
         "analytic_reachability_tier": expr["tier"],
-        # 仅由坐标投影拼成（不含任何已有算子）的表达式视为簿记投影，Gate-3 拒绝。
+        # 不含任何已有算子的表达式视为簿记投影（叶子仅允许 atom 时不会出现，保留为防御）。
         "uses_bookkeeping_projection_only": not expr["uses_atom"],
         "dependency_tier": "unconditional",
+    }
+
+
+def _parse_problem(problem: dict[str, Any]) -> tuple[str, list[list[Fraction]], list[Fraction]]:
+    allowed_keys = {"mode", "dictionary", "target", "dependency_tier"}
+    extra = set(problem.keys()) - allowed_keys
+    if extra:
+        raise ValueError(f"autonomous synthesis input must not carry extra keys (preset answers?): {sorted(extra)}")
+    mode = str(problem["mode"])
+    if mode not in ("equality", "cone"):
+        raise ValueError(f"mode must be 'equality' or 'cone', got {mode!r}")
+    dict_vecs = [[cegis_barrier.parse_fraction(v) for v in item["profile"]] for item in problem["dictionary"]]
+    target = [cegis_barrier.parse_fraction(v) for v in problem["target"]]
+    return mode, dict_vecs, target
+
+
+def verify_synthesized_operator(
+    problem: dict[str, Any],
+    formula: str,
+    *,
+    budget: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """独立验真器：不接受任何自报轮廓/等级/复杂度，只接受 AST 公式并从题面字典重算一切。"""
+    cfg = dict(DEFAULT_SEARCH_BUDGET)
+    if budget:
+        cfg.update(budget)
+    mode, dict_vecs, target = _parse_problem(problem)
+    errors: list[str] = []
+    try:
+        expr = evaluate_formula(formula, dict_vecs)
+    except (ValueError, IndexError) as exc:
+        return {"verified": False, "errors": [f"formula rejected: {exc}"]}
+    prof = expr["profile"]
+    if any(abs(v) > Fraction(int(cfg["max_abs_coefficient"])) for v in prof):
+        errors.append("coefficient cap exceeded")
+    if target_plus_single_atom(prof, target, dict_vecs):
+        errors.append("profile is target copy / scaled copy / target ± single dictionary atom")
+    cand = _as_candidate(expr, 0)
+    verify = cegis_barrier.run_cegis_analysis(
+        {
+            "spec_id": "e2-autonomous-synthesis-verify",
+            "mode": mode,
+            "dictionary": [{"profile": [cegis_barrier.fmt_fraction(v) for v in vec]} for vec in dict_vecs],
+            "target": [cegis_barrier.fmt_fraction(v) for v in target],
+            "candidates": [cand],
+        }
+    )
+    ev = verify["candidates"][0]
+    if not (verify["initial_barrier"]["status"] == "barrier_found" and verify["initial_barrier"]["verification"]["verified"]):
+        errors.append("no verified initial barrier")
+    if ev["classification"] != "admissible_candidate" or not ev["passes_separation"]:
+        errors.append(f"cegis_barrier classification={ev['classification']}")
+    if verify["closure"]["status"] != "barrier_broken_by_admissible" or not (
+        verify["closure"]["certificate"] and verify["closure"]["certificate"]["verified"]
+    ):
+        errors.append(f"closure status={verify['closure']['status']}")
+    return {
+        "verified": not errors,
+        "errors": errors,
+        "recomputed": {
+            "formula": expr["formula"],
+            "profile": cand["profile"],
+            "ast_depth": expr["depth"],
+            "node_count": expr["nodes"],
+            "free_params": expr["params"],
+            "analytic_reachability_tier": expr["tier"],
+        },
+        "engine": verify["engine"],
+        "classification": ev["classification"],
+        "dot_product": ev["dot_product"],
+        "closure_status": verify["closure"]["status"],
+        "closure_certificate_verified": bool(verify["closure"]["certificate"] and verify["closure"]["certificate"]["verified"]),
+        "anti_cheat_budget": verify["anti_cheat_budget"],
+        "target_direction_mod_dictionary": target_direction_mod_dictionary(prof, target, dict_vecs),
     }
 
 
@@ -126,10 +313,7 @@ def synthesize_breaking_operator(
     `problem` 只允许键 `mode` / `dictionary` / `target`（以及可选 `dependency_tier`）；
     出现 `candidates` 等预置答案键时直接拒绝。
     """
-    allowed_keys = {"mode", "dictionary", "target", "dependency_tier"}
-    extra = set(problem.keys()) - allowed_keys
-    if extra:
-        raise ValueError(f"autonomous synthesis input must not carry extra keys (preset answers?): {sorted(extra)}")
+    mode, dict_vecs, target = _parse_problem(problem)
     cfg = dict(DEFAULT_SEARCH_BUDGET)
     if budget:
         cfg.update(budget)
@@ -139,11 +323,6 @@ def synthesize_breaking_operator(
     max_params = int(anti_cheat["max_free_params"])
     coef_cap = Fraction(int(cfg["max_abs_coefficient"]))
     max_search = int(cfg["max_search_nodes"])
-
-    mode = str(problem["mode"])
-    dict_vecs = [[cegis_barrier.parse_fraction(v) for v in item["profile"]] for item in problem["dictionary"]]
-    target = [cegis_barrier.parse_fraction(v) for v in problem["target"]]
-    dim = len(target)
 
     t0 = time.perf_counter()
     synth = (
@@ -155,6 +334,7 @@ def synthesize_breaking_operator(
     rejections: dict[str, int] = {
         "coefficient_cap": 0,
         "target_copy_or_scaled_copy": 0,
+        "target_plus_single_atom": 0,
         "bookkeeping_projection_only": 0,
         "anti_cheat_complexity_or_score": 0,
         "separating_but_barrier_persists": 0,
@@ -177,7 +357,7 @@ def synthesize_breaking_operator(
         report["note"] = "初始字典无活跃障碍，无需合成"
         return report
 
-    by_size: dict[int, list[dict[str, Any]]] = {1: _leaves(dict_vecs, dim)}
+    by_size: dict[int, list[dict[str, Any]]] = {1: _leaves(dict_vecs)}
     seen: set[tuple[Fraction, ...]] = set()
     expanded = 0
     found: dict[str, Any] | None = None
@@ -202,8 +382,11 @@ def synthesize_breaking_operator(
         if _is_parallel(expr["profile"], target):
             rejections["target_copy_or_scaled_copy"] += 1
             return False
+        if target_plus_single_atom(expr["profile"], target, dict_vecs):
+            rejections["target_plus_single_atom"] += 1
+            return False
         cand = _as_candidate(expr, expanded)
-        ev = cegis_barrier.evaluate_candidate_operator(cand, y, mode, anti_cheat)
+        ev = cegis_barrier.evaluate_candidate_operator(cand, y, mode, anti_cheat, target)
         if ev["classification"] == "rejected_gate3_unreachable":
             rejections["bookkeeping_projection_only"] += 1
             return False
@@ -222,7 +405,6 @@ def synthesize_breaking_operator(
         found = {"candidate": cand, "evaluation": ev, "dot_product": cegis_barrier.fmt_fraction(ip)}
         return True
 
-    # 叶子本身也参与评估（会被目标复制/簿记规则拦截）。
     leaves = list(by_size[1])
     by_size[1] = []
     for leaf in leaves:
@@ -252,28 +434,14 @@ def synthesize_breaking_operator(
     report["distinct_profiles"] = len(seen)
     report["elapsed_ms"] = round((time.perf_counter() - t0) * 1000, 3)
     if found is None:
-        report["note"] = "预算内未合成出可放行且闭合的新算子"
+        report["note"] = (
+            "预算内未合成出可放行且闭合的新算子（叶子仅限字典原子；若所有字典原子在目标所需坐标上恒为 0，"
+            "线性组合与逐点乘积都无法到达目标方向，属结构性阴性结果）"
+        )
         return report
 
-    # 独立复核：交给 cegis_barrier 全流程（默认 DEFAULT_ANTI_CHEAT）。
-    verify_spec = {
-        "spec_id": "e2-autonomous-synthesis-verify",
-        "mode": mode,
-        "dictionary": [{"profile": [cegis_barrier.fmt_fraction(v) for v in vec]} for vec in dict_vecs],
-        "target": [cegis_barrier.fmt_fraction(v) for v in target],
-        "candidates": [found["candidate"]],
-    }
-    verify = cegis_barrier.run_cegis_analysis(verify_spec)
-    ev = verify["candidates"][0]
-    independent_ok = (
-        verify["initial_barrier"]["status"] == "barrier_found"
-        and verify["initial_barrier"]["verification"]["verified"]
-        and verify["initial_barrier"]["separator"] == report["separator"]
-        and ev["classification"] == "admissible_candidate"
-        and ev["passes_separation"]
-        and verify["closure"]["status"] == "barrier_broken_by_admissible"
-        and bool(verify["closure"]["certificate"] and verify["closure"]["certificate"]["verified"])
-    )
+    # 独立复核：只把 AST 公式交给验真器，由其从题面重算一切后再交 cegis_barrier 全流程。
+    verification = verify_synthesized_operator(problem, found["candidate"]["human_readable_formula"], budget=cfg)
     report["synthesized"] = {
         "formula": found["candidate"]["human_readable_formula"],
         "profile": found["candidate"]["profile"],
@@ -284,16 +452,6 @@ def synthesize_breaking_operator(
         "dot_product_with_separator": found["dot_product"],
         "effective_score": found["evaluation"]["effective_score"],
     }
-    report["independent_verification"] = {
-        "engine": verify["engine"],
-        "classification": ev["classification"],
-        "dot_product": ev["dot_product"],
-        "closure_status": verify["closure"]["status"],
-        "closure_certificate_verified": bool(
-            verify["closure"]["certificate"] and verify["closure"]["certificate"]["verified"]
-        ),
-        "anti_cheat_budget": verify["anti_cheat_budget"],
-        "verified": independent_ok,
-    }
-    report["passed"] = independent_ok
+    report["independent_verification"] = verification
+    report["passed"] = bool(verification["verified"]) and verification["recomputed"]["profile"] == found["candidate"]["profile"]
     return report

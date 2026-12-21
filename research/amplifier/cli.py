@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .circuit_breaker import CircuitBreakerRouter, RouterStateError, load_barrier_clusters
+from .circuit_breaker import CircuitBreakerRouter, RouterStateError, load_barrier_clusters, router_state_lock
 from .decision_brief import render_decision_brief
 from .discovery import TheoremNode, discover_routes
 from .ir import load_json_bounded, validate_goldbach_route_ir
@@ -103,8 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_rg.add_argument("--estimated-tokens", type=int, default=0)
     p_rg.add_argument("--estimated-steps", type=int, default=1)
-    p_rg.add_argument("--l2-token-budget", type=int, default=None, help="仅在新建状态时生效")
-    p_rg.add_argument("--l2-step-budget", type=int, default=None, help="仅在新建状态时生效")
+    p_rg.add_argument("--l2-token-budget", type=int, default=None, help="新建状态时生效；与已有状态不一致则报错（退出码 2）")
+    p_rg.add_argument(
+        "--l2-step-budget", type=int, default=None, help="新建状态时生效；与已有状态不一致则报错（退出码 2）"
+    )
     p_rg.add_argument("--appeal-reason", default=None, help="随提交一并申诉（跳过折叠/熔断，升格 L3）")
     p_rg.add_argument("--out", type=Path, default=None)
 
@@ -214,38 +216,75 @@ def main(argv: list[str] | None = None) -> int:
         proposal = load_json_bounded(args.proposal)
         barriers = load_barrier_clusters()
         state_file: Path | None = args.state_file
+        if state_file is None:
+            kwargs: dict[str, Any] = {}
+            if args.l2_token_budget is not None:
+                kwargs["l2_token_budget"] = args.l2_token_budget
+            if args.l2_step_budget is not None:
+                kwargs["l2_step_budget"] = args.l2_step_budget
+            router = CircuitBreakerRouter(barriers=barriers, **kwargs)
+            try:
+                res = router.submit_proposal(
+                    proposal,
+                    estimated_tokens=args.estimated_tokens,
+                    estimated_steps=args.estimated_steps,
+                    appeal_reason=args.appeal_reason,
+                )
+            except ValueError as exc:
+                sys.stderr.write(f"route-gate: rejected: {exc}\n")
+                return 3
+            _write_json(res, args.out)
+            return 0
         try:
-            if state_file is not None and (state_file.exists() or state_file.is_symlink()):
-                router = CircuitBreakerRouter.from_state_file(state_file, barriers=barriers)
-            else:
-                kwargs: dict[str, Any] = {}
-                if args.l2_token_budget is not None:
-                    kwargs["l2_token_budget"] = args.l2_token_budget
-                if args.l2_step_budget is not None:
-                    kwargs["l2_step_budget"] = args.l2_step_budget
-                router = CircuitBreakerRouter(barriers=barriers, **kwargs)
+            # 进程间互斥覆盖“读取—决策—写回”整个临界区，防止并发丢失更新/超预算。
+            with router_state_lock(state_file):
+                if state_file.exists() or state_file.is_symlink():
+                    router = CircuitBreakerRouter.from_state_file(state_file, barriers=barriers)
+                    conflicts = [
+                        f"{name}={given} (state has {have})"
+                        for name, given, have in (
+                            ("--l2-token-budget", args.l2_token_budget, router.l2_token_budget),
+                            ("--l2-step-budget", args.l2_step_budget, router.l2_step_budget),
+                        )
+                        if given is not None and given != have
+                    ]
+                    if conflicts:
+                        sys.stderr.write(
+                            "route-gate: budget flags conflict with existing state: " + "; ".join(conflicts) + "\n"
+                        )
+                        return 2
+                else:
+                    kwargs = {}
+                    if args.l2_token_budget is not None:
+                        kwargs["l2_token_budget"] = args.l2_token_budget
+                    if args.l2_step_budget is not None:
+                        kwargs["l2_step_budget"] = args.l2_step_budget
+                    router = CircuitBreakerRouter(barriers=barriers, **kwargs)
+                res = router.submit_proposal(
+                    proposal,
+                    estimated_tokens=args.estimated_tokens,
+                    estimated_steps=args.estimated_steps,
+                    appeal_reason=args.appeal_reason,
+                )
+                res = {**res, "state_sha256": router.save_state(state_file), "router_summary": router.summary()}
         except RouterStateError as exc:
             sys.stderr.write(f"route-gate: refusing to use router state: {exc}\n")
             return 3
-        res = router.submit_proposal(
-            proposal,
-            estimated_tokens=args.estimated_tokens,
-            estimated_steps=args.estimated_steps,
-            appeal_reason=args.appeal_reason,
-        )
-        if state_file is not None:
-            res = {**res, "state_sha256": router.save_state(state_file), "router_summary": router.summary()}
+        except ValueError as exc:
+            sys.stderr.write(f"route-gate: rejected: {exc}\n")
+            return 3
         _write_json(res, args.out)
         return 0
 
     if args.cmd == "appeal":
         try:
-            router = CircuitBreakerRouter.from_state_file(args.state_file, barriers=load_barrier_clusters())
-            appeal = router.submit_appeal(args.appeal_id, args.appeal_reason)
+            with router_state_lock(args.state_file):
+                router = CircuitBreakerRouter.from_state_file(args.state_file, barriers=load_barrier_clusters())
+                appeal = router.submit_appeal(args.appeal_id, args.appeal_reason)
+                res = {**appeal, "state_sha256": router.save_state(args.state_file), "router_summary": router.summary()}
         except (RouterStateError, KeyError, ValueError) as exc:
             sys.stderr.write(f"appeal: rejected: {exc}\n")
             return 3
-        res = {**appeal, "state_sha256": router.save_state(args.state_file), "router_summary": router.summary()}
         _write_json(res, args.out)
         return 0
 

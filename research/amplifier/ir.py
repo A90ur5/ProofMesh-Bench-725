@@ -194,18 +194,28 @@ VALID_DROP_KINDS = NONTRIVIAL_DROP_KINDS | {"classical_tool_reducible"}
 
 _TRIVIAL_MECHANISM_KEYWORDS = ("todo", "tbd", "direct", "trivial", "assume", "same as goal")
 
-# 统一 Unicode/ASCII 数学记号，再做 α-等价重命名与冗余外层括号剥离。
+# 统一 Unicode/ASCII 数学记号，再做结构化解析、逻辑化简与 de Bruijn 式 α-重命名。
 _SYMBOL_ALIASES = (
     ("⟹", " => "),
     ("⇒", " => "),
+    ("⊢", " => "),
+    ("⟶", " -> "),
     ("→", " -> "),
+    ("⟸", " <== "),
+    ("⇐", " <== "),
+    ("←", " <- "),
+    ("⟷", " <-> "),
+    ("⇔", " <-> "),
     ("↔", " <-> "),
     ("∀", " forall "),
+    ("∃!", " exists! "),
     ("∃", " exists "),
     ("λ", " fun "),
     ("∧", " /\\ "),
     ("∨", " \\/ "),
     ("¬", " not "),
+    ("⊤", " true "),
+    ("⊥", " false "),
     ("≥", " >= "),
     ("≤", " <= "),
     ("≠", " != "),
@@ -217,108 +227,508 @@ _SYMBOL_ALIASES = (
     ("↦", " => "),
 )
 _EQUIV_TOKEN_RE = re.compile(
-    r"[A-Za-z_][A-Za-z0-9_.'!?]*|\d+|<->|=>|->|>=|<=|!=|/\\|\\/|:=|\S"
+    r"[A-Za-z_][A-Za-z0-9_.'!?]*|\d+|<->|<=>|<==|<-|=>|->|>=|<=|!=|/\\|\\/|:=|\S"
 )
-_BINDER_KEYWORDS = frozenset({"forall", "exists", "exists!", "fun"})
-_BINDER_STOP = frozenset({",", "=>"})
-_IMPLICATION_TOKENS = frozenset({"=>", "->", "implies"})
+_QUANTIFIERS = frozenset({"forall", "exists", "exists!", "fun"})
+_IMP_TOKENS = frozenset({"=>", "->", "implies"})
+_REV_IMP_TOKENS = frozenset({"<-", "<=="})
+_IFF_TOKENS = frozenset({"<->", "<=>", "iff"})
+_AND_TOKENS = frozenset({"/\\", "and"})
+_OR_TOKENS = frozenset({"\\/", "or"})
+_NOT_TOKENS = frozenset({"not", "~", "!"})
+_CMP_TOKENS = frozenset({"<", ">", "<=", ">=", "=", "!="})
+_TERM_STOP = (
+    _IMP_TOKENS | _REV_IMP_TOKENS | _IFF_TOKENS | _AND_TOKENS | _OR_TOKENS | _CMP_TOKENS
+    | {",", ")", "]", "}", "then", "else"}
+)
+_LOGIC_WORDS = _QUANTIFIERS | _IMP_TOKENS | _IFF_TOKENS | _AND_TOKENS | _OR_TOKENS | _NOT_TOKENS | {
+    "if", "then", "else", "true", "false",
+}
+_MAX_PARSE_TOKENS = 4096
+_MAX_PARSE_DEPTH = 200
+
+
+def _clean_text(text: str) -> str:
+    """剔除零宽/控制/私用字符，把各类空白统一为普通空格。"""
+    out: list[str] = []
+    for ch in str(text):
+        cat = unicodedata.category(ch)
+        if ch in "\t\n\r\f\v" or cat in ("Zs", "Zl", "Zp"):
+            out.append(" ")
+        elif cat in ("Cf", "Cc", "Co", "Cs", "Cn"):
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _equiv_tokens(text: str) -> list[str]:
-    s = str(text)
+    s = _clean_text(text)
     for src, dst in _SYMBOL_ALIASES:
         s = s.replace(src, dst)
-    s = unicodedata.normalize("NFKC", s)
+    s = _clean_text(unicodedata.normalize("NFKC", s))
     s = s.lower().strip().rstrip(".;, ")
     return _EQUIV_TOKEN_RE.findall(s)
 
 
-def _alpha_rename(tokens: list[str]) -> list[str]:
-    """把 `forall/exists/fun` 绑定变量按出现顺序重命名为 `_v0, _v1, ...`（α-等价）。"""
-    mapping: dict[str, str] = {}
-    out: list[str] = []
-    i = 0
-    n = len(tokens)
-    while i < n:
-        tok = tokens[i]
-        if tok in _BINDER_KEYWORDS:
-            out.append(tok)
-            i += 1
-            in_type = False
-            depth = 0
-            while i < n:
-                t = tokens[i]
-                if depth == 0 and t in _BINDER_STOP:
-                    break
-                if t in ("(", "{", "["):
-                    depth += 1
-                    in_type = False
-                    out.append(t)
-                elif t in (")", "}", "]"):
-                    depth = max(depth - 1, 0)
-                    in_type = False
-                    out.append(t)
-                elif t == ":":
-                    in_type = True
-                    out.append(t)
-                elif not in_type and re.fullmatch(r"[a-z_][a-z0-9_']*", t):
-                    if t not in mapping:
-                        mapping[t] = f"_v{len(mapping)}"
-                    out.append(mapping[t])
+class _ParseError(ValueError):
+    pass
+
+
+# 规范 AST（全部为可哈希元组）：
+#   ("term", items)  ("true",)  ("false",)  ("not", x)  ("and", xs)  ("or", xs)
+#   ("imp", premises, conclusion)  ("iff", a, b)  ("cmp", op, lhs, rhs)  ("q", kind, binders, body)
+def _render(node: Any) -> str:
+    if isinstance(node, str):
+        return node
+    tag = node[0]
+    if tag == "term":
+        return " ".join(i if isinstance(i, str) else f"({_render(i)})" for i in node[1])
+    if tag in ("true", "false"):
+        return tag
+    if tag == "not":
+        return f"not({_render(node[1])})"
+    if tag in ("and", "or"):
+        return f"{tag}(" + ",".join(_render(x) for x in node[1]) + ")"
+    if tag == "imp":
+        return "imp([" + ";".join(_render(x) for x in node[1]) + "]," + _render(node[2]) + ")"
+    if tag == "iff":
+        return f"iff({_render(node[1])},{_render(node[2])})"
+    if tag == "cmp":
+        return f"{node[1]}({_render(node[2])},{_render(node[3])})"
+    if tag == "q":
+        binders = ";".join(f"{n}:{t}" for n, t in node[2])
+        return f"{node[1]}[{binders}]({_render(node[3])})"
+    raise _ParseError(f"unknown node {tag!r}")
+
+
+def _sorted_unique(xs: list[Any]) -> tuple[Any, ...]:
+    seen: dict[str, Any] = {}
+    for x in xs:
+        seen.setdefault(_render(x), x)
+    return tuple(seen[k] for k in sorted(seen))
+
+
+def _mk_and(xs: list[Any]) -> Any:
+    flat: list[Any] = []
+    for x in xs:
+        if x[0] == "and":
+            flat.extend(x[1])
+        elif x[0] == "false":
+            return ("false",)
+        elif x[0] != "true":
+            flat.append(x)
+    items = _sorted_unique(flat)
+    if not items:
+        return ("true",)
+    return items[0] if len(items) == 1 else ("and", items)
+
+
+def _mk_or(xs: list[Any]) -> Any:
+    flat: list[Any] = []
+    for x in xs:
+        if x[0] == "or":
+            flat.extend(x[1])
+        elif x[0] == "true":
+            return ("true",)
+        elif x[0] != "false":
+            flat.append(x)
+    items = _sorted_unique(flat)
+    if not items:
+        return ("false",)
+    return items[0] if len(items) == 1 else ("or", items)
+
+
+def _mk_not(x: Any) -> Any:
+    if x[0] == "not":
+        return x[1]
+    if x[0] == "true":
+        return ("false",)
+    if x[0] == "false":
+        return ("true",)
+    return ("not", x)
+
+
+def _mk_imp(a: Any, b: Any) -> Any:
+    """柯里化/前提集合化：`A ∧ B → C`、`A → B → C`、`B → A → C` 归一为同一 `imp({A,B}, C)`。"""
+    prem: list[Any] = []
+    for x in (a[1] if a[0] == "and" else (a,)):
+        if x[0] == "false":
+            return ("true",)
+        if x[0] != "true":
+            prem.append(x)
+    if b[0] == "true":
+        return ("true",)
+    if b[0] == "imp":
+        prem.extend(b[1])
+        concl = b[2]
+    else:
+        concl = b
+    items = _sorted_unique(prem)
+    if any(_render(p) == _render(concl) for p in items):
+        return ("true",)
+    if not items:
+        return concl
+    return ("imp", items, concl)
+
+
+def _int_literal(node: Any) -> int | None:
+    if node[0] == "term" and len(node[1]) == 1 and isinstance(node[1][0], str) and node[1][0].isdigit():
+        return int(node[1][0])
+    return None
+
+
+def _lit(n: int) -> Any:
+    return ("term", (str(n),))
+
+
+def _mk_cmp(op: str, lhs: Any, rhs: Any) -> Any:
+    """`a > b ↔ b < a`、`a ≥ b ↔ b ≤ a`；与整数字面量比较时 `x ≤ k ↔ x < k+1`（整数论域，保守地视为等价）。"""
+    if op == ">":
+        op, lhs, rhs = "<", rhs, lhs
+    elif op == ">=":
+        op, lhs, rhs = "<=", rhs, lhs
+    if op == "<=":
+        k = _int_literal(rhs)
+        if k is not None:
+            return ("cmp", "<", lhs, _lit(k + 1))
+        k = _int_literal(lhs)
+        if k is not None:
+            return ("cmp", "<", _lit(k - 1), rhs)
+    if op == "!=":
+        return _mk_not(_mk_cmp("=", lhs, rhs))
+    if op == "=":
+        a, b = sorted((lhs, rhs), key=_render)
+        return ("cmp", "=", a, b)
+    return ("cmp", op, lhs, rhs)
+
+
+def _mk_q(kind: str, binders: tuple[tuple[str, str], ...], body: Any) -> Any:
+    if not binders:
+        return body
+    if kind == "forall" and body[0] == "true":
+        return body
+    if kind in ("forall", "exists") and body[0] == "q" and body[1] == kind:
+        return ("q", kind, binders + body[2], body[3])
+    return ("q", kind, binders, body)
+
+
+class _Parser:
+    def __init__(self, tokens: list[str]) -> None:
+        if len(tokens) > _MAX_PARSE_TOKENS:
+            raise _ParseError("statement too long")
+        self.t = tokens
+        self.i = 0
+        self.scopes: list[dict[str, str]] = []
+        self.bound = 0
+        self.depth = 0
+
+    def peek(self) -> str | None:
+        return self.t[self.i] if self.i < len(self.t) else None
+
+    def eat(self, expected: str | None = None) -> str:
+        tok = self.peek()
+        if tok is None or (expected is not None and tok != expected):
+            raise _ParseError(f"expected {expected!r}, got {tok!r}")
+        self.i += 1
+        return tok
+
+    def _enter(self) -> None:
+        self.depth += 1
+        if self.depth > _MAX_PARSE_DEPTH:
+            raise _ParseError("nesting too deep")
+
+    def lookup(self, tok: str) -> str:
+        for scope in reversed(self.scopes):
+            if tok in scope:
+                return scope[tok]
+        return tok
+
+    def parse(self) -> Any:
+        node = self.iff()
+        if self.peek() is not None:
+            raise _ParseError(f"trailing token {self.peek()!r}")
+        return node
+
+    def iff(self) -> Any:
+        left = self.imp()
+        if self.peek() in _IFF_TOKENS:
+            self.eat()
+            right = self.iff()
+            a, b = sorted((left, right), key=_render)
+            return ("iff", a, b)
+        return left
+
+    def imp(self) -> Any:
+        left = self.rev()
+        if self.peek() in _IMP_TOKENS:
+            self.eat()
+            return _mk_imp(left, self.imp())
+        return left
+
+    def rev(self) -> Any:
+        left = self.or_()
+        while self.peek() in _REV_IMP_TOKENS:
+            self.eat()
+            left = _mk_imp(self.or_(), left)
+        return left
+
+    def or_(self) -> Any:
+        items = [self.and_()]
+        while self.peek() in _OR_TOKENS:
+            self.eat()
+            items.append(self.and_())
+        return items[0] if len(items) == 1 else _mk_or(items)
+
+    def and_(self) -> Any:
+        items = [self.unary()]
+        while self.peek() in _AND_TOKENS:
+            self.eat()
+            items.append(self.unary())
+        return items[0] if len(items) == 1 else _mk_and(items)
+
+    def unary(self) -> Any:
+        self._enter()
+        try:
+            tok = self.peek()
+            if tok in _NOT_TOKENS:
+                self.eat()
+                return _mk_not(self.unary())
+            if tok in _QUANTIFIERS:
+                return self.quant()
+            if tok == "if":
+                self.eat()
+                cond = self.iff()
+                self.eat("then")
+                then = self.iff()
+                if self.peek() == "else":
+                    self.eat()
+                    other = self.iff()
+                    return _mk_and([_mk_imp(cond, then), _mk_imp(_mk_not(cond), other)])
+                return _mk_imp(cond, then)
+            return self.cmp()
+        finally:
+            self.depth -= 1
+
+    def quant(self) -> Any:
+        kind = self.eat()
+        stops = {",", "=>"} if kind == "fun" else {","}
+        groups: list[tuple[list[str], str]] = []
+        while self.peek() is not None and self.peek() not in stops:
+            tok = self.peek()
+            if tok in ("(", "{", "["):
+                close = {"(": ")", "{": "}", "[": "]"}[tok]
+                self.eat()
+                names: list[str] = []
+                while self.peek() is not None and self.peek() not in (":", close):
+                    names.append(self.eat())
+                typ: list[str] = []
+                if self.peek() == ":":
+                    self.eat()
+                    depth = 0
+                    while self.peek() is not None and not (depth == 0 and self.peek() == close):
+                        t = self.eat()
+                        depth += t in ("(", "{", "[")
+                        depth -= t in (")", "}", "]")
+                        typ.append(t)
+                self.eat(close)
+                groups.append((names, " ".join(typ)))
+            else:
+                names = []
+                while self.peek() is not None and self.peek() not in stops and self.peek() not in (":", "(", "{", "["):
+                    nxt = self.eat()
+                    if not re.fullmatch(r"[a-z_][a-z0-9_.'!?]*", nxt):
+                        raise _ParseError(f"unsupported binder token {nxt!r}")
+                    names.append(nxt)
+                typ = []
+                if self.peek() == ":":
+                    self.eat()
+                    while self.peek() is not None and self.peek() not in stops:
+                        typ.append(self.eat())
+                groups.append((names, " ".join(typ)))
+        self.eat()  # ',' 或 '=>'
+        scope: dict[str, str] = {}
+        binders: list[tuple[str, str]] = []
+        for names, typ in groups:
+            typ_r = " ".join(self.lookup(t) for t in typ.split())
+            for name in names:
+                canon = f"_v{self.bound}"
+                self.bound += 1
+                scope[name] = canon
+                binders.append((canon, typ_r))
+        if not binders:
+            raise _ParseError("quantifier without binders")
+        self.scopes.append(scope)
+        try:
+            body = self.iff()
+        finally:
+            self.scopes.pop()
+            self.bound -= len(binders)
+        return _mk_q(kind, tuple(binders), body)
+
+    def cmp(self) -> Any:
+        left = self.term()
+        parts: list[Any] = []
+        while self.peek() in _CMP_TOKENS:
+            op = self.eat()
+            right = self.term()
+            parts.append(_mk_cmp(op, left, right))
+            left = right
+        if not parts:
+            return left
+        return parts[0] if len(parts) == 1 else _mk_and(parts)
+
+    def term(self) -> Any:
+        self._enter()
+        try:
+            items: list[Any] = []
+            while self.peek() is not None and self.peek() not in _TERM_STOP:
+                tok = self.peek()
+                if tok in ("(", "[", "{"):
+                    close = {"(": ")", "[": "]", "{": "}"}[tok]
+                    self.eat()
+                    inner = self.iff()
+                    self.eat(close)
+                    items.append(inner if tok == "(" else ("term", (tok, inner, close)))
+                elif tok in _QUANTIFIERS or tok in _NOT_TOKENS or tok == "if":
+                    items.append(self.unary())
+                elif tok == "true" and not items:
+                    self.eat()
+                    items.append(("true",))
+                elif tok == "false" and not items:
+                    self.eat()
+                    items.append(("false",))
                 else:
-                    out.append(mapping.get(t, t))
-                i += 1
-            continue
-        out.append(mapping.get(tok, tok))
-        i += 1
-    return out
+                    items.append(self.lookup(self.eat()))
+            if not items:
+                raise _ParseError(f"empty term before {self.peek()!r}")
+            if len(items) == 1 and not isinstance(items[0], str):
+                return items[0]
+            flat: list[Any] = []
+            for it in items:
+                if not isinstance(it, str) and it[0] == "term" and len(it[1]) == 1:
+                    flat.append(it[1][0])
+                else:
+                    flat.append(it)
+            return ("term", tuple(flat))
+        finally:
+            self.depth -= 1
 
 
-def _strip_outer_parens(tokens: list[str]) -> list[str]:
-    while len(tokens) >= 2 and tokens[0] == "(" and tokens[-1] == ")":
-        depth = 0
-        encloses_all = True
-        for idx, t in enumerate(tokens):
-            if t == "(":
-                depth += 1
-            elif t == ")":
-                depth -= 1
-                if depth == 0 and idx != len(tokens) - 1:
-                    encloses_all = False
-                    break
-        if not encloses_all:
-            break
-        tokens = tokens[1:-1]
-    return tokens
+def parse_statement(text: str) -> Any | None:
+    """把陈述解析为规范 AST；无法解析时返回 `None`（调用方须按保守路径处理）。"""
+    tokens = _equiv_tokens(text)
+    if not tokens:
+        return None
+    try:
+        return _Parser(tokens).parse()
+    except (_ParseError, RecursionError):
+        return None
 
 
 def normalize_statement_for_equivalence(text: str) -> str:
-    """语义保守的等价归一化：大小写/空白/Unicode 记号/冗余外层括号/绑定变量 α-重命名。
+    """语义保守的等价归一化（仅用于 V4 判等，宁可多拦截，不可漏拦截）。
 
-    仅用于 V4 判等（宁可多拦截，不可漏拦截）。
+    覆盖：大小写/空白/零宽与控制字符/Unicode 记号（含 ⟶ ⊢ ⟸ ← if-then）、Lean 带括号绑定、
+    冗余括号、绑定变量 de Bruijn 式 α-重命名、`∧ True`/`True →`/`¬¬` 化简、前提集合排序与柯里化、
+    比较方向（`a > b ↔ b < a`）与整数字面量边界（`n ≥ 3 ↔ n > 2`）。无法解析时退化为记号串。
     """
-    tokens = _strip_outer_parens(_alpha_rename(_equiv_tokens(text)))
-    return " ".join(tokens)
+    node = parse_statement(text)
+    if node is None:
+        return "raw:" + " ".join(_equiv_tokens(text))
+    return _render(node)
 
 
-def _implication_suffixes(statement: str) -> list[str]:
-    """返回陈述中每个顶层/内层蕴含记号右侧后缀的归一化形式（用于检测 `... ⇒ G`）。"""
-    tokens = _alpha_rename(_equiv_tokens(statement))
-    out: list[str] = []
-    for idx, tok in enumerate(tokens):
-        if tok in _IMPLICATION_TOKENS and idx + 1 < len(tokens):
-            suffix = _strip_outer_parens(_alpha_rename(tokens[idx + 1 :]))
-            out.append(" ".join(suffix))
+def _children(node: Any) -> list[Any]:
+    tag = node[0]
+    if tag == "term":
+        return [i for i in node[1] if not isinstance(i, str)]
+    if tag == "not":
+        return [node[1]]
+    if tag in ("and", "or"):
+        return list(node[1])
+    if tag == "imp":
+        return list(node[1]) + [node[2]]
+    if tag == "iff":
+        return [node[1], node[2]]
+    if tag == "cmp":
+        return [node[2], node[3]]
+    if tag == "q":
+        return [node[3]]
+    return []
+
+
+def _weakening_of(node: Any, goal: Any) -> bool:
+    """`node` 是否等于 G，或只是在 G 上加前提/外层同型量词的弱改写。"""
+    if _render(node) == _render(goal):
+        return True
+    if goal[0] == "imp" and node[0] == "imp":
+        gp = {_render(p) for p in goal[1]}
+        np_ = {_render(p) for p in node[1]}
+        if _render(node[2]) == _render(goal[2]) and gp <= np_:
+            return True
+    if goal[0] != "imp" and node[0] == "imp" and _render(node[2]) == _render(goal):
+        return True
+    if goal[0] == "q" and node[0] == "q" and node[1] == goal[1] and node[2][: len(goal[2])] == goal[2]:
+        inner = node[3] if len(node[2]) == len(goal[2]) else ("q", node[1], node[2][len(goal[2]) :], node[3])
+        return _weakening_of(inner, goal[3])
+    return False
+
+
+def _contains_goal_node(node: Any, goal: Any) -> bool:
+    stack = [node]
+    seen = 0
+    while stack:
+        cur = stack.pop()
+        seen += 1
+        if seen > 20000:
+            return True
+        if _weakening_of(cur, goal):
+            return True
+        stack.extend(_children(cur))
+    return False
+
+
+def statement_contains_goal(statement: str, goal_statement: str) -> bool:
+    """保守判定：陈述（或其任一子式）等价于 G、以 G 为合取项/结论、或是 G 加前提的弱改写。"""
+    goal = parse_statement(goal_statement)
+    node = parse_statement(statement)
+    if goal is None or node is None:
+        g = normalize_statement_for_equivalence(goal_statement)
+        return bool(g) and g == normalize_statement_for_equivalence(statement)
+    return _contains_goal_node(node, goal)
+
+
+def _atom_key(tok: str) -> str:
+    tok = tok.rsplit(".", 1)[-1]
+    # 仅剥去撇号/标点后缀（G' 与 G 视为同源）；不剥数字编号，否则 Sym_001 与 Sym_002 会被误并。
+    return re.sub(r"['!?]+$", "", tok)
+
+
+def _content_atoms(node: Any) -> set[str]:
+    out: set[str] = set()
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if cur[0] == "term":
+            for it in cur[1]:
+                if isinstance(it, str):
+                    if re.fullmatch(r"[a-z_][a-z0-9_.'!?]*", it) and not re.fullmatch(r"_v\d+", it) and it not in _LOGIC_WORDS:
+                        key = _atom_key(it)
+                        if key:
+                            out.add(key)
+        stack.extend(_children(cur))
     return out
 
 
-def _implication_prefixes(statement: str) -> list[str]:
-    tokens = _alpha_rename(_equiv_tokens(statement))
-    out: list[str] = []
-    for idx, tok in enumerate(tokens):
-        if tok in _IMPLICATION_TOKENS and idx > 0:
-            out.append(" ".join(_strip_outer_parens(_alpha_rename(tokens[:idx]))))
-    return out
+def statement_resembles_goal(statement: str, goal_statement: str) -> bool:
+    """保守“弱改写”嫌疑判定：陈述的非逻辑原子（去命名空间/尾部撇号与编号）覆盖 G 的全部原子，
+    或任一方无法解析。命中者必须给出与桥接绑定的证据才可能放行。"""
+    goal = parse_statement(goal_statement)
+    node = parse_statement(statement)
+    if goal is None or node is None:
+        return True
+    return _content_atoms(goal) <= _content_atoms(node)
 
 
 def build_drop_evidence(
@@ -340,27 +750,24 @@ def build_drop_evidence(
     return {**body, "evidence_sha256": sha256_hex(canonical_json_bytes(body))}
 
 
-def verify_drop_evidence(
+def _verify_drop_evidence(
     evidence: Any,
     *,
     goal_statement: str,
     drop_kind: str,
-    bridge_premise: str | None,
+    premise_norms: list[str],
+    conclusion_norm: str | None,
     theorem_index: dict[str, dict[str, Any]] | None,
     require_nontrivial_kind: bool,
+    known_facts: list[str] | None,
 ) -> list[str]:
-    """独立核验 `difficulty_drop_evidence`；返回错误列表（空列表 = 通过）。
-
-    口号/关键词字符串一律视为无效：证据必须是结构化对象，且其中每一步都能在
-    调用方提供的 `theorem_index`（图谱定理 `node_id -> {premises, conclusion}`）中逐条复核。
-    """
     errors: list[str] = []
     if not isinstance(evidence, dict) or not evidence:
         return ["difficulty_drop_evidence 缺失或不是结构化对象（口号/字符串不构成证据）"]
     allowed_kinds = NONTRIVIAL_DROP_KINDS if require_nontrivial_kind else VALID_DROP_KINDS
     kind = evidence.get("kind")
     if kind not in allowed_kinds:
-        errors.append(f"evidence.kind={kind!r} 不属于合法非平凡降难类别")
+        errors.append(f"evidence.kind={kind!r} 不属于合法降难类别")
     if kind != drop_kind:
         errors.append(f"evidence.kind={kind!r} 与 difficulty_drop_kind={drop_kind!r} 不一致")
     sub = evidence.get("reduced_subgoal")
@@ -370,9 +777,13 @@ def verify_drop_evidence(
         return errors
     goal_eq = normalize_statement_for_equivalence(goal_statement)
     sub_eq = normalize_statement_for_equivalence(sub)
-    if sub_eq == goal_eq or goal_eq in _implication_suffixes(sub):
-        errors.append("evidence.reduced_subgoal 与原目标 G 等价，未发生任何降难")
-    if bridge_premise is not None and sub_eq == normalize_statement_for_equivalence(bridge_premise):
+    if statement_contains_goal(sub, goal_statement):
+        errors.append("evidence.reduced_subgoal 等价于/包含原目标 G（或为其弱改写），未发生任何降难")
+    if conclusion_norm is None:
+        errors.append("缺少桥接结论，证据无法与桥接本身绑定（fail-closed）")
+    elif sub_eq != conclusion_norm:
+        errors.append("evidence.reduced_subgoal 与桥接结论不一致：证据未绑定该桥接")
+    if sub_eq in premise_norms:
         errors.append("evidence.reduced_subgoal 与桥接前提相同，属于循环论证")
     if not isinstance(steps, list) or not steps:
         errors.append("evidence.reduction_steps 必须为非空定理链")
@@ -391,6 +802,7 @@ def verify_drop_evidence(
     if theorem_index is None:
         errors.append("缺少 theorem_index，无法独立复核 reduction_steps（fail-closed）")
         return errors
+    known = {normalize_statement_for_equivalence(f) for f in (known_facts or [])}
 
     current = sub_eq
     for pos, step in enumerate(steps):
@@ -402,15 +814,23 @@ def verify_drop_evidence(
         if ref is None:
             errors.append(f"reduction_steps[{pos}].node_id={nid!r} 不在图谱定理索引中")
             return errors
-        ref_prem = [normalize_statement_for_equivalence(p) for p in ref.get("premises", [])]
+        ref_prem_raw = [str(p) for p in ref.get("premises", [])]
+        ref_prem = [normalize_statement_for_equivalence(p) for p in ref_prem_raw]
         ref_conc = normalize_statement_for_equivalence(str(ref.get("conclusion", "")))
         step_prem = [normalize_statement_for_equivalence(str(p)) for p in step.get("premises", [])]
         step_conc = normalize_statement_for_equivalence(str(step.get("conclusion", "")))
         if step_prem != ref_prem or step_conc != ref_conc:
             errors.append(f"reduction_steps[{pos}] 与图谱定理 {nid} 的前提/结论不一致")
             return errors
+        if any(statement_contains_goal(p, goal_statement) for p in ref_prem_raw):
+            errors.append(f"reduction_steps[{pos}] ({nid}) 的前提等价于/包含原目标 G（自引用或表面包装定理）")
+            return errors
         if current not in ref_prem:
             errors.append(f"reduction_steps[{pos}] ({nid}) 的前提不含上一环节结论，链条断裂")
+            return errors
+        missing = [p for p in ref_prem if p != current and p not in known]
+        if missing:
+            errors.append(f"reduction_steps[{pos}] ({nid}) 的其余前提不是已知事实/已证节点: {missing}")
             return errors
         current = ref_conc
     if current != goal_eq:
@@ -418,14 +838,68 @@ def verify_drop_evidence(
     return errors
 
 
+def verify_drop_evidence(
+    evidence: Any,
+    *,
+    goal_statement: str,
+    drop_kind: str,
+    bridge_premise: str | None,
+    theorem_index: dict[str, dict[str, Any]] | None,
+    require_nontrivial_kind: bool,
+    bridge_conclusion: str | None = None,
+    known_facts: list[str] | None = None,
+) -> list[str]:
+    """独立核验 `difficulty_drop_evidence`；返回错误列表（空列表 = 通过）。
+
+    口号/关键词字符串一律视为无效：证据必须是结构化对象，并且
+    1. 与桥接本身绑定：`reduced_subgoal` 必须正是桥接结论 `bridge_conclusion`（缺失即 fail-closed）；
+    2. `reduced_subgoal` 不得等价于/包含 G，也不得是 G 加前提的弱改写，且不得等于桥接前提；
+    3. 每一步都能在 `theorem_index` 中逐条复核（索引应由图谱本身生成，如 `discover_routes`；
+       若调用方自行伪造索引，本函数无法察觉，须由上游保证索引来源）；
+    4. 每一步除上一环节结论外的其余前提必须属于 `known_facts`（已知事实/已证节点），
+       且任何前提都不得等价于或包含 G（拒绝自引用定理与 `G ∧ True ⇒ G` 式包装定理）。
+    """
+    return _verify_drop_evidence(
+        evidence,
+        goal_statement=goal_statement,
+        drop_kind=drop_kind,
+        premise_norms=[normalize_statement_for_equivalence(bridge_premise)] if bridge_premise else [],
+        conclusion_norm=normalize_statement_for_equivalence(bridge_conclusion) if bridge_conclusion else None,
+        theorem_index=theorem_index,
+        require_nontrivial_kind=require_nontrivial_kind,
+        known_facts=known_facts,
+    )
+
+
+def _is_vacuous_mechanism(mech: str) -> bool:
+    words = re.sub(r"[\W_]+", " ", mech.lower()).split()
+    if not words:
+        return True
+    text = " ".join(words)
+    if len(text) < 4:
+        return True
+    return any(text == k or (text.startswith(k + " ") and len(words) <= 3) for k in _TRIVIAL_MECHANISM_KEYWORDS)
+
+
 def audit_bridge_lemmas(
     *,
     goal_statement: str,
     bridge_lemmas: list[dict[str, Any]],
     theorem_index: dict[str, dict[str, Any]] | None = None,
+    known_facts: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """逐条 V4 审计桥接引理，返回 `{lemma_id, trivial, reason_codes, reasons}` 明细。"""
-    goal_eq = normalize_statement_for_equivalence(goal_statement)
+    """逐条 V4 审计桥接引理，返回 `{lemma_id, trivial, reason_codes, reasons}` 明细。
+
+    1. 桥接结论（`conclusion` 字段或陈述解析出的结论，支持 ⟶ ⊢ ⟸ ← if-then 等写法）等价于/包含 G
+       或只是 G 加前提的弱改写：一律拦截，不论附带何种证据——真正的降难必须把桥接写成
+       `F ⇒ reduced_subgoal`；
+    2. 桥接前提等价于/包含 G：`direct_goal_equivalence`；
+    3. 结论与 G 表面相近（`statement_resembles_goal`）或附带了证据：必须通过与桥接绑定的
+       证据核验（`verify_drop_evidence`），否则 `missing_drop_evidence`；
+    4. 其余（结论明显不同于 G）：要求合法 `difficulty_drop_kind` 与非空泛 `difficulty_drop_mechanism`
+       （`trivial`/`direct`/`TODO` 等口号一律视为空泛，与 kind 无关）。
+    """
+    goal_node = parse_statement(goal_statement)
     results: list[dict[str, Any]] = []
     for idx, lemma in enumerate(bridge_lemmas):
         if not isinstance(lemma, dict):
@@ -439,10 +913,10 @@ def audit_bridge_lemmas(
             )
             continue
         lid = str(lemma.get("id") or f"bridge[{idx}]")
-        stmt = str(lemma.get("statement") or "")
-        conclusion = str(lemma.get("conclusion") or "")
+        stmt = str(lemma.get("statement") or "").strip()
+        conclusion = str(lemma.get("conclusion") or "").strip()
         premise_raw = lemma.get("premise")
-        premise = str(premise_raw) if isinstance(premise_raw, str) and premise_raw.strip() else None
+        premise = str(premise_raw).strip() if isinstance(premise_raw, str) and premise_raw.strip() else None
         drop_mech = str(lemma.get("difficulty_drop_mechanism") or "").strip()
         drop_kind = str(lemma.get("difficulty_drop_kind") or "").strip()
         evidence = lemma.get("difficulty_drop_evidence")
@@ -457,67 +931,84 @@ def audit_bridge_lemmas(
                 codes.append(code)
             reasons.append(f"{lid}: [{code}] {msg}")
 
-        suffixes = _implication_suffixes(stmt)
-        prefixes = _implication_prefixes(stmt)
-        if premise is None and prefixes:
-            premise = prefixes[0]
-        conc_goal_equiv = bool(goal_eq) and bool(
-            (conclusion.strip() and normalize_statement_for_equivalence(conclusion) == goal_eq)
-            or goal_eq in suffixes
-            or (stmt.strip() and normalize_statement_for_equivalence(stmt) == goal_eq)
-        )
-        prem_goal_equiv = bool(goal_eq) and bool(
-            (premise is not None and normalize_statement_for_equivalence(premise) == goal_eq)
-            or goal_eq in prefixes
-        )
+        if not stmt and not conclusion:
+            add(V4_REASON_INVALID_LEMMA, "桥接缺少陈述与结论")
+            results.append({"lemma_id": lid, "trivial": True, "reason_codes": codes, "reasons": reasons})
+            continue
 
-        if prem_goal_equiv:
-            add(V4_REASON_DIRECT_GOAL_EQUIVALENCE, "桥接前提已等价于原目标 G（G ⇒ … 循环/同义反复）")
+        stmt_node = parse_statement(stmt) if stmt else None
+        conc_node = parse_statement(conclusion) if conclusion else None
+        prem_nodes: list[Any] = []
+        if premise is not None:
+            pn = parse_statement(premise)
+            if pn is not None:
+                prem_nodes = list(pn[1]) if pn[0] == "and" else [pn]
+        if stmt_node is not None and stmt_node[0] == "imp":
+            if not prem_nodes:
+                prem_nodes = list(stmt_node[1])
+            if conc_node is None and not conclusion:
+                conc_node = stmt_node[2]
+        elif stmt_node is not None and conc_node is None and not conclusion:
+            conc_node = stmt_node
+        parse_failed = (bool(stmt) and stmt_node is None) or (bool(conclusion) and conc_node is None)
 
-        if conc_goal_equiv:
-            ev_errors = verify_drop_evidence(
-                evidence,
-                goal_statement=goal_statement,
-                drop_kind=drop_kind,
-                bridge_premise=premise,
-                theorem_index=theorem_index,
-                require_nontrivial_kind=True,
+        if goal_node is None:
+            # 目标本身无法解析：无法做任何结构判定，保守地一律拦截。
+            add(V4_REASON_MISSING_DROP_EVIDENCE, "原目标 G 无法解析，V4 无法核验桥接（fail-closed）")
+            results.append({"lemma_id": lid, "trivial": True, "reason_codes": codes, "reasons": reasons})
+            continue
+
+        prem_goal = any(_contains_goal_node(p, goal_node) for p in prem_nodes)
+        conc_goal = (conc_node is not None and _contains_goal_node(conc_node, goal_node)) or (
+            stmt_node is not None and _contains_goal_node(stmt_node, goal_node)
+        )
+        if parse_failed:
+            raw_goal = normalize_statement_for_equivalence(goal_statement)
+            for text in (stmt, conclusion):
+                if text and raw_goal in normalize_statement_for_equivalence(text):
+                    conc_goal = True
+
+        if prem_goal:
+            add(V4_REASON_DIRECT_GOAL_EQUIVALENCE, "桥接前提已等价于/包含原目标 G（G ⇒ … 循环/同义反复）")
+
+        if conc_goal:
+            if fwd_steps > 0:
+                add(
+                    V4_REASON_UNREDUCED_FORWARD_CHAIN,
+                    f"正向推进 {fwd_steps} 步后桥接右侧仍等价于/包含原目标 G（F ⇒ G 空心归约）",
+                )
+            else:
+                add(V4_REASON_DIRECT_GOAL_EQUIVALENCE, "桥接结论等价于/包含最终目标 G（S ⇒ G 空心归约）")
+            add(
+                V4_REASON_MISSING_DROP_EVIDENCE,
+                "结论仍为 G：任何证据都不能为 F ⇒ G 背书，真正的降难须把桥接写成 F ⇒ reduced_subgoal",
             )
-            if not drop_mech:
-                ev_errors.append("缺少 difficulty_drop_mechanism")
-            if ev_errors:
-                if fwd_steps > 0:
-                    add(
-                        V4_REASON_UNREDUCED_FORWARD_CHAIN,
-                        f"正向推进 {fwd_steps} 步后桥接右侧仍等价于原目标 G（F ⇒ G 空心归约）",
-                    )
-                else:
-                    add(V4_REASON_DIRECT_GOAL_EQUIVALENCE, "桥接结论与最终目标等价（疑似 S ⇒ G 空心归约）")
-                add(V4_REASON_MISSING_DROP_EVIDENCE, "缺少可核验 difficulty_drop_evidence：" + "；".join(ev_errors))
         else:
+            resembles = parse_failed or conc_node is None or _content_atoms(goal_node) <= _content_atoms(conc_node)
             if not drop_mech:
                 add(V4_REASON_MISSING_MECHANISM, "缺少 difficulty_drop_mechanism，无法证明该桥接实质降低了数学难度")
-            elif drop_kind not in VALID_DROP_KINDS and any(tk == drop_mech.lower() for tk in _TRIVIAL_MECHANISM_KEYWORDS):
+            elif _is_vacuous_mechanism(drop_mech):
                 add(V4_REASON_VACUOUS_MECHANISM, f"difficulty_drop_mechanism 过于空泛 ({drop_mech!r})")
-            elif drop_kind not in VALID_DROP_KINDS:
+            if drop_kind not in VALID_DROP_KINDS:
                 add(V4_REASON_MISSING_DROP_EVIDENCE, f"difficulty_drop_kind={drop_kind!r} 不是合法降难类别")
-            if evidence is not None and not codes:
-                ev_errors = verify_drop_evidence(
+            if resembles or evidence is not None:
+                ev_errors = _verify_drop_evidence(
                     evidence,
                     goal_statement=goal_statement,
                     drop_kind=drop_kind,
-                    bridge_premise=premise,
+                    premise_norms=[_render(p) for p in prem_nodes],
+                    conclusion_norm=_render(conc_node) if conc_node is not None else None,
                     theorem_index=theorem_index,
-                    require_nontrivial_kind=False,
+                    require_nontrivial_kind=resembles,
+                    known_facts=known_facts,
                 )
-                # 结论侧非 G 时，证据中的子目标须与桥接结论一致。
-                if not ev_errors and conclusion.strip():
-                    if normalize_statement_for_equivalence(str(evidence.get("reduced_subgoal"))) != (
-                        normalize_statement_for_equivalence(conclusion)
-                    ):
-                        ev_errors.append("evidence.reduced_subgoal 与桥接结论不一致")
                 if ev_errors:
-                    add(V4_REASON_MISSING_DROP_EVIDENCE, "附带的 difficulty_drop_evidence 核验失败：" + "；".join(ev_errors))
+                    prefix = (
+                        "结论与 G 表面相近（疑似弱改写），须提供与桥接绑定的可核验证据："
+                        if resembles
+                        else "附带的 difficulty_drop_evidence 核验失败："
+                    )
+                    add(V4_REASON_MISSING_DROP_EVIDENCE, prefix + "；".join(ev_errors))
 
         results.append({"lemma_id": lid, "trivial": bool(codes), "reason_codes": codes, "reasons": reasons})
     return results
@@ -528,24 +1019,18 @@ def detect_trivial_bridge_reduction(
     goal_statement: str,
     bridge_lemmas: list[dict[str, Any]],
     theorem_index: dict[str, dict[str, Any]] | None = None,
+    known_facts: list[str] | None = None,
 ) -> tuple[bool, list[str]]:
-    """V4 反退化检查：拦截 `S ⇒ G` / 多步正向链 `F_k ⇒ G` 空心桥接归约。
+    """V4 反退化检查：拦截 `S ⇒ G` / 多步正向链 `F_k ⇒ G` 及其等价改写的空心桥接归约。
 
-    判据（宁可多拦截，不可漏拦截）：
-    1. 桥接结论（`conclusion` 字段或陈述中任一蕴含记号右侧）在大小写/空白/Unicode/
-       冗余括号/α-重命名归一化后等价于目标 G 时，仅当同时给出合法非平凡
-       `difficulty_drop_kind` 与可在 `theorem_index` 中逐条复核的结构化
-       `difficulty_drop_evidence` 才放行；否则按
-       `direct_goal_equivalence` / `unreduced_forward_chain_to_goal` + `missing_drop_evidence` 拦截；
-    2. 桥接前提已等价于 G 一律按 `direct_goal_equivalence` 拦截；
-    3. 结论侧为不同于 G 的子目标时，仍要求非空、非口号的降难机制与合法类别。
-
+    判据见 `audit_bridge_lemmas`（宁可多拦截，不可漏拦截）。
     返回 `(trivial_detected, reasons)`；原因文本以 `[reason_code]` 标注拦截类别。
     """
     audits = audit_bridge_lemmas(
         goal_statement=goal_statement,
         bridge_lemmas=bridge_lemmas,
         theorem_index=theorem_index,
+        known_facts=known_facts,
     )
     reasons = [r for a in audits for r in a["reasons"]]
     return (any(a["trivial"] for a in audits), reasons)

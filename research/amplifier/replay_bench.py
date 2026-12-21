@@ -19,6 +19,7 @@ from typing import Any
 
 from .core_metrics import (
     E1_HIDDEN_STEP_ID,
+    MEASUREMENT_STATUSES,
     make_metric,
     measure_cross_theorem_composition,
     measure_valuable_route_recall,
@@ -470,8 +471,24 @@ def _run_e3_suite() -> dict[str, Any]:
 
 
 def _implicit_assumption_metric(measurement: dict[str, Any] | None) -> dict[str, Any]:
-    """隐式假设识别准确率：只有给出真实样本计数时才计量，否则 `null + not_measured`。"""
-    if not measurement:
+    """隐式假设识别准确率：只有显式给出数据集与计量状态的真实样本计数时才计量，否则 `null + not_measured`。
+
+    不再默认 `measured_real_corpus`：调用方必须显式提供 `dataset_id` 与 `measurement_status`
+    （且状态必须是 `MEASUREMENT_STATUSES` 中的已计量状态），缺任一项一律按未计量处理。
+    """
+    status = str((measurement or {}).get("measurement_status", ""))
+    dataset_id = (measurement or {}).get("dataset_id")
+    if (
+        not measurement
+        or status not in MEASUREMENT_STATUSES
+        or status == "not_measured"
+        or not isinstance(dataset_id, str)
+        or not dataset_id.strip()
+        or type(measurement.get("numerator")) is not int
+        or type(measurement.get("denominator")) is not int
+        or measurement["denominator"] <= 0
+        or not 0 <= measurement["numerator"] <= measurement["denominator"]
+    ):
         return make_metric(
             numerator=None,
             denominator=None,
@@ -480,11 +497,10 @@ def _implicit_assumption_metric(measurement: dict[str, Any] | None) -> dict[str,
             is_real_corpus=False,
             note="尚未在真实标注样本上运行（可用 pm-atlas eval-assumptions 在真实语料上计量后传入）",
         )
-    status = str(measurement.get("measurement_status", "measured_real_corpus"))
     return make_metric(
         numerator=int(measurement["numerator"]),
         denominator=int(measurement["denominator"]),
-        dataset_id=str(measurement["dataset_id"]),
+        dataset_id=dataset_id,
         measurement_status=status,
         is_real_corpus=status in ("measured_real_corpus", "measured_online_llm"),
         note=str(measurement.get("note", "外部提供的真实样本计量结果")),
@@ -545,6 +561,12 @@ def run_replay_suite(
         },
         "screening_sanity_passed": e2s["passed_cases"] == e2s["total_cases"],
         "autonomous_synthesis_passed": e2a["passed_cases"] == e2a["total_cases"],
+        # 完整性：凡报告“合成成功”的样例都必须经独立验真器从 AST 重算并通过；未合成出的样例如实记为失败。
+        # overall_passed 只检查流水线诚实性，不把自主合成成功当作前提（自主合成成败单独报告）。
+        "autonomous_synthesis_integrity_ok": all(
+            (not c["passed"]) or bool(c["report"].get("independent_verification", {}).get("verified"))
+            for c in e2a["cases"]
+        ),
         "five_core_metrics": five,
         "metric_evidence": {
             "valuable_route_recall": recall_evidence,
@@ -559,7 +581,7 @@ def run_replay_suite(
         e1["reconstruction_rate"] >= 1.0
         and e1["trajectory_clean_rate"] >= 1.0
         and payload["screening_sanity_passed"]
-        and payload["autonomous_synthesis_passed"]
+        and payload["autonomous_synthesis_integrity_ok"]
         and e3["passed"]
     )
     payload["report_sha256"] = sha256_hex(canonical_json_bytes(payload))

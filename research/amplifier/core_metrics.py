@@ -13,7 +13,7 @@ from typing import Any
 
 from .circuit_breaker import CircuitBreakerRouter, load_barrier_clusters
 from .discovery import TheoremNode, discover_routes
-from .ir import build_proposal_ir, validate_proposal_ir
+from .ir import build_proposal_ir, statement_contains_goal, validate_proposal_ir
 from .tier2_audit import check_cross_slot_bridge
 
 MEASUREMENT_STATUSES = (
@@ -225,6 +225,8 @@ def measure_valuable_route_recall(
         note=(
             "离线合成候选池（独立于 E1/E2/E3）：正例经 L0 IR 校验、L1 双向搜索+V4、L2 熔断路由后保留计 TP，"
             "被折叠/熔断/暂停计 FN；干扰负例单独统计误放行。非真实语料，不代表线上召回率。"
+            "注意：真值标签由本仓库自建；唯一漏报（P5）由候选池提交顺序与 L2 预算配置人为决定，"
+            "调换顺序或放宽预算会改变数值，故该值只反映预算门在此固定配置下的行为。"
         ),
     )
     evidence = {
@@ -278,12 +280,38 @@ def build_composition_graphs() -> list[dict[str, Any]]:
         # 8 步链超出“正向 3 + 反向 3”的双向搜索深度：真值可组合，系统预期如实失败。
         {"graph_id": "C8-chain-beyond-bidirectional-depth", "expected_composable": True, "declared_assumptions": [],
          "facts": ["c8_s0"], "goal": "c8_s8", "nodes": chain("c8", ["slotA"] * 8)},
+        # V2：链中一步已被反例证伪（refuted_node_ids 由反例库给出）。
+        {"graph_id": "C9-refuted-step", "expected_composable": False, "declared_assumptions": [],
+         "facts": ["c9_s0"], "goal": "c9_s3", "nodes": chain("c9", ["slotA"] * 3),
+         "refuted_node_ids": ["c9-n1"]},
+        # V3：链中一步声称越过奇偶障碍常数（纯筛法步却给出奇偶敏感下界）。
+        {"graph_id": "C10-parity-constant-violation", "expected_composable": False, "declared_assumptions": [],
+         "facts": ["c10_s0"], "goal": "c10_s3", "nodes": chain("c10", ["slotA"] * 3),
+         "parity_violating_node_ids": ["c10-n2"]},
+        # V4：多步“闭合”实为循环论证——某一步的前提已包含目标本身（以合取项形式藏在已知事实里）。
+        {"graph_id": "C11-circular-goal-premise", "expected_composable": False, "declared_assumptions": [],
+         "facts": ["c11_s0", "c11_goal /\\ c11_aux"], "goal": "c11_goal",
+         "nodes": [
+             TheoremNode("c11-n0", "slotA", "c11.Lemma0", ("c11_s0", "c11_goal /\\ c11_aux"), "c11_s1",
+                         cost=1.0, tactic_tag="T1"),
+             TheoremNode("c11-n1", "slotA", "c11.Lemma1", ("c11_s1",), "c11_goal", cost=1.0, tactic_tag="T1"),
+         ]},
     ]
 
 
-def _verify_composition(route: dict[str, Any], node_by_id: dict[str, TheoremNode], declared: set[str]) -> dict[str, Any]:
+def _verify_composition(
+    route: dict[str, Any], node_by_id: dict[str, TheoremNode], declared: set[str], graph: dict[str, Any]
+) -> dict[str, Any]:
     path = [node_by_id[nid] for nid in route.get("path_node_ids", []) if nid in node_by_id]
     v1_ok = set(route.get("assumptions", [])) <= declared
+    refuted = set(graph.get("refuted_node_ids", []))
+    parity_bad = set(graph.get("parity_violating_node_ids", []))
+    v2_ok = not any(n.node_id in refuted for n in path)
+    v3_ok = not any(n.node_id in parity_bad for n in path)
+    # V4：任何一步的前提等价于/包含目标（或其弱改写）即为空心包装，不算组合成功。
+    v4_ok = not route.get("v4_trivial_bridge") and not any(
+        statement_contains_goal(p, graph["goal"]) for n in path for p in n.premises
+    )
     v5_ok = True
     for a, b in zip(path, path[1:]):
         res = check_cross_slot_bridge(
@@ -292,12 +320,16 @@ def _verify_composition(route: dict[str, Any], node_by_id: dict[str, TheoremNode
         )
         if res["cross_slot_unaligned"]:
             v5_ok = False
-    return {"multi_step": len(path) >= 2, "v1_ok": v1_ok, "v5_ok": v5_ok}
+    return {"multi_step": len(path) >= 2, "v1_ok": v1_ok, "v2_ok": v2_ok, "v3_ok": v3_ok, "v4_ok": v4_ok, "v5_ok": v5_ok}
 
 
 def measure_cross_theorem_composition() -> tuple[dict[str, Any], dict[str, Any]]:
+    """只在“真值可组合”的正例上统计成功率：找到多步闭合路线且通过 V1–V5 计成功。
+
+    负例（不可组合图）的拒绝率单独列在 evidence 的 negative_rejection 中，不混入该指标。
+    """
     graphs = build_composition_graphs()
-    correct = 0
+    pos_total = pos_success = neg_total = neg_rejected = 0
     rows: list[dict[str, Any]] = []
     for g in graphs:
         node_by_id = {n.node_id: n for n in g["nodes"]}
@@ -307,23 +339,41 @@ def measure_cross_theorem_composition() -> tuple[dict[str, Any], dict[str, Any]]
         for r in disc["routes"]:
             if not r["closed"]:
                 continue
-            checks = _verify_composition(r, node_by_id, set(g["declared_assumptions"]))
-            if checks["multi_step"] and checks["v1_ok"] and checks["v5_ok"]:
+            checks = _verify_composition(r, node_by_id, set(g["declared_assumptions"]), g)
+            if all(checks.values()):
                 verdict = True
                 break
-        ok = verdict == g["expected_composable"]
-        correct += int(ok)
+        if g["expected_composable"]:
+            pos_total += 1
+            pos_success += int(verdict)
+        else:
+            neg_total += 1
+            neg_rejected += int(not verdict)
         rows.append({"graph_id": g["graph_id"], "expected_composable": g["expected_composable"],
-                     "system_composed": verdict, "correct": ok, "checks": checks})
+                     "system_composed": verdict, "correct": verdict == g["expected_composable"], "checks": checks})
     metric = make_metric(
-        numerator=correct,
-        denominator=len(graphs),
+        numerator=pos_success,
+        denominator=pos_total,
+        sample_size=pos_total,
         dataset_id=COMPOSITION_GRAPHS_ID,
         measurement_status="measured_offline_synthetic",
         is_real_corpus=False,
         note=(
-            "独立多步依赖图集合：可组合图须找到多步闭合路线且通过 V1（无隐藏假设）与 V5（跨槽原语对齐）；"
-            "不可组合图须被正确拒绝。离线合成数据；含超出双向搜索深度的 8 步长链，系统在该样例上如实失败。"
+            "仅统计真值可组合的正例：须找到多步闭合路线且通过 V1（无隐藏假设）、V2（无已证伪步）、"
+            "V3（无越过奇偶常数的步）、V4（无目标包装/空心桥接）、V5（跨槽原语对齐）。"
+            "负例拒绝率另列于 metric_evidence.negative_rejection，不混入本指标。离线合成数据；"
+            "含超出双向搜索深度的 8 步长链，系统在该样例上如实失败。"
         ),
     )
-    return metric, {"dataset_id": COMPOSITION_GRAPHS_ID, "rows": rows}
+    evidence = {
+        "dataset_id": COMPOSITION_GRAPHS_ID,
+        "positive_total": pos_total,
+        "positive_composed": pos_success,
+        "negative_rejection": {
+            "negative_total": neg_total,
+            "correctly_rejected": neg_rejected,
+            "rate": round(neg_rejected / neg_total, 4) if neg_total else None,
+        },
+        "rows": rows,
+    }
+    return metric, evidence

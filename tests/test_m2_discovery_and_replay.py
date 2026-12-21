@@ -196,6 +196,40 @@ class TestM2DiscoveryAndReplay(unittest.TestCase):
         self.assertTrue(r_delta["delta_claim_accepted"])
         self.assertEqual(r_delta["action"], "paused_budget_exceeded")
 
+    def test_v4_minimal_hollow_bridge_regressions(self) -> None:
+        # PR #29 审计 V4 最小回归：A, A ⇒ F, 目标 G —— A ⇒ G 与 F ⇒ G 都必须拦截。
+        res = discover_routes(
+            available_facts=["A"], goal="G",
+            nodes=[TheoremNode("n1", "s", "AtoF", ("A",), "F", cost=1.0, tactic_tag="T2")],
+            max_depth=3, max_bridges=5,
+        )
+        self.assertFalse(res["has_nontrivial_bridge"])
+        premises = {r["bridge_lemma"]["premise"] for r in res["routes"] if r.get("bridge_lemma")}
+        self.assertTrue({"A", "F"} <= premises)
+        self.assertTrue(all(r["v4_trivial_bridge"] for r in res["routes"]))
+
+        # 多步正向链 A ⇒ F1 ⇒ F2 ⇒ F3：所有 Fi ⇒ G 全部拦截。
+        chain = [
+            TheoremNode("c1", "s", "AtoF1", ("A",), "F1", cost=1.0),
+            TheoremNode("c2", "s", "F1toF2", ("F1",), "F2", cost=1.0),
+            TheoremNode("c3", "s", "F2toF3", ("F2",), "F3", cost=1.0),
+        ]
+        res_chain = discover_routes(available_facts=["A"], goal="G", nodes=chain, max_depth=4, max_bridges=10)
+        self.assertFalse(res_chain["has_nontrivial_bridge"])
+        self.assertTrue(all(r["v4_trivial_bridge"] for r in res_chain["routes"]))
+
+        # 正例：反向拆出严格更弱的 B ≠ G，且带可核验证据 → 放行。
+        pos = discover_routes(
+            available_facts=["A"], goal="G",
+            nodes=[TheoremNode("f1", "s", "AtoF", ("A",), "F", cost=1.0),
+                   TheoremNode("b1", "s", "BtoG", ("B",), "G", cost=1.0)],
+            max_depth=3, max_bridges=10,
+        )
+        self.assertTrue(pos["has_nontrivial_bridge"])
+        good = [r for r in pos["routes"] if not r["v4_trivial_bridge"]]
+        self.assertTrue(good)
+        self.assertEqual(good[0]["bridge_lemma"]["difficulty_drop_evidence"]["reduced_subgoal"], "B")
+
     def test_e1_e2_e3_replay_suite_and_leak_audit_negative(self) -> None:
         report = run_replay_suite(seed=20261221)
         self.assertTrue(report["overall_passed"], json.dumps(report, ensure_ascii=False, indent=2))
@@ -203,7 +237,9 @@ class TestM2DiscoveryAndReplay(unittest.TestCase):
         self.assertEqual(report["levels"]["E1"]["trajectory_clean_rate"], 1.0)
         self.assertEqual(report["levels"]["E2_screening_sanity"]["screening_pass_rate"], 1.0)
         self.assertFalse(report["levels"]["E2_screening_sanity"]["counts_toward_invention_score"])
-        self.assertTrue(report["autonomous_synthesis_passed"])
+        # 自主合成成败单独报告（锥题在不泄露目标的原语下如实失败）；overall 只要求完整性。
+        self.assertFalse(report["autonomous_synthesis_passed"])
+        self.assertTrue(report["autonomous_synthesis_integrity_ok"])
         self.assertTrue(report["levels"]["E3"]["honest_no_false_closure"])
         self.assertTrue(report["levels"]["E3"]["v4_blocked_trivial_bridge"])
 

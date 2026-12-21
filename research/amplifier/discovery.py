@@ -24,6 +24,7 @@ from .ir import (
     detect_trivial_bridge_reduction,
     normalize_statement_for_equivalence,
     sha256_hex,
+    statement_contains_goal,
     v4_reason_codes,
 )
 
@@ -247,6 +248,7 @@ def _infer_drop_metadata(
     b_state: dict[str, Any],
     goal_norm: str,
     node_by_id: dict[str, TheoremNode],
+    goal: str = "",
 ) -> dict[str, Any]:
     """为桥接 `f => b` 生成降难元数据。
 
@@ -261,7 +263,12 @@ def _infer_drop_metadata(
         "difficulty_drop_evidence": None,
         "v4_trivial_bridge": True,
     }
-    if b_state["norm"] == goal_norm or b_state["steps"] == 0 or not b_state["path"]:
+    if (
+        b_state["norm"] == goal_norm
+        or b_state["steps"] == 0
+        or not b_state["path"]
+        or statement_contains_goal(b_state["fact"], goal)
+    ):
         return empty
     steps: list[dict[str, Any]] = []
     for nid in b_state["path"]:
@@ -309,7 +316,7 @@ def rank_routes(
     给定 `goal` 时，所有“未闭合且桥接右侧归一化后等价于原目标 G”的候选一律强制
     `v4_trivial_bridge = True`、施加惩罚，且不得计入 `has_nontrivial_bridge`。
     """
-    goal_norm = _norm_fact(goal) if goal else ""
+    goal_text = goal or ""
     barrier_toks = {t.lower() for t in (known_barrier_tokens or set()) if t.strip()}
     scored: list[dict[str, Any]] = []
     for r in routes:
@@ -339,12 +346,12 @@ def rank_routes(
         item = dict(r)
         lemma = r.get("bridge_lemma") or {}
         rhs_goal_equiv = bool(
-            goal_norm
+            goal_text.strip()
             and not r.get("closed")
             and lemma
-            and (
-                _norm_fact(str(lemma.get("conclusion") or "")) == goal_norm
-                or _norm_fact(str(lemma.get("statement") or "").split("=>")[-1]) == goal_norm
+            and any(
+                text.strip() and statement_contains_goal(text, goal_text)
+                for text in (str(lemma.get("conclusion") or ""), str(lemma.get("statement") or ""))
             )
         )
         item["bridge_rhs_goal_equivalent"] = rhs_goal_equiv
@@ -458,6 +465,8 @@ def discover_routes(
     theorem_index = _theorem_index(nodes)
     fwd = forward_expand(available_facts, nodes, max_depth=max_depth)
     bwd = backward_expand(goal, nodes, max_depth=max_depth)
+    # 证据链中“其余前提”只能引用正向已可达的事实（已知事实或已证节点）。
+    known_facts = [st["fact"] for st in fwd.values()]
 
     closed_routes: list[dict[str, Any]] = []
     # 1. 寻找正/反向前沿交汇节点。
@@ -508,7 +517,7 @@ def discover_routes(
         scored_pairs.sort(key=lambda t: (t[0], t[1], t[2]["norm"], t[3]["norm"]))
 
         for _, _, fs, bs in scored_pairs[: max_bridges * 2]:
-            meta = _infer_drop_metadata(fs, bs, goal_norm, node_by_id)
+            meta = _infer_drop_metadata(fs, bs, goal_norm, node_by_id, goal)
             stmt = f"{fs['fact']} => {bs['fact']}"
             lemma = {
                 "id": f"L-bridge-{sha256_hex(stmt.encode('utf-8'))[:8]}",
@@ -525,6 +534,7 @@ def discover_routes(
                 goal_statement=goal,
                 bridge_lemmas=[lemma],
                 theorem_index=theorem_index,
+                known_facts=known_facts,
             )
             trivial = bool(meta["v4_trivial_bridge"] or v4_hit)
             path_ids = []

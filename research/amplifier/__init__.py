@@ -1,6 +1,12 @@
 """ProofMesh-Bench-725 #26 v2.1 人机多智能体科研放大器模块（M1 + M2，零第三方依赖）。"""
 
-from .circuit_breaker import CircuitBreakerRouter, RouterStateError, load_barrier_clusters
+from .circuit_breaker import (
+    CircuitBreakerRouter,
+    RouterStateError,
+    check_state_path_chain,
+    load_barrier_clusters,
+    router_state_lock,
+)
 from .core_metrics import (
     MEASUREMENT_STATUSES,
     make_metric,
@@ -59,6 +65,8 @@ __all__ = [
     "MEASUREMENT_STATUSES",
     "PRIMITIVE_TYPE_PREFIXES",
     "RouterStateError",
+    "check_state_path_chain",
+    "router_state_lock",
     "TACTIC_TAGS",
     "TheoremNode",
     "anonymize_proof_graph",

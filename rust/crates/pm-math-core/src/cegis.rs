@@ -150,8 +150,8 @@ pub fn evaluate_cegis(
     )?;
     let vaughan = vaughan_decomposition(basis, limit, u, v, deadline)?;
     let mut type1 = vec![0.0f64; n_max + 1];
-    for n in 1..=n_max {
-        type1[n] = vaughan.t2[n] - vaughan.t3[n];
+    for ((out, a), b) in type1.iter_mut().zip(&vaughan.t2).zip(&vaughan.t3).skip(1) {
+        *out = a - b;
     }
     let type1 = mass_match_to(type1, target_mass);
     let type2 = mass_match_to(vaughan.t4.clone(), target_mass);
@@ -159,8 +159,13 @@ pub fn evaluate_cegis(
     // Deliberately malformed high-complexity mod-5 / parity-blind decoy to verify
     // the anti-Goodhart penalty rejects it even when algebraic projection breaks y.
     let mut decoy = vec![0.0f64; n_max + 1];
-    for n in 1..=n_max {
-        decoy[n] = small_blind.values[n] + 0.5 * twist_q5.values[n];
+    for ((out, s), q) in decoy
+        .iter_mut()
+        .zip(&small_blind.values)
+        .zip(&twist_q5.values)
+        .skip(1)
+    {
+        *out = s + 0.5 * q;
     }
     let decoy = mass_match_to(decoy, target_mass);
 
@@ -237,9 +242,7 @@ pub fn evaluate_cegis(
         let mut num = 0.0f64;
         let mut norm_w = 0.0f64;
         let mut norm_q5 = 0.0f64;
-        for n in 1..=n_max {
-            let wn = weights[n];
-            let qn = twist_q5.values[n];
+        for (&wn, &qn) in weights.iter().zip(&twist_q5.values).take(n_max + 1).skip(1) {
             num += wn * qn;
             norm_w += wn * wn;
             norm_q5 += qn * qn;
