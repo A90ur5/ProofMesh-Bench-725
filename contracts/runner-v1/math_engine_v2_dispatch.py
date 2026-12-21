@@ -40,6 +40,8 @@ MATH_V2_RUNNER_KINDS = {
     "math_v2_inequality_audit",
     "math_v3_operator_discovery",
     "math_v3_large_sieve",
+    "math_v4_exceptional_set",
+    "math_v4_harman_optimize",
 }
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -374,6 +376,43 @@ def validate_job(job: Any) -> list[str]:
             if not (2 <= rough_z <= max_n) or u < 1 or v < 1 or u >= n or v >= n:
                 errs.append(f"require 2 <= rough_z <= {max_n} and 1 <= u, v < n")
 
+    elif rk == "math_v4_exceptional_set":
+        allowed_p = {"compute_tier", "n", "rough_z", "linnik_k"}
+        bad_p = sorted(set(params.keys()) - allowed_p)
+        if bad_p:
+            errs.append(f"unknown params for {rk}: {bad_p}")
+        n = params.get("n")
+        rough_z = params.get("rough_z")
+        linnik_k = params.get("linnik_k")
+        for label, val in (("n", n), ("rough_z", rough_z), ("linnik_k", linnik_k)):
+            if not _is_strict_int(val):
+                errs.append(f"params.{label} must be an int")
+        if all(_is_strict_int(x) for x in (n, rough_z, linnik_k)):
+            if not (64 <= n <= min(50_000, max_n)):
+                errs.append(f"params.n must be in 64..={min(50_000, max_n)}")
+            if not (5 <= rough_z <= min(64, n)):
+                errs.append("params.rough_z must be in 5..=min(64, n)")
+            if not (2 <= linnik_k <= 16):
+                errs.append("params.linnik_k must be in 2..=16")
+
+    elif rk == "math_v4_harman_optimize":
+        allowed_p = {"compute_tier", "theta_base", "grid_steps", "bisection_iters", "fixed_width"}
+        bad_p = sorted(set(params.keys()) - allowed_p)
+        if bad_p:
+            errs.append(f"unknown params for {rk}: {bad_p}")
+        theta = params.get("theta_base")
+        gs = params.get("grid_steps")
+        bi = params.get("bisection_iters")
+        fw = params.get("fixed_width")
+        if not _is_strict_number(theta) or not (0.35 <= float(theta) <= 0.65):
+            errs.append("params.theta_base must be a finite number in [0.35, 0.65]")
+        if not _is_strict_int(gs) or not (6 <= gs <= 40):
+            errs.append("params.grid_steps must be an int in 6..=40")
+        if not _is_strict_int(bi) or not (8 <= bi <= 40):
+            errs.append("params.bisection_iters must be an int in 8..=40")
+        if not _is_strict_number(fw) or not (0.10 <= float(fw) <= 0.80):
+            errs.append("params.fixed_width must be a finite number in [0.10, 0.80]")
+
     return errs
 
 
@@ -492,6 +531,36 @@ def build_cli_args(job: dict[str, Any], out_path: Path) -> list[str]:
             "--out",
             str(out_path),
         ]
+    if rk == "math_v4_exceptional_set":
+        return [
+            "exceptional-set",
+            "--n",
+            str(p["n"]),
+            "--rough-z",
+            str(p["rough_z"]),
+            "--linnik-k",
+            str(p["linnik_k"]),
+            "--timeout-secs",
+            timeout,
+            "--out",
+            str(out_path),
+        ]
+    if rk == "math_v4_harman_optimize":
+        return [
+            "harman-optimize",
+            "--theta-base",
+            str(p["theta_base"]),
+            "--grid-steps",
+            str(p["grid_steps"]),
+            "--bisection-iters",
+            str(p["bisection_iters"]),
+            "--fixed-width",
+            str(p["fixed_width"]),
+            "--timeout-secs",
+            timeout,
+            "--out",
+            str(out_path),
+        ]
     raise ValueError(f"unsupported runner_kind: {rk}")
 
 
@@ -586,6 +655,65 @@ def _extract_engine_metrics(rk: str, payload: dict[str, Any]) -> tuple[str, dict
             "lambda_vs_rough_even_char_energy_ratio": summary.get(
                 "lambda_vs_rough_even_char_energy_ratio"
             ),
+        }
+    if rk == "math_v4_exceptional_set":
+        p_ok = bool(summary.get("parseval_fourth_holds"))
+        lin = summary.get("linnik_short_shift") or {}
+        l_ok = bool(lin.get("variance_identity_holds"))
+        hit_rate = lin.get("nonzero_hit_rate")
+        hit_ok = _is_strict_number(hit_rate) and float(hit_rate) > 0.01
+        th_rows = summary.get("thresholds") or []
+        c_ok = (
+            len(th_rows) == 3
+            and all(
+                r.get("chebyshev_bound_holds") and r.get("rough_chebyshev_bound_holds")
+                for r in th_rows
+            )
+        )
+        verdict = (
+            "exceptional_set_verified"
+            if p_ok and l_ok and hit_ok and c_ok
+            else "exceptional_set_failed"
+        )
+        return verdict, {
+            "content_sha256": payload.get("content_sha256"),
+            "report_sha256": summary.get("report_sha256"),
+            "fourth_moment_rel_err": summary.get("fourth_moment_rel_err"),
+            "mean_rel_error_lambda": summary.get("mean_rel_error_lambda"),
+            "rough_to_lambda_l2_ratio": summary.get("rough_to_lambda_l2_ratio"),
+            "linnik_variance_identity_holds": l_ok,
+            "linnik_nonzero_hit_rate": hit_rate,
+            "linnik_effective_power_count": lin.get("effective_power_count"),
+        }
+    if rk == "math_v4_harman_optimize":
+        mono = bool(summary.get("frontier_monotone_nonincreasing"))
+        asym = summary.get("asymmetric_window") or {}
+        best = summary.get("chen_best")
+        if best is None:
+            verdict = "harman_opt_infeasible_domain" if mono else "harman_opt_failed"
+            chen_const = None
+            tier = None
+        else:
+            c_val = best.get("chen_lower_constant")
+            v_val = best.get("v")
+            valid_best = (
+                _is_strict_number(c_val)
+                and _is_strict_number(v_val)
+                and float(v_val) <= 3.0 + 1e-12
+            )
+            verdict = "harman_opt_verified" if mono and valid_best else "harman_opt_failed"
+            chen_const = c_val
+            tier = best.get("reachability_tier")
+        return verdict, {
+            "content_sha256": payload.get("content_sha256"),
+            "report_sha256": summary.get("report_sha256"),
+            "chen_1973_feasible": summary.get("chen_1973_feasible"),
+            "chen_best_constant": chen_const,
+            "chen_gain_over_1973": summary.get("chen_gain_over_1973"),
+            "reachability_tier": tier,
+            "frontier_monotone_nonincreasing": mono,
+            "asymmetric_gain_over_symmetric": asym.get("gain_over_symmetric"),
+            "saturates_proxy_ceiling": asym.get("saturates_proxy_ceiling"),
         }
     raise ValueError(f"unsupported runner_kind: {rk}")
 

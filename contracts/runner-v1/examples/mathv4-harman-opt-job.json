@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "job_id": "job-mathv4-harman-opt-bv50",
+  "runner_kind": "math_v4_harman_optimize",
+  "timeout_secs": 60,
+  "resource_limits": {
+    "max_memory_mb": 256,
+    "max_cpus": 1,
+    "max_output_bytes": 262144,
+    "network": false
+  },
+  "params": {
+    "compute_tier": "lite",
+    "theta_base": 0.5,
+    "grid_steps": 16,
+    "bisection_iters": 16,
+    "fixed_width": 0.4
+  }
+}

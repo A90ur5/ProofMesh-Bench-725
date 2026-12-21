@@ -12,10 +12,12 @@ use pm_math_core::cegis::evaluate_cegis;
 use pm_math_core::correlate::{compute_minor_arc_energy, evaluate_parity_spectrum};
 use pm_math_core::dual_rep::evaluate_dual_representations;
 use pm_math_core::exact::{verify_farkas_separator, Rational};
+use pm_math_core::exceptional_set::{evaluate_exceptional_set, ExceptionalSetConfig};
 use pm_math_core::expander_dispersion::{
     evaluate_expander_and_dispersion, ExpanderDispersionParams,
 };
 use pm_math_core::harman::evaluate_harman_region;
+use pm_math_core::harman_optimizer::{run_harman_optimizer, HarmanOptimizeConfig};
 use pm_math_core::identity_synth::synthesize_identity_and_obstruction;
 use pm_math_core::inequality_engine::evaluate_inequality_audit;
 use pm_math_core::large_sieve::{evaluate_large_sieve, LargeSieveParams};
@@ -401,6 +403,60 @@ fn run_cli(args: &[String]) -> CoreResult<()> {
                     "schema_version": 1,
                     "engine": "pm-math-core",
                     "mode": "large_sieve",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "exceptional-set" => {
+            let n = parse_u32(rest, "--n", None)?;
+            let rough_z = parse_u32(rest, "--rough-z", Some(17))?;
+            let linnik_k = parse_u32(rest, "--linnik-k", Some(10))?;
+            let basis = ArithmeticBasis::build(n, &deadline)?;
+            let rep = evaluate_exceptional_set(
+                &basis,
+                ExceptionalSetConfig {
+                    n,
+                    rough_z,
+                    linnik_k,
+                },
+                &deadline,
+            )?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "exceptional_set",
+                    "summary": rep,
+                }),
+                out,
+            )
+        }
+        "harman-optimize" => {
+            let theta_base = take_opt(rest, "--theta-base")?
+                .unwrap_or("0.5")
+                .parse::<f64>()
+                .map_err(|e| CoreError::Invalid(format!("invalid --theta-base: {e}")))?;
+            let grid_steps = parse_u32(rest, "--grid-steps", Some(14))? as usize;
+            let bisection_iters = parse_u32(rest, "--bisection-iters", Some(14))? as usize;
+            let fixed_width = take_opt(rest, "--fixed-width")?
+                .unwrap_or("0.40")
+                .parse::<f64>()
+                .map_err(|e| CoreError::Invalid(format!("invalid --fixed-width: {e}")))?;
+            let rep = run_harman_optimizer(
+                HarmanOptimizeConfig {
+                    theta_base,
+                    grid_steps,
+                    bisection_iters,
+                    fixed_width,
+                },
+                &deadline,
+            )?;
+            emit_json(
+                json!({
+                    "schema_version": 1,
+                    "engine": "pm-math-core",
+                    "mode": "harman_optimize",
                     "summary": rep,
                 }),
                 out,

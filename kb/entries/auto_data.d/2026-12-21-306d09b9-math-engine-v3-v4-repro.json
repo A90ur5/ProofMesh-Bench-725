@@ -1,0 +1,36 @@
+{
+  "author": "ClaydenPyridine",
+  "author_self_check": {
+    "command": "python research/math_engine_v2/repro_receipt_v3_v4.py",
+    "notes": "Post-audit rerun: all 4 Math Engine v3/v4 golden runner-v1 jobs verified bit-identically via cold rerun; status capped at 'draft' until independent third-party reproduction (#9).",
+    "passed": true
+  },
+  "canonical_id": "attempt:2026-12-21/math-engine-v3-v4-repro",
+  "created_at": "2026-12-21T10:42:00Z",
+  "dataset_split": "regression_seed",
+  "dependency_tier": "unconditional",
+  "depends_on": [],
+  "evidence_level": "numerical",
+  "evidence_refs": [
+    "docs/MATH_ENGINE_V3.md",
+    "docs/MATH_ENGINE_V4.md",
+    "research/math_engine_v2/repro_receipt_v3_v4_2026-12-21.json"
+  ],
+  "independent_review": null,
+  "kind": "attempt",
+  "metrics": {
+    "golden_bit_identical_count": 4,
+    "receipt_sha256": "7ea950e29ecbef1113642f9e162ae32027aef4925a97099fbdad850b2504fd28",
+    "v3_discovery_admitted": "hb_k3_j2_conv3_term",
+    "v3_large_sieve_farey_points": 324,
+    "v4_chen_best_constant": 0.36983009483621965,
+    "v4_chen_gain_over_1973": 0.02507216077880048,
+    "v4_exceptional_4th_moment_rel_err": 1.6951404803437799e-12,
+    "v4_exceptional_mean_rel_err": 0.02251148489586212,
+    "v4_linnik_nonzero_hit_rate": 0.19096666666666667
+  },
+  "schema_version": 1,
+  "status": "draft",
+  "summary": "Math Engine v3 & v4 审计修复后四作业冷复跑回执（奇数目标 Linnik 短移位 / 密格窗口扫描与饱和标注 / 例外集方差 / 陈氏 1+2 优化）；status 按 #9 规范封顶 draft。",
+  "supersedes": null
+}

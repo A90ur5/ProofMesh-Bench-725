@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "job_id": "job-mathv4-exceptional-50k",
+  "runner_kind": "math_v4_exceptional_set",
+  "timeout_secs": 60,
+  "resource_limits": {
+    "max_memory_mb": 256,
+    "max_cpus": 1,
+    "max_output_bytes": 262144,
+    "network": false
+  },
+  "params": {
+    "compute_tier": "lite",
+    "n": 50000,
+    "rough_z": 17,
+    "linnik_k": 12
+  }
+}

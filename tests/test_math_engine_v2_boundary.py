@@ -158,6 +158,44 @@ class MathEngineV2BoundaryTests(unittest.TestCase):
         ok_ls, errs_ls = self.disp.verify_receipt(ls_job, rls, binary=self.bin_path)
         self.assertTrue(ok_ls, f"large sieve receipt verify failed: {errs_ls}")
 
+        # 7. Math Engine v4: exceptional-set variance, 4th-moment Parseval & odd-target Linnik short-shift.
+        exc_job = json.loads((EXAMPLES_DIR / "mathv4-exceptional-job.json").read_text(encoding="utf-8"))
+        rexc = self.disp.run_job(exc_job, binary=self.bin_path)
+        self.assertEqual(rexc["verdict"], "exceptional_set_verified")
+        self.assertTrue(rexc["summary"]["parseval_fourth_holds"])
+        lin = rexc["summary"]["linnik_short_shift"]
+        self.assertTrue(lin["variance_identity_holds"])
+        self.assertGreater(lin["nonzero_hit_rate"], 0.05)
+        self.assertLess(lin["first_shift_diag_share"], 0.80)
+        self.assertTrue(
+            all(
+                row["chebyshev_bound_holds"] and row["rough_chebyshev_bound_holds"]
+                for row in rexc["summary"]["thresholds"]
+            )
+        )
+        ok_exc, errs_exc = self.disp.verify_receipt(exc_job, rexc, binary=self.bin_path)
+        self.assertTrue(ok_exc, f"exceptional-set receipt verify failed: {errs_exc}")
+
+        # 8. Math Engine v4: rigorous Chen (1+2) & Harman frontier optimizer.
+        hopt_job = json.loads((EXAMPLES_DIR / "mathv4-harman-opt-job.json").read_text(encoding="utf-8"))
+        rhopt = self.disp.run_job(hopt_job, binary=self.bin_path)
+        self.assertEqual(rhopt["verdict"], "harman_opt_verified")
+        self.assertTrue(rhopt["summary"]["frontier_monotone_nonincreasing"])
+        self.assertLessEqual(rhopt["summary"]["chen_best"]["v"], 3.0)
+        self.assertEqual(rhopt["summary"]["chen_best"]["reachability_tier"], "unconditional_bv")
+        self.assertGreaterEqual(rhopt["summary"]["chen_gain_over_1973"], 0.0)
+        self.assertIn("saturates_proxy_ceiling", rhopt["summary"]["asymmetric_window"])
+        ok_ho, errs_ho = self.disp.verify_receipt(hopt_job, rhopt, binary=self.bin_path)
+        self.assertTrue(ok_ho, f"harman-optimize receipt verify failed: {errs_ho}")
+
+        # Infeasible Chen domain (theta_base=0.35) must report infeasible_domain, not generic failure.
+        infeas_job = copy.deepcopy(hopt_job)
+        infeas_job["job_id"] = "boundary-harman-infeasible-035"
+        infeas_job["params"]["theta_base"] = 0.35
+        rinfeas = self.disp.run_job(infeas_job, binary=self.bin_path)
+        self.assertEqual(rinfeas["verdict"], "harman_opt_infeasible_domain")
+        self.assertFalse(rinfeas["summary"]["chen_1973_feasible"])
+
     def test_v3_validator_rejects_bad_params(self) -> None:
         disc = json.loads((EXAMPLES_DIR / "mathv3-discovery-job.json").read_text(encoding="utf-8"))
         self.assertEqual(self.disp.validate_job(disc), [])
@@ -215,6 +253,66 @@ class MathEngineV2BoundaryTests(unittest.TestCase):
         # Sieve net lower bound must be monotone non-decreasing as Type II widens.
         lowers = [row["net_prime_lower_bound"] for row in data["sieve_monotonicity_sweep"]]
         self.assertEqual(lowers, sorted(lowers))
+
+    def test_v4_validator_rejects_bad_params(self) -> None:
+        exc = json.loads((EXAMPLES_DIR / "mathv4-exceptional-job.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.disp.validate_job(exc), [])
+        bad_n = copy.deepcopy(exc)
+        bad_n["params"]["n"] = 100_000
+        self.assertTrue(self.disp.validate_job(bad_n))
+        bad_z = copy.deepcopy(exc)
+        bad_z["params"]["rough_z"] = 65
+        self.assertTrue(self.disp.validate_job(bad_z))
+        bad_k = copy.deepcopy(exc)
+        bad_k["params"]["linnik_k"] = True
+        self.assertTrue(self.disp.validate_job(bad_k))
+
+        hopt = json.loads((EXAMPLES_DIR / "mathv4-harman-opt-job.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.disp.validate_job(hopt), [])
+        bad_th = copy.deepcopy(hopt)
+        bad_th["params"]["theta_base"] = float("inf")
+        self.assertTrue(self.disp.validate_job(bad_th))
+        bad_fw = copy.deepcopy(hopt)
+        bad_fw["params"]["fixed_width"] = 0.95
+        self.assertTrue(self.disp.validate_job(bad_fw))
+        bad_gs = copy.deepcopy(hopt)
+        bad_gs["params"]["grid_steps"] = 100
+        self.assertTrue(self.disp.validate_job(bad_gs))
+
+    def test_v3_v4_repro_receipt_and_val12_benchmark(self) -> None:
+        receipt_path = REPO_ROOT / "research" / "math_engine_v2" / "repro_receipt_v3_v4_2026-12-21.json"
+        data = json.loads(receipt_path.read_text(encoding="utf-8"))
+        recorded_sha = data.pop("receipt_sha256")
+        computed_sha = hashlib.sha256(
+            json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(recorded_sha, computed_sha)
+        self.assertEqual(data["jobs_count"], 4)
+        self.assertTrue(data["all_bit_identical"])
+
+        # Validate val_12.json balance & disjointness from pilot_6.json.
+        pilot = json.loads((REPO_ROOT / "research" / "ab_benchmark" / "benchmarks" / "pilot_6.json").read_text(encoding="utf-8"))
+        val12 = json.loads((REPO_ROOT / "research" / "ab_benchmark" / "benchmarks" / "val_12.json").read_text(encoding="utf-8"))
+        self.assertEqual(val12["dataset_split"], "val")
+        self.assertEqual(len(val12["items"]), 12)
+        pilot_ids = {i["id"] for i in pilot["items"]}
+        val12_ids = {i["id"] for i in val12["items"]}
+        self.assertEqual(pilot_ids & val12_ids, set())
+        counts: dict[str, int] = {}
+        for item in val12["items"]:
+            counts[item["expected_label"]] = counts.get(item["expected_label"], 0) + 1
+        self.assertEqual(counts, {"strict_error": 4, "missing_input": 4, "valid_local": 4})
+
+        # Confirm run_ab scores val_12 cleanly.
+        import sys
+        sys.path.insert(0, str(REPO_ROOT / "research" / "ab_benchmark"))
+        import run_ab  # noqa: E402
+        gold_preds = {item["id"]: item["expected_label"] for item in val12["items"]}
+        scored = run_ab.evaluate_pilot(
+            REPO_ROOT / "research" / "ab_benchmark" / "benchmarks" / "val_12.json",
+            {"oracle_smoke": (gold_preds, None, 0)},
+        )
+        self.assertEqual(scored["arms"][0]["accuracy_n_over_N"], "12/12")
 
 
 if __name__ == "__main__":

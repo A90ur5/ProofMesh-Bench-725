@@ -14,6 +14,11 @@
       "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
       "blob_sha": "7aeaefa39990f32769dbab4fbbb8ee7f2f77e3dc",
       "size": 26233
+    },
+    {
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+      "blob_sha": "d1d40c9c14c19fb6d55fae669257e7d9f428663f",
+      "size": 10361
     }
   ]
 }

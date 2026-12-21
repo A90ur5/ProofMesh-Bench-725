@@ -1,0 +1,85 @@
+{
+  "all_bit_identical": true,
+  "evidence_level": "numerical",
+  "jobs": [
+    {
+      "cold_rerun_bit_identical": true,
+      "config_sha256": "b5b1677d4596684e96262089137f85f979e5d2199bb7534c2223022bc8850208",
+      "content_sha256": "ad66a27604cad36db107dfa3efa246265cb4ccabc3c46068a857b7028fde08bc",
+      "job_id": "mathv3-discovery-golden-001",
+      "job_path": "contracts/runner-v1/examples/mathv3-discovery-job.json",
+      "metrics": {
+        "content_sha256": "ad66a27604cad36db107dfa3efa246265cb4ccabc3c46068a857b7028fde08bc",
+        "deduplicated_count": 7,
+        "obstruction_dim_reduced": true,
+        "report_sha256": "5a929a8af1ee761cb8ba8889aa48670ee73ae80b57299cee83eac98ba6511499",
+        "round1_admitted_operator": "hb_k3_j2_conv3_term"
+      },
+      "result_sha256": "8709898a7fd83fb6858f384bd15ffc2bc4eaaf8212dc50bc40f363a85e749db7",
+      "runner_kind": "math_v3_operator_discovery",
+      "verdict": "discovery_loop_verified"
+    },
+    {
+      "cold_rerun_bit_identical": true,
+      "config_sha256": "0030e6cc05dbe855299b3e644d908a639ad98ca52ed4d89d64261fcb6158b66c",
+      "content_sha256": "57b283e887e119bb232e87afcaa1dafe16c91424e60675d82211bfcdd1b43d19",
+      "job_id": "mathv3-largesieve-golden-001",
+      "job_path": "contracts/runner-v1/examples/mathv3-largesieve-job.json",
+      "metrics": {
+        "content_sha256": "57b283e887e119bb232e87afcaa1dafe16c91424e60675d82211bfcdd1b43d19",
+        "farey_point_count": 324,
+        "lambda_vs_rough_even_char_energy_ratio": 0.3720198983067463,
+        "odd_prime_moduli_count": 14,
+        "report_sha256": "8175c1ca88612bff91213f6b87303c34d5a8d79b4525fe424cc1e67a439c0ab0"
+      },
+      "result_sha256": "d95716014e34035d486160c253b8b83548a546d455295776ff1d7937b145560b",
+      "runner_kind": "math_v3_large_sieve",
+      "verdict": "large_sieve_verified"
+    },
+    {
+      "cold_rerun_bit_identical": true,
+      "config_sha256": "888b374b0c84504b1af2a292884850b59aa4c16172ac000e3b6c35cd18692115",
+      "content_sha256": "fba1bb998a72fb94686223622f74285e5d95c0894f2cb5d82eda01ea7802ae30",
+      "job_id": "job-mathv4-exceptional-50k",
+      "job_path": "contracts/runner-v1/examples/mathv4-exceptional-job.json",
+      "metrics": {
+        "content_sha256": "fba1bb998a72fb94686223622f74285e5d95c0894f2cb5d82eda01ea7802ae30",
+        "fourth_moment_rel_err": 1.6951404803437799e-12,
+        "linnik_effective_power_count": 12,
+        "linnik_nonzero_hit_rate": 0.19096666666666667,
+        "linnik_variance_identity_holds": true,
+        "mean_rel_error_lambda": 0.02251148489586212,
+        "report_sha256": "6a44f4dc5d7303ac44bfd9ee8f69a6c33b0fe456945b47e1a714bd80b7a51d99",
+        "rough_to_lambda_l2_ratio": 105.61296040634427
+      },
+      "result_sha256": "44cc48ae51f7cd451149a2ee5d89d40e64e915052517fe1659299ea5f4b86709",
+      "runner_kind": "math_v4_exceptional_set",
+      "verdict": "exceptional_set_verified"
+    },
+    {
+      "cold_rerun_bit_identical": true,
+      "config_sha256": "43852ccc75b4c3a8ac52c2ec0c7fd2088572caed70c32e97859f98f8db063d68",
+      "content_sha256": "7160a3b63a85c11fd166ccb0854e690ee6a1ad1b40a876d97021766eada81516",
+      "job_id": "job-mathv4-harman-opt-bv50",
+      "job_path": "contracts/runner-v1/examples/mathv4-harman-opt-job.json",
+      "metrics": {
+        "asymmetric_gain_over_symmetric": 0.4629079382449832,
+        "chen_1973_feasible": true,
+        "chen_best_constant": 0.36983009483621965,
+        "chen_gain_over_1973": 0.02507216077880048,
+        "content_sha256": "7160a3b63a85c11fd166ccb0854e690ee6a1ad1b40a876d97021766eada81516",
+        "frontier_monotone_nonincreasing": true,
+        "reachability_tier": "unconditional_bv",
+        "report_sha256": "df005a7f7c5751323447695621a10f99b08af16a67122e18ab5c2f7e0c4e3817",
+        "saturates_proxy_ceiling": true
+      },
+      "result_sha256": "a94e9d1a089cb6adb58b1a0f757548862c5c57684de76d2fc8b2b4991a87daf4",
+      "runner_kind": "math_v4_harman_optimize",
+      "verdict": "harman_opt_verified"
+    }
+  ],
+  "jobs_count": 4,
+  "receipt_id": "math-engine-v3-v4-cold-repro-2026-12-21",
+  "receipt_sha256": "7ea950e29ecbef1113642f9e162ae32027aef4925a97099fbdad850b2504fd28",
+  "schema_version": 1
+}
