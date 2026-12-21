@@ -179,6 +179,7 @@ V4_REASON_MISSING_MECHANISM = "missing_drop_mechanism"
 V4_REASON_VACUOUS_MECHANISM = "vacuous_drop_mechanism"
 V4_REASON_INVALID_LEMMA = "invalid_lemma_object"
 V4_REASON_EQUIVALENCE_ONLY = "equivalence_only_reduction"
+V4_REASON_STRENGTHENED_GOAL = "strengthened_goal_subgoal"
 
 # 图谱定理索引：由图谱节点生成并带摘要封装，V4 复核与 GoldbachRoute IR 只接受该形态。
 THEOREM_INDEX_KIND = "pm725.theorem_index.v1"
@@ -763,6 +764,10 @@ def normalize_statement_strict(text: str) -> str:
     raw = str(text).strip()
     if raw.startswith("decl:"):
         return "decl:" + raw[len("decl:"):]
+    if "--" in raw:
+        # Lean 行注释记号：其后的内容在 Lean 中被忽略，而记号化会把它读成 `- -`；
+        # 严格判等 fail-closed，只与逐字相同的输入相等（`a - -b` ≠ `a --b`）。
+        return "lean_comment_raw:" + raw
     node = parse_statement(raw, strict=True)
     if node is None:
         return "raw:" + " ".join(_equiv_tokens(raw, strict=True))
@@ -867,24 +872,33 @@ def _content_atoms(node: Any) -> set[str]:
 
 
 def is_structural_weakening(premises: list[str], conclusion: str) -> bool:
-    """结构性弱化步骤（即使标注 implication 也不构成降难）：
+    """结构性弱化步骤（即使标注 implication 也不构成降难），只做纯结构判定：
     ∧-消去（结论是某前提或其合取项）、∨-引入（某前提是结论的析取项）、
-    以及结论的非逻辑原子全部来自前提（全称特化、改写/重排等，原子集合不增）。无法解析时返回 False。
+    ∃-引入（结论为存在式，其主体即某前提或其合取项，或主体原子全部来自该前提）、
+    →-弱化（结论为 `X → C`，C 是某前提或其合取项）。不再使用“结论原子不增”这类启发式，
+    以免误杀归纳、参数收紧等诚实经典步骤。无法解析时返回 False。
     """
     concl = parse_statement(conclusion)
     prems = [parse_statement(p) for p in premises]
     if concl is None or not prems or any(p is None for p in prems):
         return False
+
+    def parts(node: Any) -> list[Any]:
+        return [node, *(node[1] if node[0] == "and" else ())]
+
     for p in prems:
-        if concl == p or (p[0] == "and" and concl in p[1]):
-            return True
-        if concl[0] == "or" and p in concl[1]:
-            return True
-    c_atoms = _content_atoms(concl)
-    p_atoms: set[str] = set()
-    for p in prems:
-        p_atoms |= _content_atoms(p)
-    return bool(c_atoms) and c_atoms <= p_atoms
+        pp = parts(p)
+        if concl in pp:
+            return True  # ∧-消去 / 恒等
+        if concl[0] == "or" and any(x in concl[1] for x in pp):
+            return True  # ∨-引入
+        if concl[0] == "imp" and concl[2] in pp:
+            return True  # →-弱化
+        if concl[0] == "q" and concl[1] == "exists":
+            body = concl[3]
+            if body in pp or (_content_atoms(body) and _content_atoms(body) <= _content_atoms(p)):
+                return True  # ∃-引入
+    return False
 
 
 def _strict_conjunct_norms(text: str) -> list[str]:
@@ -893,6 +907,65 @@ def _strict_conjunct_norms(text: str) -> list[str]:
     if node is None or node[0] != "and":
         return []
     return [_render(x) for x in node[1]]
+
+
+_BOUND_TOKEN_RE = re.compile(re.escape(_BOUND_VAR_PREFIX) + r"\d+")
+
+
+def _alpha_free_render(node: Any) -> str:
+    """渲染并按首次出现顺序重命名绑定变量规范名（剥离外层绑定后变量编号与名字无关）。"""
+    mapping: dict[str, str] = {}
+
+    def sub(m: re.Match[str]) -> str:
+        return mapping.setdefault(m.group(0), f"\x01b{len(mapping)}")
+
+    return _BOUND_TOKEN_RE.sub(sub, _render(node))
+
+
+def _stripped_body(node: Any) -> Any:
+    """剥去外层 ∀ 绑定与 → 假设，得到“结论体”。"""
+    while True:
+        if node[0] == "q" and node[1] == "forall":
+            node = node[3]
+        elif node[0] == "imp":
+            node = node[2]
+        else:
+            return node
+
+
+def _positive_conjuncts(node: Any) -> list[Any]:
+    """正位置合取项：递归穿透 ∧、∀ 与 → 的结论侧。"""
+    out: list[Any] = []
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if cur[0] == "and":
+            stack.extend(cur[1])
+        elif cur[0] == "q" and cur[1] == "forall":
+            stack.append(cur[3])
+        elif cur[0] == "imp":
+            stack.append(cur[2])
+        else:
+            out.append(cur)
+    return out
+
+
+def goal_core_bodies(goal_statement: str, equivalent_statements: list[str]) -> set[str]:
+    """G 的等价核：G 及其可能等价陈述的结论体（α-无关渲染）。"""
+    out: set[str] = set()
+    for text in [goal_statement, *equivalent_statements]:
+        node = parse_statement(text, strict=True)
+        if node is not None:
+            out.add(_alpha_free_render(_stripped_body(node)))
+    return out
+
+
+def subgoal_strengthens_goal(subgoal: str, core_bodies: set[str]) -> bool:
+    """子目标的任一正位置合取项等于 G 等价核中的某个结论体：子目标是 G 的加强版。"""
+    node = parse_statement(subgoal, strict=True)
+    if node is None:
+        return False
+    return any(_alpha_free_render(c) in core_bodies for c in _positive_conjuncts(node))
 
 
 def statement_resembles_goal(statement: str, goal_statement: str) -> bool:
@@ -1090,6 +1163,7 @@ def _verify_drop_evidence(
     goal_strict = normalize_statement_strict(goal_statement)
     relations: list[str] = []
     drop_steps = 0  # 显式 implication 且非结构性弱化的步骤数
+    weak_steps = 0  # 显式 implication 但属结构性弱化的步骤数
 
     current = normalize_statement_strict(sub)
     for pos, step in enumerate(steps):
@@ -1108,8 +1182,11 @@ def _verify_drop_evidence(
         step_conc = normalize_statement_strict(str(step.get("conclusion", "")))
         rel = str(ref.get("relation") or RELATION_UNSPECIFIED)
         relations.append(rel)
-        if rel == "implication" and not is_structural_weakening(ref_prem_raw, str(ref.get("conclusion", ""))):
-            drop_steps += 1
+        if rel == "implication":
+            if is_structural_weakening(ref_prem_raw, str(ref.get("conclusion", ""))):
+                weak_steps += 1
+            else:
+                drop_steps += 1
         if step_prem != ref_prem or step_conc != ref_conc:
             errors.append(f"reduction_steps[{pos}] 与图谱定理 {nid} 的前提/结论不一致")
             return errors
@@ -1129,8 +1206,8 @@ def _verify_drop_evidence(
     if relations and drop_steps == 0:
         errors.append(
             f"[{V4_REASON_EQUIVALENCE_ONLY}] reduction_steps 中没有“显式 relation=implication 且非结构性弱化”的步骤"
-            f"（{relations}；未标注按可能的改名/定义展开 fail-closed，∧-消去/∨-引入/原子不增的步骤不计降难），"
-            "reduced_subgoal 可能只是 G 的改写或加强版，不构成降难"
+            f"（relations={relations}，其中显式 implication 但属结构性弱化（∧-消去/∨-引入/∃-引入/→-弱化）的 "
+            f"{weak_steps} 步；未标注/iff/定义展开按可能的等价改写 fail-closed），不构成降难"
         )
     # 结构判定：若图谱中能从 G 回推到 reduced_subgoal（G ⇒ … ⇒ sub），则 sub ⇔ G，只是改写。
     sub_strict = normalize_statement_strict(sub)
@@ -1156,8 +1233,40 @@ def _verify_drop_evidence(
                 changed = True
     if goal_strict in weak_reached:
         errors.append(
-            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduced_subgoal（或其合取项）仅经可能等价/结构弱化步骤即可到达 G，"
-            "只是 G 的改写或加强版"
+            f"[{V4_REASON_EQUIVALENCE_ONLY}] reduced_subgoal（或其合取项）仅经可能等价改写（未标注/iff/定义展开）"
+            "或结构性弱化（∧-消去/∨-引入/∃-引入/→-弱化）步骤即可到达 G，只是 G 的改写或加强版"
+        )
+    # 子目标本身的结构判定（不依赖证据链如何标注）：G 的等价核 = G + 沿“可能等价/结构弱化”边
+    # 反向可达的全部陈述；子目标任一正位置合取项等于某个核结论体即为加强版 G。
+    core_norms = {goal_strict}
+    core_texts: list[str] = []
+    changed = True
+    while changed:
+        changed = False
+        for e in entries.values():
+            if not isinstance(e, dict):
+                continue
+            prem_raw = [str(p) for p in e.get("premises", [])]
+            conc_raw = str(e.get("conclusion", ""))
+            if normalize_statement_strict(conc_raw) not in core_norms:
+                continue
+            # 结构性弱化：只有真正承载弱化的那个前提（单独即可弱化出结论）进入等价核，
+            # 其余并列前提（如自引用节点 (B, G) ⇒ G 中的 B）不受牵连；
+            # 否则若为可能的等价改写（未标注/iff/定义展开），全部前提都可能只是 G 的改写。
+            carriers = [p for p in prem_raw if is_structural_weakening([p], conc_raw)]
+            if not carriers and str(e.get("relation") or RELATION_UNSPECIFIED) in POSSIBLY_EQUIVALENT_RELATIONS:
+                carriers = prem_raw
+            if carriers:
+                for p in carriers:
+                    pn = normalize_statement_strict(p)
+                    if pn not in core_norms and pn not in known:
+                        core_norms.add(pn)
+                        core_texts.append(p)
+                        changed = True
+    if subgoal_strengthens_goal(sub, goal_core_bodies(goal_statement, core_texts)):
+        errors.append(
+            f"[{V4_REASON_STRENGTHENED_GOAL}] reduced_subgoal 的某个正位置合取项就是 G（或其等价改写/定义展开）"
+            "的结论体：子目标是 G 的加强版，不构成降难"
         )
     reached = {goal_strict}
     changed = True
@@ -1170,8 +1279,8 @@ def _verify_drop_evidence(
                 changed = True
     if sub_strict in reached:
         errors.append(
-            f"[{V4_REASON_EQUIVALENCE_ONLY}] 图谱中存在 G ⇒ … ⇒ reduced_subgoal 的回推路径，"
-            "reduced_subgoal 与 G 互推，只是改写"
+            f"[{V4_REASON_EQUIVALENCE_ONLY}] 图谱中存在 G ⇒ … ⇒ reduced_subgoal 的回推路径（全部前提由 G 推出或为已知事实），"
+            "reduced_subgoal 与 G 互推，只是等价改写"
         )
     return errors
 
@@ -1257,8 +1366,9 @@ def audit_bridge_lemmas_trusted_index(
        或只是 G 加前提的弱改写：一律拦截，不论附带何种证据——真正的降难必须把桥接写成
        `F ⇒ reduced_subgoal`；
     2. 桥接前提等价于/包含 G：`direct_goal_equivalence`；
-    3. 结论与 G 表面相近（`statement_resembles_goal`）或附带了证据：必须通过与桥接绑定的
-       证据核验（`verify_drop_evidence`），否则 `missing_drop_evidence`；
+    3. 所有未闭合桥接：必须通过与桥接绑定的证据核验（`verify_drop_evidence`），否则
+       `missing_drop_evidence`；子目标的正位置合取项落入 G 的等价核时追加
+       `strengthened_goal_subgoal`，证据链无显式非弱化 implication 步骤时追加 `equivalence_only_reduction`；
     4. 其余（结论明显不同于 G）：要求合法 `difficulty_drop_kind` 与非空泛 `difficulty_drop_mechanism`
        （`trivial`/`direct`/`TODO` 等口号一律视为空泛，与 kind 无关）。
     """
@@ -1363,7 +1473,10 @@ def audit_bridge_lemmas_trusted_index(
                 premise_norms=[_render(p) for p in prem_nodes],
                 conclusion_norm=_render(conc_node) if conc_node is not None else None,
                 theorem_index=theorem_index,
-                require_nontrivial_kind=resembles,
+                # 第六轮：表面相近（原子超集）只是启发式，不再据此强制“非平凡类别标签”；
+                # 是否为 G 的加强/改写由证据链上的结构判定（strengthened_goal_subgoal、
+                # equivalence_only_reduction、显式非弱化 implication 步数）决定。
+                require_nontrivial_kind=False,
                 known_facts=known_facts,
             )
             if ev_errors:
@@ -1373,7 +1486,9 @@ def audit_bridge_lemmas_trusted_index(
                     else "未闭合桥接须提供与桥接绑定、可在图谱定理索引中复核到 G 的证据："
                 )
                 if any(e.startswith(f"[{V4_REASON_EQUIVALENCE_ONLY}]") for e in ev_errors):
-                    add(V4_REASON_EQUIVALENCE_ONLY, "降难证据链只由 iff/定义展开步骤构成")
+                    add(V4_REASON_EQUIVALENCE_ONLY, "降难证据链只由可能等价改写/结构性弱化步骤构成")
+                if any(e.startswith(f"[{V4_REASON_STRENGTHENED_GOAL}]") for e in ev_errors):
+                    add(V4_REASON_STRENGTHENED_GOAL, "reduced_subgoal 是 G（或其等价核）的加强版")
                 add(V4_REASON_MISSING_DROP_EVIDENCE, prefix + "；".join(ev_errors))
 
         results.append({"lemma_id": lid, "trivial": bool(codes), "reason_codes": codes, "reasons": reasons})

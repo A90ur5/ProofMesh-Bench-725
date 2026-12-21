@@ -585,7 +585,10 @@ class TestRound5Hardening(unittest.TestCase):
     def test_structural_weakening_detector(self) -> None:
         self.assertTrue(is_structural_weakening(["P /\\ Q"], "P"))  # ∧-消去
         self.assertTrue(is_structural_weakening(["P"], "P \\/ Q"))  # ∨-引入
-        self.assertTrue(is_structural_weakening(["forall n, goldbach n"], "goldbach 4"))  # 全称特化（原子不增）
+        self.assertTrue(is_structural_weakening(["P a"], "exists x, P x"))  # ∃-引入
+        self.assertTrue(is_structural_weakening(["Q"], "aux -> Q"))  # →-弱化
+        # 第六轮：去掉“结论原子不增”启发式，全称特化等诚实步骤不再被当作弱化。
+        self.assertFalse(is_structural_weakening(["forall n, goldbach n"], "goldbach 4"))
         self.assertFalse(is_structural_weakening(["minor_arc_bound"], self.G))
         self.assertFalse(is_structural_weakening(["type1_controlled"], "bilinear_form_ready"))
         self.assertFalse(is_structural_weakening(["eigenvalue_size_bound", "eigenvalue_multiplicity_bound"], "joint_spectral_bound"))
@@ -666,7 +669,7 @@ class TestRound5Hardening(unittest.TestCase):
                             encoding="utf-8")
             proc = _cli(["discover", "--spec", str(spec)])
             self.assertEqual(proc.returncode, 2, proc.stderr)
-            self.assertIn("invalid theorem node", proc.stderr)
+            self.assertIn("invalid spec", proc.stderr)
 
 
 class TestFiveCoreMetrics(unittest.TestCase):
@@ -1355,6 +1358,124 @@ def replay_bench_parallel(u: list[Fraction], v: list[Fraction]) -> bool:
     from research.amplifier.operator_synthesis import _is_parallel
 
     return _is_parallel(u, v)
+
+
+class TestRound6Hardening(unittest.TestCase):
+    """第六轮复审：多步弱化绕过改为子目标结构判定（G 等价核）、弱化规则收窄、Lean 注释 fail-closed、discover CLI 输入校验。"""
+
+    G = "forall n : nat, even n -> n > 2 -> goldbach n"
+    E = "exists p q, prime p /\\ prime q /\\ p + q = n"
+
+    def setUp(self) -> None:
+        self.U = f"forall n : nat, even n -> n > 2 -> {self.E}"
+        self.SUBQ = f"forall n : nat, even n -> n > 2 -> ({self.E}) /\\ extra n"
+        self.f0 = TheoremNode("f0", "s", "F0", ("A",), "F", relation="implication")
+        self.unf = TheoremNode("u", "s", "Goldbach.of_witness", (self.U,), self.G)  # 未标注：可能的定义展开
+
+    def _run(self, nodes: list, facts: tuple = ("A",), goal: str | None = None) -> dict:
+        return discover_routes(
+            available_facts=list(facts), goal=goal or self.G, nodes=nodes, max_depth=5, max_bridges=12
+        )
+
+    @staticmethod
+    def _i(nid: str, prem: tuple, conc: str) -> TheoremNode:
+        return TheoremNode(nid, "s", nid, prem, conc, relation="implication")
+
+    def test_multistep_weakening_bypass_variants_blocked(self) -> None:
+        uh = f"forall n : nat, even n -> n > 2 -> trivially_true n -> {self.E}"
+        guard = "forall n : nat, trivially_true n"
+        aux = f"aux_atom -> {self.SUBQ}"
+        marked = f"({self.U}) /\\ marker_atom"
+        variants = {
+            "and_in_forall_fresh_hyp_known_fact": (
+                [self.f0, self._i("e1", (self.SUBQ,), uh), self._i("e2", (uh, guard), self.U), self.unf],
+                ("A", guard),
+            ),
+            "imp_weakening_known_aux": (
+                [self.f0, self._i("e1", (self.SUBQ,), aux), self._i("e2", (aux, "aux_atom"), self.U), self.unf],
+                ("A", "aux_atom"),
+            ),
+            "two_step_split": (
+                [self.f0, self._i("e1", (self.SUBQ,), marked), self._i("e2", (marked,), self.U), self.unf],
+                ("A",),
+            ),
+            "r4b_top_level_and_elim": (
+                [self.f0, self._i("e", (f"({self.U}) /\\ extra_hard_claim",), self.U), self.unf],
+                ("A",),
+            ),
+        }
+        for name, (nodes, facts) in variants.items():
+            with self.subTest(name):
+                res = self._run(nodes, facts)
+                self.assertFalse(res["has_nontrivial_bridge"], name)
+                codes = {c for r in res["routes"] for c in r.get("v4_reason_codes", [])}
+                self.assertIn("strengthened_goal_subgoal", codes, name)
+
+    def test_honest_positives_not_blocked(self) -> None:
+        self.assertTrue(self._run([self.f0, self._i("c", ("minor_arc_bound",), self.G)])["has_nontrivial_bridge"])
+        circle = [self.f0, self._i("c", ("minor_arc_bound", "major_arc_main_term"), "goldbach_all_even")]
+        self.assertTrue(
+            self._run(circle, ("A", "major_arc_main_term"), goal="goldbach_all_even")["has_nontrivial_bridge"]
+        )
+        gi = "forall n, P n"
+        ind = [self.f0, self._i("ind", ("P 0 /\\ (forall n, P n -> P (succ n))",), gi)]
+        self.assertTrue(self._run(ind, goal=gi)["has_nontrivial_bridge"])
+        tight = [self.f0, self._i("c", ("pair_density_bound 1/2",), "pair_density_bound 1/3")]
+        self.assertTrue(self._run(tight, goal="pair_density_bound 1/3")["has_nontrivial_bridge"])
+
+    def test_weakening_rules_restricted_to_four_structural_forms(self) -> None:
+        self.assertTrue(is_structural_weakening(["P /\\ Q"], "P"))
+        self.assertTrue(is_structural_weakening(["P a"], "P a \\/ Q b"))
+        self.assertTrue(is_structural_weakening(["P a"], "exists x, P x"))
+        self.assertTrue(is_structural_weakening(["Q"], "aux -> Q"))
+        self.assertFalse(is_structural_weakening(["P 0 /\\ (forall n, P n -> P (succ n))"], "forall n, P n"))
+        self.assertFalse(is_structural_weakening(["pair_density_bound 1/2"], "pair_density_bound 1/3"))
+        self.assertFalse(is_structural_weakening(["forall n, goldbach n"], "goldbach 4"))
+
+    def test_weakening_and_equivalence_messages_are_distinct(self) -> None:
+        res = self._run([self.f0, self._i("e", (f"({self.U}) /\\ extra_hard_claim",), self.U), self.unf])
+        text = " ".join(x for r in res["routes"] for x in r.get("v4_reasons", []))
+        self.assertIn("strengthened_goal_subgoal", text)
+        self.assertIn("结构性弱化", text)
+        self.assertIn("可能等价改写", text)
+
+    def test_lean_comment_token_fails_closed_in_both_keys(self) -> None:
+        self.assertNotEqual(normalize_statement_strict("a - -b"), normalize_statement_strict("a --b"))
+        self.assertNotEqual(conservative_statement_key("a - -b"), conservative_statement_key("a --b"))
+        self.assertNotEqual(normalize_statement_strict("A -- note"), normalize_statement_strict("A"))
+        self.assertNotEqual(conservative_statement_key("A -- note"), conservative_statement_key("A"))
+        self.assertEqual(normalize_statement_strict("a --b"), normalize_statement_strict(" a --b "))
+        res = discover_routes(
+            available_facts=["A -- comment"], goal="G", nodes=[self._i("g", ("A",), "G")], max_depth=2, max_bridges=3
+        )
+        self.assertFalse(res["has_closed_route"])
+
+    def test_discover_cli_rejects_malformed_specs_with_exit_2(self) -> None:
+        good_node = {"node_id": "g", "premises": ["A"], "conclusion": "G", "relation": "implication"}
+        cases = {
+            "top_level_array": [good_node],
+            "duplicate_node_id": {"goal": "G", "available_facts": ["A"], "nodes": [good_node, good_node]},
+            "cost_not_number": {"goal": "G", "available_facts": ["A"], "nodes": [{**good_node, "cost": "abc"}]},
+            "missing_goal": {"available_facts": ["A"], "nodes": [good_node]},
+            "facts_is_string": {"goal": "G", "available_facts": "A", "nodes": [good_node]},
+            "assumptions_is_string": {"goal": "G", "available_facts": ["A"], "nodes": [{**good_node, "assumptions": "a"}]},
+            "max_depth_not_int": {"goal": "G", "available_facts": ["A"], "nodes": [good_node], "max_depth": "3"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, spec in cases.items():
+                with self.subTest(name):
+                    path = Path(tmp) / f"{name}.json"
+                    path.write_text(json.dumps(spec), encoding="utf-8")
+                    proc = _cli(["discover", "--spec", str(path), "--out", str(Path(tmp) / "out.json")])
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertNotIn("Traceback", proc.stderr)
+                    self.assertIn("discover: invalid spec", proc.stderr)
+            ok = Path(tmp) / "ok.json"
+            ok.write_text(json.dumps({"goal": "G", "available_facts": ["A"], "nodes": [good_node]}), encoding="utf-8")
+            out = Path(tmp) / "ok_out.json"
+            proc = _cli(["discover", "--spec", str(ok), "--out", str(out)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(json.loads(out.read_text(encoding="utf-8"))["has_closed_route"])
 
 
 if __name__ == "__main__":

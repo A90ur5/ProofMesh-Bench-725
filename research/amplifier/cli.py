@@ -72,6 +72,60 @@ def _positive_seconds(text: str) -> float:
     return value
 
 
+def _str_list(value: Any, field: str) -> list[str]:
+    """严格的字符串列表：不把单个字符串静默拆成字符。"""
+    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+        raise TypeError(f"{field} must be a list of strings")
+    return list(value)
+
+
+def _run_discover_spec(spec: Any) -> dict[str, Any]:
+    if not isinstance(spec, dict):
+        raise TypeError("spec must be a JSON object")
+    if "goal" not in spec:
+        raise KeyError("spec.goal is required")
+    goal = spec["goal"]
+    if not isinstance(goal, str) or not goal.strip():
+        raise TypeError("spec.goal must be a non-empty string")
+    raw_nodes = spec.get("nodes", [])
+    if not isinstance(raw_nodes, list):
+        raise TypeError("spec.nodes must be a list")
+    # 形状校验：node_id 非空 str、premises 为 str 列表（不把字符串静默拆成字符）、conclusion 为 str。
+    checked = [validate_theorem_node_fields(n) for n in raw_nodes]
+    nodes = []
+    for n, (nid, prem, conc, rel) in zip(raw_nodes, checked):
+        cost = n.get("cost", 1.0)
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(float(cost)) or cost < 0:
+            raise TypeError(f"node {nid!r}: cost must be a finite non-negative number")
+        nodes.append(
+            TheoremNode(
+                node_id=nid,
+                slot_id=str(n.get("slot_id", "default")),
+                qualified_name=str(n.get("qualified_name", nid)),
+                premises=tuple(prem),
+                conclusion=conc,
+                assumptions=tuple(_str_list(n.get("assumptions", []), f"node {nid!r}: assumptions")),
+                primitive_only=bool(n.get("primitive_only", True)),
+                cost=float(cost),
+                tactic_tag=str(n.get("tactic_tag", "CUSTOM")),
+                # 未标注关系按 "unspecified"（fail-closed）处理；正例须显式写 "relation": "implication"。
+                relation=rel,
+            )
+        )
+    limits = {}
+    for key, default in (("max_depth", 3), ("max_bridges", 5)):
+        val = spec.get(key, default)
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise TypeError(f"spec.{key} must be a non-negative integer")
+        limits[key] = val
+    return discover_routes(
+        available_facts=_str_list(spec.get("available_facts", []), "spec.available_facts"),
+        goal=goal,
+        nodes=nodes,  # 重复 node_id 由 discover_routes 抛 ValueError
+        **limits,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="#26 v2.1 M1+M2 Research Amplifier CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -186,40 +240,13 @@ def main(argv: list[str] | None = None) -> int:
         return proc.returncode
 
     if args.cmd == "discover":
-        spec = load_json_bounded(args.spec)
-        raw_nodes = spec.get("nodes", []) if isinstance(spec, dict) else None
-        if not isinstance(raw_nodes, list):
-            print("discover: spec.nodes must be a list", file=sys.stderr)
-            return 2
+        # 任何输入形状错误（顶层非对象、缺 goal、重复 node_id、cost 非数、字符串冒充列表……）
+        # 一律以退出码 2 报错，不打印调用栈。
         try:
-            # 形状校验：node_id 非空 str、premises 为 str 列表（不把字符串静默拆成字符）、conclusion 为 str。
-            checked = [validate_theorem_node_fields(n) for n in raw_nodes]
-        except ValueError as exc:
-            print(f"discover: invalid theorem node: {exc}", file=sys.stderr)
+            res = _run_discover_spec(load_json_bounded(args.spec))
+        except (ValueError, KeyError, TypeError) as exc:
+            print(f"discover: invalid spec: {exc}", file=sys.stderr)
             return 2
-        nodes = [
-            TheoremNode(
-                node_id=nid,
-                slot_id=str(n.get("slot_id", "default")),
-                qualified_name=str(n.get("qualified_name", nid)),
-                premises=tuple(prem),
-                conclusion=conc,
-                assumptions=tuple(str(a) for a in n.get("assumptions", [])),
-                primitive_only=bool(n.get("primitive_only", True)),
-                cost=float(n.get("cost", 1.0)),
-                tactic_tag=str(n.get("tactic_tag", "CUSTOM")),
-                # 未标注关系按 "unspecified"（fail-closed）处理；正例须显式写 "relation": "implication"。
-                relation=rel,
-            )
-            for n, (nid, prem, conc, rel) in zip(raw_nodes, checked)
-        ]
-        res = discover_routes(
-            available_facts=[str(f) for f in spec.get("available_facts", [])],
-            goal=str(spec["goal"]),
-            nodes=nodes,
-            max_depth=int(spec.get("max_depth", 3)),
-            max_bridges=int(spec.get("max_bridges", 5)),
-        )
         _write_json(res, args.out)
         return 0
 

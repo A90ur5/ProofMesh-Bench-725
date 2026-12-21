@@ -60,6 +60,9 @@ def conservative_statement_key(text: str) -> tuple[str, ...]:
     s = unicodedata.normalize("NFC", str(text))
     s = "".join(" " if ch.isspace() else ch for ch in s if unicodedata.category(ch) not in ("Cc", "Cf", "Co", "Cs", "Cn"))
     s = s.strip().rstrip(".;, ")
+    if "--" in s:
+        # Lean 行注释记号：保守键 fail-closed，只与逐字相同（经 NFC/去控制字符）的输入相等。
+        return ("\x00lean_comment_raw", s)
     toks = [_CONSERVATIVE_ALIASES.get(t, t) for t in _CONSERVATIVE_TOKEN_RE.findall(s)]
     return tuple(_strip_outer_parens(toks))
 
