@@ -313,8 +313,10 @@ class TestE1RealAtlas(unittest.TestCase):
             self.assertEqual(res["trajectory_clean_rate"], 1.0)
             self.assertEqual(res["tokens_used_actual"], 0)
             for c in res["cases"]:
-                self.assertFalse(c["reconstruction_triggered_v4"])
+                # 被 V4 拦截的重建一律不计分（第一战役：未标注 relation fail-closed）
                 self.assertEqual(c["leaked_terms"], [])
+            self.assertEqual(res["reconstruction_triggered_v4"],
+                             sum(1 for c in res["cases"] if c["reconstruction_triggered_v4"]))
             proc = subprocess.run(
                 [sys.executable, "-m", "research.amplifier.cli", "run-replay-bench", "--real-atlas", str(out),
                  "--real-atlas-label", "kb-lean-kits", "--corpus-kind", "real",
@@ -615,9 +617,10 @@ class TestClusterDispatchAndFlywheel(unittest.TestCase):
             r2 = ingest_failure(package=pkg, failure=self._failure(pkg, tid="M3-TRAP-0002"), trap_pack_path=pack,
                                 router_state_path=state, expected_trap_pack_sha256=r1["trap_pack_sha256"])
             self.assertEqual(r2["trap_pack_rows"], 2)
-            self.assertEqual(r2["router_submit_action"], "folded_duplicate_fingerprint")
+            # 第一战役：同一 proposal_id 重复提交为幂等回放（不重复折叠、不改状态）
+            self.assertEqual(r2["router_submit_action"], r1["router_submit_action"])
             router = CircuitBreakerRouter.from_state_file(state, barriers=load_barrier_clusters())
-            self.assertEqual(router.summary()["total_submitted"], 1)  # 同一 proposal_id，第二次被 F1 折叠
+            self.assertEqual(router.summary()["total_submitted"], 1)  # 同一 proposal_id，第二次幂等回放
             # 固定 SHA 不符 -> 拒绝
             with self.assertRaises(FlywheelError):
                 ingest_failure(package=pkg, failure=self._failure(pkg, tid="M3-TRAP-0003"), trap_pack_path=pack,
@@ -634,7 +637,7 @@ class TestClusterDispatchAndFlywheel(unittest.TestCase):
             raw = json.loads(state.read_text(encoding="utf-8"))
             raw["l2_tokens_used"] = 0 if raw["l2_tokens_used"] else 1
             state.write_text(json.dumps(raw), encoding="utf-8")
-            with self.assertRaises(RouterStateError):
+            with self.assertRaises((FlywheelError, RouterStateError)):
                 ingest_failure(package=pkg, failure=self._failure(pkg, tid="M3-TRAP-0009"), trap_pack_path=pack,
                                router_state_path=state, expected_trap_pack_sha256=r2["trap_pack_sha256"])
             # 包篡改 -> 拒绝
@@ -771,8 +774,11 @@ class TestFullChain(unittest.TestCase):
             barrier = cegis_barrier.run_cegis_analysis({**spec, "dictionary": [dict(d, name=f"d{i}") for i, d in enumerate(spec["dictionary"])]})
             arb = arbitrate_obstacle(discovery_result=disc_gap, barrier_evidence=[barrier["initial_barrier"]])
             self.assertEqual(arb["arbiter_state"], "STRUCTURAL_LIMIT_EVIDENCED")
-            synth = synthesize_breaking_operator(spec)
+            # 第一战役：锥题仅凭字典原子不可达，须如实失败；等式题可自主合成并独立复核
+            self.assertFalse(synthesize_breaking_operator(spec)["passed"])
+            synth = synthesize_breaking_operator(replay_bench._e2_equality_problem(20261221))
             self.assertTrue(synth["passed"])
+            self.assertTrue(synth["independent_verification"]["verified"])
             tools_res = discover_new_tools(
                 arbiter_decision=arb,
                 counterexample_specs=[{"claim_id": "C-chain", "statement": "toy", "claimed_interval": ["0", "1"],
@@ -789,8 +795,12 @@ class TestFullChain(unittest.TestCase):
             router.submit_proposal(first, estimated_tokens=100, estimated_steps=1)
             router.save_state(state)
             again = CircuitBreakerRouter.from_state_file(state, barriers=load_barrier_clusters())
-            self.assertEqual(again.submit_proposal(first, estimated_tokens=100, estimated_steps=1)["action"],
+            # 同指纹、不同 proposal_id → F1 折叠（同 proposal_id 在第一战役中为幂等回放）
+            dup = dict(first, proposal_id=first["proposal_id"] + "-dup")
+            self.assertEqual(again.submit_proposal(dup, estimated_tokens=100, estimated_steps=1)["action"],
                              "folded_duplicate_fingerprint")
+            replay = again.submit_proposal(first, estimated_tokens=100, estimated_steps=1)
+            self.assertTrue(replay.get("duplicate_submission"))
             again.save_state(state)
             # 决策卡 + 派发 + 回流
             route = build_goldbach_route_ir(
@@ -815,7 +825,8 @@ class TestFullChain(unittest.TestCase):
                                   "keywords": "chain probe", "tags": []}},
                 trap_pack_path=td_p / "traps.jsonl", router_state_path=state,
             )
-            self.assertEqual(fail["router_submit_action"], "folded_duplicate_fingerprint")
+            # 同一 proposal_id 已在持久化状态中：第一战役幂等回放原决策（不重复计账）
+            self.assertEqual(fail["router_submit_action"], again.records[first["proposal_id"]]["action"])
             self.assertEqual(fail["router_barriers"], len(load_barrier_clusters()) + 1)  # LOSS 行不进熔断簇，BARRIER 行进
 
 

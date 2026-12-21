@@ -24,17 +24,27 @@ import json
 import os
 import re
 import tempfile
-import time
 from pathlib import Path
 from typing import Any
 
-from .circuit_breaker import EMBEDDED_LEDGER_REL, REPO_ROOT, CircuitBreakerRouter, load_barrier_clusters
+from .circuit_breaker import (
+    EMBEDDED_LEDGER_REL,
+    REPO_ROOT,
+    CircuitBreakerRouter,
+    RouterStateError,
+    load_barrier_clusters,
+    router_state_lock,
+)
 from .contracts_bridge import load_contract
+from .derivation_check import verify_derivation
 from .ir import (
+    STRUCTURAL_CHECK_BUDGET_STEPS,
     canonical_json_bytes,
     detect_trivial_bridge_reduction,
     load_json_bounded,
+    normalize_statement_strict,
     sha256_hex,
+    structural_check_scope,
     validate_goldbach_route_ir,
 )
 from .tier2_audit import KNOWN_DRIFT_SYMBOLS, check_cross_slot_bridge
@@ -94,6 +104,12 @@ def clean_dispatch_env(environ: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def recompute_route_gates(route_ir: dict[str, Any]) -> dict[str, Any]:
+    """在共享结构判定预算作用域内重算（外层已有作用域时复用外层预算）。"""
+    with structural_check_scope(STRUCTURAL_CHECK_BUDGET_STEPS):
+        return _recompute_route_gates(route_ir)
+
+
+def _recompute_route_gates(route_ir: dict[str, Any]) -> dict[str, Any]:
     """#26 M3 复审 P1-3：分发门禁不信任 verifier_receipt 中的自报布尔值，按 claim 内容重算 V4/V5。
 
     - V4：对 `claim.bridge_lemmas` 重跑 `detect_trivial_bridge_reduction`；
@@ -129,6 +145,47 @@ def recompute_route_gates(route_ir: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def check_route_derivation(route_derivation: dict[str, Any], *, claim_goal: str | None = None) -> dict[str, Any]:
+    """闭合路线的推导树复核（第一战役 `derivation_check.verify_derivation`，与搜索代码路径分离）。
+
+    `route_derivation = {route, goal, available_facts, nodes}`：`route` 是 `discover_routes` 输出的闭合路线
+    （须带 `derivation`），`nodes` 为 `TheoremNode` 列表（图谱源）。不信任路线自报的 `closed`：
+    推导树逐步 AND 复核通过、最后一步等于目标、`path_node_ids` 与推导树实际使用的定理一致，且目标与
+    Route IR 的 `goal_statement` 严格归一化相等，才算通过。
+    """
+    errors: list[str] = []
+    route = route_derivation.get("route") if isinstance(route_derivation, dict) else None
+    goal = route_derivation.get("goal") if isinstance(route_derivation, dict) else None
+    facts = route_derivation.get("available_facts") if isinstance(route_derivation, dict) else None
+    nodes = route_derivation.get("nodes") if isinstance(route_derivation, dict) else None
+    if not isinstance(route, dict) or not isinstance(goal, str) or not goal.strip():
+        errors.append("route_derivation 需要 route（对象）与非空 goal")
+    if not isinstance(facts, list) or not all(isinstance(f, str) for f in facts):
+        errors.append("route_derivation.available_facts 必须是字符串列表")
+    if not isinstance(nodes, list):
+        errors.append("route_derivation.nodes 必须是图谱定理列表")
+    if errors:
+        return {"ok": False, "errors": errors, "derivation_sha256": None, "theorem_node_ids": [], "leaf_facts": []}
+    assert isinstance(route, dict) and isinstance(goal, str) and isinstance(facts, list) and isinstance(nodes, list)
+    if route.get("closed") is not True:
+        errors.append("路线不是闭合路线（closed!=true），不能按闭合派发")
+    deriv = route.get("derivation")
+    chk = verify_derivation(deriv, goal=goal, available_facts=facts, nodes=nodes)
+    errors.extend(chk["errors"])
+    if chk["ok"] and sorted(set(route.get("path_node_ids") or [])) != sorted(set(chk["theorem_node_ids"])):
+        errors.append("path_node_ids 与推导树实际使用的定理不一致")
+    if claim_goal is not None and normalize_statement_strict(goal) != normalize_statement_strict(claim_goal):
+        errors.append("推导目标与 Route IR claim.goal_statement 不一致（严格归一化）")
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "derivation_sha256": sha256_hex(canonical_json_bytes(deriv)) if isinstance(deriv, dict) else None,
+        "theorem_node_ids": list(chk["theorem_node_ids"]),
+        "leaf_facts": list(chk["leaf_facts"]),
+        "verifier": "derivation_check.verify_derivation",
+    }
+
+
 def build_dispatch_package(
     *,
     route_ir: dict[str, Any],
@@ -138,8 +195,38 @@ def build_dispatch_package(
     proposal: dict[str, Any] | None = None,
     lean_targets: list[str] | None = None,
     timeout_secs: int = 3600,
+    route_derivation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """生成干跑作业包；任何门禁/校验失败都 fail-closed（返回 `dispatchable=False` 或抛错）。"""
+    """生成干跑作业包；任何门禁/校验失败都 fail-closed（返回 `dispatchable=False` 或抛错）。
+
+    给出 `route_derivation` 时按“闭合路线”派发：推导树必须通过 `check_route_derivation`，否则
+    `blocked_reason=derivation_check_failed`。V4/V5 重算与推导复核在同一个 `structural_check_scope`
+    共享预算内执行（预算耗尽 fail-closed）。
+    """
+    with structural_check_scope(STRUCTURAL_CHECK_BUDGET_STEPS):
+        return _build_dispatch_package(
+            route_ir=route_ir,
+            project_id=project_id,
+            work_id=work_id,
+            request_id=request_id,
+            proposal=proposal,
+            lean_targets=lean_targets,
+            timeout_secs=timeout_secs,
+            route_derivation=route_derivation,
+        )
+
+
+def _build_dispatch_package(
+    *,
+    route_ir: dict[str, Any],
+    project_id: str,
+    work_id: str,
+    request_id: str,
+    proposal: dict[str, Any] | None,
+    lean_targets: list[str] | None,
+    timeout_secs: int,
+    route_derivation: dict[str, Any] | None,
+) -> dict[str, Any]:
     try:
         validate_goldbach_route_ir(route_ir)
     except ValueError as exc:
@@ -169,12 +256,19 @@ def build_dispatch_package(
         blocked_reason = "v5_cross_slot_unaligned"
     elif decision.startswith("blocked_") or decision.startswith("paused_"):
         blocked_reason = decision
+    derivation_check = None
+    if route_derivation is not None:
+        derivation_check = check_route_derivation(route_derivation, claim_goal=str(claim.get("goal_statement") or ""))
+        if blocked_reason is None and not derivation_check["ok"]:
+            blocked_reason = "derivation_check_failed"
     receipt_sha = sha256_hex(canonical_json_bytes(receipt))
     base = {
         "schema": PACKAGE_SCHEMA,
         "claim_sha256": claim_sha,
         "verifier_receipt_sha256": receipt_sha,
         "recomputed_gates": recomputed,
+        "route_kind": "closed_derivation" if route_derivation is not None else "open_claim",
+        "derivation_check": derivation_check,
         "route_id": claim.get("route_id"),
         "gate_decision": decision,
         "env_policy": {
@@ -201,6 +295,7 @@ def build_dispatch_package(
             "route_id": claim.get("route_id"),
             "proposal_id": claim.get("proposal_id"),
             "lean_targets": targets,
+            "derivation_sha256": derivation_check["derivation_sha256"] if derivation_check else None,
             "require_zero_sorry": True,
             "allowed_axioms": sorted(STANDARD_AXIOMS),
         },
@@ -409,6 +504,29 @@ def ingest_closure(
     closure: dict[str, Any],
     created_at: str,
     slot_id: str = "flywheel",
+    route_derivation: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """证毕回流。闭合派发的作业包（`route_kind=closed_derivation`）必须再次提供 `route_derivation`，
+    回流端独立重跑推导树复核并核对 `derivation_sha256`，不信任作业包里记录的复核结论。"""
+    with structural_check_scope(STRUCTURAL_CHECK_BUDGET_STEPS):
+        return _ingest_closure(
+            package=package,
+            route_ir=route_ir,
+            closure=closure,
+            created_at=created_at,
+            slot_id=slot_id,
+            route_derivation=route_derivation,
+        )
+
+
+def _ingest_closure(
+    *,
+    package: dict[str, Any],
+    route_ir: dict[str, Any],
+    closure: dict[str, Any],
+    created_at: str,
+    slot_id: str,
+    route_derivation: dict[str, Any] | None,
 ) -> dict[str, Any]:
     verify_dispatch_package(package)
     validate_goldbach_route_ir(route_ir)
@@ -416,6 +534,20 @@ def ingest_closure(
         raise FlywheelError("package was not dispatchable; closure ingest refused")
     if package.get("verifier_receipt_sha256") != sha256_hex(canonical_json_bytes(route_ir["verifier_receipt"])):
         raise FlywheelError("verifier_receipt differs from the one bound at dispatch (tampered)")
+    derivation_recheck = None
+    if package.get("route_kind") == "closed_derivation":
+        if route_derivation is None:
+            raise FlywheelError("closed-derivation package requires route_derivation for independent re-verification")
+        derivation_recheck = check_route_derivation(
+            route_derivation, claim_goal=str(route_ir["claim"].get("goal_statement") or "")
+        )
+        if not derivation_recheck["ok"]:
+            raise FlywheelError(f"derivation re-verification failed: {derivation_recheck['errors'][:3]}")
+        recorded = (package.get("derivation_check") or {}).get("derivation_sha256")
+        if recorded != derivation_recheck["derivation_sha256"]:
+            raise FlywheelError("derivation differs from the one verified at dispatch (tampered)")
+    elif route_derivation is not None:
+        raise FlywheelError("route_derivation given but package was not dispatched as a closed derivation")
     if closure.get("schema") != CLOSURE_SCHEMA or closure.get("outcome") != "proved":
         raise FlywheelError("closure record schema/outcome invalid")
     claim_sha = route_ir["claim_sha256"]
@@ -467,6 +599,8 @@ def ingest_closure(
         "axioms_source": audit["axioms_source"],
         "claim_sha256": claim_sha,
         "closure_sha256": closure_sha,
+        "derivation_sha256": derivation_recheck["derivation_sha256"] if derivation_recheck else None,
+        "derivation_verified": bool(derivation_recheck and derivation_recheck["ok"]),
     }
     patch = {"schema": PATCH_SCHEMA, "claim_sha256": claim_sha, "closure_sha256": closure_sha, "ops": [{"op": "add_node", "node": node}]}
     patch["patch_sha256"] = sha256_hex(canonical_json_bytes(patch))
@@ -619,37 +753,20 @@ LOCK_TIMEOUT_SECS = 30.0
 
 
 @contextlib.contextmanager
-def _exclusive_lock(target: Path, *, timeout: float = LOCK_TIMEOUT_SECS):
-    """跨进程互斥：在目标旁独占创建 `<name>.lock`（O_CREAT|O_EXCL，纯标准库、跨平台）。
+def _flywheel_locks(state_path: Path, pack_path: Path, *, timeout: float = LOCK_TIMEOUT_SECS):
+    """#26 M3 复审 F3：复用第一战役内核咨询锁 `circuit_breaker.router_state_lock`（fcntl/msvcrt）。
 
-    临时实现：第一战役内核锁（fcntl/msvcrt）合入后替换为其 API。进程崩溃遗留的锁文件会导致
-    后续调用超时失败（fail-closed），需人工确认后删除。
+    固定加锁顺序：先熔断器状态锁 `<state>.lock`，再陷阱包锁 `<pack>.lock`（同一文件只锁一次），
+    避免死锁；锁由内核随描述符释放，无过期抢锁逻辑。超时/路径链含链接 → `FlywheelError`。
     """
-    lock = target.with_name(target.name + ".lock")
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            break
-        except FileExistsError:
-            if time.monotonic() > deadline:
-                raise FlywheelError(f"timed out waiting for lock {lock.name}") from None
-            time.sleep(0.02)
-        except PermissionError:
-            # Windows 上锁文件正被删除时可能短暂 PermissionError，视同占用。
-            if time.monotonic() > deadline:
-                raise FlywheelError(f"timed out waiting for lock {lock.name}") from None
-            time.sleep(0.02)
     try:
-        os.write(fd, str(os.getpid()).encode("ascii"))
-        os.close(fd)
-        yield
-    finally:
-        try:
-            os.unlink(lock)
-        except OSError:
-            pass
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(router_state_lock(state_path, timeout_s=timeout))
+            if pack_path.resolve() != state_path.resolve():
+                stack.enter_context(router_state_lock(pack_path, timeout_s=timeout))
+            yield
+    except RouterStateError as exc:
+        raise FlywheelError(f"flywheel lock/state error: {exc}") from exc
 
 
 def ingest_failure(
@@ -675,7 +792,7 @@ def ingest_failure(
     state_path = Path(router_state_path)
     # #26 M3 复审 F3：整个“读陷阱包 → 合并 → 原子替换 → 读熔断器状态 → 提交 → 保存”在同一把锁内完成，
     # 锁内重新读取最新内容再合并，避免并发回流丢更新。
-    with _exclusive_lock(pack_path):
+    with _flywheel_locks(state_path, pack_path):
         existing: list[dict[str, Any]] = []
         if pack_path.exists() or pack_path.is_symlink():
             if pack_path.is_symlink() or not pack_path.is_file():
@@ -694,6 +811,7 @@ def ingest_failure(
         submit = None
         if isinstance(package.get("proposal"), dict):
             submit = router.submit_proposal(package["proposal"], estimated_tokens=0, estimated_steps=1)
+        # save_state 自带 CAS：盘上 state_sha256 必须仍等于本次锁内加载时的摘要（防锁外写者）。
         state_sha = router.save_state(state_path)
     return {
         "outcome": "failed",

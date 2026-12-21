@@ -157,6 +157,17 @@ def _str_list(value: Any, field: str) -> list[str]:
     return list(value)
 
 
+def _load_derivation_context(path: Path | None) -> dict[str, Any] | None:
+    """读取闭合路线推导上下文：节点按 discover spec 严格校验后转成 TheoremNode。"""
+    if path is None:
+        return None
+    spec = load_json_bounded(path)
+    if not isinstance(spec, dict) or not isinstance(spec.get("route"), dict):
+        raise ValueError("derivation context must be an object with a 'route' object")
+    call = _prepare_discover_call({k: v for k, v in spec.items() if k != "route"})
+    return {"route": spec["route"], "goal": call["goal"], "available_facts": call["available_facts"], "nodes": call["nodes"]}
+
+
 def _prepare_discover_call(spec: Any) -> dict[str, Any]:
     if not isinstance(spec, dict):
         raise TypeError("spec must be a JSON object")
@@ -321,6 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dd.add_argument("--work-id", required=True)
     p_dd.add_argument("--request-id", required=True)
     p_dd.add_argument("--timeout-secs", type=int, default=3600)
+    p_dd.add_argument("--derivation-context", type=Path, default=None, help="闭合路线推导上下文 JSON：discover spec（goal/available_facts/nodes）+ route（discover 输出的闭合路线，含 derivation）；给出时按闭合派发并用推导树校验器复核")
     p_dd.add_argument("--out", type=Path, default=None)
 
     p_fw = sub.add_parser("flywheel-ingest", help="证毕/失败回流：图谱补丁+KB 草稿 或 陷阱包+熔断器刷新")
@@ -328,6 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     p_fw.add_argument("--record", type=Path, required=True, help="flywheel-closure/v1 或 flywheel-failure/v1 记录")
     p_fw.add_argument("--route", type=Path, default=None, help="证毕回流必需：原 GoldbachRoute IR")
     p_fw.add_argument("--created-at", default=None, help="证毕草稿 created_at（ISO Z）；默认当前 UTC")
+    p_fw.add_argument("--derivation-context", type=Path, default=None, help="闭合派发包证毕回流必需：同 dispatch-dry-run")
     p_fw.add_argument("--kb-draft-dir", type=Path, default=None, help="证毕草稿写出目录（默认不落盘）")
     p_fw.add_argument("--trap-pack", type=Path, default=None, help="失败回流必需：JSONL 陷阱包路径")
     p_fw.add_argument("--expected-trap-sha256", default=None, help="既有陷阱包的固定 CRLF 归一化 SHA-256")
@@ -569,8 +582,9 @@ def main(argv: list[str] | None = None) -> int:
                 work_id=args.work_id,
                 request_id=args.request_id,
                 timeout_secs=args.timeout_secs,
+                route_derivation=_load_derivation_context(args.derivation_context),
             )
-        except (DispatchError, OSError, ValueError) as exc:
+        except (DispatchError, OSError, ValueError, TypeError, KeyError) as exc:
             print(f"dispatch rejected: {exc}", file=sys.stderr)
             return 1
         _write_json(pkg, args.out)
@@ -587,7 +601,11 @@ def main(argv: list[str] | None = None) -> int:
 
                 created = args.created_at or _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 res = ingest_closure(
-                    package=package, route_ir=load_json_bounded(args.route), closure=record, created_at=created
+                    package=package,
+                    route_ir=load_json_bounded(args.route),
+                    closure=record,
+                    created_at=created,
+                    route_derivation=_load_derivation_context(args.derivation_context),
                 )
                 if args.kb_draft_dir is not None:
                     args.kb_draft_dir.mkdir(parents=True, exist_ok=True)
@@ -611,7 +629,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             else:
                 raise FlywheelError("record outcome must be 'proved' or 'failed'")
-        except (FlywheelError, DispatchError, RouterStateError, OSError, ValueError) as exc:
+        except (FlywheelError, DispatchError, RouterStateError, OSError, ValueError, TypeError, KeyError) as exc:
             print(f"flywheel-ingest rejected: {exc}", file=sys.stderr)
             return 1
         _write_json(res, args.out)

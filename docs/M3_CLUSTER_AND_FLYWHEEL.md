@@ -78,8 +78,21 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 | “悬空事实”预言机基线 | 0 / 24 | 0 / 23 |
 | 轨迹审计干净率 / 依赖 V4 空心桥接的重建 | 1.0 / 0 | 1.0 / 0 |
 
+**rebase 到第一战役（ee2f789）后重测**（同语料、同 seed，atlas 节点 `relation=unspecified`）：
+
+| 项 | 全部文件 | 排除 `PrimitiveBridgeSample.lean` |
+| :--- | :--- | :--- |
+| 用例 | 24 | 23 |
+| top-1 盲重建（系统，计分口径） | **0 / 24** | **0 / 23** |
+| 候选中命中（计分口径） | 0 / 24 | 0 / 23 |
+| 重建出隐藏步骤但被 V4 阻断（`reconstruction_triggered_v4`） | 4 | 7 |
+| 随机配对基线 / 悬空预言机 | 0.0098 / 0 | 0.0116 / 0 |
+| 轨迹审计干净率 | 1.0 | 1.0 |
+
+原因：第一战役把未标注关系的节点按 fail-closed 处理（V4 原因码 `equivalence_only_reduction` / `strengthened_goal_subgoal` / `missing_drop_evidence`）。pm-atlas 只提供“引用了谁”，不提供“蕴含/等价/定义展开”关系，所以图谱节点一律是 `unspecified`，桥接全部被 V4 拦下。我们**没有**为了分数把图谱节点标成 `implication`（那等于自报降难）。上表中 rebase 前的 1/23 因此归零；系统确实在 4/7 例中把隐藏步骤重建为桥接，但这些桥接没有降难证据，不计分。
+
 诚实性说明：
-- 首版报告的 8/24（0.3333）依赖抽样宇宙泄漏的悬空事实与排序中的悬空优先键（复审中“悬空预言机”不搜索即达 11/24），**作废**；修复后 top-1 只有 0/24（含本 PR 文件）或 1/23（排除），几乎没有超出随机基线的增益，这是当前真实结论。
+- 首版报告的 8/24（0.3333）依赖抽样宇宙泄漏的悬空事实与排序中的悬空优先键（复审中“悬空预言机”不搜索即达 11/24），**作废**；修复后 top-1 只有 0/24（含本 PR 文件）或 1/23（排除），rebase 后均为 0，几乎没有超出随机基线的增益，这是当前真实结论。
 - 语料构成：用例中 22 例来自 HeathBrown 抽象环引理工具包（本仓自建 kit），2 例来自本 PR 新增的 PrimitiveBridgeSample（自出题，应排除）。这是 4 个 Lean 文件、50 条声明的自建工具包语料，不代表 mathlib；未运行 7 万+ 文件语料，也不声称其指标。
 - 全量 Mathlib atlas 约 475 MB，超过默认 `MAX_ATLAS_BYTES = 256 MiB`；需要时用 `--max-atlas-bytes` 显式放宽，或只索引只读 Mathlib 子集（路径经参数传入，不入库）。本轮未跑 Mathlib 子集。
 
@@ -114,6 +127,10 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 - E6 交接：`e6_handoff.build_probe_report_excerpt`（11 个白名单键，`source_sha256 = claim_sha256`）+ `PMBridgeClient(dry_run=True, outbox_dir=None)`，零网络、零落盘。
 - 敏感环境变量：`adapter.SENSITIVE_ENV_EXACT` / `SENSITIVE_ENV_PREFIXES` 之外，再按后缀（`_TOKEN`、`_KEY`、`_SECRET`、`_PASSWORD`、`_PAT`、`_CREDENTIALS` 等）与子串（`SECRET`、`PASSWORD`、`CREDENTIAL`、`TOKEN`、`API_KEY`、`ACCESS_KEY` 等）保守剥离（复审 F7，如 `AWS_SECRET_ACCESS_KEY`、`HF_TOKEN`、`MY_PASSWORD`），只记录**键名**，绝不记录值。`contracts/runner-v1/adapter.py` 未改。
 
+### 4.1a 闭合路线的推导树复核（rebase 后）
+
+`dispatch-dry-run --derivation-context C`（Python：`build_dispatch_package(route_derivation=...)`）按“闭合派发”处理：C = discover spec（`goal`/`available_facts`/`nodes`，节点按 discover 规则严格校验）+ `route`（discover 输出的闭合路线，含 `derivation`）。`check_route_derivation` 调第一战役 `derivation_check.verify_derivation` 逐步 AND 复核（全部前提有来源、无循环/前向引用、最后一步 = 目标、无前提节点不算已证），并要求 `path_node_ids` 与推导树实际用到的定理一致、目标与 Route IR `goal_statement` 严格归一化相等；任一不满足 → `blocked_reason=derivation_check_failed`。作业 `params` 记录 `derivation_sha256`。证毕回流时，闭合派发包必须再次提供推导上下文，回流端独立重跑复核并核对 `derivation_sha256`；缺失、篡改、换成另一条推导、或给开放声明包附推导，一律拒绝。V4/V5 重算与推导复核在同一个 `structural_check_scope(STRUCTURAL_CHECK_BUDGET_STEPS)` 共享预算内（E3 每个用例同样各自一个作用域）。
+
 ### 4.2 `flywheel-ingest`（证毕回流）
 
 记录 `pm-amplifier/flywheel-closure/v1` 要求：作业包 `dispatchable=true` 且 `verifier_receipt_sha256` 与 Route IR 一致；`claim_sha256` 三方一致；`closure_sha256 = SHA-256(LF 归一化 Lean 源)`。复审 P1-4/F2 后的静态审计：Lean 词法剥离嵌套块注释、行注释、字符串、`r#"…"#` 原始字符串与字符字面量（含 `'"'`）后，拒绝 `sorry`/`admit`/`sorryAx`/`native_decide`/`ofReduceBool`/`ofReduceNat`/`implemented_by`/`extern`、任意修饰或属性前缀下的本地 `axiom`（`@[simp] axiom`、`private/protected/noncomputable/unsafe axiom` 等）、任何 `unsafe` 声明；`#print axioms` 列表 ⊆ `{propext, Classical.choice, Quot.sound}`——但该列表是**回执自报**（`axioms_source=self_reported_print_axioms`），本工具未用 Lean 内核复核。产出：
@@ -130,7 +147,7 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 - `id` 非空、无首尾空白、ASCII，与内置账本 id（如 `F-EXP-001`）及包内其它 id **大小写不敏感**唯一（防覆盖）；`status ∈ {BARRIER, FALSE, LOSS}`；`track/name/keywords` 为非空字符串；`tags` 为字符串数组；
 - 摘要 = **CRLF→LF 归一化后的 SHA-256**（与 Rust `normalized_sha256_hex` 一致）；传入 `--expected-trap-sha256` 时既有包摘要不符即拒绝；原子写入；符号链接拒绝。
 - 随后用“内置账本 + 陷阱包中 BARRIER/FALSE 行”刷新 `CircuitBreakerRouter`（`keywords` 字符串切成词表），从 `--state-file` 载入（篡改 → `RouterStateError`）、提交作业包内提案、`save_state` 持久化。LOSS 行只记账，不进熔断簇。
-- 复审 F3：“读陷阱包 → 合并 → 原子替换 → 读熔断器状态 → 提交 → 保存”整体在同一把跨进程锁内完成（锁内重新读取最新内容）。当前锁是临时实现（旁路 `<pack>.lock`，`O_CREAT|O_EXCL`，30 s 超时 fail-closed；进程崩溃遗留锁需人工删除），待 rebase 到第一战役后换成其内核锁（`fcntl`/`msvcrt`）+ `save_state` CAS。8 进程并发回流回归：8 行全部保留、`records=8`、`l2_steps_used=8`。
+- 复审 F3：“读陷阱包 → 合并 → 原子替换 → 读熔断器状态 → 提交 → 保存”整体在同一临界区内完成（锁内重新读取最新内容）。rebase 后改用第一战役内核咨询锁 `circuit_breaker.router_state_lock`（POSIX `fcntl.flock`、Windows `msvcrt.locking`；固定顺序先 `<state>.lock` 再 `<pack>.lock`；锁文件持久存在、从不删除，无过期抢锁；路径链含链接/超时 → 拒绝），状态写回走 `save_state` 的 CAS（盘上 `state_sha256` 须等于锁内加载时的摘要，否则拒绝覆盖）。回归：8 进程并发回流 8 行全部保留、`records=8`、`l2_steps_used=8`；锁外写者在加载后改写状态 → CAS 拒绝。
 
 ## 5. M3-4 KB：PrimitiveBridgeSample
 
@@ -163,18 +180,18 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 
 ## 8. 测试
 
-`tests/test_m3_cluster_and_flywheel.py`（31 例）与 `tests/test_m3_review_fixes.py`（43 例，其中 3 例 `expectedFailure`）覆盖：
+`tests/test_m3_cluster_and_flywheel.py`（31 例）与 `tests/test_m3_review_fixes.py`（41 例，无 `expectedFailure`）覆盖：
 
 - 全链路：`pm-atlas index` → `atlas_to_graph` → `discover` → `arbitrate_obstacle` → `tool_discovery`（CEGIS 结构证据 + `synthesize_breaking_operator` 自主合成 + 通道 D/E）→ 持久化 `CircuitBreakerRouter`（跨进程重载后 F1 折叠）→ 决策卡 → `cluster_dispatch` → 飞轮（证毕 + 失败）。
 - 负例：符号链接（atlas / 陷阱包）、NaN/Infinity、重复 JSON 键、路径穿越 / 绝对路径、敏感环境变量剥离（值不入包）、空心 `F ⇒ G`、无证据的 `STRUCTURAL_LIMIT_EVIDENCED`、`cross_slot_unaligned`（vonMangoldt / DirichletCharacter / LSeries / WeierstrassCurve 必阻断，L3/L4 门禁 `blocked_v5_cross_slot_unaligned`）、L2 超预算、状态篡改、轨迹泄漏文献名、闭包 sorry/admit/本地公理/非标准公理/SHA 不符/claim 不符、陷阱包超行/超长/空行/内置 id 覆盖/固定 SHA 不符、A/B 回执篡改/越预算。
-- 复审修复回归：E1 宇宙与基线、15 个多前提闭合场景（大小写/下标碰撞与“闭合路径须含完整推导树”3 例标 `expectedFailure`，等 rebase 到第一战役严格归一化与推导树校验器后转正）、伪造 atlas 降级、真实 Lean → pm-atlas → atlas_to_graph → V5 端到端负例（`Λ`、`μ`、`abbrev Lam := vonMangoldt`、`Nat.ArithmeticFunction.sigma`、短名 `vonMangoldt`、`abbrev Curve := WeierstrassCurve ℚ`、`DirichletCharacter`、`LSeries` 全部 `primitive_only=false`，跨槽边 `v5_blocked`；`∑ helper ∈ s`、`generalize … = helper`、`| succ helper ih` 不再解析成 `SlotA.helper`）、派发门禁重算、闭合审计绕过、A/B 来源核验、去标识化保留槽位/符号、E3 结构化原因码、悬空符号链接输出、孤立代理项、扩展敏感变量、8 进程并发回流。
+- 复审修复回归：E1 宇宙与基线、M3 闭合派发/回流推导树链路 12 例（图谱 JSON → `build_theorem_graph` → `discover_routes` → `check_route_derivation` → 派发 → 回流；正常闭合、嵌套多前提、缺嵌套前提、环依赖、`decl:` 大小写碰撞、通用大小写碰撞、路径与推导树不一致、目标不一致、开放路线冒充闭合、回流缺失/篡改/替换推导、CLI `--derivation-context`、共享预算作用域；通用多前提场景与第一战役 `TestMultiPremiseStrictDerivation` 去重，不再重复）、伪造 atlas 降级、真实 Lean → pm-atlas → atlas_to_graph → V5 端到端负例（`Λ`、`μ`、`abbrev Lam := vonMangoldt`、`Nat.ArithmeticFunction.sigma`、短名 `vonMangoldt`、`abbrev Curve := WeierstrassCurve ℚ`、`DirichletCharacter`、`LSeries` 全部 `primitive_only=false`，跨槽边 `v5_blocked`；`∑ helper ∈ s`、`generalize … = helper`、`| succ helper ih` 不再解析成 `SlotA.helper`）、派发门禁重算、闭合审计绕过、A/B 来源核验、去标识化保留槽位/符号、E3 结构化原因码、悬空符号链接输出、孤立代理项、扩展敏感变量、8 进程并发回流。
 - 依赖 `PM_ATLAS_BIN` / `PM_MATH_CORE_BIN` 的 3 例在未设置时 skip 并写明原因；pm-atlas 产出不含 `referenced_decls` 时同样 skip（不失败）。
 
 ## 9. 五项核心指标（离线，tokens_used_actual = 0）
 
 | 指标 | 状态 | 数据集 |
 | :--- | :--- | :--- |
-| `blind_breakthrough_reconstruction_rate` | 仅当真实图谱且来源核验通过时 `measured_real_corpus`（kb 自建工具包语料：0/24，排除本 PR 文件 1/23）；否则 `measured_offline_synthetic` | `E1_real_atlas:<label>:<graph12>` / `E1_HIDDEN_STEP_ID` |
+| `blind_breakthrough_reconstruction_rate` | 仅当真实图谱且来源核验通过时 `measured_real_corpus`（kb 自建工具包语料，rebase 后：0/24，排除本 PR 文件 0/23；V4 阻断的重建 4 / 7）；否则 `measured_offline_synthetic` | `E1_real_atlas:<label>:<graph12>` / `E1_HIDDEN_STEP_ID` |
 | `cross_theorem_composition_success_rate` | `measured_offline_synthetic` | M2 合成组合图 |
 | `valuable_route_recall` | `measured_offline_synthetic` | M2 合成路线池 |
 | `implicit_assumption_accuracy` | `not_measured`（replay 套件内未接 Rust eval-assumptions 结果） | — |
@@ -183,8 +200,7 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 ## 10. 已知限制
 
 - 真实语料只有仓内 4 个 Lean 文件（自建工具包）；Mathlib 全量/子集语料未跑。修复后盲重建几乎没有超出随机基线的增益（见 §2.3），首版 8/24 作废。
-- 多前提闭合仍用宽松归一化（大小写/下标可碰撞），闭合路径不保证含完整推导树；等 rebase 第一战役后修复。
-- 并发锁为临时实现，待换第一战役内核锁。
+- 真实图谱节点关系一律 `unspecified`，在第一战役 V4 fail-closed 规则下桥接全部不计分；要在真实语料上得到非零盲重建率，需要可核验的关系来源（例如由 Lean 声明形状判定 `→`/`↔`/定义展开），本轮未做。
 - pm-atlas 原语层改为严格白名单后，作用域假设（如 `ERH`）与所有未知符号都计为非原语，V5 更保守，可能多阻断。
 - `referenced_decls` 是表层标识符，解析为启发式，多义一律视为外部引用（偏保守，可能漏边）。
 - 同预算在线 A/B 未运行，只有 `not_measured` 回执与校验器。

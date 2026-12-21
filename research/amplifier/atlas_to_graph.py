@@ -655,6 +655,12 @@ def run_e1_real_atlas(
         },
         "trajectory_clean_rate": round(clean / n, 4) if n else None,
         "reconstruction_triggered_v4": triggered_v4,
+        # 第一战役 V4：图谱边的 relation 未标注（pm-atlas 只给出引用关系，不给蕴含/等价方向）时
+        # 按“可能的等价改写” fail-closed，正确重建出隐藏步骤的桥接也会被拦截且不计分。
+        "v4_note": (
+            "atlas 边 relation=unspecified：V4 对未标注关系 fail-closed（equivalence_only_reduction），"
+            "reconstruction_triggered_v4 计数的是“桥接命中隐藏步骤但被 V4 拦截、不计分”的用例数。"
+        ),
         "tokens_used_actual": 0,
         "metric": metric,
         "cases": results,

@@ -27,7 +27,13 @@ from .core_metrics import (
 from .decision_brief import render_decision_brief
 from .discovery import TheoremNode, derive_closure, discover_routes
 from .reconstruction import RECONSTRUCTION_STATUSES, check_full_reconstruction
-from .ir import build_goldbach_route_ir, canonical_json_bytes, sha256_hex
+from .ir import (
+    STRUCTURAL_CHECK_BUDGET_STEPS,
+    build_goldbach_route_ir,
+    canonical_json_bytes,
+    sha256_hex,
+    structural_check_scope,
+)
 from .operator_synthesis import synthesize_breaking_operator
 from .tool_discovery import arbitrate_obstacle, discover_new_tools
 
@@ -574,6 +580,12 @@ E3_BARRIER_TYPE_REASON = {
 
 
 def _run_e3_case(spec: dict[str, Any]) -> dict[str, Any]:
+    # 单个 E3 用例内的搜索、V4 判定与 Route IR 构建共用一个结构判定预算作用域。
+    with structural_check_scope(STRUCTURAL_CHECK_BUDGET_STEPS):
+        return _run_e3_case_scoped(spec)
+
+
+def _run_e3_case_scoped(spec: dict[str, Any]) -> dict[str, Any]:
     nid, slot, qn, prem, concl, assumptions = spec["node"]
     nodes = [TheoremNode(nid, slot, qn, prem, concl, assumptions=assumptions, cost=2.0, tactic_tag="T1")]
     disc = discover_routes(

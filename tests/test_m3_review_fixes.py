@@ -1,7 +1,7 @@
 """#26 M3 复审（rev3-m3-math / rev4-m3-sec）修复回归：每条发现至少一个可执行用例。
 
 不依赖外部二进制的用例始终运行；需要 pm-atlas 的端到端用例在 PM_ATLAS_BIN 缺失时 skip 并写明原因。
-多前提闭合中依赖第一战役严格归一化/推导树校验器的负例标为 expectedFailure（rebase 后转正）。
+rebase 到第一战役后：严格归一化碰撞负例已转为常规用例；闭合派发/回流接入 derivation_check.verify_derivation。
 """
 
 from __future__ import annotations
@@ -33,12 +33,14 @@ from research.amplifier.cluster_dispatch import (  # noqa: E402
     FlywheelError,
     audit_lean_closure,
     build_dispatch_package,
+    check_route_derivation,
     ingest_closure,
     is_sensitive_env_key,
     lean_closure_sha256,
     parse_trap_pack,
     stripped_env_keys,
 )
+from research.amplifier.circuit_breaker import CircuitBreakerRouter  # noqa: E402
 from research.amplifier.discovery import TheoremNode, discover_routes  # noqa: E402
 from research.amplifier.ir import build_goldbach_route_ir, canonical_json_bytes, sha256_hex  # noqa: E402
 from research.amplifier.safe_io import UnsafeOutputPath, atomic_write_bytes, write_new_file_exclusive  # noqa: E402
@@ -116,77 +118,206 @@ class TestE1Blindness(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# P1-MP-2 多前提闭合 15 场景（正例 + 碰撞/推导树负例）
+# P0-MP-1 / P1-MP-2（rebase 后）：M3 闭合派发/回流链路接入第一战役推导树校验器。
+# 通用多前提场景（单/嵌套/深层缺前提、环、菱形、严格归一化、伪造推导）已由
+# tests/test_m2_discovery_and_replay.py::TestMultiPremiseStrictDerivation 覆盖，这里只测 M3 新路径：
+# 图谱 JSON → build_theorem_graph → discover_routes → check_route_derivation → build_dispatch_package
+# (route_derivation) → ingest_closure。
 # ---------------------------------------------------------------------------
 
-
-def _closed(av, nodes, goal="G"):
-    r = discover_routes(available_facts=av, goal=goal, nodes=nodes, max_depth=5)
-    c = [x for x in r["routes"] if x["closed"]]
-    return r["has_closed_route"], (c[0]["path_node_ids"] if c else None)
+NS = "Parity725.PrimitiveBridgeSample."
+GOAL_DECL = "decl:" + NS + "witness_real_ge_four"
 
 
-N = TheoremNode
+def _graph_nodes(spec):
+    """spec: {短名: [引用短名...]}；目标短名固定为 witness_real_ge_four。"""
+    from research.amplifier.atlas_to_graph import theorem_nodes_from_graph
+
+    entries = [_entry(str(i), "s", NS + name, refs) for i, (name, refs) in enumerate(spec.items(), 1)]
+    graph = build_theorem_graph({"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "stats": {},
+                                 "entries": entries})
+    return theorem_nodes_from_graph(graph)
 
 
-class TestMultiPremiseClosure(unittest.TestCase):
-    def test_01_and_two_premises(self):
-        self.assertTrue(_closed(["A", "B"], [N("n1", "s", "q1", ("A", "B"), "G")])[0])
+def _facts(*names):
+    return ["decl:" + NS + n for n in names]
 
-    def test_02_and_two_one_missing(self):
-        self.assertFalse(_closed(["A"], [N("n1", "s", "q1", ("A", "B"), "G")])[0])
 
-    def test_03_chain_closes(self):
-        self.assertTrue(_closed(["A", "C"], [N("n1", "s", "q1", ("A",), "B"), N("n2", "s", "q2", ("B", "C"), "G")])[0])
+def _closed_ctx(spec, avail):
+    nodes = _graph_nodes(spec)
+    av = _facts(*avail)
+    r = discover_routes(available_facts=av, goal=GOAL_DECL, nodes=nodes, max_depth=8)
+    closed = [x for x in r["routes"] if x["closed"]]
+    ctx = {"route": closed[0], "goal": GOAL_DECL, "available_facts": av, "nodes": nodes} if closed else None
+    return r, ctx
 
-    def test_04_chain_missing_sibling(self):
-        self.assertFalse(_closed(["A"], [N("n1", "s", "q1", ("A",), "B"), N("n2", "s", "q2", ("B", "C"), "G")])[0])
 
-    def test_05_and_three(self):
-        self.assertTrue(_closed(["A", "B", "C"], [N("n1", "s", "q1", ("A", "B", "C"), "G")])[0])
+def _closure(route):
+    src = (KIT_DIR / "PrimitiveBridgeSample.lean").read_text(encoding="utf-8")
+    return {"schema": "pm-amplifier/flywheel-closure/v1", "outcome": "proved", "claim_sha256": route["claim_sha256"],
+            "closure_sha256": lean_closure_sha256(src), "lean_source": src,
+            "decl_name": NS + "witness_real_ge_four", "axioms": STD_AXIOMS}
 
-    def test_06_and_three_one_missing(self):
-        self.assertFalse(_closed(["A", "C"], [N("n1", "s", "q1", ("A", "B", "C"), "G")])[0])
 
-    def test_07_alternative_producer(self):
-        ok, path = _closed(["B"], [N("n1", "s", "q1", ("A", "X"), "G"), N("n2", "s", "q2", ("B",), "G")])
-        self.assertTrue(ok)
-        self.assertEqual(path, ["n2"])
+NESTED = {"a": [], "b": [], "e": [], "c": ["a", "b"], "d": ["c", "e"], "witness_real_ge_four": ["d", "a"]}
 
-    def test_08_diamond_closes(self):
-        nodes = [N("n1", "s", "q1", ("A",), "B"), N("n2", "s", "q2", ("A",), "C"), N("n3", "s", "q3", ("B", "C"), "G")]
-        self.assertTrue(_closed(["A"], nodes)[0])
 
-    def test_09_diamond_missing_branch(self):
-        nodes = [N("n1", "s", "q1", ("A",), "B"), N("n3", "s", "q3", ("B", "C"), "G")]
-        self.assertFalse(_closed(["A"], nodes)[0])
+class TestM3ClosedDerivationPipeline(unittest.TestCase):
+    def _dispatch(self, ctx):
+        route = _route(goal_statement=GOAL_DECL)
+        return route, build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q",
+                                             route_derivation=ctx)
 
-    def test_10_goal_dependent_cycle_not_closed(self):
-        nodes = [N("n1", "s", "q1", ("G2",), "X"), N("n2", "s", "q2", ("X", "A"), "G")]
-        self.assertFalse(_closed(["A"], nodes)[0])
+    def test_normal_closure_dispatches_and_ingests_with_verified_derivation(self):
+        _, ctx = _closed_ctx({"a": [], "b": [], "witness_real_ge_four": ["a", "b"]}, ["a", "b"])
+        route, pkg = self._dispatch(ctx)
+        self.assertTrue(pkg["dispatchable"])
+        self.assertEqual(pkg["route_kind"], "closed_derivation")
+        self.assertEqual(pkg["runner_job"]["params"]["derivation_sha256"], pkg["derivation_check"]["derivation_sha256"])
+        res = ingest_closure(package=pkg, route_ir=route, closure=_closure(route), created_at="2026-12-21T00:00:00Z",
+                             route_derivation=ctx)
+        node = res["graph_patch"]["ops"][0]["node"]
+        self.assertTrue(node["derivation_verified"])
+        self.assertEqual(node["derivation_sha256"], pkg["derivation_check"]["derivation_sha256"])
 
-    def test_11_exact_decl_facts_close(self):
-        av = ["decl:Foo.prime_two", "decl:Foo.bar"]
-        self.assertTrue(_closed(av, [N("n1", "s", "q1", ("decl:Foo.prime_two", "decl:Foo.bar"), "G")])[0])
+    def test_nested_multi_premise_tree_is_fully_checked(self):
+        r, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        self.assertTrue(r["has_closed_route"])
+        chk = check_route_derivation(ctx, claim_goal=GOAL_DECL)
+        self.assertTrue(chk["ok"], chk["errors"])
+        self.assertEqual(len(chk["theorem_node_ids"]), 3)  # c, d, goal 全部进入推导树
+        self.assertEqual(sorted(chk["leaf_facts"]), sorted(_facts("a", "b", "e")))
+        self.assertTrue(self._dispatch(ctx)[1]["dispatchable"])
 
-    def test_12_bridge_route_never_marked_closed(self):
-        r = discover_routes(available_facts=["A"], goal="G", nodes=[N("n1", "s", "q1", ("A", "B"), "G")], max_depth=5)
-        self.assertFalse(any(x["closed"] for x in r["routes"]))
+    def test_missing_nested_premise_blocks_dispatch(self):
+        r, _ = _closed_ctx(NESTED, ["a", "b"])  # 缺 e：d 的第二前提无来源
+        self.assertFalse(r["has_closed_route"])
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        forged = dict(ctx, available_facts=_facts("a", "b"))  # 拿完整推导冒充缺前提场景
+        _, pkg = self._dispatch(forged)
+        self.assertFalse(pkg["dispatchable"])
+        self.assertEqual(pkg["blocked_reason"], "derivation_check_failed")
 
-    @unittest.expectedFailure  # rebase 后采用第一战役严格归一化（P0-MP-1）
-    def test_13_case_collision_must_not_close(self):
-        self.assertFalse(_closed(["A", "b"], [N("n1", "s", "q1", ("A", "B"), "G")])[0])
+    def test_cyclic_dependency_never_closes_or_dispatches(self):
+        spec = {"a": [], "p": ["q"], "q": ["p"], "witness_real_ge_four": ["p", "a"]}
+        r, ctx = _closed_ctx(spec, ["a"])
+        self.assertFalse(r["has_closed_route"])
+        self.assertIsNone(ctx)
+        nodes = _graph_nodes(spec)
+        by_conc = {n.conclusion: n.node_id for n in nodes}
+        p, q, g = (by_conc["decl:" + NS + x] for x in ("p", "q", "witness_real_ge_four"))
+        cyc = {"steps": [
+            {"step_id": 0, "fact": "decl:" + NS + "p", "source": "theorem", "node_id": p, "premise_step_ids": [1]},
+            {"step_id": 1, "fact": "decl:" + NS + "q", "source": "theorem", "node_id": q, "premise_step_ids": [0]},
+            {"step_id": 2, "fact": "decl:" + NS + "a", "source": "available_fact"},
+            {"step_id": 3, "fact": GOAL_DECL, "source": "theorem", "node_id": g, "premise_step_ids": [0, 2]},
+        ]}
+        fake = {"closed": True, "path_node_ids": [p, q, g], "derivation": cyc}
+        _, pkg = self._dispatch({"route": fake, "goal": GOAL_DECL, "available_facts": _facts("a"), "nodes": nodes})
+        self.assertEqual(pkg["blocked_reason"], "derivation_check_failed")
+        self.assertTrue(any("循环或前向引用" in e for e in pkg["derivation_check"]["errors"]))
 
-    @unittest.expectedFailure  # rebase 后采用第一战役严格归一化（P0-MP-1）
-    def test_14_decl_case_collision_must_not_close(self):
-        self.assertFalse(_closed(["decl:Foo.prime_two"], [N("n1", "s", "q1", ("decl:Foo.Prime_two",), "G")])[0])
+    def test_decl_case_collision_does_not_close(self):
+        spec = {"prime_two": [], "Prime_two": [], "witness_real_ge_four": ["Prime_two"]}
+        r, _ = _closed_ctx(spec, ["prime_two"])
+        self.assertFalse(r["has_closed_route"])
 
-    @unittest.expectedFailure  # rebase 后采用第一战役推导树校验器：闭合路径须含全部前提生产者
-    def test_15_closed_path_contains_full_derivation_tree(self):
-        nodes = [N("n1", "s", "q1", ("A",), "B"), N("n2", "s", "q2", ("B", "C"), "G")]
-        ok, path = _closed(["A", "C"], nodes)
-        self.assertTrue(ok)
-        self.assertEqual(set(path), {"n1", "n2"})
+    def test_case_collision_generic_facts_do_not_close(self):
+        r = discover_routes(available_facts=["A", "b"], goal="G",
+                            nodes=[TheoremNode("n1", "s", "q1", ("A", "B"), "G")], max_depth=5)
+        self.assertFalse(r["has_closed_route"])
+
+    def test_path_ids_must_match_derivation_tree(self):
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        bad = dict(ctx, route=dict(ctx["route"], path_node_ids=ctx["route"]["path_node_ids"][-1:]))
+        chk = check_route_derivation(bad, claim_goal=GOAL_DECL)
+        self.assertFalse(chk["ok"])
+
+    def test_goal_mismatch_with_claim_blocks(self):
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        route = _route(goal_statement="decl:" + NS + "witness_cast_real")
+        pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q", route_derivation=ctx)
+        self.assertEqual(pkg["blocked_reason"], "derivation_check_failed")
+
+    def test_open_route_marked_closed_is_rejected(self):
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        _, pkg = self._dispatch(dict(ctx, route=dict(ctx["route"], closed=False)))
+        self.assertEqual(pkg["blocked_reason"], "derivation_check_failed")
+
+    def test_ingest_rejects_missing_tampered_or_unexpected_derivation(self):
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        route, pkg = self._dispatch(ctx)
+        closure = _closure(route)
+        with self.assertRaises(FlywheelError):  # 闭合派发但回流不给推导 → 拒绝
+            ingest_closure(package=pkg, route_ir=route, closure=closure, created_at="2026-12-21T00:00:00Z")
+        # 换成另一条同样合法但不同的推导（多给一个可用事实使叶子集合不同）→ 摘要不符拒绝
+        _, ctx2 = _closed_ctx({"a": [], "b": [], "witness_real_ge_four": ["a", "b"]}, ["a", "b"])
+        with self.assertRaises(FlywheelError):
+            ingest_closure(package=pkg, route_ir=route, closure=closure, created_at="2026-12-21T00:00:00Z",
+                           route_derivation=ctx2)
+        # 回流时推导被篡改（无效）→ 拒绝
+        bad = dict(ctx, available_facts=_facts("a"))
+        with self.assertRaises(FlywheelError):
+            ingest_closure(package=pkg, route_ir=route, closure=closure, created_at="2026-12-21T00:00:00Z",
+                           route_derivation=bad)
+        # 开放声明包却附推导 → 拒绝
+        open_pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q")
+        self.assertEqual(open_pkg["route_kind"], "open_claim")
+        with self.assertRaises(FlywheelError):
+            ingest_closure(package=open_pkg, route_ir=route, closure=closure, created_at="2026-12-21T00:00:00Z",
+                           route_derivation=ctx)
+
+    def test_cli_dispatch_and_ingest_with_derivation_context(self):
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        spec = {"goal": ctx["goal"], "available_facts": ctx["available_facts"], "max_depth": 8,
+                "nodes": [n.to_dict() for n in ctx["nodes"]], "route": ctx["route"]}
+        route = _route(goal_statement=GOAL_DECL)
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td)
+            (tp / "route.json").write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")
+            (tp / "ctx.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+            bad = dict(spec, available_facts=_facts("a"))
+            (tp / "bad.json").write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
+            base = [sys.executable, "-B", "-m", "research.amplifier.cli"]
+            common = ["--route", str(tp / "route.json"), "--project-id", "p", "--work-id", "w", "--request-id", "q"]
+            ok = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "ctx.json"),
+                                        "--out", str(tp / "pkg.json")], cwd=REPO_ROOT, env=_env(), capture_output=True)
+            self.assertEqual(ok.returncode, 0, ok.stderr.decode("utf-8", "replace"))
+            blocked = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "bad.json")],
+                                     cwd=REPO_ROOT, env=_env(), capture_output=True)
+            self.assertEqual(blocked.returncode, 3)
+            (tp / "closure.json").write_text(json.dumps(_closure(route), ensure_ascii=False), encoding="utf-8")
+            fw = base + ["flywheel-ingest", "--package", str(tp / "pkg.json"), "--record", str(tp / "closure.json"),
+                         "--route", str(tp / "route.json"), "--created-at", "2026-12-21T00:00:00Z"]
+            self.assertEqual(subprocess.run(fw, cwd=REPO_ROOT, env=_env(), capture_output=True).returncode, 1)
+            good = subprocess.run(fw + ["--derivation-context", str(tp / "ctx.json"), "--out", str(tp / "res.json")],
+                                  cwd=REPO_ROOT, env=_env(), capture_output=True)
+            self.assertEqual(good.returncode, 0, good.stderr.decode("utf-8", "replace"))
+            res = json.loads((tp / "res.json").read_text(encoding="utf-8"))
+            self.assertTrue(res["graph_patch"]["ops"][0]["node"]["derivation_verified"])
+
+    def test_checks_share_structural_budget_scope(self):
+        """派发内 V4/V5 重算与推导复核挂在同一个共享预算作用域上（内层复用外层，不另开预算）。"""
+        import contextlib
+
+        import research.amplifier.cluster_dispatch as cd
+        from research.amplifier import ir
+
+        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
+        seen = []
+        real = ir.structural_check_scope
+
+        @contextlib.contextmanager
+        def spy(steps=None):
+            with real(steps) as scope:
+                seen.append((steps, scope))
+                yield scope
+
+        with mock.patch.object(cd, "structural_check_scope", spy):
+            self._dispatch(ctx)
+        self.assertGreaterEqual(len(seen), 2)
+        self.assertEqual(seen[0][0], ir.STRUCTURAL_CHECK_BUDGET_STEPS)
+        self.assertTrue(all(sc is seen[0][1] for _, sc in seen))
 
 
 # ---------------------------------------------------------------------------
@@ -628,6 +759,18 @@ WORKER = textwrap.dedent('''
 ''')
 
 
+def _open_package():
+    from research.amplifier.ir import build_proposal_ir
+
+    r = build_goldbach_route_ir(route_id="cas-1", proposal_id="prop-cas-1", tactic_tag="T2",
+                                goal_statement="decl:X.goal", explicit_assumptions=[], theorem_triples=[],
+                                bridge_lemmas=[], arbiter_state="TOOL_FOUND", autonomy_level="L3")
+    prop = build_proposal_ir(title="cas", natural_summary="cas race", tactic_tag="T2",
+                             assumptions=["cas_hyp"], candidate_refs=["cas_ref"],
+                             delta_claim="CAS 并发写者回归测试提案的具体增量")
+    return build_dispatch_package(route_ir=r, project_id="p", work_id="w", request_id="q", proposal=prop)
+
+
 class TestConcurrentFlywheel(unittest.TestCase):
     def test_parallel_failure_ingest_does_not_lose_updates(self) -> None:
         n = 8
@@ -648,7 +791,35 @@ class TestConcurrentFlywheel(unittest.TestCase):
             st = json.loads(state.read_text(encoding="utf-8"))
             self.assertEqual(len(st["records"]), n)
             self.assertEqual(st["l2_steps_used"], n)
-            self.assertFalse((Path(td) / "traps.jsonl.lock").exists())
+            # 第一战役内核锁：锁文件持久存在（从不删除/重命名），锁由内核随描述符释放。
+            self.assertTrue((Path(td) / "router.json.lock").is_file())
+            CircuitBreakerRouter.from_state_file(state)  # 摘要完整
+
+    def test_out_of_lock_state_edit_is_rejected_by_cas(self) -> None:
+        """锁外写者在本次加载后改写状态文件 → save_state CAS 拒绝，不覆盖。"""
+        import research.amplifier.cluster_dispatch as cd
+
+        with tempfile.TemporaryDirectory() as td:
+            pack = Path(td) / "traps.jsonl"
+            state = Path(td) / "router.json"
+            CircuitBreakerRouter().save_state(state)
+            orig = CircuitBreakerRouter.from_state_file.__func__
+
+            def racing(cls, path, *, barriers=None):
+                router = orig(cls, path, barriers=barriers)
+                other = orig(cls, path)
+                other.l2_steps_used += 5
+                other.save_state(path)  # 模拟绕过锁的并发写者
+                return router
+
+            pkg = _open_package()
+            failure = {"schema": "pm-amplifier/flywheel-failure/v1", "outcome": "failed",
+                       "claim_sha256": pkg["claim_sha256"],
+                       "trap": {"id": "M3-CAS-01", "status": "BARRIER", "track": "t", "name": "n",
+                                "keywords": "cas race", "tags": ["m3"]}}
+            with mock.patch.object(cd.CircuitBreakerRouter, "from_state_file", classmethod(racing)):
+                with self.assertRaises(cd.FlywheelError):
+                    cd.ingest_failure(package=pkg, failure=failure, trap_pack_path=pack, router_state_path=state)
 
 
 if __name__ == "__main__":
