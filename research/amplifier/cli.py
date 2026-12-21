@@ -1,4 +1,4 @@
-"""`research/amplifier` 统一命令行入口（零硬编码个人路径）。"""
+"""`research/amplifier` 统一命令行入口（M1 + M2，零硬编码个人路径）。"""
 
 from __future__ import annotations
 
@@ -11,9 +11,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .circuit_breaker import CircuitBreakerRouter, load_barrier_clusters
 from .decision_brief import render_decision_brief
+from .discovery import TheoremNode, discover_routes
 from .ir import load_json_bounded, validate_goldbach_route_ir
+from .replay_bench import run_replay_suite
 from .tier2_audit import check_cross_slot_bridge
+from .tool_discovery import arbitrate_obstacle, discover_new_tools
 from .zero_form import translate_zero_form
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -55,7 +59,7 @@ def _write_json(obj: Any, out: Path | None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="#26 v2.1 M1 Research Amplifier CLI")
+    parser = argparse.ArgumentParser(description="#26 v2.1 M1+M2 Research Amplifier CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_in = sub.add_parser("intake", help="零表单自然语言转译为 Proposal IR")
@@ -80,6 +84,22 @@ def main(argv: list[str] | None = None) -> int:
     p_ev.add_argument("--truth", type=Path, required=True)
     p_ev.add_argument("--pm-atlas-bin", default=None)
     p_ev.add_argument("--out", type=Path, default=None)
+
+    p_di = sub.add_parser("discover", help="Route Discovery Engine 双向组合搜索")
+    p_di.add_argument("--spec", type=Path, required=True)
+    p_di.add_argument("--out", type=Path, default=None)
+
+    p_td = sub.add_parser("invent-tools", help="四态判决 + Mathematical Tool Discovery")
+    p_td.add_argument("--spec", type=Path, required=True)
+    p_td.add_argument("--out", type=Path, default=None)
+
+    p_rg = sub.add_parser("route-gate", help="F1 指纹去重 + 死因簇熔断 + L0-L4 路由")
+    p_rg.add_argument("--proposal", type=Path, required=True)
+    p_rg.add_argument("--out", type=Path, default=None)
+
+    p_rb = sub.add_parser("run-replay-bench", help="运行 E1/E2/E3 首要数学实验套件")
+    p_rb.add_argument("--seed", type=int, default=20261221)
+    p_rb.add_argument("--out", type=Path, default=None)
 
     args = parser.parse_args(argv)
     if args.cmd == "intake":
@@ -128,6 +148,62 @@ def main(argv: list[str] | None = None) -> int:
             cmd.extend(["--out", str(args.out)])
         proc = subprocess.run(cmd, check=False)
         return proc.returncode
+
+    if args.cmd == "discover":
+        spec = load_json_bounded(args.spec)
+        nodes = [
+            TheoremNode(
+                node_id=str(n["node_id"]),
+                slot_id=str(n.get("slot_id", "default")),
+                qualified_name=str(n.get("qualified_name", n["node_id"])),
+                premises=tuple(str(p) for p in n.get("premises", [])),
+                conclusion=str(n["conclusion"]),
+                assumptions=tuple(str(a) for a in n.get("assumptions", [])),
+                primitive_only=bool(n.get("primitive_only", True)),
+                cost=float(n.get("cost", 1.0)),
+                tactic_tag=str(n.get("tactic_tag", "CUSTOM")),
+            )
+            for n in spec.get("nodes", [])
+        ]
+        res = discover_routes(
+            available_facts=[str(f) for f in spec.get("available_facts", [])],
+            goal=str(spec["goal"]),
+            nodes=nodes,
+            max_depth=int(spec.get("max_depth", 3)),
+            max_bridges=int(spec.get("max_bridges", 5)),
+        )
+        _write_json(res, args.out)
+        return 0
+
+    if args.cmd == "invent-tools":
+        spec = load_json_bounded(args.spec)
+        arbiter = spec.get("arbiter_decision") or arbitrate_obstacle(
+            discovery_result=spec.get("discovery_result"),
+            barrier_evidence=spec.get("barrier_evidence"),
+            dual_rep_report=spec.get("dual_rep_report"),
+            ledger_barrier_hits=spec.get("ledger_barrier_hits"),
+        )
+        res = discover_new_tools(
+            arbiter_decision=arbiter,
+            barrier_spec=spec.get("barrier_spec"),
+            candidate_operators=spec.get("candidate_operators"),
+            dual_rep_spec=spec.get("dual_rep_spec"),
+            transfer_notes=spec.get("transfer_notes"),
+        )
+        _write_json({"arbiter": arbiter, "tool_discovery": res}, args.out)
+        return 0
+
+    if args.cmd == "route-gate":
+        proposal = load_json_bounded(args.proposal)
+        router = CircuitBreakerRouter(barriers=load_barrier_clusters())
+        res = router.submit_proposal(proposal)
+        _write_json(res, args.out)
+        return 0
+
+    if args.cmd == "run-replay-bench":
+        res = run_replay_suite(seed=args.seed)
+        _write_json(res, args.out)
+        return 0 if res["overall_passed"] else 1
 
     return 2
 
