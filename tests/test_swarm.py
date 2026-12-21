@@ -32,6 +32,13 @@ class MathSwarmTests(unittest.TestCase):
             swarm_cli.freeze_candidate(c2)["candidate_digest"],
         )
 
+        first = swarm_cli.freeze_candidate(c1)
+        reparented = swarm_cli.freeze_candidate(dict(c1, parent_digest="a" * 64))
+        changed = swarm_cli.freeze_candidate(dict(c1, n0=12))
+        self.assertNotEqual(first["candidate_digest"], reparented["candidate_digest"])
+        self.assertEqual(first["math_fingerprint"], reparented["math_fingerprint"])
+        self.assertNotEqual(first["math_fingerprint"], changed["math_fingerprint"])
+
     def test_f2_commit_reveal_recusal_and_precedence(self) -> None:
         va = {"reviewer": "rev-a", "reviewer_holder": "h-a", "candidate_digest": "d1", "verdict": "strict_counterexample"}
         vb = {"reviewer": "rev-b", "reviewer_holder": "h-b", "candidate_digest": "d1", "verdict": "incomplete_input"}

@@ -35,7 +35,12 @@ jobs:
           PY
       - name: Validate KB shards (offline, zero-execution)
         run: python3 kb/scripts/validate_kb.py
-      - name: Check Lean kit constant reachability (offline, zero-execution)
+      - name: Static Lean kit preflight (no compiled dependency audit)
         run: python3 kb/scripts/check_lean_kit.py
+      - name: Build the numerical engine for the runner boundary suite
+        run: cargo build --release --locked --manifest-path rust/Cargo.toml -p pm-math-core -p pm-parity-lab
       - name: Run runner-v1 adapter and KB validator tests
+        env:
+          PM_PARITY_LAB_BIN: ${{ github.workspace }}/rust/target/release/pm-parity-lab
+          PM_MATH_CORE_BIN: ${{ github.workspace }}/rust/target/release/pm-math-core
         run: python3 -m unittest discover -s tests -p "test_*.py" -v

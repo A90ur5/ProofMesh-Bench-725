@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Offline static checker for #828-style Lean kit entries.
+"""Offline metadata and source preflight, plus opt-in trusted .olean audit.
 
-Enforces two gates that `#print axioms` alone CANNOT catch:
-1. Standard-axiom-only check on recorded axioms output;
-2. Constant reachability check: scans consumer `.lean` source and declared
-   imports so a theorem imported from `openai/math` (e.g. `EffectiveABC`,
-   `ClassicalABC`, `SharpHigherABC`, `ERH`) cannot masquerade as
-   `dependency_tier: "unconditional"`.
+Static checks alone cannot establish transitive reachability. For a trusted
+compiled consumer, use --audit-olean MODULE THEOREM in its own Lean slot.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import subprocess
 import json
 import re
 import stat
@@ -27,6 +25,7 @@ DEFAULT_CONDITIONAL_CONSTANTS = (
     "ClassicalABC",
     "SharpHigherABC",
     "ERH",
+    "GRH",
 )
 
 
@@ -340,9 +339,33 @@ def check_all_kits(kb_root: Path) -> list[str]:
     return errs
 
 
+def audit_olean(lean: str, module: str, theorem: str, forbidden: set[str]) -> dict[str, Any]:
+    """Run only in a trusted, already-built slot. No source compilation or promotion here."""
+    tool = Path(__file__).with_name("extract_transitive_deps.lean").resolve()
+    run = subprocess.run([lean, "--run", str(tool), module, theorem], check=True,
+                         capture_output=True, encoding="utf-8", timeout=180)
+    result = json.loads(run.stdout, object_pairs_hook=_validate_no_duplicate_keys)
+    deps, axioms = result["dependencies"], result["axioms"]
+    if (result["root"] != theorem or result["module"] != module
+            or not isinstance(deps, list) or not isinstance(axioms, list)
+            or not all(isinstance(n, str) for n in deps + axioms)
+            or theorem not in deps or not set(axioms).issubset(deps)):
+        raise ValueError("invalid closure report")
+    result["unexpected_axioms"] = sorted(set(axioms) - ALLOWED_AXIOMS)
+    result["conditional_hits"] = sorted(n for n in deps if any(
+        f".{c}." in f".{n}." for c in forbidden | set(DEFAULT_CONDITIONAL_CONSTANTS)))
+    result["closure_sha256"] = hashlib.sha256(
+        json.dumps(sorted(deps), separators=(",", ":")).encode()).hexdigest()
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Static Lean kit & constant reachability checker (#828)")
     parser.add_argument("--kb-root", type=Path, default=REPO_ROOT / "kb")
+    parser.add_argument("--audit-olean", nargs=2, metavar=("MODULE", "THEOREM"),
+                        help="additional unconditional dependency audit in trusted Lean slot")
+    parser.add_argument("--lean", default="lean")
+    parser.add_argument("--forbid", action="append", default=[])
     args = parser.parse_args(argv)
     errs = check_all_kits(args.kb_root)
     if errs:
@@ -350,7 +373,15 @@ def main(argv: list[str] | None = None) -> int:
         for e in errs:
             print(f"  - {e}", file=sys.stderr)
         return 1
-    print("OK lean kit checks passed")
+    if args.audit_olean:
+        try:
+            report = audit_olean(args.lean, *args.audit_olean, set(args.forbid))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            print(f"Lean dependency audit failed: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(report, sort_keys=True))
+        return int(bool(report["unexpected_axioms"] or report["conditional_hits"]))
+    print("OK static Lean kit checks passed (no compiled dependency audit)")
     return 0
 
 

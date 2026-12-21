@@ -8,6 +8,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -84,6 +85,8 @@ class MathEngineV2BoundaryTests(unittest.TestCase):
 
     def test_real_analytic_boundary_suite_when_binary_available(self) -> None:
         if self.bin_path is None:
+            if os.environ.get("PM_MATH_CORE_BIN"):
+                self.fail("configured PM_MATH_CORE_BIN does not exist")
             self.skipTest("pm-math-core binary not available")
 
         # 1. Sieve parity wall vs wide Type II & Chen 1+2 positivity.
@@ -101,8 +104,12 @@ class MathEngineV2BoundaryTests(unittest.TestCase):
 
         rb = self.disp.run_job(blocked_job, binary=self.bin_path)
         rw = self.disp.run_job(wide_job, binary=self.bin_path)
-        self.assertEqual(rb["verdict"], "parity_blocked")
-        self.assertEqual(rw["verdict"], "passes_parity_window")
+        for result in (rb, rw):
+            self.assertEqual(result["verdict"], "legacy_proxy_only")
+            self.assertIs(result["summary"]["v3_eligible"], False)
+            self.assertNotIn("breaks_parity_wall", result["summary"])
+        self.assertFalse(rb["summary"]["proxy_positive"])
+        self.assertTrue(rw["summary"]["proxy_positive"])
         self.assertGreater(rb["summary"]["chen_1_2"]["chen_lower_constant"], 0.3)
         self.assertGreater(
             rw["summary"]["net_prime_lower_bound"],
@@ -179,7 +186,8 @@ class MathEngineV2BoundaryTests(unittest.TestCase):
         # 8. Math Engine v4: rigorous Chen (1+2) & Harman frontier optimizer.
         hopt_job = json.loads((EXAMPLES_DIR / "mathv4-harman-opt-job.json").read_text(encoding="utf-8"))
         rhopt = self.disp.run_job(hopt_job, binary=self.bin_path)
-        self.assertEqual(rhopt["verdict"], "harman_opt_verified")
+        self.assertEqual(rhopt["verdict"], "harman_opt_proxy_only")
+        self.assertIs(rhopt["summary"]["v3_eligible"], False)
         self.assertTrue(rhopt["summary"]["frontier_monotone_nonincreasing"])
         self.assertLessEqual(rhopt["summary"]["chen_best"]["v"], 3.0)
         self.assertEqual(rhopt["summary"]["chen_best"]["reachability_tier"], "unconditional_bv")

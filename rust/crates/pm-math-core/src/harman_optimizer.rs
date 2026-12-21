@@ -66,6 +66,8 @@ pub struct AsymmetricWindowSummary {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct HarmanOptimizeReport {
+    /// Derived from the legacy sieve integral. Never eligible for V3 certification.
+    pub v3_eligible: bool,
     pub theta_base: f64,
     pub grid_steps: usize,
     pub bisection_iters: usize,
@@ -372,6 +374,7 @@ pub fn run_harman_optimizer(
     let saturates_proxy_ceiling = best_net >= 1.0 - 1e-12;
 
     let mut report = HarmanOptimizeReport {
+        v3_eligible: false,
         theta_base: theta,
         grid_steps: cfg.grid_steps,
         bisection_iters: cfg.bisection_iters,

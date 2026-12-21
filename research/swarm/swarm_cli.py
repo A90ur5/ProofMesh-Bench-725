@@ -116,6 +116,10 @@ def freeze_candidate(cand: dict[str, Any]) -> dict[str, Any]:
     frozen = dict(cand)
     frozen["canonical_core"] = core
     frozen["candidate_digest"] = digest
+    # Match structured candidates across lineages without changing the review binding.
+    # This key is advisory, never evidence of mathematical equivalence.
+    math_fields = {k: v for k, v in core.items() if k != "parent_digest"}
+    frozen["math_fingerprint"] = sha256_hex(canonical_bytes(math_fields))
     return frozen
 
 

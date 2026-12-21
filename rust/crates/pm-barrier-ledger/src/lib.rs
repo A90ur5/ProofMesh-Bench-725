@@ -12,6 +12,9 @@
 //! Only `FALSE`/`BARRIER` hits are marked as blocking red flags; every
 //! promotion decision is deterministic and offline.
 
+mod traps;
+pub use traps::check_with_traps;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -41,7 +44,7 @@ pub const LEDGER_SNAPSHOT_JSON: &str = include_str!("../snapshot/goldbach_fronti
 /// CRLF-normalised SHA-256 of the single embedded ledger snapshot ("Round 2"
 /// digest).  Any byte-level drift in the snapshot fails closed.
 pub const LEDGER_SNAPSHOT_SHA256: &str =
-    "f76f4d8c61116db5c91908e96638cf31bb3052b11461dcf8a200a432b492342c";
+    "cc96980021f6195aed2f310935821e6fb7ab7e29ed4a715c64e5c81a00b75479";
 
 /// Normalises Windows checkouts (`\r\n` -> `\n`) so text digests match across platforms.
 pub fn normalize_crlf(bytes: &[u8]) -> Vec<u8> {
@@ -1166,7 +1169,7 @@ mod tests {
         // contract is the CRLF-normalised length and digest.
         assert_eq!(
             normalize_crlf(LEDGER_SNAPSHOT_JSON.as_bytes()).len(),
-            242_028
+            241_968
         );
         assert_eq!(ledger_snapshot_sha256(), LEDGER_SNAPSHOT_SHA256);
         verify_embedded_ledger_digest().expect("pinned digest");

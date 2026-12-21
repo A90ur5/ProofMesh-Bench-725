@@ -1,3 +1,5 @@
+//! DEPRECATED for certification (#26): the Buchstab signs and lower cutoff
+//! need a new derivation. Keep only as a reproducible numerical regression.
 //! Multi-dimensional Rosser-Iwaniec linear sieve, Chen (1+2) switching sieve,
 //! and Harman-Buchstab Type I / Type II parity-deficit evaluator.
 //!
@@ -330,7 +332,9 @@ pub struct SieveDeficitReport {
     pub harman_2d_discarded_loss: f64,
     pub harman_3d_recovered_mass: f64,
     pub net_prime_lower_bound: f64,
-    pub breaks_parity_wall: bool,
+    /// Legacy Buchstab proxy only. The integration domain and signs are unaudited.
+    pub proxy_positive: bool,
+    pub v3_eligible: bool,
     pub peak_loss_t1: f64,
     pub peak_loss_t2: f64,
     pub peak_loss_density: f64,
@@ -542,7 +546,8 @@ pub fn evaluate_harman_parity_deficit(
         harman_2d_discarded_loss: loss2,
         harman_3d_recovered_mass: rec3,
         net_prime_lower_bound: net_lower,
-        breaks_parity_wall: net_lower > 0.0,
+        proxy_positive: net_lower > 0.0,
+        v3_eligible: false,
         peak_loss_t1: peak_t1,
         peak_loss_t2: peak_t2,
         peak_loss_density: peak_density,
@@ -579,7 +584,7 @@ mod tests {
         let blocked = evaluate_harman_parity_deficit(0.5, 0.5, 0.5).unwrap();
         assert!(blocked.pure_linear_sieve_hits_parity_wall);
         assert_eq!(blocked.pure_linear_sieve_lower, 0.0);
-        assert!(!blocked.breaks_parity_wall);
+        assert!(!blocked.proxy_positive);
         assert!(blocked.net_prime_lower_bound < 0.0);
 
         // Chen 1+2 switching sieve produces a strictly positive semiprime constant.
@@ -598,11 +603,7 @@ mod tests {
             wide.net_prime_lower_bound,
             blocked.net_prime_lower_bound
         );
-        assert!(
-            wide.breaks_parity_wall,
-            "wide={}",
-            wide.net_prime_lower_bound
-        );
+        assert!(wide.proxy_positive, "wide={}", wide.net_prime_lower_bound);
     }
 
     #[test]

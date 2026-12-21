@@ -110,7 +110,8 @@ def run_campaign(binary: Path | None, date_str: str) -> dict[str, Any]:
                 "harman_2d_discarded_loss": s["harman_2d_discarded_loss"],
                 "harman_3d_recovered_mass": s["harman_3d_recovered_mass"],
                 "net_prime_lower_bound": s["net_prime_lower_bound"],
-                "breaks_parity_wall": s["breaks_parity_wall"],
+                "proxy_positive": s["proxy_positive"],
+                "v3_eligible": False,
                 "certificate_sha256": s["certificate_sha256"],
             }
         )

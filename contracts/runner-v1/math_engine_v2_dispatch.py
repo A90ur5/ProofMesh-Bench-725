@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_RELEASE_BIN = Path(r"C:\Users\Administrator\.pm-target-725\release\pm-math-core.exe")
 
 MATH_V2_RUNNER_KINDS = {
     "math_v2_sieve_deficit",
@@ -423,8 +422,10 @@ def resolve_binary(explicit: Path | None) -> Path | None:
     if env_bin:
         p = Path(env_bin)
         return p if p.is_file() else None
-    if DEFAULT_RELEASE_BIN.is_file():
-        return DEFAULT_RELEASE_BIN
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or Path(__file__).resolve().parents[2] / "rust" / "target")
+    candidate = target / "release" / ("pm-math-core.exe" if os.name == "nt" else "pm-math-core")
+    if candidate.is_file():
+        return candidate
     found = shutil.which("pm-math-core")
     return Path(found) if found else None
 
@@ -567,7 +568,7 @@ def build_cli_args(job: dict[str, Any], out_path: Path) -> list[str]:
 def _extract_engine_metrics(rk: str, payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     summary = payload.get("summary") or {}
     if rk == "math_v2_sieve_deficit":
-        verdict = "passes_parity_window" if summary.get("breaks_parity_wall") else "parity_blocked"
+        verdict = "legacy_proxy_only"
         return verdict, {
             "content_sha256": payload.get("content_sha256"),
             "certificate_sha256": summary.get("certificate_sha256"),
@@ -701,7 +702,7 @@ def _extract_engine_metrics(rk: str, payload: dict[str, Any]) -> tuple[str, dict
                 and _is_strict_number(v_val)
                 and float(v_val) <= 3.0 + 1e-12
             )
-            verdict = "harman_opt_verified" if mono and valid_best else "harman_opt_failed"
+            verdict = "harman_opt_proxy_only" if mono and valid_best else "harman_opt_failed"
             chen_const = c_val
             tier = best.get("reachability_tier")
         return verdict, {
@@ -815,6 +816,12 @@ def run_job(
         payload = _load_json_strict(out_json)
 
     verdict, metrics = _extract_engine_metrics(job["runner_kind"], payload)
+    if job["runner_kind"] in {"math_v2_sieve_deficit", "math_v4_harman_optimize"}:
+        # Even an older binary must not promote this exploratory proxy.
+        summary = payload["summary"]
+        if "breaks_parity_wall" in summary:
+            summary["proxy_positive"] = summary.pop("breaks_parity_wall")
+        summary["v3_eligible"] = False
     metrics["duration_ms"] = duration_ms
     res = {
         **base_result,
