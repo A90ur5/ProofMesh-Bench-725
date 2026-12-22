@@ -10,6 +10,71 @@ spec = importlib.util.spec_from_file_location("local_contract", MOD)
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 
 class LocalContractTests(unittest.TestCase):
+    def test_review_excludes_submitter_and_preserves_exact_replay_idempotency(self):
+        with tempfile.TemporaryDirectory() as td:
+            ledger = m.Ledger(Path(td) / "events.jsonl")
+            bound = m.binding("t", "a", "v1", b"artifact", "alice")
+            ledger.append("dispatch", "dispatch", bound)
+            m.claim(ledger, event_id="claim", bound=bound, worker="bob", expires_at=100, now=10)
+            m.submission(ledger, event_id="submission", bound=bound, submitter="bob",
+                         request_id="q", content_sha256=bound["artifact_sha256"], receipt={}, now=10)
+            receipt = dict(bound, author_id="alice", reviewer_id="bob", expires_at=99)
+            with self.assertRaisesRegex(m.ContractError, "submitter"):
+                m.record_review(ledger, event_id="bob-review", bound=bound, reviewer="bob",
+                                accepted=True, receipt=receipt, now=10)
+            receipt["reviewer_id"] = "cara"
+            first = m.record_review(ledger, event_id="cara-review", bound=bound, reviewer="cara",
+                                    accepted=True, receipt=receipt, now=10)
+            replay = m.record_review(ledger, event_id="cara-review", bound=bound, reviewer="cara",
+                                     accepted=True, receipt=receipt, now=200)
+            self.assertFalse(first["replayed"])
+            self.assertTrue(replay["replayed"])
+            self.assertEqual(first["data"]["submission_event_id"], "submission")
+            self.assertEqual(first["data"]["submitter_id"], "bob")
+            with self.assertRaises(m.ContractError):
+                m.record_review(ledger, event_id="different-review", bound=bound, reviewer="dana",
+                                accepted=True, receipt=dict(receipt, reviewer_id="dana"), now=10)
+            with self.assertRaises(m.ContractError):
+                m.record_review(ledger, event_id="cara-review", bound=bound, reviewer="cara",
+                                accepted=False, receipt=receipt, now=10)
+            self.assertEqual(sum(e["kind"] == "review" for e in ledger.events()), 1)
+
+    def test_active_claim_of_someone_else_cannot_substitute_for_submitter(self):
+        with tempfile.TemporaryDirectory() as td:
+            ledger = m.Ledger(Path(td) / "events.jsonl")
+            bound = m.binding("t", "a", "v1", b"artifact", "alice")
+            ledger.append("dispatch", "dispatch", bound)
+            m.claim(ledger, event_id="bob-claim", bound=bound, worker="bob", expires_at=15, now=10)
+            m.submission(ledger, event_id="submission", bound=bound, submitter="bob", request_id="q",
+                         content_sha256=bound["artifact_sha256"], receipt={}, now=10)
+            m.claim(ledger, event_id="cara-claim", bound=bound, worker="cara", expires_at=100, now=10)
+            receipt = dict(bound, author_id="alice", reviewer_id="dana", expires_at=99)
+            with self.assertRaisesRegex(m.ContractError, "submitter claim lease"):
+                m.record_review(ledger, event_id="review", bound=bound, reviewer="dana",
+                                accepted=True, receipt=receipt, now=20)
+
+    def test_review_rejects_ambiguous_submissions_and_tampered_ledger(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "events.jsonl"
+            ledger = m.Ledger(path)
+            bound = m.binding("t", "a", "v1", b"artifact", "alice")
+            ledger.append("dispatch", "dispatch", bound)
+            m.claim(ledger, event_id="claim", bound=bound, worker="bob", expires_at=100, now=10)
+            m.submission(ledger, event_id="submission-1", bound=bound, submitter="bob", request_id="submission-1",
+                         content_sha256=bound["artifact_sha256"], receipt={}, now=10)
+            changed_bound = m.binding("t", "a", "v1", b"different artifact", "alice")
+            ledger.append("submission-2", "submission", changed_bound,
+                          {"submitter_id":"bob", "request_id":"submission-2",
+                           "content_sha256":changed_bound["artifact_sha256"], "receipt":{}})
+            receipt = dict(bound, author_id="alice", reviewer_id="cara", expires_at=99)
+            with self.assertRaisesRegex(m.ContractError, "exactly one submission"):
+                m.record_review(ledger, event_id="review", bound=bound, reviewer="cara",
+                                accepted=True, receipt=receipt, now=10)
+            raw = path.read_text(encoding="utf-8").replace('"worker_id":"bob"', '"worker_id":"cara"')
+            path.write_text(raw, encoding="utf-8")
+            with self.assertRaisesRegex(m.ContractError, "digest mismatch"):
+                ledger.events()
+
     def test_axiom_parser_requires_complete_single_line_brackets(self):
         cases = [
             ("'smoke_true' depends on axioms: [propext, Classical.choice]", "kernel_checked", ["propext", "Classical.choice"]),

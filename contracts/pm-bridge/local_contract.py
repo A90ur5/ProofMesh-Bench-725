@@ -32,7 +32,20 @@ class Ledger:
     def __init__(self, path: str | Path): self.path = Path(path)
     def events(self) -> list[dict[str, Any]]:
         if not self.path.exists(): return []
-        return [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line]
+        events = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line]
+        seen: dict[str, dict[str, Any]] = {}
+        for event in events:
+            if not isinstance(event, dict) or not isinstance(event.get("event_id"), str):
+                raise ContractError("malformed ledger event")
+            unsigned = dict(event)
+            recorded = unsigned.pop("event_sha256", None)
+            if recorded != digest(canonical(unsigned)):
+                raise ContractError("ledger event digest mismatch")
+            event_id = event["event_id"]
+            if event_id in seen:
+                raise ContractError("duplicate ledger event id")
+            seen[event_id] = event
+        return events
     def append(self, event_id: str, kind: str, binding: dict[str, str], data: dict[str, Any] | None = None) -> dict[str, Any]:
         event = {"schema": SCHEMA, "event_id": event_id, "kind": kind, "binding": binding, "data": data or {}}
         event["event_sha256"] = digest(canonical(event))
@@ -50,20 +63,37 @@ def binding(task: str, attempt: str, source_version: str, artifact: bytes, autho
             "artifact_sha256": digest(artifact), "author_id": author}
 
 def record_review(ledger: Ledger, *, event_id: str, bound: dict[str, str], reviewer: str, accepted: bool, receipt: dict[str, str], now: int | None = None) -> dict[str, Any]:
-    if reviewer == bound["author_id"]: raise ContractError("author cannot review own attempt")
     if type(accepted) is not bool: raise ContractError("accepted must be boolean")
-    validate_receipt(bound, receipt, now=now)
-    if receipt.get("author_id") != bound["author_id"]: raise ContractError("receipt author mismatch")
-    if receipt.get("reviewer_id") != reviewer: raise ContractError("reviewer identity mismatch")
     t = int(time.time()) if now is None else now
     events = ledger.events()
     claims = [e for e in events if e["kind"] == "claim" and e["binding"] == bound]
-    submissions = [e for e in events if e["kind"] == "submission" and e["binding"] == bound]
+    submissions = [e for e in events if e["kind"] == "submission"
+                   and e["binding"].get("task_id") == bound["task_id"]
+                   and e["binding"].get("attempt_id") == bound["attempt_id"]]
     if not claims or not submissions: raise ContractError("review requires matching claim and submission")
-    if not any(int(c["data"].get("expires_at", 0)) > t for c in claims): raise ContractError("claim lease expired")
-    prior = [e for e in ledger.events() if e["kind"] == "review" and e["binding"] == bound]
-    if prior: raise ContractError("attempt already reviewed; duplicate accounting refused")
-    return ledger.append(event_id, "review", bound, {"reviewer_id": reviewer, "accepted": accepted, "receipt": receipt})
+    if len(submissions) != 1:
+        raise ContractError("review requires exactly one submission for task/attempt")
+    submitter = submissions[0]["data"].get("submitter_id")
+    if submissions[0]["binding"] != bound:
+        raise ContractError("submission binding mismatch")
+    if reviewer in (bound["author_id"], submitter):
+        raise ContractError("author or submitter cannot review own attempt")
+    payload = {"reviewer_id": reviewer, "accepted": accepted, "receipt": receipt,
+               "submission_event_id": submissions[0]["event_id"], "submitter_id": submitter}
+    prior = [e for e in events if e["kind"] == "review" and e["binding"] == bound]
+    if prior:
+        # Ledger.append accepts an exact same-event replay, while any altered
+        # payload or second review event remains rejected.
+        if len(prior) == 1 and prior[0]["event_id"] == event_id:
+            return ledger.append(event_id, "review", bound, payload)
+        raise ContractError("attempt already reviewed; duplicate accounting refused")
+    validate_receipt(bound, receipt, now=t)
+    if receipt.get("author_id") != bound["author_id"]: raise ContractError("receipt author mismatch")
+    if receipt.get("reviewer_id") != reviewer: raise ContractError("reviewer identity mismatch")
+    if not any(c["data"].get("worker_id") == submitter
+               and int(c["data"].get("expires_at", 0)) > t for c in claims):
+        raise ContractError("submitter claim lease expired or missing")
+    return ledger.append(event_id, "review", bound, payload)
 
 def claim(ledger: Ledger, *, event_id: str, bound: dict[str, str], worker: str, expires_at: int, now: int | None = None) -> dict[str, Any]:
     if not any(e["kind"] == "dispatch" and e["binding"] == bound for e in ledger.events()): raise ContractError("claim requires prior dispatch")
@@ -72,9 +102,15 @@ def claim(ledger: Ledger, *, event_id: str, bound: dict[str, str], worker: str, 
 
 def submission(ledger: Ledger, *, event_id: str, bound: dict[str, str], submitter: str, request_id: str, content_sha256: str, receipt: dict[str, Any], now: int | None = None) -> dict[str, Any]:
     t = int(time.time()) if now is None else now
-    claims = [e for e in ledger.events() if e["kind"] == "claim" and e["binding"] == bound and int(e["data"].get("expires_at", 0)) > t]
+    events = ledger.events()
+    claims = [e for e in events if e["kind"] == "claim" and e["binding"] == bound and int(e["data"].get("expires_at", 0)) > t]
     if not claims: raise ContractError("submission requires active claim")
     if submitter != claims[-1]["data"].get("worker_id"): raise ContractError("submission identity mismatch")
+    prior = [e for e in events if e["kind"] == "submission"
+             and e["binding"].get("task_id") == bound["task_id"]
+             and e["binding"].get("attempt_id") == bound["attempt_id"]]
+    if prior and not (len(prior) == 1 and prior[0]["event_id"] == event_id):
+        raise ContractError("task/attempt already has a submission")
     return ledger.append(event_id, "submission", bound, {"submitter_id":submitter,"request_id":request_id,"content_sha256":content_sha256,"receipt":receipt})
 
 def readback(ledger: Ledger, *, event_id: str, bound: dict[str, str], request_id: str, content_sha256: str, receipt: dict[str, Any]) -> dict[str, Any]:
