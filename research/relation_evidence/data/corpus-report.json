@@ -1,0 +1,1232 @@
+{
+ "after": {
+  "goal_directed_blind": {
+   "cases": 23,
+   "cases_with_support": 1,
+   "distinct_goals": 11,
+   "distinct_pairs": 360,
+   "pairs": {
+    "conflict": 0,
+    "insufficient": 761,
+    "reasons": {
+     "insufficient:conclusion_mismatch": 528,
+     "insufficient:open_after_rewrite": 153,
+     "insufficient:open_premises": 80,
+     "supported:kernel_checked": 1
+    },
+    "supported": 1,
+    "total": 762
+   }
+  },
+  "original_blind": {
+   "candidate_reasons": {
+    "insufficient:candidate_statement_withheld": 115
+   },
+   "candidate_verdicts": {
+    "conflict": 0,
+    "insufficient": 115,
+    "supported": 0
+   },
+   "candidates": 115,
+   "distinct_edges": 23,
+   "edge_verdicts": {
+    "conflict": 0,
+    "insufficient": 23,
+    "supported": 0
+   }
+  },
+  "original_unblinded_diagnostic_only": {
+   "candidate_reasons": {
+    "insufficient:conclusion_mismatch": 65,
+    "insufficient:open_after_rewrite": 15,
+    "insufficient:open_premises": 15,
+    "supported:kernel_checked": 20
+   },
+   "candidate_verdicts": {
+    "conflict": 0,
+    "insufficient": 95,
+    "supported": 20
+   },
+   "candidates": 115,
+   "distinct_edges": 23,
+   "edge_verdicts": {
+    "conflict": 0,
+    "insufficient": 19,
+    "supported": 4
+   }
+  }
+ },
+ "amplifier_commit": "be00a461a78129bf973b30afb8efd5709fd7529f",
+ "before": {
+  "candidates": 115,
+  "cases": 23,
+  "scorable": 0,
+  "source": "#34 V4",
+  "v4_blocked": 115
+ },
+ "candidates_sha256": "2efdac77140fa21fbbabe1386e4ce317ec2573164e9cf1da750c9716d088bd04",
+ "cases": [
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 0,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_add_distrib",
+   "unblinded": {
+    "first_missing": "`/after_rewrite`：`lam = D.add (D.add (D.add (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.neg (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.neg (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.neg (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL))`（premise_unproved）",
+    "open_premises": [
+     {
+      "premise": "/after_rewrite",
+      "reason": "premise_unproved",
+      "type": "lam = D.add (D.add (D.add (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.neg (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.neg (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.neg (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL))"
+     }
+    ],
+    "reason": "open_after_rewrite",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 1,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.neg_add_distrib",
+   "unblinded": {
+    "first_missing": "候选结论 `D.neg (D.add a b) = D.add (D.neg a) (D.neg b)` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 2,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_add_distrib",
+   "unblinded": {
+    "first_missing": "`/after_rewrite`：`lam = D.add (D.add (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.neg (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.neg (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)`（premise_unproved）",
+    "open_premises": [
+     {
+      "premise": "/after_rewrite",
+      "reason": "premise_unproved",
+      "type": "lam = D.add (D.add (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.neg (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.neg (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+     }
+    ],
+    "reason": "open_after_rewrite",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 3,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_right_distrib",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul (Parity725.HeathBrownKit.sub D a b) c = Parity725.HeathBrownKit.sub D (D.mul a c) (D.mul b c)` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 4,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.sub_right_distrib",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul (Parity725.HeathBrownKit.sub D a b) c = Parity725.HeathBrownKit.sub D (D.mul a c) (D.mul b c)` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 5,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_right_distrib",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul (Parity725.HeathBrownKit.sub D a b) c = Parity725.HeathBrownKit.sub D (D.mul a c) (D.mul b c)` 不能推进目标 `lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 6,
+   "goal": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "hidden": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+   "unblinded": {
+    "axioms": [],
+    "dependencies_sha256": "0c5b897eba769d41a3f120ceb1b3f63a36d40cb3768f4dc9a1b0fa9f6d265997",
+    "direction": "iff_mp",
+    "method": "apply",
+    "premises": [
+     {
+      "name": "h",
+      "premise": "/iff_lhs",
+      "source": "local_hypothesis",
+      "type": "Parity725.HeathBrownKit.sub D a b = D.zero"
+     }
+    ],
+    "reason": "kernel_checked",
+    "relation_hint": "iff_direction",
+    "requires_unfolding": false,
+    "verdict": "supported"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 7,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_neg",
+   "unblinded": {
+    "first_missing": "候选结论 `D.neg (D.neg a) = a` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 8,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.neg_neg",
+   "unblinded": {
+    "first_missing": "候选结论 `D.neg (D.neg a) = a` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 9,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_neg",
+   "unblinded": {
+    "first_missing": "候选结论 `D.neg (D.neg a) = a` 不能推进目标 `lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 10,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "unblinded": {
+    "first_missing": "`/h`：`Parity725.HeathBrownKit.sub D lam (Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)) = D.zero`（premise_unproved）",
+    "open_premises": [
+     {
+      "premise": "/h",
+      "reason": "premise_unproved",
+      "type": "Parity725.HeathBrownKit.sub D lam (Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)) = D.zero"
+     }
+    ],
+    "reason": "open_premises",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 11,
+   "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "unblinded": {
+    "axioms": [],
+    "dependencies_sha256": "036c7644eff5cdaa5058313b1397edf7705a07cd02df9138e2bfcf988a9e51d1",
+    "direction": "direct",
+    "method": "apply",
+    "premises": [
+     {
+      "name": "h",
+      "premise": "/h",
+      "source": "local_hypothesis",
+      "type": "D.add a (D.neg b) = D.zero"
+     }
+    ],
+    "reason": "kernel_checked",
+    "relation_hint": "definitional_unfolding",
+    "requires_unfolding": true,
+    "verdict": "supported"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 12,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "unblinded": {
+    "first_missing": "`/h`：`Parity725.HeathBrownKit.sub D lam (Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)) = D.zero`（premise_unproved）",
+    "open_premises": [
+     {
+      "premise": "/h",
+      "reason": "premise_unproved",
+      "type": "Parity725.HeathBrownKit.sub D lam (Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)) = D.zero"
+     }
+    ],
+    "reason": "open_premises",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 13,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "unblinded": {
+    "first_missing": "`/h`：`Parity725.HeathBrownKit.sub D lam (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) = D.zero`（premise_unproved）",
+    "open_premises": [
+     {
+      "premise": "/h",
+      "reason": "premise_unproved",
+      "type": "Parity725.HeathBrownKit.sub D lam (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) = D.zero"
+     }
+    ],
+    "reason": "open_premises",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 14,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+   "hidden": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "unblinded": {
+    "first_missing": "候选结论 `lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 15,
+   "goal": "Parity725.HeathBrownKit.sub_right_distrib",
+   "hidden": "Parity725.HeathBrownKit.neg_mul",
+   "unblinded": {
+    "axioms": [],
+    "dependencies_sha256": "1808d1d8dc749d4399046701da1fbc626fb3c455d95bf45e5eb13d1ab9069add",
+    "direction": "rewrite_right_to_left",
+    "method": "rewrite",
+    "premises": [
+     {
+      "name": "Parity725.HeathBrownKit.right_distrib",
+      "premise": "/after_rewrite",
+      "source": "visible_declaration",
+      "type": "D.mul (D.add a (D.neg b)) c = D.add (D.mul a c) (D.mul (D.neg b) c)"
+     }
+    ],
+    "reason": "kernel_checked",
+    "relation_hint": "equational_rewrite",
+    "requires_unfolding": true,
+    "verdict": "supported"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 16,
+   "goal": "Parity725.HeathBrownKit.zero_mul",
+   "hidden": "Parity725.HeathBrownKit.mul_zero",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul a D.zero = D.zero` 不能推进目标 `D.mul D.zero a = D.zero`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 17,
+   "goal": "Parity725.HeathBrownKit.mul_neg",
+   "hidden": "Parity725.HeathBrownKit.mul_zero",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul a D.zero = D.zero` 不能推进目标 `D.mul a (D.neg b) = D.neg (D.mul a b)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 18,
+   "goal": "Parity725.HeathBrownKit.neg_mul",
+   "hidden": "Parity725.HeathBrownKit.mul_neg",
+   "unblinded": {
+    "first_missing": "`/after_rewrite`：`D.mul (D.neg a) b = D.mul a (D.neg b)`（premise_unproved）",
+    "open_premises": [
+     {
+      "premise": "/after_rewrite",
+      "reason": "premise_unproved",
+      "type": "D.mul (D.neg a) b = D.mul a (D.neg b)"
+     }
+    ],
+    "reason": "open_after_rewrite",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 19,
+   "goal": "Parity725.HeathBrownKit.sub_left_distrib",
+   "hidden": "Parity725.HeathBrownKit.mul_neg",
+   "unblinded": {
+    "axioms": [],
+    "dependencies_sha256": "d894ec63355638cce4eb5e8d6892712f7cd5170566d65baa86ff436fa2bb7c2d",
+    "direction": "rewrite_right_to_left",
+    "method": "rewrite",
+    "premises": [
+     {
+      "name": "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+      "premise": "/after_rewrite",
+      "source": "visible_declaration",
+      "type": "D.mul a (D.add b (D.neg c)) = D.add (D.mul a b) (D.mul a (D.neg c))"
+     }
+    ],
+    "reason": "kernel_checked",
+    "relation_hint": "equational_rewrite",
+    "requires_unfolding": true,
+    "verdict": "supported"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 20,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_left_distrib",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul a (Parity725.HeathBrownKit.sub D b c) = Parity725.HeathBrownKit.sub D (D.mul a b) (D.mul a c)` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 21,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.sub_left_distrib",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul a (Parity725.HeathBrownKit.sub D b c) = Parity725.HeathBrownKit.sub D (D.mul a b) (D.mul a c)` 不能推进目标 `lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  },
+  {
+   "blind": {
+    "first_missing": "候选的陈述处于遮蔽状态，未读取。",
+    "reason": "candidate_statement_withheld",
+    "verdict": "insufficient"
+   },
+   "candidates": 5,
+   "case_index": 22,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_left_distrib",
+   "unblinded": {
+    "first_missing": "候选结论 `D.mul a (Parity725.HeathBrownKit.sub D b c) = Parity725.HeathBrownKit.sub D (D.mul a b) (D.mul a c)` 不能推进目标 `lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)`",
+    "reason": "conclusion_mismatch",
+    "verdict": "insufficient"
+   }
+  }
+ ],
+ "corpus_propositions": 39,
+ "goal_directed_cases": [
+  {
+   "case_index": 0,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 21,
+    "insufficient:open_after_rewrite": 9,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.neg_add_distrib"
+  },
+  {
+   "case_index": 1,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 21,
+    "insufficient:open_after_rewrite": 9,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.neg_add_distrib"
+  },
+  {
+   "case_index": 2,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 23,
+    "insufficient:open_after_rewrite": 7,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.neg_add_distrib"
+  },
+  {
+   "case_index": 3,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 20,
+    "insufficient:open_after_rewrite": 10,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.sub_right_distrib"
+  },
+  {
+   "case_index": 4,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 21,
+    "insufficient:open_after_rewrite": 9,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.sub_right_distrib"
+  },
+  {
+   "case_index": 5,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 22,
+    "insufficient:open_after_rewrite": 8,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.sub_right_distrib"
+  },
+  {
+   "case_index": 6,
+   "goal": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "one_premise_short": [],
+   "rewritable_once": [],
+   "searched": 32,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 31,
+    "insufficient:open_premises": 1
+   },
+   "withheld": "Parity725.HeathBrownKit.sub_eq_zero_iff"
+  },
+  {
+   "case_index": 7,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 20,
+    "insufficient:open_after_rewrite": 10,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.neg_neg"
+  },
+  {
+   "case_index": 8,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 21,
+    "insufficient:open_after_rewrite": 9,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.neg_neg"
+  },
+  {
+   "case_index": 9,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 22,
+    "insufficient:open_after_rewrite": 8,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.neg_neg"
+  },
+  {
+   "case_index": 10,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 33,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 21,
+    "insufficient:open_after_rewrite": 10,
+    "insufficient:open_premises": 2
+   },
+   "withheld": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "case_index": 11,
+   "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+   "one_premise_short": [],
+   "rewritable_once": [],
+   "searched": 33,
+   "supported": [
+    {
+     "axioms": [],
+     "candidate": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "dependencies_sha256": "0c5b897eba769d41a3f120ceb1b3f63a36d40cb3768f4dc9a1b0fa9f6d265997",
+     "direction": "iff_mp",
+     "method": "apply",
+     "premises": [
+      {
+       "name": "h",
+       "premise": "/iff_lhs",
+       "source": "local_hypothesis",
+       "type": "D.add a (D.neg b) = D.zero"
+      }
+     ],
+     "reason": "kernel_checked",
+     "relation_hint": "iff_direction",
+     "requires_unfolding": true,
+     "verdict": "supported"
+    }
+   ],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 31,
+    "insufficient:open_premises": 1,
+    "supported:kernel_checked": 1
+   },
+   "withheld": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "case_index": 12,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 33,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 22,
+    "insufficient:open_after_rewrite": 9,
+    "insufficient:open_premises": 2
+   },
+   "withheld": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "case_index": 13,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 33,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 23,
+    "insufficient:open_after_rewrite": 8,
+    "insufficient:open_premises": 2
+   },
+   "withheld": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "case_index": 14,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 37,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 24,
+    "insufficient:open_after_rewrite": 9,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+  },
+  {
+   "case_index": 15,
+   "goal": "Parity725.HeathBrownKit.sub_right_distrib",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 33,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 25,
+    "insufficient:open_after_rewrite": 4,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.neg_mul"
+  },
+  {
+   "case_index": 16,
+   "goal": "Parity725.HeathBrownKit.zero_mul",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.add_cancel_left",
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.neg_zero"
+   ],
+   "searched": 29,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 23,
+    "insufficient:open_after_rewrite": 2,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.mul_zero"
+  },
+  {
+   "case_index": 17,
+   "goal": "Parity725.HeathBrownKit.mul_neg",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm"
+   ],
+   "searched": 29,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 24,
+    "insufficient:open_after_rewrite": 1,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.mul_zero"
+  },
+  {
+   "case_index": 18,
+   "goal": "Parity725.HeathBrownKit.neg_mul",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm"
+   ],
+   "searched": 31,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 26,
+    "insufficient:open_after_rewrite": 1,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.mul_neg"
+  },
+  {
+   "case_index": 19,
+   "goal": "Parity725.HeathBrownKit.sub_left_distrib",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm"
+   ],
+   "searched": 31,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 24,
+    "insufficient:open_after_rewrite": 3,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.mul_neg"
+  },
+  {
+   "case_index": 20,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 20,
+    "insufficient:open_after_rewrite": 10,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.sub_left_distrib"
+  },
+  {
+   "case_index": 21,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 21,
+    "insufficient:open_after_rewrite": 9,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.sub_left_distrib"
+  },
+  {
+   "case_index": 22,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "one_premise_short": [
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff"
+   ],
+   "rewritable_once": [
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.right_distrib"
+   ],
+   "searched": 34,
+   "supported": [],
+   "verdicts": {
+    "insufficient:conclusion_mismatch": 22,
+    "insufficient:open_after_rewrite": 8,
+    "insufficient:open_premises": 4
+   },
+   "withheld": "Parity725.HeathBrownKit.sub_left_distrib"
+  }
+ ],
+ "lean_version": "4.36.0",
+ "manual_inputs": {
+  "annotations": 0,
+  "lemmas": 0
+ },
+ "method_comparison": {
+  "goal_directed_blind": {
+   "distinct_pairs": 360,
+   "matrix": {
+    "A_none/B_insufficient": 681,
+    "A_partial/B_insufficient": 80,
+    "A_partial/B_supported": 1
+   },
+   "pairs": 762
+  },
+  "note": "A 只看目标自身假设且不展开定义；B 还会改写一次，并可使用允许的可见声明。A 从不单独产生 supported。",
+  "original_unblinded_diagnostic_only": {
+   "distinct_pairs": 23,
+   "matrix": {
+    "A_full/B_supported": 1,
+    "A_none/B_insufficient": 16,
+    "A_none/B_supported": 2,
+    "A_partial/B_insufficient": 3,
+    "A_partial/B_supported": 1
+   },
+   "pairs": 23
+  }
+ },
+ "negative_controls": {
+  "by_kind": {
+   "converse": {
+    "accepted_ids": [],
+    "false_accepts": 0,
+    "reasons": {
+     "insufficient:conclusion_mismatch": 5,
+     "insufficient:converse_only": 21,
+     "insufficient:open_premises": 3
+    },
+    "total": 29
+   },
+   "drop_evidence": {
+    "accepted_ids": [],
+    "false_accepts": 0,
+    "reasons": {
+     "insufficient:open_after_rewrite": 2
+    },
+    "total": 2
+   },
+   "drop_premise": {
+    "accepted_ids": [],
+    "false_accepts": 0,
+    "reasons": {
+     "insufficient:open_premises": 3
+    },
+    "total": 3
+   },
+   "hidden_dependency": {
+    "accepted_ids": [],
+    "false_accepts": 0,
+    "reasons": {
+     "conflict:hidden_dependency": 5
+    },
+    "total": 5
+   },
+   "wrong_slot": {
+    "accepted_ids": [],
+    "false_accepts": 0,
+    "reasons": {
+     "conflict:slot_mismatch": 5
+    },
+    "total": 5
+   }
+  },
+  "false_accepts": 0,
+  "positives": 5,
+  "positives_by_group": {
+   "blind": 1,
+   "diagnostic": 4
+  },
+  "total": 44
+ },
+ "producer_sha256": {
+  "contract.py": "1ddaab90a209b6cfe8a1540472d98f03c122ddfc2f386810d65ca39d0b3f5631",
+  "corpus.py": "acb8c7e86aae2de15aae963bf4e3a8872b60e1ddc81cc9938e3e6bbfd8ed937e",
+  "engine.py": "f2e43c27bb1ff2f3ac741401db170fcb0b0ca0f6922cef641944c80205a70d84",
+  "lean/Evidence.lean": "9d35a21e17ba898e66fa2456cada2d47cf0f3ddeffd0a5de9262d06130ba849f",
+  "lean_slot.py": "e3bc0ea4c7c35c72dabac28f36ec70030ea3bf5dad29ad797cd0a1f9f4caf991",
+  "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c"
+ },
+ "reconstruction_successes": 0,
+ "report_sha256": "9598649336c4d5539e0dae2d354dffe95e05ee6eb05f2b29ac49b9a659537041",
+ "schema": "pm725.relation-evidence.corpus-report/v1",
+ "slot_id": "v4.36.0_mathlib-fc4f59e5",
+ "timing_excluded_from_sha256": {
+  "build_seconds": 3.888,
+  "check_seconds": 10.073,
+  "export_seconds": 1.812,
+  "matcher_seconds": 0.0075,
+  "max_heartbeats": 3188513,
+  "negative_controls_seconds": 2.391,
+  "replay_seconds": 0.22
+ },
+ "v4_unchanged": true
+}

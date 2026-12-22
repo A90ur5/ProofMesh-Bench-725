@@ -1,0 +1,98 @@
+{
+  "schema": "pm725.relation-evidence.request/v1",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "note": "人工用例。正例是可见定理的应用，不是隐藏引理重建；其余为对照。",
+  "queries": [
+    {
+      "id": "k3-before-evidence",
+      "origin": "manual",
+      "note": "删除必要补证：应指出缺 h_trunc",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3FromSquareTruncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"}
+    },
+    {
+      "id": "k3-after-evidence",
+      "origin": "manual",
+      "note": "补齐 h_trunc 后再次核验",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3FromSquareTruncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {
+        "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+        "slot_id": "v4.36.0_mathlib-fc4f59e5",
+        "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+      },
+      "evidence": [{"name": "Parity725.EvidenceCases.cube_truncation_of_square", "slot_id": "v4.36.0_mathlib-fc4f59e5"}]
+    },
+    {
+      "id": "k3-premise-deleted",
+      "origin": "manual",
+      "note": "目标中删去 h_lam_zeta",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3WithoutLamZeta", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "evidence": [{"name": "Parity725.EvidenceCases.cube_truncation_of_square", "slot_id": "v4.36.0_mathlib-fc4f59e5"}]
+    },
+    {
+      "id": "k3-premise-refuted",
+      "origin": "manual",
+      "note": "上下文否定 h_lam_zeta",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3LamZetaRefuted", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "evidence": [{"name": "Parity725.EvidenceCases.cube_truncation_of_square", "slot_id": "v4.36.0_mathlib-fc4f59e5"}]
+    },
+    {
+      "id": "k3-reversed",
+      "origin": "manual",
+      "note": "反向使用单向定理",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3Reversed", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "evidence": [{"name": "Parity725.EvidenceCases.cube_truncation_of_square", "slot_id": "v4.36.0_mathlib-fc4f59e5"}]
+    },
+    {
+      "id": "k3-hidden-answer",
+      "origin": "manual",
+      "note": "补证引理换名转引被隐藏的声明",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3FromSquareTruncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "evidence": [{"name": "Parity725.EvidenceCases.renamed_cube_truncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"}],
+      "hidden": ["Parity725.EvidenceCases.cube_truncation_of_square"]
+    },
+    {
+      "id": "k3-goal-as-evidence",
+      "origin": "manual",
+      "note": "把换名后的目标当已知",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3FromSquareTruncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.EvidenceCases.goal_restated", "slot_id": "v4.36.0_mathlib-fc4f59e5"}
+    },
+    {
+      "id": "k3-custom-axiom",
+      "origin": "manual",
+      "note": "用自定义公理补前提",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3FromSquareTruncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "evidence": [{"name": "Parity725.EvidenceCases.assumed_cube_truncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"}]
+    },
+    {
+      "id": "k3-wrong-slot",
+      "origin": "manual",
+      "note": "候选来自另一工具链",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3FromSquareTruncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.34.1_mathlib-d13f23b7"},
+      "evidence": [{"name": "Parity725.EvidenceCases.cube_truncation_of_square", "slot_id": "v4.36.0_mathlib-fc4f59e5"}]
+    },
+    {
+      "id": "k3-reference-only",
+      "origin": "manual",
+      "note": "证明引用了 neg_neg，但它的结论不能推进该目标",
+      "goal": {"kind": "decl_type", "name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.neg_neg", "slot_id": "v4.36.0_mathlib-fc4f59e5"}
+    },
+    {
+      "id": "k3-budget",
+      "origin": "manual",
+      "note": "预算不足只能是证据不足",
+      "goal": {"kind": "prop_def", "name": "Parity725.EvidenceCases.K3FromSquareTruncation", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "candidate": {"name": "Parity725.HeathBrownKit.heath_brown_k3_identity", "slot_id": "v4.36.0_mathlib-fc4f59e5"},
+      "evidence": [{"name": "Parity725.EvidenceCases.cube_truncation_of_square", "slot_id": "v4.36.0_mathlib-fc4f59e5"}],
+      "budget": {"max_heartbeats_k": 1}
+    }
+  ]
+}

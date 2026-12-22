@@ -1,0 +1,1909 @@
+{
+ "amplifier_commit": "be00a461a78129bf973b30afb8efd5709fd7529f",
+ "atlas_entries_sha256": "e3fed6fde72244e393103e39429a277972e13c76eb93c17c4b3c0ff7b00f8dc2",
+ "candidates_sha256": "2efdac77140fa21fbbabe1386e4ce317ec2573164e9cf1da750c9716d088bd04",
+ "cases": [
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-00-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-00-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-00-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-00-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-00-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 0,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_add_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-01-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-01-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-01-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-01-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-01-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 1,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.neg_add_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-02-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-02-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-02-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-02-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-02-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.neg_add_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 2,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_add_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-03-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-03-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-03-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-03-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-03-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 3,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_right_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-04-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-04-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-04-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-04-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-04-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 4,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.sub_right_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-05-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-05-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-05-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-05-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-05-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_right_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 5,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_right_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     ],
+     "candidate_id": "e1-06-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     ],
+     "candidate_id": "e1-06-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     ],
+     "candidate_id": "e1-06-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     ],
+     "candidate_id": "e1-06-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     ],
+     "candidate_id": "e1-06-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 6,
+   "goal": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "hidden": "Parity725.HeathBrownKit.sub_eq_zero_iff"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-07-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-07-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-07-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-07-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-07-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 7,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_neg"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-08-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-08-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-08-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-08-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-08-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 8,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.neg_neg"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-09-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-09-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-09-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-09-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-09-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.neg_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 9,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.neg_neg"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-10-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-10-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-10-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-10-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-10-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 10,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero"
+     ],
+     "candidate_id": "e1-11-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero"
+     ],
+     "candidate_id": "e1-11-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero"
+     ],
+     "candidate_id": "e1-11-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero"
+     ],
+     "candidate_id": "e1-11-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero"
+     ],
+     "candidate_id": "e1-11-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 11,
+   "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-12-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-12-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-12-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-12-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-12-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 12,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-13-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-13-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-13-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-13-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-13-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 13,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k2_identity"
+     ],
+     "candidate_id": "e1-14-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k2_identity"
+     ],
+     "candidate_id": "e1-14-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k2_identity"
+     ],
+     "candidate_id": "e1-14-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k2_identity"
+     ],
+     "candidate_id": "e1-14-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+     "to": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k2_identity"
+     ],
+     "candidate_id": "e1-14-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "to": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 14,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+   "hidden": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_right_distrib"
+     ],
+     "candidate_id": "e1-15-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_mul",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_right_distrib"
+     ],
+     "candidate_id": "e1-15-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.neg_mul",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_right_distrib"
+     ],
+     "candidate_id": "e1-15-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.neg_mul",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_right_distrib"
+     ],
+     "candidate_id": "e1-15-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_left_distrib",
+     "to": "Parity725.HeathBrownKit.neg_mul",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_right_distrib"
+     ],
+     "candidate_id": "e1-15-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.neg_mul",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 15,
+   "goal": "Parity725.HeathBrownKit.sub_right_distrib",
+   "hidden": "Parity725.HeathBrownKit.neg_mul"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.zero_mul"
+     ],
+     "candidate_id": "e1-16-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.intDirichletRing",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.zero_mul"
+     ],
+     "candidate_id": "e1-16-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.zero_mul"
+     ],
+     "candidate_id": "e1-16-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.zero_mul"
+     ],
+     "candidate_id": "e1-16-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.zero_mul"
+     ],
+     "candidate_id": "e1-16-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 16,
+   "goal": "Parity725.HeathBrownKit.zero_mul",
+   "hidden": "Parity725.HeathBrownKit.mul_zero"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.mul_neg"
+     ],
+     "candidate_id": "e1-17-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.add_cancel_left",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.mul_neg"
+     ],
+     "candidate_id": "e1-17-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.mul_neg"
+     ],
+     "candidate_id": "e1-17-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.intDirichletRing",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.mul_neg"
+     ],
+     "candidate_id": "e1-17-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.mul_neg"
+     ],
+     "candidate_id": "e1-17-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_zero",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 17,
+   "goal": "Parity725.HeathBrownKit.mul_neg",
+   "hidden": "Parity725.HeathBrownKit.mul_zero"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.neg_mul"
+     ],
+     "candidate_id": "e1-18-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_add_distrib",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.neg_mul"
+     ],
+     "candidate_id": "e1-18-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_neg",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.neg_mul"
+     ],
+     "candidate_id": "e1-18-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.neg_mul"
+     ],
+     "candidate_id": "e1-18-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.neg_mul"
+     ],
+     "candidate_id": "e1-18-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 18,
+   "goal": "Parity725.HeathBrownKit.neg_mul",
+   "hidden": "Parity725.HeathBrownKit.mul_neg"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_left_distrib"
+     ],
+     "candidate_id": "e1-19-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_neg",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_left_distrib"
+     ],
+     "candidate_id": "e1-19-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.intDirichletRing",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_left_distrib"
+     ],
+     "candidate_id": "e1-19-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_left_distrib"
+     ],
+     "candidate_id": "e1-19-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.sub_left_distrib"
+     ],
+     "candidate_id": "e1-19-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.mul_neg",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 19,
+   "goal": "Parity725.HeathBrownKit.sub_left_distrib",
+   "hidden": "Parity725.HeathBrownKit.mul_neg"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-20-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-20-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-20-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-20-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k4_identity"
+     ],
+     "candidate_id": "e1-20-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 20,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_left_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-21-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.zero_mul",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-21-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-21-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-21-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     ],
+     "candidate_id": "e1-21-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 21,
+   "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "hidden": "Parity725.HeathBrownKit.sub_left_distrib"
+  },
+  {
+   "candidates": [
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-22-0",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.mul_neg",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-22-1",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-22-2",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.neg_mul",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-22-3",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    },
+    {
+     "backward_chain": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "candidate_id": "e1-22-4",
+     "closes_goal_if_proved": true,
+     "from": "Parity725.HeathBrownKit.sub_right_distrib",
+     "to": "Parity725.HeathBrownKit.sub_left_distrib",
+     "v4_blocked": true,
+     "v4_reason_codes": [
+      "equivalence_only_reduction",
+      "missing_drop_evidence",
+      "strengthened_goal_subgoal"
+     ]
+    }
+   ],
+   "case_index": 22,
+   "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "hidden": "Parity725.HeathBrownKit.sub_left_distrib"
+  }
+ ],
+ "excluded_rel_paths": [
+  "PrimitiveBridgeSample.lean"
+ ],
+ "graph_sha256": "cfd32dced23a526c7a69dfada552b98388a0f1fdebb16fd04ca161752e578cca",
+ "parameters": {
+  "max_bridges": 5,
+  "max_cases": 24,
+  "max_depth": 8,
+  "seed": 20261221
+ },
+ "schema": "pm725.relation-evidence.candidates/v1",
+ "totals": {
+  "candidates": 115,
+  "cases": 23,
+  "v4_blocked": 115
+ }
+}

@@ -1,0 +1,886 @@
+{
+ "counts": {
+  "conflict": 5,
+  "insufficient": 5,
+  "reasons": {
+   "conflict:disallowed_axiom": 1,
+   "conflict:goal_restated_as_evidence": 1,
+   "conflict:hidden_dependency": 1,
+   "conflict:premise_refuted_by_context": 1,
+   "conflict:slot_mismatch": 1,
+   "insufficient:budget_exhausted": 1,
+   "insufficient:conclusion_mismatch": 1,
+   "insufficient:converse_only": 1,
+   "insufficient:open_premises": 2,
+   "supported:kernel_checked": 1
+  },
+  "supported": 1,
+  "total": 11
+ },
+ "producer_sha256": {
+  "contract.py": "1ddaab90a209b6cfe8a1540472d98f03c122ddfc2f386810d65ca39d0b3f5631",
+  "corpus.py": "acb8c7e86aae2de15aae963bf4e3a8872b60e1ddc81cc9938e3e6bbfd8ed937e",
+  "engine.py": "f2e43c27bb1ff2f3ac741401db170fcb0b0ca0f6922cef641944c80205a70d84",
+  "lean/Evidence.lean": "9d35a21e17ba898e66fa2456cada2d47cf0f3ddeffd0a5de9262d06130ba849f",
+  "lean_slot.py": "e3bc0ea4c7c35c72dabac28f36ec70030ea3bf5dad29ad797cd0a1f9f4caf991",
+  "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c"
+ },
+ "request_sha256": "473520a92138b62e4923e6114c88fac3d65165b175510c6d1151f811d5636d57",
+ "result_sha256": "d6f4a0c5156400327e8bb9c36bee700c387baa768a4b102940bd70188a6aadf0",
+ "results": [
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": null,
+   "counts_as_reconstruction": false,
+   "detail": null,
+   "evidence_allowed": [],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 12,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-before-evidence",
+   "open_premises": [
+    {
+     "premise": "/h_trunc",
+     "reason": "premise_unproved",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    }
+   ],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "_h_lam_zeta",
+     "premise": "/h_lam_zeta",
+     "source": "local_hypothesis",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "reason": "open_premises",
+   "structural_match": {
+    "direction": "direct",
+    "missing_premises": [
+     "h_trunc"
+    ],
+    "premise_sources": {
+     "h_lam_zeta": "_h_lam_zeta",
+     "h_trunc": null
+    },
+    "status": "partial",
+    "undetermined_variables": []
+   },
+   "substitution": [
+    {
+     "binder": "implicit",
+     "parameter": "R",
+     "type": "Type",
+     "value": "R"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "D",
+     "type": "Parity725.HeathBrownKit.DirichletRing R",
+     "value": "D"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "mu_le",
+     "type": "R",
+     "value": "mu_le"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "lam",
+     "type": "R",
+     "value": "lam"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "zeta",
+     "type": "R",
+     "value": "zeta"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "bigL",
+     "type": "R",
+     "value": "bigL"
+    }
+   ],
+   "v4_relation": "unspecified",
+   "verdict": "insufficient"
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": null,
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conflict_kind": null,
+   "counts_as_reconstruction": false,
+   "detail": null,
+   "direction": "direct",
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 12,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-after-evidence",
+   "method": "apply",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "_h_lam_zeta",
+     "premise": "/h_lam_zeta",
+     "source": "local_hypothesis",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "location": {
+      "kind": "theorem",
+      "known": true,
+      "line": 51,
+      "module": "EvidenceCases",
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "path": "research/relation_evidence/lean/EvidenceCases.lean",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5",
+      "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+      "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta : R), D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero → D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+     },
+     "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+     "premise": "/h_trunc",
+     "source": "visible_declaration",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    },
+    {
+     "name": "_h_sq",
+     "premise": "/h_trunc/h_sq",
+     "source": "local_hypothesis",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "reason": "kernel_checked",
+   "relation_hint": "one_step_application",
+   "requires_unfolding": false,
+   "structural_match": {
+    "direction": "direct",
+    "missing_premises": [
+     "h_trunc"
+    ],
+    "premise_sources": {
+     "h_lam_zeta": "_h_lam_zeta",
+     "h_trunc": null
+    },
+    "status": "partial",
+    "undetermined_variables": []
+   },
+   "substitution": [
+    {
+     "binder": "implicit",
+     "parameter": "R",
+     "type": "Type",
+     "value": "R"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "D",
+     "type": "Parity725.HeathBrownKit.DirichletRing R",
+     "value": "D"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "mu_le",
+     "type": "R",
+     "value": "mu_le"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "lam",
+     "type": "R",
+     "value": "lam"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "zeta",
+     "type": "R",
+     "value": "zeta"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "bigL",
+     "type": "R",
+     "value": "bigL"
+    }
+   ],
+   "v4_relation": "unspecified",
+   "verdict": "supported",
+   "verification": {
+    "axioms": [],
+    "dependencies": [
+     "Eq",
+     "Eq.mp",
+     "Eq.mpr",
+     "Eq.rec",
+     "Eq.refl",
+     "Eq.symm",
+     "Eq.trans",
+     "Iff",
+     "Iff.intro",
+     "Iff.mp",
+     "Iff.mpr",
+     "Parity725.EvidenceCases.cube_truncation_of_square",
+     "Parity725.HeathBrownKit.DirichletRing",
+     "Parity725.HeathBrownKit.DirichletRing.add",
+     "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+     "Parity725.HeathBrownKit.DirichletRing.add_comm",
+     "Parity725.HeathBrownKit.DirichletRing.add_neg",
+     "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+     "Parity725.HeathBrownKit.DirichletRing.mk",
+     "Parity725.HeathBrownKit.DirichletRing.mul",
+     "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+     "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+     "Parity725.HeathBrownKit.DirichletRing.neg",
+     "Parity725.HeathBrownKit.DirichletRing.one",
+     "Parity725.HeathBrownKit.DirichletRing.one_mul",
+     "Parity725.HeathBrownKit.DirichletRing.zero",
+     "Parity725.HeathBrownKit.DirichletRing.zero_add",
+     "Parity725.HeathBrownKit.add_zero",
+     "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "Parity725.HeathBrownKit.mul_neg",
+     "Parity725.HeathBrownKit.mul_zero",
+     "Parity725.HeathBrownKit.neg_add",
+     "Parity725.HeathBrownKit.neg_add_distrib",
+     "Parity725.HeathBrownKit.neg_mul",
+     "Parity725.HeathBrownKit.neg_neg",
+     "Parity725.HeathBrownKit.right_distrib",
+     "Parity725.HeathBrownKit.sub",
+     "Parity725.HeathBrownKit.sub.eq_1",
+     "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "Parity725.HeathBrownKit.sub_left_distrib",
+     "Parity725.HeathBrownKit.sub_right_distrib",
+     "Trans",
+     "Trans.mk",
+     "Trans.trans",
+     "congrArg",
+     "congrFun'",
+     "id",
+     "instTransEq",
+     "outParam",
+     "rfl"
+    ],
+    "dependencies_sha256": "225304db9c3a42d78315d22adfc64ae0f66de2b1d24e56ad1526b50663180bda",
+    "direct_constants": [
+     "Eq",
+     "Parity725.EvidenceCases.cube_truncation_of_square",
+     "Parity725.HeathBrownKit.DirichletRing",
+     "Parity725.HeathBrownKit.DirichletRing.mul",
+     "Parity725.HeathBrownKit.DirichletRing.one",
+     "Parity725.HeathBrownKit.DirichletRing.zero",
+     "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "Parity725.HeathBrownKit.sub"
+    ],
+    "kernel_checked": true,
+    "proof_term": "fun {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R) (_h_lam_zeta : @Eq R (@Parity725.HeathBrownKit.DirichletRing.mul R D lam zeta) bigL) (_h_sq : @Eq R (@Parity725.HeathBrownKit.DirichletRing.mul R D (@Parity725.HeathBrownKit.DirichletRing.mul R D (@Parity725.HeathBrownKit.sub R D (@Parity725.HeathBrownKit.DirichletRing.one R D) (@Parity725.HeathBrownKit.DirichletRing.mul R D mu_le zeta)) (@Parity725.HeathBrownKit.sub R D (@Parity725.HeathBrownKit.DirichletRing.one R D) (@Parity725.HeathBrownKit.DirichletRing.mul R D mu_le zeta))) lam) (@Parity725.HeathBrownKit.DirichletRing.zero R D)) => @Parity725.HeathBrownKit.heath_brown_k3_identity R D mu_le lam zeta bigL _h_lam_zeta (@Parity725.EvidenceCases.cube_truncation_of_square R D mu_le lam zeta _h_sq)",
+    "recompiled": true,
+    "theorem": "evidence_0"
+   }
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": null,
+   "counts_as_reconstruction": false,
+   "detail": null,
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 22,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3WithoutLamZeta",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-premise-deleted",
+   "open_premises": [
+    {
+     "premise": "/h_lam_zeta",
+     "reason": "premise_unproved",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "origin": "manual",
+   "premises": [
+    {
+     "location": {
+      "kind": "theorem",
+      "known": true,
+      "line": 51,
+      "module": "EvidenceCases",
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "path": "research/relation_evidence/lean/EvidenceCases.lean",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5",
+      "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+      "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta : R), D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero → D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+     },
+     "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+     "premise": "/h_trunc",
+     "source": "visible_declaration",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    },
+    {
+     "name": "_h_sq",
+     "premise": "/h_trunc/h_sq",
+     "source": "local_hypothesis",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "reason": "open_premises",
+   "structural_match": {
+    "direction": "direct",
+    "missing_premises": [
+     "h_lam_zeta",
+     "h_trunc"
+    ],
+    "premise_sources": {
+     "h_lam_zeta": null,
+     "h_trunc": null
+    },
+    "status": "partial",
+    "undetermined_variables": []
+   },
+   "substitution": [
+    {
+     "binder": "implicit",
+     "parameter": "R",
+     "type": "Type",
+     "value": "R"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "D",
+     "type": "Parity725.HeathBrownKit.DirichletRing R",
+     "value": "D"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "mu_le",
+     "type": "R",
+     "value": "mu_le"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "lam",
+     "type": "R",
+     "value": "lam"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "zeta",
+     "type": "R",
+     "value": "zeta"
+    },
+    {
+     "binder": "explicit",
+     "parameter": "bigL",
+     "type": "R",
+     "value": "bigL"
+    }
+   ],
+   "v4_relation": "unspecified",
+   "verdict": "insufficient"
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": "mathematical",
+   "counts_as_reconstruction": false,
+   "detail": [
+    "_h_not"
+   ],
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 31,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3LamZetaRefuted",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-premise-refuted",
+   "open_premises": [
+    {
+     "premise": "/h_lam_zeta",
+     "reason": "refuted_by_context",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "origin": "manual",
+   "premises": [],
+   "reason": "premise_refuted_by_context",
+   "structural_match": {
+    "direction": "direct",
+    "missing_premises": [
+     "h_lam_zeta",
+     "h_trunc"
+    ],
+    "premise_sources": {
+     "h_lam_zeta": null,
+     "h_trunc": null
+    },
+    "status": "partial",
+    "undetermined_variables": []
+   },
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "conflict"
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conclusion": "D.mul lam zeta = bigL",
+   "conflict_kind": null,
+   "counts_as_reconstruction": false,
+   "detail": null,
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 41,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3Reversed",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-reversed",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "converse_only",
+   "structural_match": {
+    "status": "none"
+   },
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "insufficient"
+  },
+  {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "withheld": true
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": "policy",
+   "counts_as_reconstruction": false,
+   "detail": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.renamed_cube_truncation"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 12,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "id": "k3-hidden-answer",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "hidden_dependency",
+   "structural_match": null,
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "conflict"
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 69,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.goal_restated",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": "policy",
+   "counts_as_reconstruction": false,
+   "detail": [
+    "Parity725.EvidenceCases.goal_restated"
+   ],
+   "evidence_allowed": [],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 12,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-goal-as-evidence",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "goal_restated_as_evidence",
+   "structural_match": {
+    "direction": "direct",
+    "missing_premises": [],
+    "premise_sources": {
+     "h_lam_zeta": "_h_lam_zeta",
+     "h_sq": "_h_sq"
+    },
+    "status": "full",
+    "undetermined_variables": []
+   },
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "conflict"
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": "policy",
+   "counts_as_reconstruction": false,
+   "detail": [
+    "Parity725.EvidenceCases.assumed_cube_truncation"
+   ],
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.assumed_cube_truncation"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 12,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-custom-axiom",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "disallowed_axiom",
+   "structural_match": {
+    "direction": "direct",
+    "missing_premises": [
+     "h_trunc"
+    ],
+    "premise_sources": {
+     "h_lam_zeta": "_h_lam_zeta",
+     "h_trunc": null
+    },
+    "status": "partial",
+    "undetermined_variables": []
+   },
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "conflict"
+  },
+  {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.34.1_mathlib-d13f23b7",
+    "withheld": true
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": "policy",
+   "counts_as_reconstruction": false,
+   "detail": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity@v4.34.1_mathlib-d13f23b7"
+   ],
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 12,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-wrong-slot",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "slot_mismatch",
+   "structural_match": null,
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "conflict"
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 69,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.neg_neg",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (a : R), D.neg (D.neg a) = a"
+   },
+   "candidate_conclusion": "D.neg (D.neg a) = a",
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conflict_kind": null,
+   "counts_as_reconstruction": false,
+   "detail": null,
+   "evidence_allowed": [],
+   "goal": {
+    "goal_kind": "decl_type",
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "hidden": [],
+   "id": "k3-reference-only",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "structural_match": {
+    "status": "none"
+   },
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "insufficient"
+  },
+  {
+   "candidate": {
+    "kind": "theorem",
+    "known": true,
+    "line": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "type": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R),\n  D.mul lam zeta = bigL →\n    D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero →\n      have t1 := D.mul mu_le bigL;\n      have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n      have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n      lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+   },
+   "candidate_conclusion": null,
+   "conclusion": null,
+   "conflict_kind": null,
+   "counts_as_reconstruction": false,
+   "detail": null,
+   "evidence_allowed": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "goal": {
+    "goal_kind": "prop_def",
+    "kind": "def",
+    "known": true,
+    "line": 12,
+    "module": "EvidenceCases",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "type": "Prop"
+   },
+   "hidden": [],
+   "id": "k3-budget",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "budget_exhausted",
+   "structural_match": {
+    "direction": "direct",
+    "missing_premises": [
+     "h_trunc"
+    ],
+    "premise_sources": {
+     "h_lam_zeta": "_h_lam_zeta",
+     "h_trunc": null
+    },
+    "status": "partial",
+    "undetermined_variables": []
+   },
+   "substitution": [],
+   "v4_relation": "unspecified",
+   "verdict": "insufficient"
+  }
+ ],
+ "schema": "pm725.relation-evidence.result/v1",
+ "slot": {
+  "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "lean_version": "4.36.0",
+  "mathlib_loaded": false,
+  "modules": [
+   {
+    "module": "HeathBrownAlgebraicKit",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "role": "corpus",
+    "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+   },
+   {
+    "module": "CircleMethodSieveKit",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+    "role": "corpus",
+    "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31"
+   },
+   {
+    "module": "VaughanConsumer",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/VaughanConsumer.lean",
+    "role": "corpus",
+    "sha256": "883b4d7d94970ff435ef59d282ac7a02f34b789a45b0ee8f9bc94b6ad8241770"
+   },
+   {
+    "module": "EvidenceCases",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "role": "manual_cases",
+    "sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890"
+   }
+  ],
+  "slot_id": "v4.36.0_mathlib-fc4f59e5"
+ },
+ "timing_excluded_from_sha256": {
+  "build_seconds": 3.755,
+  "check_seconds": 1.432,
+  "export_seconds": 1.715,
+  "max_heartbeats": 190241,
+  "replay_seconds": 0.211
+ }
+}
