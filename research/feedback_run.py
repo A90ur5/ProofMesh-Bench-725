@@ -147,6 +147,8 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
     deadline = saved.get("deadline_epoch", now + max_seconds) if state_path.exists() else now + max_seconds
     rounds = list(saved.get("rounds", [])) if state_path.exists() else []
     calls_started = int(saved.get("calls_started", 0)) if state_path.exists() else 0
+    feedback_cursor = (int(saved.get("feedback_cursor", len(saved.get("feedback_receipt_ids", []))))
+                       if state_path.exists() else 0)
     seen = set(saved.get("seen_candidate_ids", [])) if state_path.exists() else set()
     receipts = set(saved.get("feedback_receipt_ids", [])) if state_path.exists() else set()
     events = list(saved.get("events", [])) if state_path.exists() else []
@@ -168,6 +170,7 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         "schema": "research-feedback-run/v1", "input_sha256": digest,
         "goal": spec["goal"], "backend": backend, "seed": seed, "mode": "replay", "status": status,
         "deadline_epoch": deadline, "rounds": rounds, "calls_started": calls_started,
+        "feedback_cursor": feedback_cursor,
         "events": events,
         "seen_candidate_ids": sorted(seen), "feedback_receipt_ids": sorted(receipts),
         "limits": {"max_rounds": max_rounds, "max_seconds": max_seconds,
@@ -177,10 +180,9 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
     if not state_path.exists():
         _atomic_json(state_path, initial)
     while calls_started < min(max_rounds, max_calls):
-        index = calls_started
         if cancel_file and cancel_file.exists():
             status = "cancelled"; break
-        if time.time() > deadline:
+        if time.time() >= deadline:
             status = "timeout"; break
         if calls_started >= max_calls:
             status = "budget_exhausted"; break
@@ -190,7 +192,8 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             "schema": "research-feedback-run/v1", "input_sha256": digest,
             "goal": spec["goal"], "backend": backend, "seed": seed, "mode": "replay", "status": "running",
             "deadline_epoch": deadline, "rounds": rounds,
-            "calls_started": calls_started, "events": events, "seen_candidate_ids": sorted(seen),
+            "calls_started": calls_started, "feedback_cursor": feedback_cursor,
+            "events": events, "seen_candidate_ids": sorted(seen),
             "feedback_receipt_ids": sorted(receipts),
             "limits": {"max_rounds": max_rounds, "max_seconds": max_seconds,
                        "max_candidates": max_candidates, "max_concurrency": 1, "max_calls": max_calls},
@@ -227,9 +230,10 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
                 "seed": seed,
                 "mode": "replay",
                 "status": "interrupted",
-                "last_failure": {"round": index + 1, "type": type(exc).__name__, "reason": str(exc)},
+                "last_failure": {"round": calls_started, "type": type(exc).__name__, "reason": str(exc)},
                 "deadline_epoch": deadline,
-                "rounds": rounds, "calls_started": calls_started, "events": events,
+                "rounds": rounds, "calls_started": calls_started,
+                "feedback_cursor": feedback_cursor, "events": events,
                 "seen_candidate_ids": sorted(seen),
                 "feedback_receipt_ids": sorted(receipts),
                 "limits": {"max_rounds": max_rounds, "max_seconds": max_seconds,
@@ -239,7 +243,7 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             _atomic_json(state_path, failed)
             _repair_event_log(events_path, rounds, events)
             raise
-        if time.time() > deadline:
+        if time.time() >= deadline:
             events.append({"event": "discovery_timed_out", "round": calls_started,
                            "backend": backend, "goal": spec["goal"], "reason": "result arrived after deadline"})
             status = "timeout"
@@ -263,8 +267,8 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             continue
         route, cid = fresh[0]
         seen.add(cid)
-        has_feedback = index < len(feedback_receipts)
-        rec = feedback_receipts[index] if has_feedback else None
+        has_feedback = feedback_cursor < len(feedback_receipts)
+        rec = feedback_receipts[feedback_cursor] if has_feedback else None
         rid = rec["receipt_id"] if rec else None
         if rec is not None:
             if external_receipts and rec.get("candidate_id") != cid:
@@ -286,6 +290,8 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
                            "counts_as_new_result": False})
             status = "duplicate_receipt"
             break
+        if rec is not None:
+            feedback_cursor += 1
         if rid is not None:
             receipts.add(rid)
         parent = next((item["candidate_id"] for item in reversed(rounds)
@@ -297,7 +303,7 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
           "basis":"replay_feedback" if rec else "no_feedback_control"})
         status="complete" if verdict == "accepted" else "running"
         snap={"schema":"research-feedback-run/v1","input_sha256":digest,"goal":spec["goal"],"backend":backend,"seed":seed,"mode":"replay",
-          "status":status,"deadline_epoch":deadline,"rounds":rounds,"calls_started":calls_started,"events":events,
+          "status":status,"deadline_epoch":deadline,"rounds":rounds,"calls_started":calls_started,"feedback_cursor":feedback_cursor,"events":events,
           "seen_candidate_ids":sorted(seen),
           "feedback_receipt_ids":sorted(receipts),"limits":{"max_rounds":max_rounds,"max_seconds":max_seconds,
           "max_candidates":max_candidates,"max_concurrency":1,"max_calls":max_calls},
@@ -311,7 +317,7 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
     if status == "running": status = "round_limit" if len(rounds) >= max_rounds else "budget_exhausted"
     snap=json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
     snap.update(status=status, goal=spec["goal"], backend=backend, events=events,
-                rounds=rounds, calls_started=calls_started,
+                rounds=rounds, calls_started=calls_started, feedback_cursor=feedback_cursor,
                 seen_candidate_ids=sorted(seen), feedback_receipt_ids=sorted(receipts))
     _atomic_json(state_path,snap)
     _repair_event_log(events_path, rounds, events)

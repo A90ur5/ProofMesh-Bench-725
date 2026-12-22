@@ -2,6 +2,7 @@ import json
 import time
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from research.feedback_run import _candidate_id, run
@@ -68,6 +69,50 @@ class TestFeedbackRun(unittest.TestCase):
             events=(Path(td)/"events.jsonl").read_text(encoding="utf-8")
             self.assertEqual(events,"")
 
+    def test_zero_deadline_at_exact_boundary_is_terminal_and_recoverable(self):
+        spec={"goal":"G","available_facts":["A"],"nodes":[{"node_id":"a","premises":["A"],"conclusion":"G"}]}
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch("research.feedback_run.time.time", return_value=100.0):
+                result=run(spec,Path(td),max_seconds=0)
+                recovered=run(spec,Path(td),max_seconds=0)
+            self.assertEqual(result["status"],"timeout")
+            self.assertEqual(result["calls_started"],0)
+            self.assertEqual(result["events"],[])
+            self.assertEqual(recovered,result)
+
+    def test_legacy_checkpoint_restores_consumed_feedback_cursor(self):
+        spec={"goal":"G","nodes":[]}
+        a={"node_id":"a","conclusion":"G"}; b={"node_id":"b","conclusion":"G"}
+        feedback=[{"receipt_id":"first","verdict":"rejected","candidate_id":_candidate_id(a)},
+                  {"receipt_id":"second","verdict":"accepted","candidate_id":_candidate_id(b)}]
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaisesRegex(RuntimeError,"stop after first round"):
+                run(spec,Path(td),discovery=lambda s,c: [a] if c["round"] == 1 else (_ for _ in ()).throw(RuntimeError("stop after first round")),feedback_receipts=feedback)
+            state_path=Path(td)/"run.json"
+            state=json.loads(state_path.read_text(encoding="utf-8"))
+            state.pop("feedback_cursor")  # pre-fix v1 checkpoint shape
+            state["calls_started"] = 1  # crash happened after first round was committed
+            state_path.write_text(json.dumps(state),encoding="utf-8")
+            result=run(spec,Path(td),discovery=lambda s,c:[b],feedback_receipts=feedback)
+            self.assertEqual(result["rounds"][1]["feedback_receipt_id"],"second")
+            self.assertEqual(result["rounds"][1]["verdict"],"accepted")
+            self.assertEqual(result["feedback_cursor"],2)
+
+    def test_discovery_exception_does_not_consume_feedback_on_restart(self):
+        spec={"goal":"G","available_facts":["A","B"],"nodes":[]}
+        candidate={"node_id":"a","conclusion":"G"}
+        feedback=[{"receipt_id":"first","verdict":"rejected","candidate_id":_candidate_id(candidate)},
+                  {"receipt_id":"second","verdict":"accepted","candidate_id":_candidate_id({"node_id":"b","conclusion":"G"})}]
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaisesRegex(RuntimeError,"discovery crash"):
+                run(spec,Path(td),discovery=lambda s,c: (_ for _ in ()).throw(RuntimeError("discovery crash")),feedback_receipts=feedback)
+            interrupted=json.loads((Path(td)/"run.json").read_text(encoding="utf-8"))
+            self.assertEqual(interrupted["feedback_cursor"],0)
+            result=run(spec,Path(td),discovery=lambda s,c:[candidate],feedback_receipts=feedback)
+            self.assertEqual(result["rounds"][0]["feedback_receipt_id"],"first")
+            self.assertEqual(result["rounds"][0]["verdict"],"rejected")
+            self.assertEqual(result["feedback_cursor"],1)
+
     def test_no_candidate_when_single_route_feedback_rejects_it(self):
         spec={"goal":"G","available_facts":["A"],"nodes":[{"node_id":"a","premises":["A"],"conclusion":"G","relation":"implication"}]}
         with tempfile.TemporaryDirectory() as td:
@@ -103,11 +148,11 @@ class TestFeedbackRun(unittest.TestCase):
             return [] if context["round"] == 1 else [{"node_id":"a","conclusion":"G"}]
         with tempfile.TemporaryDirectory() as td:
             result=run(spec,Path(td),discovery=sometimes_empty,
-                       feedback_receipts=[{"receipt_id":"r0","verdict":"accepted","candidate_id":"unused"},
-                                          {"receipt_id":"r1","verdict":"accepted","candidate_id":_candidate_id({"node_id":"a","conclusion":"G"})}])
+                       feedback_receipts=[{"receipt_id":"r0","verdict":"accepted","candidate_id":_candidate_id({"node_id":"a","conclusion":"G"})}])
             self.assertEqual(result["status"],"complete")
             self.assertEqual(result["rounds"][0]["status"],"no_candidate")
             self.assertEqual(result["rounds"][1]["verdict"],"accepted")
+            self.assertEqual(result["feedback_cursor"],1)
 
     def test_duplicate_receipt_and_recovery_after_checkpoint(self):
         spec={"goal":"G","available_facts":["A","B"],"nodes":[
