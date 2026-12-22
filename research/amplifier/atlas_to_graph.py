@@ -19,7 +19,6 @@ import hashlib
 import json
 import os
 import random
-import shutil
 import subprocess
 import tempfile
 from collections import deque
@@ -97,16 +96,24 @@ def recompute_entries_sha256(atlas: dict[str, Any]) -> str:
 
 
 REINDEX_TIMEOUT_SECS = 900
+# 来源核验逐文件重算摘要时的单文件上限（复审第 4 轮 rev4 P3-2）；Mathlib 单文件远小于此值。
+MAX_SOURCE_FILE_BYTES = 8 * 1024 * 1024
+
+
+def _safe_rel_path(rel: str) -> bool:
+    from .contracts_bridge import load_contract
+
+    return bool(rel) and load_contract("runner_adapter").is_safe_relative_path(rel)
 
 
 def resolve_pm_atlas_bin(explicit: str | Path | None = None) -> Path | None:
-    """显式参数 → `PM_ATLAS_BIN` → PATH；找不到返回 None（来源核验随之失败，不降级为“信任”）。"""
+    """只认显式参数 → `PM_ATLAS_BIN`；不做 PATH 搜索（复审第 4 轮 rev4 P3-1：防 PATH/当前目录劫持）。
+    找不到返回 None（来源核验随之失败，不降级为“信任”）。"""
     for cand in (explicit, os.environ.get("PM_ATLAS_BIN")):
         if cand:
             path = Path(cand)
             return path if path.is_file() else None
-    found = shutil.which("pm-atlas")
-    return Path(found) if found else None
+    return None
 
 
 def reindex_entries_sha256(
@@ -115,7 +122,7 @@ def reindex_entries_sha256(
     """用 pm-atlas 在语料根上重新索引，返回 (entries_sha256, error)。只读语料；输出写入临时目录。"""
     binary = resolve_pm_atlas_bin(pm_atlas_bin)
     if binary is None:
-        return None, "pm-atlas binary unavailable (arg / PM_ATLAS_BIN / PATH); cannot re-index corpus"
+        return None, "pm-atlas binary unavailable (--pm-atlas-bin / PM_ATLAS_BIN; no PATH lookup); cannot re-index corpus"
     with tempfile.TemporaryDirectory(prefix="pm-atlas-reindex-") as tmp:
         out = Path(tmp) / "atlas.json"
         cmd = [str(binary), "index"]
@@ -176,11 +183,19 @@ def verify_atlas_provenance(
             item: dict[str, Any] = {"slot_id": slot, "rel_path": rel, "ok": False}
             if root is None:
                 item["error"] = "no root for slot"
+            elif not _safe_rel_path(rel):
+                item["error"] = "unsafe rel_path (absolute / drive / backslash / '.' or '..' segment)"
             else:
                 path = root / rel
                 try:
-                    if path.is_symlink() or not path.is_file():
+                    root_real = root.resolve()
+                    real = path.resolve()
+                    if real != root_real and root_real not in real.parents:
+                        item["error"] = "rel_path resolves outside corpus root"
+                    elif path.is_symlink() or not path.is_file():
                         item["error"] = "missing or not a regular file"
+                    elif path.stat().st_size > MAX_SOURCE_FILE_BYTES:
+                        item["error"] = f"source file larger than {MAX_SOURCE_FILE_BYTES} bytes"
                     else:
                         got = hashlib.sha256(path.read_bytes()).hexdigest()
                         item["ok"] = got == want

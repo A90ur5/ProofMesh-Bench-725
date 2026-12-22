@@ -146,7 +146,10 @@ def _recompute_route_gates(route_ir: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-_UNPROVED_ATLAS_KINDS = frozenset({"axiom", "opaque", "constant"})
+# 复审第 4 轮 P2：叶子/推导节点的 kind 用白名单（只接受 theorem/lemma），def/instance/structure/abbrev/
+# class/inductive/example/axiom/opaque 一律不能充当“已证结论”。
+_PROVED_ATLAS_KINDS = frozenset({"theorem", "lemma"})
+ATLAS_PROVENANCE_UNVERIFIED = "atlas_provenance_unverified"
 
 
 def check_route_derivation(
@@ -165,7 +168,11 @@ def check_route_derivation(
       或 Route IR `claim.explicit_assumptions`；目标本身不得作叶子；其余一律拒绝（防止把缺失前提写成事实）。
     - 推导树用到的全部 atlas 节点两两重跑 V5 `check_cross_slot_bridge`（复审 P1-B）。
     - `derivation_sha256` 覆盖 (derivation, goal, available_facts, atlas entries_sha256 重算值, graph_sha256)。
-    - 给出 `corpus_roots` 时附带来源核验（pm-atlas 重新索引比对），结果只记录、供下游定级。
+    - 推导树节点与叶子声明的 kind 必须是 theorem/lemma（白名单）；同一归一化结论在 atlas 中出现多次
+      （例如不同槽位同名声明）且被推导触及时直接拒绝，不按“后写覆盖”择一（复审第 4 轮 P2）。
+    - **来源核验是硬门槛**（复审第 4 轮 P1 / rev4 P2-1）：必须给出 `corpus_roots`，且
+      `verify_atlas_provenance(...).verified=True`（含 pm-atlas 重新索引比对）；否则 `ok=False`，
+      错误以 `atlas_provenance_unverified` 开头。注意：核验只证明 atlas 是给定目录的索引，不证明该目录是 Mathlib。
     """
     from .atlas_to_graph import AtlasGraphError, build_theorem_graph, recompute_entries_sha256, theorem_nodes_from_graph
     from .atlas_to_graph import verify_atlas_provenance
@@ -196,7 +203,14 @@ def check_route_derivation(
         return fail([f"atlas 无法重建图谱: {exc}"])
     nodes = theorem_nodes_from_graph(graph)
     gnodes = {d["node_id"]: d for d in graph["nodes"]}
-    by_fact = {normalize_statement_strict(d["conclusion"]): d for d in graph["nodes"]}
+    by_fact: dict[str, dict[str, Any]] = {}
+    ambiguous: set[str] = set()
+    for d in graph["nodes"]:
+        k = normalize_statement_strict(d["conclusion"])
+        if k in by_fact:
+            ambiguous.add(k)
+        else:
+            by_fact[k] = d
     entries_sha = recompute_entries_sha256(atlas)
 
     if route.get("closed") is not True:
@@ -218,14 +232,17 @@ def check_route_derivation(
         if key == goal_key:
             errors.append(f"目标本身被当作叶子事实: {leaf!r}")
             continue
+        if key in ambiguous:
+            errors.append(f"叶子事实 {leaf!r} 在 atlas 中对应多个同名声明（可能跨槽顶替），拒绝择一")
+            continue
         hit = by_fact.get(key)
         if hit is not None:
             if hit["dependency_node_ids"]:
                 errors.append(f"叶子事实 {leaf!r} 在 atlas 中仍有未展开的图谱内依赖（缺失前提不能写成已知事实）")
             elif hit.get("has_sorry"):
                 errors.append(f"叶子事实 {leaf!r} 对应声明含 sorry")
-            elif str(hit.get("kind")) in _UNPROVED_ATLAS_KINDS:
-                errors.append(f"叶子事实 {leaf!r} 对应 {hit.get('kind')} 声明，不是已证结论")
+            elif str(hit.get("kind")) not in _PROVED_ATLAS_KINDS:
+                errors.append(f"叶子事实 {leaf!r} 对应 {hit.get('kind')} 声明，不是 theorem/lemma 已证结论")
             else:
                 leaf_nodes.append(hit)
         elif key in assumption_keys:
@@ -233,9 +250,15 @@ def check_route_derivation(
         else:
             errors.append(f"叶子事实 {leaf!r} 既不是 atlas 已证叶子声明，也不是 claim.explicit_assumptions")
     used = [gnodes[n] for n in chk["theorem_node_ids"] if n in gnodes]
+    if goal_key in ambiguous:
+        errors.append("目标在 atlas 中对应多个同名声明（可能跨槽顶替），拒绝择一")
     for d in used:
         if d.get("has_sorry"):
             errors.append(f"推导用到的声明 {d['qualified_name']} 含 sorry")
+        if str(d.get("kind")) not in _PROVED_ATLAS_KINDS:
+            errors.append(f"推导用到的声明 {d['qualified_name']} 的 kind={d.get('kind')!r} 不是 theorem/lemma")
+        if normalize_statement_strict(d["conclusion"]) in ambiguous:
+            errors.append(f"推导用到的声明 {d['qualified_name']} 在 atlas 中有同名声明（可能跨槽顶替），拒绝择一")
     tree_nodes = {d["node_id"]: d for d in used + leaf_nodes}
     ids = sorted(tree_nodes)
     v5_checks = []
@@ -251,6 +274,10 @@ def check_route_derivation(
     roots = rd.get("corpus_roots")
     if isinstance(roots, dict) and roots:
         provenance = verify_atlas_provenance(atlas, corpus_roots=roots, pm_atlas_bin=pm_atlas_bin)
+        if not provenance["verified"]:
+            errors.append(f"{ATLAS_PROVENANCE_UNVERIFIED}: " + "; ".join(provenance.get("reasons") or ["verified=False"]))
+    else:
+        errors.append(f"{ATLAS_PROVENANCE_UNVERIFIED}: 未提供 corpus_roots，无法核验 atlas 是语料目录的真实索引")
     bound = {
         "derivation": deriv,
         "goal": goal,
@@ -347,6 +374,7 @@ def _build_dispatch_package(
     elif decision.startswith("blocked_") or decision.startswith("paused_"):
         blocked_reason = decision
     derivation_check = None
+    blocked_detail = None
     if route_derivation is not None:
         derivation_check = check_route_derivation(
             route_derivation,
@@ -355,6 +383,8 @@ def _build_dispatch_package(
         )
         if blocked_reason is None and not derivation_check["ok"]:
             blocked_reason = "derivation_check_failed"
+            if any(str(e).startswith(ATLAS_PROVENANCE_UNVERIFIED) for e in derivation_check["errors"]):
+                blocked_detail = ATLAS_PROVENANCE_UNVERIFIED
     receipt_sha = sha256_hex(canonical_json_bytes(receipt))
     base = {
         "schema": PACKAGE_SCHEMA,
@@ -363,6 +393,7 @@ def _build_dispatch_package(
         "recomputed_gates": recomputed,
         "route_kind": "closed_derivation" if route_derivation is not None else "open_claim",
         "derivation_check": derivation_check,
+        "blocked_detail": blocked_detail,
         "route_id": claim.get("route_id"),
         "gate_decision": decision,
         "env_policy": {
@@ -534,11 +565,34 @@ _META_PROOF_COMPONENTS = frozenset(
     {
         "run_cmd", "run_elab", "run_meta", "run_tac", "elab", "elab_rules", "macro", "macro_rules", "syntax",
         "addDecl", "addAndCompile", "addDeclarationRanges", "initialize", "builtin_initialize",
-        "skipKernelTC", "Elab", "Meta", "Environment", "Kernel", "CoreM", "MetaM", "TermElabM",
+        "skipKernelTC", "Elab", "CoreM", "MetaM", "TermElabM", "command_elab", "term_elab", "builtin_command_elab",
+        "builtin_term_elab", "builtin_tactic",
         "CommandElabM", "TacticM", "liftCoreM", "liftTermElabM", "liftCommandElabM", "modifyEnv", "setEnv",
         "evalExpr", "evalConst", "unsafeCast", "unsafeEvalExpr", "trustCompiler",
     }
 )
+# 复审第 4 轮 P2 / rev4 P3-3：Kernel/Meta/Environment 是常见数学命名空间分量（如 ProbabilityTheory.Kernel），
+# 只在限定名 Lean.Kernel / Lean.Meta / Lean.Environment（及其子名）出现时拒绝。
+_LEAN_QUALIFIED_ONLY = frozenset({"Kernel", "Meta", "Environment"})
+# 复审第 4 轮 rev4 P3-4：闭包 import 白名单（Init/Std/Mathlib 及仓库内 Lean 工具包模块）。
+_IMPORT_ROOTS = ("Init", "Std", "Mathlib")
+_IMPORT_RE = re.compile(r"^[ \t]*(?:(?:public|private|meta)[ \t]+)*import[ \t]+([^\n]+)$", re.MULTILINE)
+_GUILLEMET_RE = re.compile(r"«([^»\n]*)»")
+
+
+def _repo_lean_kit_modules() -> frozenset[str]:
+    kits = Path(__file__).resolve().parents[2] / "kb" / "entries" / "lean_kits.d"
+    if not kits.is_dir():
+        return frozenset()
+    return frozenset(f.stem for f in kits.glob("*/*.lean") if f.is_file() and not f.is_symlink())
+
+
+def _import_allowed(mod: str) -> bool:
+    if any(mod == r or mod.startswith(r + ".") for r in _IMPORT_ROOTS):
+        return True
+    return mod in _repo_lean_kit_modules()
+
+
 _DOTTED_RE = re.compile(r"(?<![A-Za-z0-9_'.])([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)")
 _HASH_CMD_RE = re.compile(r"(?<![A-Za-z0-9_'])#(eval!?|exit|reduce_cmd|guard_cmd)(?![A-Za-z0-9_'])")
 _SET_OPTION_DEBUG_RE = re.compile(r"(?<![A-Za-z0-9_'.])set_option\s+(debug\.[A-Za-z0-9_.']+|trust\b|maxRecDepth\b)")
@@ -549,10 +603,17 @@ def audit_lean_closure(source: str, axioms: list[str]) -> dict[str, Any]:
     code = strip_lean_noncode(source.replace("\r\n", "\n"))
     toks = [m.group(1) for m in _TOKEN_RE.finditer(code)]
     forbidden_set = {t for t in toks if t in _FORBIDDEN_PROOF_TOKENS}
-    for m in _DOTTED_RE.finditer(code):
-        for comp in m.group(1).split("."):
+    # 书名号转义标识符（Lean.«Elab»、«addDecl»）先去掉书名号再按分量匹配（复审 rev3 Cheat2.lean）。
+    plain = _GUILLEMET_RE.sub(lambda m: m.group(1), code)
+    for m in _DOTTED_RE.finditer(plain):
+        comps = m.group(1).split(".")
+        for i, comp in enumerate(comps):
             if comp in _META_PROOF_COMPONENTS:
                 forbidden_set.add(comp)
+            elif comp in _LEAN_QUALIFIED_ONLY and i > 0 and comps[i - 1] == "Lean":
+                forbidden_set.add("Lean." + comp)
+    imports = [mod for m in _IMPORT_RE.finditer(code) for mod in m.group(1).split()]
+    disallowed_imports = sorted({mod for mod in imports if not _import_allowed(mod)})
     forbidden_set.update("#" + m.group(1) for m in _HASH_CMD_RE.finditer(code))
     forbidden_set.update("set_option " + m.group(1) for m in _SET_OPTION_DEBUG_RE.finditer(code))
     forbidden = sorted(forbidden_set)
@@ -564,6 +625,8 @@ def audit_lean_closure(source: str, axioms: list[str]) -> dict[str, Any]:
     return {
         "sorry_count": sorry,
         "forbidden_tokens": forbidden,
+        "imports": imports,
+        "disallowed_imports": disallowed_imports,
         "local_axioms": local_axioms,
         "unsafe_count": unsafe,
         "nonstandard_axioms": nonstd,
@@ -684,6 +747,8 @@ def _ingest_closure(
         raise FlywheelError(
             f"closure contains forbidden proof tokens {audit['forbidden_tokens']} (sorry/admit={audit['sorry_count']})"
         )
+    if audit["disallowed_imports"]:
+        raise FlywheelError(f"closure imports outside whitelist (Init/Std/Mathlib/repo kits): {audit['disallowed_imports']}")
     if audit["unsafe_count"]:
         raise FlywheelError("closure uses unsafe declarations")
     if audit["local_axioms"]:

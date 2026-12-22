@@ -6,6 +6,7 @@ rebase 到第一战役后：严格归一化碰撞负例已转为常规用例；�
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -152,14 +153,48 @@ def _facts(*names):
     return ["decl:" + NS + n for n in names]
 
 
+INLINE_ROOTS = {"s": "<inline-fixture-root>"}
+
+
 def _closed_ctx(spec, avail, **kw):
     atlas = _atlas(spec, **kw)
     nodes = _graph_nodes(spec, **kw)
     av = _facts(*avail)
     r = discover_routes(available_facts=av, goal=GOAL_DECL, nodes=nodes, max_depth=8)
     closed = [x for x in r["routes"] if x["closed"]]
-    ctx = {"route": closed[0], "goal": GOAL_DECL, "available_facts": av, "atlas": atlas} if closed else None
+    ctx = ({"route": closed[0], "goal": GOAL_DECL, "available_facts": av, "atlas": atlas,
+            "corpus_roots": dict(INLINE_ROOTS)} if closed else None)
     return r, ctx
+
+
+def _stub_provenance_verified():
+    """推导逻辑单测用：把来源核验替换为“已核验”，只用于内联 atlas 夹具。
+
+    来源核验本身（缺 corpus_roots / 核验失败必须阻断、真实 pm-atlas 重新索引通过才放行）
+    由 TestDerivationRequiresAtlasProvenance 在不打桩的情况下覆盖。
+    """
+    return mock.patch("research.amplifier.atlas_to_graph.verify_atlas_provenance",
+                      lambda atlas, **kw: {"verified": True, "reasons": []})
+
+
+# pm-atlas 的 referenced_decls 过滤单字符标识符，真实语料用多字符名
+REAL_SPEC = {"lem_a": [], "lem_b": [], "lem_e": [], "lem_c": ["lem_a", "lem_b"], "lem_d": ["lem_c", "lem_e"],
+             "witness_real_ge_four": ["lem_d", "lem_a"]}
+REAL_FACTS = ("lem_a", "lem_b", "lem_e")
+
+
+def _real_corpus(spec, root):
+    """把 spec 写成真实 Lean 源（命名空间 Parity725.PrimitiveBridgeSample），交给 pm-atlas 索引。"""
+    lines = ["namespace Parity725.PrimitiveBridgeSample", ""]
+    for name, refs in spec.items():
+        body = "".join(f"have := {r}; " for r in refs)
+        lines.append(f"theorem {name} : True := by {body}trivial")
+    lines += ["", "end Parity725.PrimitiveBridgeSample", ""]
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "F.lean").write_text("\n".join(lines), encoding="utf-8")
+    out = root.parent / "atlas.json"
+    subprocess.run([_atlas_bin(), "index", "--root", f"s={root}", "--out", str(out)], check=True, capture_output=True)
+    return json.loads(out.read_text(encoding="utf-8")), out
 
 
 def _closure(route):
@@ -173,6 +208,11 @@ NESTED = {"a": [], "b": [], "e": [], "c": ["a", "b"], "d": ["c", "e"], "witness_
 
 
 class TestM3ClosedDerivationPipeline(unittest.TestCase):
+    def setUp(self):
+        patcher = _stub_provenance_verified()
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _dispatch(self, ctx):
         route = _route(goal_statement=GOAL_DECL)
         return route, build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q",
@@ -278,39 +318,54 @@ class TestM3ClosedDerivationPipeline(unittest.TestCase):
                            route_derivation=ctx)
 
     def test_cli_dispatch_and_ingest_with_derivation_context(self):
-        _, ctx = _closed_ctx(NESTED, ["a", "b", "e"])
-        spec = {"goal": ctx["goal"], "available_facts": ctx["available_facts"], "route": ctx["route"]}
+        """CLI 走真实 pm-atlas 语料（子进程无法打桩）：来源核验 + 推导复核 + 回流。"""
+        if not _atlas_bin():
+            self.skipTest("PM_ATLAS_BIN 未设置：CLI 闭合派发需要用 pm-atlas 重新索引核验 atlas 来源")
+        from research.amplifier.atlas_to_graph import theorem_nodes_from_graph
+
         route = _route(goal_statement=GOAL_DECL)
         with tempfile.TemporaryDirectory() as td:
             tp = Path(td)
+            atlas, atlas_path = _real_corpus(REAL_SPEC, tp / "corpus")
+            av = _facts(*REAL_FACTS)
+            r = discover_routes(available_facts=av, goal=GOAL_DECL,
+                                nodes=theorem_nodes_from_graph(build_theorem_graph(atlas)), max_depth=8)
+            closed = [x for x in r["routes"] if x["closed"]]
+            self.assertTrue(closed)
+            spec = {"goal": GOAL_DECL, "available_facts": av, "route": closed[0]}
             (tp / "route.json").write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")
             (tp / "ctx.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
-            (tp / "atlas.json").write_text(json.dumps(ctx["atlas"], ensure_ascii=False), encoding="utf-8")
-            with_nodes = dict(spec, nodes=[])
-            (tp / "nodes.json").write_text(json.dumps(with_nodes, ensure_ascii=False), encoding="utf-8")
-            bad = dict(spec, available_facts=_facts("a"))
-            (tp / "bad.json").write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
+            (tp / "nodes.json").write_text(json.dumps(dict(spec, nodes=[]), ensure_ascii=False), encoding="utf-8")
+            (tp / "bad.json").write_text(json.dumps(dict(spec, available_facts=_facts("lem_a")), ensure_ascii=False),
+                                         encoding="utf-8")
             base = [sys.executable, "-B", "-m", "research.amplifier.cli"]
             common = ["--route", str(tp / "route.json"), "--project-id", "p", "--work-id", "w", "--request-id", "q"]
-            atl = ["--derivation-atlas", str(tp / "atlas.json")]
+            atl = ["--derivation-atlas", str(atlas_path), "--corpus-root", f"s={tp / 'corpus'}"]
+            env = _env(PM_ATLAS_BIN=_atlas_bin())
             ok = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "ctx.json"), *atl,
-                                        "--out", str(tp / "pkg.json")], cwd=REPO_ROOT, env=_env(), capture_output=True)
+                                        "--out", str(tp / "pkg.json")], cwd=REPO_ROOT, env=env, capture_output=True)
             self.assertEqual(ok.returncode, 0, ok.stderr.decode("utf-8", "replace"))
+            pkg = json.loads((tp / "pkg.json").read_text(encoding="utf-8"))
+            self.assertTrue(pkg["dispatchable"])
+            self.assertTrue(pkg["derivation_check"]["atlas_provenance"]["verified"])
             blocked = subprocess.run(base + ["dispatch-dry-run", *common, "--derivation-context", str(tp / "bad.json"),
-                                             *atl], cwd=REPO_ROOT, env=_env(), capture_output=True)
+                                             *atl], cwd=REPO_ROOT, env=env, capture_output=True)
             self.assertEqual(blocked.returncode, 3)
-            # 上下文携带 nodes、或缺 --derivation-atlas → 直接拒绝（exit 1）
+            # 上下文携带 nodes、缺 --derivation-atlas、或缺 --corpus-root → 直接拒绝（exit 1）
             for extra in (["--derivation-context", str(tp / "nodes.json"), *atl],
-                          ["--derivation-context", str(tp / "ctx.json")]):
-                rej = subprocess.run(base + ["dispatch-dry-run", *common, *extra], cwd=REPO_ROOT, env=_env(),
+                          ["--derivation-context", str(tp / "ctx.json")],
+                          ["--derivation-context", str(tp / "ctx.json"), "--derivation-atlas", str(atlas_path)]):
+                rej = subprocess.run(base + ["dispatch-dry-run", *common, *extra], cwd=REPO_ROOT, env=env,
                                      capture_output=True)
                 self.assertEqual(rej.returncode, 1, extra)
             (tp / "closure.json").write_text(json.dumps(_closure(route), ensure_ascii=False), encoding="utf-8")
             fw = base + ["flywheel-ingest", "--package", str(tp / "pkg.json"), "--record", str(tp / "closure.json"),
                          "--route", str(tp / "route.json"), "--created-at", "2026-12-21T00:00:00Z"]
-            self.assertEqual(subprocess.run(fw, cwd=REPO_ROOT, env=_env(), capture_output=True).returncode, 1)
+            self.assertEqual(subprocess.run(fw, cwd=REPO_ROOT, env=env, capture_output=True).returncode, 1)
+            no_root = fw + ["--derivation-context", str(tp / "ctx.json"), "--derivation-atlas", str(atlas_path)]
+            self.assertEqual(subprocess.run(no_root, cwd=REPO_ROOT, env=env, capture_output=True).returncode, 1)
             good = subprocess.run(fw + ["--derivation-context", str(tp / "ctx.json"), *atl, "--out", str(tp / "res.json")],
-                                  cwd=REPO_ROOT, env=_env(), capture_output=True)
+                                  cwd=REPO_ROOT, env=env, capture_output=True)
             self.assertEqual(good.returncode, 0, good.stderr.decode("utf-8", "replace"))
             res = json.loads((tp / "res.json").read_text(encoding="utf-8"))
             self.assertTrue(res["graph_patch"]["ops"][0]["node"]["derivation_verified"])
@@ -418,6 +473,110 @@ class TestM3ClosedDerivationPipeline(unittest.TestCase):
         self.assertGreaterEqual(len(seen), 2)
         self.assertEqual(seen[0][0], ir.STRUCTURAL_CHECK_BUDGET_STEPS)
         self.assertTrue(all(sc is seen[0][1] for _, sc in seen))
+
+
+class TestDerivationRequiresAtlasProvenance(unittest.TestCase):
+    """复审第 4 轮 P1（rev3）/ P2-1（rev4）：来源核验是闭合派发与回流的硬门槛（不打桩）。"""
+
+    SPEC = {"a": [], "b": [], "witness_real_ge_four": ["a", "b"]}
+
+    def _ctx(self, **extra):
+        atlas = _atlas(self.SPEC)  # 自称 pm-atlas/0.3.0，现场重算 entries_sha256 的伪造 atlas
+        av = _facts("a", "b")
+        r = discover_routes(available_facts=av, goal=GOAL_DECL, nodes=_graph_nodes(self.SPEC), max_depth=8)
+        route = next(x for x in r["routes"] if x["closed"])
+        return dict({"route": route, "goal": GOAL_DECL, "available_facts": av, "atlas": atlas}, **extra)
+
+    def _assert_blocked(self, ctx):
+        route = _route(goal_statement=GOAL_DECL)
+        pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q", route_derivation=ctx)
+        self.assertFalse(pkg["dispatchable"])
+        self.assertEqual(pkg["blocked_reason"], "derivation_check_failed")
+        self.assertEqual(pkg["blocked_detail"], "atlas_provenance_unverified")
+        self.assertTrue(any(e.startswith("atlas_provenance_unverified") for e in pkg["derivation_check"]["errors"]))
+        # 回流端同样拒绝：即便把包伪装成可派发（重签不了回执摘要以外的字段，这里直接调用复核）
+        chk = check_route_derivation(ctx, claim_goal=GOAL_DECL)
+        self.assertFalse(chk["ok"])
+        with self.assertRaises(FlywheelError):
+            forged = dict(pkg, dispatchable=True)
+            ingest_closure(package=forged, route_ir=route, closure=_closure(route), created_at="2026-12-21T00:00:00Z",
+                           route_derivation=ctx)
+
+    def test_forged_atlas_without_corpus_root_is_blocked(self):
+        self._assert_blocked(self._ctx())
+
+    def test_corpus_root_whose_verification_fails_is_blocked(self):
+        with tempfile.TemporaryDirectory() as td:
+            # 给了 corpus-root，但目录里没有对应源文件 / pm-atlas 重新索引结果不同 → verified=False
+            self._assert_blocked(self._ctx(corpus_roots={"s": td}))
+            self._assert_blocked(self._ctx(corpus_roots={"s": str(KIT_DIR)}))
+
+    def test_real_pm_atlas_corpus_passes_dispatch_and_ingest(self):
+        if not _atlas_bin():
+            self.skipTest("PM_ATLAS_BIN 未设置：正例需要 pm-atlas 对真实 Lean 语料重新索引")
+        from research.amplifier.atlas_to_graph import theorem_nodes_from_graph
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "corpus"
+            atlas, _ = _real_corpus(REAL_SPEC, root)
+            av = _facts(*REAL_FACTS)
+            r = discover_routes(available_facts=av, goal=GOAL_DECL,
+                                nodes=theorem_nodes_from_graph(build_theorem_graph(atlas)), max_depth=8)
+            route_c = next(x for x in r["routes"] if x["closed"])
+            ctx = {"route": route_c, "goal": GOAL_DECL, "available_facts": av, "atlas": atlas,
+                   "corpus_roots": {"s": str(root)}}
+            route = _route(goal_statement=GOAL_DECL)
+            pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q",
+                                         route_derivation=ctx)
+            self.assertTrue(pkg["dispatchable"], pkg["derivation_check"]["errors"])
+            self.assertTrue(pkg["derivation_check"]["atlas_provenance"]["verified"])
+            res = ingest_closure(package=pkg, route_ir=route, closure=_closure(route),
+                                 created_at="2026-12-21T00:00:00Z", route_derivation=ctx)
+            self.assertTrue(res["graph_patch"]["ops"][0]["node"]["derivation_verified"])
+            # 回流时源文件被改（不再是给定 atlas 的索引）→ 拒绝
+            (root / "F.lean").write_text((root / "F.lean").read_text(encoding="utf-8") + "\n-- edited\n",
+                                         encoding="utf-8")
+            with self.assertRaises(FlywheelError):
+                ingest_closure(package=pkg, route_ir=route, closure=_closure(route),
+                               created_at="2026-12-21T00:00:00Z", route_derivation=ctx)
+
+
+class TestRound4LeafKindsAndDuplicates(unittest.TestCase):
+    """复审第 4 轮 P2：叶子 kind 白名单、同名声明跨槽顶替 fail-closed。"""
+
+    def setUp(self):
+        patcher = _stub_provenance_verified()
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_non_theorem_leaf_kinds_rejected(self):
+        for kind in ("def", "instance", "structure", "abbrev", "class", "inductive", "example", "axiom", "opaque"):
+            _, ctx = _closed_ctx({"a": [], "witness_real_ge_four": ["a"]}, ["a"], kinds={"a": kind})
+            chk = check_route_derivation(ctx, claim_goal=GOAL_DECL)
+            self.assertFalse(chk["ok"], kind)
+            self.assertTrue(any("theorem/lemma" in e for e in chk["errors"]), (kind, chk["errors"]))
+        for kind in ("theorem", "lemma"):
+            _, ctx = _closed_ctx({"a": [], "witness_real_ge_four": ["a"]}, ["a"], kinds={"a": kind})
+            self.assertTrue(check_route_derivation(ctx, claim_goal=GOAL_DECL)["ok"], kind)
+
+    def test_non_theorem_inner_node_rejected(self):
+        _, ctx = _closed_ctx({"a": [], "c": ["a"], "witness_real_ge_four": ["c"]}, ["a"], kinds={"c": "def"})
+        self.assertFalse(check_route_derivation(ctx, claim_goal=GOAL_DECL)["ok"])
+
+    def test_same_name_in_other_slot_cannot_impersonate_leaf(self):
+        spec = {"a": [], "c": ["a"], "witness_real_ge_four": ["c"]}
+        _, ctx = _closed_ctx(spec, ["a"])
+        atlas = json.loads(json.dumps(ctx["atlas"]))
+        # 另一槽位同名、无依赖的 c 声明：旧实现“后写覆盖”会把它当成已证叶子
+        dup = _entry("99", "t", NS + "c", [])
+        atlas["entries"].append(dup)
+        atlas["entries_sha256"] = recompute_entries_sha256(atlas)
+        forged = dict(ctx, atlas=atlas, available_facts=_facts("c"))
+        chk = check_route_derivation(forged, claim_goal=GOAL_DECL)
+        self.assertFalse(chk["ok"])
+        self.assertTrue(any("同名" in e for e in chk["errors"]), chk["errors"])
+        # 原推导（叶子 a，中间节点 c）触及同名 c 同样拒绝
+        self.assertFalse(check_route_derivation(dict(ctx, atlas=atlas), claim_goal=GOAL_DECL)["ok"])
 
 
 # ---------------------------------------------------------------------------
@@ -693,6 +852,51 @@ class TestClosureAuditBypasses(unittest.TestCase):
         self.assertEqual(audit["forbidden_tokens"], [])
         ok = self.BASE + "set_option maxHeartbeats 400000 in\ntheorem t (n : Nat) : n + 0 = n := by simp\n"
         self.assertFalse(self._bad(ok))
+
+    def test_kernel_meta_environment_only_flagged_when_lean_qualified(self) -> None:
+        """复审第 4 轮 P2（rev3）/ P3-3（rev4）：ProbabilityTheory.Kernel 等数学用法不误报。"""
+        ok = self.BASE + (
+            "open ProbabilityTheory in\n"
+            "theorem k_ok (κ : ProbabilityTheory.Kernel ℕ ℕ) : κ = κ := rfl\n"
+            "theorem k_ok2 (κ : Kernel ℕ ℕ) (m : MeasureTheory.Measure ℕ) : True := trivial\n"
+            "-- Meta Environment Kernel 出现在普通命名空间/注释里\n"
+            "theorem env_ok (Environment : Type) (x : Environment) : x = x := rfl\n"
+        )
+        self.assertFalse(self._bad(ok), audit_lean_closure(ok, STD_AXIOMS))
+        for bad in ("#check Lean.Kernel.isDefEq\n", "def m := Lean.Meta.whnf\n", "def e := Lean.Environment.find?\n",
+                    "def e := Lean.«Environment».find?\n"):
+            with self.subTest(bad=bad):
+                self.assertTrue(self._bad(self.BASE + bad), audit_lean_closure(self.BASE + bad, STD_AXIOMS))
+
+    def test_rev3_cheat2_command_elab_still_rejected(self) -> None:
+        cheat2 = (
+            "import Lean\n"
+            "open Lean Elab Command in\n"
+            "@[command_elab Lean.Parser.Command.check] def cheatElab : Lean.«Elab».Command.CommandElab := fun _ => do\n"
+            "  liftCoreM <| Lean.«addDecl» (.axiomDecl {name := `cheat, levelParams := [], "
+            "type := mkConst ``False, isUnsafe := false})\n"
+            "#check Nat\n"
+            "theorem goldbach_bad : False := cheat\n"
+        )
+        audit = audit_lean_closure(cheat2, STD_AXIOMS)
+        self.assertTrue(self._bad(cheat2), audit)
+        self.assertEqual(audit["disallowed_imports"], ["Lean"])
+
+    def test_closure_import_whitelist(self) -> None:
+        """复审第 4 轮 P3-4：import 只允许 Init/Std/Mathlib/仓内 Lean kit 模块。"""
+        allowed = "import Mathlib.Data.Nat.Prime.Basic\nimport Std\nimport Init.Data.Nat\nimport PrimitiveBridgeSample\n"
+        self.assertEqual(audit_lean_closure(allowed + self.BASE, STD_AXIOMS)["disallowed_imports"], [])
+        for mod in ("Lean", "Lean.Elab.Command", "Foo", "Mathlibx", "Cheat.Mathlib"):
+            with self.subTest(mod=mod):
+                src = f"import Mathlib\nimport {mod}\n" + self.BASE
+                self.assertEqual(audit_lean_closure(src, STD_AXIOMS)["disallowed_imports"], [mod])
+        route = _route(goal_statement="decl:ok")
+        pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q")
+        src = "import Foo\n" + self.BASE
+        closure = {"schema": "pm-amplifier/flywheel-closure/v1", "outcome": "proved", "claim_sha256": route["claim_sha256"],
+                   "closure_sha256": lean_closure_sha256(src), "lean_source": src, "decl_name": "ok", "axioms": STD_AXIOMS}
+        with self.assertRaisesRegex(FlywheelError, "whitelist"):
+            ingest_closure(package=pkg, route_ir=route, closure=closure, created_at="2026-12-21T00:00:00Z")
 
     def test_comments_and_strings_do_not_false_positive(self) -> None:
         ok = self.BASE + '-- sorry\n/- admit /- nested axiom -/ -/\ndef s : String := "sorry axiom"\ndef r : String := r#"sorry"#\n'
@@ -978,10 +1182,55 @@ class TestRound3Provenance(unittest.TestCase):
 
         atlas = {"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "entries": []}
         atlas["entries_sha256"] = recompute_entries_sha256(atlas)
-        with mock.patch.dict(os.environ, {"PM_ATLAS_BIN": ""}), mock.patch.object(ag.shutil, "which", return_value=None):
+        with mock.patch.dict(os.environ, {"PM_ATLAS_BIN": ""}):
             prov = verify_atlas_provenance(atlas, corpus_roots={self.SLOT: str(KIT_DIR)})
         self.assertFalse(prov["verified"])
         self.assertTrue(any("unavailable" in r for r in prov["reasons"]))
+
+    def test_pm_atlas_bin_never_resolved_from_path_or_cwd(self) -> None:
+        """复审第 4 轮 P3-1：只认显式参数与 PM_ATLAS_BIN，不搜 PATH / 当前目录。"""
+        from research.amplifier import atlas_to_graph as ag
+
+        with tempfile.TemporaryDirectory() as td:
+            fake = Path(td) / ("pm-atlas.exe" if os.name == "nt" else "pm-atlas")
+            fake.write_bytes(b"")
+            fake.chmod(0o755)
+            env = {"PM_ATLAS_BIN": "", "PATH": td + os.pathsep + os.environ.get("PATH", "")}
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(td)
+                with mock.patch.dict(os.environ, env):
+                    self.assertIsNone(ag.resolve_pm_atlas_bin())
+            finally:
+                os.chdir(old_cwd)
+            with mock.patch.dict(os.environ, {"PM_ATLAS_BIN": str(fake)}):
+                self.assertEqual(Path(ag.resolve_pm_atlas_bin()), fake)
+
+    def test_unsafe_rel_path_and_oversize_source_rejected(self) -> None:
+        """复审第 4 轮 P3-2：rel_path 绝对路径 / 穿越 / 超限文件均不读取、不核验通过。"""
+        from research.amplifier import atlas_to_graph as ag
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "root"
+            root.mkdir()
+            outside = Path(td) / "outside.lean"
+            outside.write_text("theorem x : True := trivial\n", encoding="utf-8")
+            big = root / "Big.lean"
+            big.write_bytes(b"-- x\n" * 10)
+            digest = hashlib.sha256(outside.read_bytes()).hexdigest()
+            cases = {str(outside): "absolute", "../outside.lean": "traversal", "Big.lean": "size"}
+            for rel, label in cases.items():
+                atlas = {"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [],
+                         "entries": [_entry("1", "s", NS + "x", [])]}
+                atlas["entries"][0]["rel_path"] = rel
+                atlas["entries"][0]["file_sha256"] = digest
+                atlas["entries_sha256"] = recompute_entries_sha256(atlas)
+                with mock.patch.object(ag, "MAX_SOURCE_FILE_BYTES", 16):
+                    prov = verify_atlas_provenance(atlas, corpus_roots={"s": str(root)},
+                                                   pm_atlas_bin=_atlas_bin() or sys.executable)
+                self.assertFalse(prov["verified"], label)
+                files = prov["source_files"]
+                self.assertTrue(files and not files[0]["ok"], (label, files))
 
     @unittest.skipUnless(_atlas_bin(), "PM_ATLAS_BIN 未设置：重新索引来源核验需要 pm-atlas 二进制")
     def test_reindex_detects_deleted_entry_and_forged_refs_even_with_recomputed_digest(self) -> None:

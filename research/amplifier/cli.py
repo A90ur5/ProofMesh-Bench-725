@@ -191,8 +191,10 @@ def _load_derivation_context(
         "atlas": load_atlas(atlas_path, max_bytes=max_atlas_bytes),
     }
     roots = _parse_corpus_roots(corpus_roots)
-    if roots:
-        ctx["corpus_roots"] = roots
+    if not roots:
+        # 复审第 4 轮 P1：闭合派发/回流必须能核验 atlas 来源（pm-atlas 重新索引比对）。
+        raise ValueError("--corpus-root SLOT=PATH is required with --derivation-context (atlas provenance must be verified)")
+    ctx["corpus_roots"] = roots
     return ctx
 
 
@@ -350,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="显式关闭默认剔除（把本 PR 自建样例也计入 E1_real_atlas，仅用于对照）",
     )
-    p_rb.add_argument("--pm-atlas-bin", default=None, help="来源核验重新索引所用 pm-atlas（默认 PM_ATLAS_BIN / PATH）")
+    p_rb.add_argument("--pm-atlas-bin", default=None, help="来源核验重新索引所用 pm-atlas（默认 PM_ATLAS_BIN；不搜索 PATH）")
     p_rb.add_argument(
         "--max-atlas-bytes",
         type=int,
@@ -379,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dd.add_argument("--timeout-secs", type=int, default=3600)
     p_dd.add_argument("--derivation-context", type=Path, default=None, help="闭合路线推导上下文 JSON：{route（discover 输出的闭合路线，含 derivation）, goal, available_facts}；不得含 nodes")
     p_dd.add_argument("--derivation-atlas", type=Path, default=None, help="与 --derivation-context 配套的 pm-atlas 图谱 JSON；定理节点由此重建")
-    p_dd.add_argument("--corpus-root", action="append", default=None, metavar="SLOT=PATH", help="可选：图谱来源核验（pm-atlas 重新索引）")
+    p_dd.add_argument("--corpus-root", action="append", default=None, metavar="SLOT=PATH", help="闭合派发必需：图谱来源核验（用 PM_ATLAS_BIN 重新索引比对），缺失或核验失败即阻断")
     p_dd.add_argument("--out", type=Path, default=None)
 
     p_fw = sub.add_parser("flywheel-ingest", help="证毕/失败回流：图谱补丁+KB 草稿 或 陷阱包+熔断器刷新")
@@ -389,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     p_fw.add_argument("--created-at", default=None, help="证毕草稿 created_at（ISO Z）；默认当前 UTC")
     p_fw.add_argument("--derivation-context", type=Path, default=None, help="闭合派发包证毕回流必需：同 dispatch-dry-run")
     p_fw.add_argument("--derivation-atlas", type=Path, default=None, help="同 dispatch-dry-run")
-    p_fw.add_argument("--corpus-root", action="append", default=None, metavar="SLOT=PATH")
+    p_fw.add_argument("--corpus-root", action="append", default=None, metavar="SLOT=PATH", help="闭合派发包回流必需：同 dispatch-dry-run")
     p_fw.add_argument("--kb-draft-dir", type=Path, default=None, help="证毕草稿写出目录（默认不落盘）")
     p_fw.add_argument("--trap-pack", type=Path, default=None, help="失败回流必需：JSONL 陷阱包路径")
     p_fw.add_argument("--expected-trap-sha256", default=None, help="既有陷阱包的固定 CRLF 归一化 SHA-256")
