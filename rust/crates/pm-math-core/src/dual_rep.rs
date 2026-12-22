@@ -159,8 +159,8 @@ pub fn evaluate_dual_representations(
     // 3. Vaughan four-term split: Λ = Λ₁ + (Λ₂ - Λ₃) + Λ₄.
     let vaughan = vaughan_decomposition(basis, n, u, v, deadline)?;
     let mut t_type1 = vec![0.0f64; n_idx + 1];
-    for k in 1..=n_idx {
-        t_type1[k] = vaughan.t2[k] - vaughan.t3[k];
+    for ((out, a), b) in t_type1.iter_mut().zip(&vaughan.t2).zip(&vaughan.t3).skip(1) {
+        *out = a - b;
     }
     let v_small = reflected_dot(&vaughan.t1, &liouv, n_idx, 0);
     let v_type1 = reflected_dot(&t_type1, &liouv, n_idx, 0);

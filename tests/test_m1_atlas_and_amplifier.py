@@ -16,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from research.amplifier import (  # noqa: E402
+    build_drop_evidence,
     build_goldbach_route_ir,
     check_cross_slot_bridge,
     detect_trivial_bridge_reduction,
@@ -349,6 +350,22 @@ class TestM1AtlasAndAmplifier(unittest.TestCase):
             )
 
         # 允许不确定（INSUFFICIENT_INFO_EXPLORE）且严禁切入 Tool Discovery。
+        # #26 M2 审计修复：任何未闭合桥接都须附带可在图谱定理索引中逐条复核到 G 的降难证据，
+        # 索引只由图谱源节点在内部重算（不信任调用方自报的索引摘要）。
+        # 第四轮：索引只由图谱源节点内部重算；正例节点须显式标注 relation="implication"。
+        theorem_nodes = [
+            {
+                "node_id": "esz-to-goal",
+                "premises": ["ExceptionalSetZeroDensity"],
+                "conclusion": goal,
+                "relation": "implication",
+            }
+        ]
+        drop_evidence = build_drop_evidence(
+            kind="exceptional_set_shrunk",
+            reduced_subgoal="ExceptionalSetZeroDensity",
+            reduction_steps=[{"node_id": "esz-to-goal", "premises": ["ExceptionalSetZeroDensity"], "conclusion": goal}],
+        )
         route_ok = build_goldbach_route_ir(
             route_id="rt-ok",
             proposal_id=proposal["proposal_id"],
@@ -373,10 +390,12 @@ class TestM1AtlasAndAmplifier(unittest.TestCase):
                     "statement": "RankBound => ExceptionalSetZeroDensity",
                     "difficulty_drop_kind": "exceptional_set_shrunk",
                     "difficulty_drop_mechanism": "将单点问题降为例外集零密度估计",
+                    "difficulty_drop_evidence": drop_evidence,
                 }
             ],
             arbiter_state="INSUFFICIENT_INFO_EXPLORE",
             autonomy_level="L3",
+            theorem_nodes=theorem_nodes,
         )
         self.assertFalse(route_ok["verifier_receipt"]["tool_discovery_allowed"])
         self.assertFalse(route_ok["verifier_receipt"]["v4_trivial_bridge_detected"])
