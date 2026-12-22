@@ -30,21 +30,43 @@ def _formal_goal_leaf_gate() -> dict[str, Any]:
     result = unittest.TextTestRunner(stream=stream, verbosity=0).run(suite)
     test_count = result.testsRun
     failure_count = len(result.failures) + len(result.errors)
-    if test_count == 0:
+    skipped = [
+        {"test": str(test), "reason": str(reason)}
+        for test, reason in result.skipped
+    ]
+    expected_failures = [str(test) for test, _ in result.expectedFailures]
+    unexpected_successes = [str(test) for test in result.unexpectedSuccesses]
+    if failure_count:
+        status = "failed"
+        reason = stream.getvalue().strip() or "A1b regression failed"
+    elif expected_failures:
+        status = "failed"
+        reason = "A1b regression was marked as an expected failure"
+    elif unexpected_successes:
+        status = "failed"
+        reason = "A1b regression unexpectedly succeeded"
+    elif test_count == 0:
         status = "skip"
         reason = "A1b regression loader found no tests"
+    elif skipped:
+        status = "skip"
+        reason = "; ".join(item["reason"] for item in skipped)
     elif test_count == 1 and result.wasSuccessful():
         status = "passed"
         reason = None
     else:
         status = "failed"
-        reason = stream.getvalue()
+        reason = stream.getvalue().strip() or "A1b regression did not complete successfully"
     return {
         "status": status,
         "tests_run": test_count,
         "failures": failure_count,
+        "skipped": skipped,
+        "expected_failures": expected_failures,
+        "unexpected_successes": unexpected_successes,
         "reason": reason,
     }
+
 
 
 def _run_m3_probe() -> dict[str, Any] | None:
@@ -213,7 +235,8 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(receipt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     print(json.dumps(receipt, ensure_ascii=False))
-    return 0
+    formal = receipt.get("m3", {}).get("target_rewrite_negative", {}).get("formal_m3_handoff_regression", {})
+    return 1 if formal.get("status") == "failed" else 0
 
 
 if __name__ == "__main__":
