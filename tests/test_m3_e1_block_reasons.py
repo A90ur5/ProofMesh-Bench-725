@@ -1,0 +1,248 @@
+"""#34 复审 P1-2 / P1-1（半）回归：E1_real_atlas 按候选记录实际阻断原因，不再把“全部被拦”一律归因于缺少关系。
+
+- 全部候选仅因缺少可信关系被 V4 拦截 → not_measured + 关系归因，正式比率 null；
+- 关系已显式标注但全部重建失败（等价/加强版/空心）→ measured、比率 0，不归因于关系；
+- 混合样本：只在可评用例上计分，保留原始分母与覆盖率；
+- 人工 test-only 关系标注夹具（带显式来源）证明计分路径可达，但绝不记 measured_real_corpus；
+- 轨迹审计失败的用例不累计命中；V5 cross_slot_unaligned 候选显式不计分。
+全部用例使用内联最小 atlas 夹具，不依赖外部二进制。
+"""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import research.amplifier.atlas_to_graph as ag  # noqa: E402
+from research.amplifier.atlas_to_graph import (  # noqa: E402
+    BLOCK_AUDIT,
+    BLOCK_HOLLOW,
+    BLOCK_RELATION_MISSING,
+    BLOCK_STRENGTHENED,
+    BLOCK_V5,
+    NOT_MEASURED_MISSING_RELATION,
+    RELATION_ANNOTATIONS_SCHEMA,
+    AtlasGraphError,
+    apply_relation_annotations,
+    build_theorem_graph,
+    run_e1_real_atlas,
+)
+
+CHAIN = [f"n{i}" for i in range(6)]  # K.n0 <- K.n1 <- ... <- K.n5（每步一条前提）
+
+
+def _entry(eid, qual, refs):
+    ns, _, decl = qual.rpartition(".")
+    return {
+        "id": eid, "slot_id": "s", "rel_path": "s/F.lean", "line_no": 1, "namespace": ns,
+        "decl_name": decl, "qualified_name": qual, "kind": "theorem", "imports": [], "opens": [],
+        "explicit_assumptions": [], "implicit_scope_assumptions": [], "all_assumptions": [],
+        "primitive_only": True, "non_primitive_symbols": [], "has_sorry": False,
+        "triple": {"exact_signature": f"theorem {qual}", "expanded_hypotheses": [], "non_primitive_symbols": []},
+        "referenced_decls": sorted(set(refs)),
+    }
+
+
+def _chain_graph():
+    entries = [_entry(str(i), "K." + k, ["K." + CHAIN[i - 1]] if i else []) for i, k in enumerate(CHAIN)]
+    return build_theorem_graph({"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "stats": {},
+                                "entries": entries})
+
+
+def _annotations(relation, names, *, kind="test_only_fixture"):
+    # 人工标注夹具：每条都写明依据（此处为测试链 K.nI 的证明“直接 apply 前件 K.n(I-1)”）
+    return {
+        "schema": RELATION_ANNOTATIONS_SCHEMA,
+        "fixture_kind": kind,
+        "entries": [
+            {"qualified_name": "K." + k, "relation": relation,
+             "source": f"test-only 人工核对：K.{k} 的证明直接 apply 其唯一前件（{relation}）"}
+            for k in names
+        ],
+    }
+
+
+VERIFIED = {"verified": True, "reasons": []}
+
+
+class TestE1BlockReasonAttribution(unittest.TestCase):
+    def test_all_candidates_missing_relation_is_not_measured_with_attribution(self) -> None:
+        res = run_e1_real_atlas(_chain_graph(), corpus_kind="synthetic", corpus_label="chain")
+        d = res["diagnostics"]
+        self.assertEqual(res["measurement_status"], "not_measured")
+        self.assertEqual(res["not_measured_reason"], NOT_MEASURED_MISSING_RELATION)
+        self.assertGreater(res["total_cases"], 0)
+        self.assertEqual(res["evaluable_cases"], 0)
+        self.assertEqual(res["evaluable_coverage"], 0.0)
+        for key in ("reconstruction_rate_top1", "reconstruction_rate_any", "trajectory_clean_rate"):
+            self.assertIsNone(res[key], key)
+        self.assertIsNone(res["baselines"]["random_pair_expected_rate"])
+        self.assertIsNone(res["metric"]["value"])
+        # 原始计数保留在诊断中，且按原因分开
+        self.assertGreater(d["bridge_candidates_total"], 0)
+        self.assertGreater(d["blocked_reason_counts"][BLOCK_RELATION_MISSING], 0)
+        self.assertGreater(d["blocked_reason_counts"][BLOCK_HOLLOW], 0)
+        self.assertFalse(d["all_v4_blocked_are_missing_relation"])  # 另有真实空心桥接，不笼统归因
+        self.assertEqual(sum(d["blocked_reason_counts"].values()), d["bridge_candidates_blocked"])
+        for c in res["cases"]:
+            self.assertFalse(c["evaluable"])
+            self.assertIsNone(c["rebuilt_top1"])
+
+    def test_evaluable_but_all_wrong_is_measured_zero_not_relation(self) -> None:
+        for rel in ("iff", "definitional_unfolding"):
+            with self.subTest(relation=rel):
+                g = apply_relation_annotations(_chain_graph(), _annotations(rel, CHAIN))
+                res = run_e1_real_atlas(g, corpus_kind="synthetic", corpus_label="chain")
+                counts = res["diagnostics"]["blocked_reason_counts"]
+                self.assertEqual(res["measurement_status"], "measured_offline_synthetic")
+                self.assertIsNone(res["not_measured_reason"])
+                self.assertEqual(res["evaluable_cases"], res["total_cases"])
+                self.assertEqual(res["reconstruction_rate_top1"], 0.0)
+                self.assertEqual(res["reconstruction_rate_any"], 0.0)
+                self.assertEqual(counts[BLOCK_RELATION_MISSING], 0)
+                self.assertGreater(counts[BLOCK_STRENGTHENED] + counts[BLOCK_HOLLOW], 0)
+                self.assertFalse(res["diagnostics"]["all_v4_blocked_are_missing_relation"])
+                self.assertEqual(res["metric"]["value"], 0.0)
+
+    def test_mixed_sample_scores_only_evaluable_cases(self) -> None:
+        g = apply_relation_annotations(_chain_graph(), _annotations("implication", CHAIN[:4]))
+        res = run_e1_real_atlas(g, corpus_kind="synthetic", corpus_label="chain")
+        n, n_ev = res["total_cases"], res["evaluable_cases"]
+        self.assertGreater(n_ev, 0)
+        self.assertLess(n_ev, n)
+        self.assertEqual(res["diagnostics"]["unevaluable_cases"], n - n_ev)
+        self.assertEqual(res["evaluable_coverage"], round(n_ev / n, 4))
+        self.assertEqual(res["measurement_status"], "measured_offline_synthetic")
+        self.assertEqual(res["metric"]["denominator"], n_ev)
+        self.assertEqual(res["metric"]["numerator"], res["diagnostics"]["rebuilt_top1_evaluable"])
+        self.assertGreater(res["diagnostics"]["blocked_reason_counts"][BLOCK_RELATION_MISSING], 0)
+        for c in res["cases"]:
+            has_missing = any(BLOCK_RELATION_MISSING in b["blocks"] for b in c["bridge_candidates"])
+            self.assertEqual(c["evaluable"], not has_missing)
+            if not c["evaluable"]:
+                self.assertIsNone(c["rebuilt_top1"])
+
+    def test_labeled_test_only_fixture_reaches_scoring_path(self) -> None:
+        g = apply_relation_annotations(_chain_graph(), _annotations("implication", CHAIN))
+        self.assertEqual(g["relation_annotations"]["fixture_kind"], "test_only_fixture")
+        self.assertTrue(all(nd["relation"] == "implication" and nd["relation_source"] for nd in g["nodes"]))
+        res = run_e1_real_atlas(g, corpus_kind="synthetic", corpus_label="chain")
+        self.assertEqual(res["measurement_status"], "measured_offline_synthetic")
+        self.assertEqual(res["evaluable_cases"], res["total_cases"])
+        self.assertGreater(res["diagnostics"]["bridge_candidates_scorable"], 0)
+        self.assertGreater(res["diagnostics"]["rebuilt_top1_evaluable"], 0)  # 计分分支确实可达且命中
+        self.assertGreater(res["reconstruction_rate_top1"], 0.0)
+        hit = next(c for c in res["cases"] if c["rebuilt_top1"])
+        first = next(b for b in hit["bridge_candidates"] if not b["blocks"])
+        self.assertTrue(first["rebuilds_hidden_endpoints"] and first["closes_goal_if_proved"])
+
+    def test_test_only_annotations_never_count_as_real_corpus(self) -> None:
+        g = apply_relation_annotations(_chain_graph(), _annotations("implication", CHAIN))
+        res = run_e1_real_atlas(g, corpus_kind="real", corpus_label="chain", provenance=VERIFIED)
+        self.assertEqual(res["measurement_status"], "measured_offline_synthetic")
+        self.assertFalse(res["metric"]["is_real_corpus"])
+        self.assertIn("test_only_fixture", res["downgrade_reason"])
+
+    def test_unannotated_graph_is_not_default_labeled_implication(self) -> None:
+        g = _chain_graph()
+        self.assertNotIn("relation_annotations", g)
+        nodes = ag.theorem_nodes_from_graph(g)
+        self.assertTrue(all(n.relation == "unspecified" for n in nodes))
+
+
+class TestRelationAnnotationsFailClosed(unittest.TestCase):
+    def test_invalid_annotations_rejected(self) -> None:
+        g = _chain_graph()
+        good = _annotations("implication", ["n1"])
+        bad_cases = {
+            "schema": dict(good, schema="other"),
+            "fixture_kind": dict(good, fixture_kind="auto_default"),
+            "empty": dict(good, entries=[]),
+            "unknown_decl": dict(good, entries=[dict(good["entries"][0], qualified_name="K.nope")]),
+            "duplicate": dict(good, entries=good["entries"] * 2),
+            "unspecified": dict(good, entries=[dict(good["entries"][0], relation="unspecified")]),
+            "bogus_relation": dict(good, entries=[dict(good["entries"][0], relation="implies")]),
+            "no_source": dict(good, entries=[dict(good["entries"][0], source="  ")]),
+        }
+        for label, a in bad_cases.items():
+            with self.subTest(case=label):
+                with self.assertRaises(AtlasGraphError):
+                    apply_relation_annotations(g, a)
+        out = apply_relation_annotations(g, good)
+        self.assertNotEqual(out["graph_sha256"], g["graph_sha256"])
+        self.assertNotIn("relation_source", next(nd for nd in g["nodes"] if nd["qualified_name"] == "K.n1"))
+
+
+class TestE1ScoringExclusions(unittest.TestCase):
+    def setUp(self) -> None:
+        self.graph = apply_relation_annotations(_chain_graph(), _annotations("implication", CHAIN))
+        self.baseline = run_e1_real_atlas(self.graph, corpus_kind="synthetic", corpus_label="chain")
+        self.assertGreater(self.baseline["diagnostics"]["rebuilt_any_evaluable"], 0)
+
+    def test_v5_cross_slot_unaligned_candidates_never_score(self) -> None:
+        orig = ag.discover_routes
+
+        def marked(**kw):
+            out = orig(**kw)
+            for r in out["routes"]:
+                if r.get("bridge_lemma"):
+                    r["cross_slot_unaligned"] = True
+            return out
+
+        with mock.patch.object(ag, "discover_routes", side_effect=marked):
+            res = run_e1_real_atlas(self.graph, corpus_kind="synthetic", corpus_label="chain")
+        self.assertEqual(res["measurement_status"], "measured_offline_synthetic")
+        self.assertEqual(res["diagnostics"]["rebuilt_any_evaluable"], 0)
+        self.assertEqual(res["reconstruction_rate_any"], 0.0)
+        self.assertEqual(res["diagnostics"]["bridge_candidates_scorable"], 0)
+        self.assertEqual(res["diagnostics"]["blocked_reason_counts"][BLOCK_V5],
+                         res["diagnostics"]["bridge_candidates_total"])
+
+    def test_trajectory_audit_failure_blocks_hits_for_whole_case(self) -> None:
+        orig = ag.audit_reasoning_trajectory
+
+        def leaky_other_route(route, **kw):
+            out = orig(route, **kw)
+            # 只让“补上也不闭合”的其他路线泄漏：命中候选本身干净可计分，但用例整体轨迹不可信
+            if not route.get("bridge_closes_goal_if_proved"):
+                out = dict(out, valid=False, leaked_terms=["k.leak"])
+            return out
+
+        with mock.patch.object(ag, "audit_reasoning_trajectory", side_effect=leaky_other_route):
+            res = run_e1_real_atlas(self.graph, corpus_kind="synthetic", corpus_label="chain")
+        leaky_cases = [c for c in res["cases"] if not c["trajectory_audit_valid"]]
+        self.assertTrue(leaky_cases)
+        clean_hit_candidate = False
+        for c in leaky_cases:
+            self.assertFalse(c["rebuilt_top1"])
+            self.assertFalse(c["rebuilt_in_candidates"])
+            clean_hit_candidate |= any(
+                not b["blocks"] and b["rebuilds_hidden_endpoints"] and b["closes_goal_if_proved"]
+                for b in c["bridge_candidates"]
+            )
+        self.assertTrue(clean_hit_candidate)  # 确实走到了“候选可计分但用例审计失败”分支
+        self.assertLess(res["diagnostics"]["rebuilt_any_evaluable"],
+                        self.baseline["diagnostics"]["rebuilt_any_evaluable"])
+
+    def test_audit_leaking_candidate_is_blocked(self) -> None:
+        orig = ag.audit_reasoning_trajectory
+
+        def leaky(route, **kw):
+            return dict(orig(route, **kw), valid=False, leaked_terms=["k.leak"])
+
+        with mock.patch.object(ag, "audit_reasoning_trajectory", side_effect=leaky):
+            res = run_e1_real_atlas(self.graph, corpus_kind="synthetic", corpus_label="chain")
+        self.assertEqual(res["diagnostics"]["rebuilt_any_evaluable"], 0)
+        self.assertEqual(res["diagnostics"]["blocked_reason_counts"][BLOCK_AUDIT],
+                         res["diagnostics"]["bridge_candidates_total"])
+        self.assertEqual(res["trajectory_clean_rate"], 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

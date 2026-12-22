@@ -306,10 +306,15 @@ class TestE1RealAtlas(unittest.TestCase):
             res = run_e1_real_atlas(g, corpus_kind="real", corpus_label="kb-lean-kits", provenance=prov)
             self.assertTrue(res["provenance"]["verified"])
             self.assertGreater(res["total_cases"], 0)
-            if res["blocked_candidates"] == res["bridge_candidates_total"] > 0:
-                # atlas 边 relation=unspecified → 全部桥接被 V4 fail-closed：当前无法测得增益（复审第 3 轮 P2-E）
+            diag = res["diagnostics"]
+            self.assertEqual(sum(diag["blocked_reason_counts"].values()) >= diag["bridge_candidates_blocked"], True)
+            if res["evaluable_cases"] == 0:
+                # 每个用例都含“仅因缺少可信关系被 V4 拦截”的候选（反事实诊断证实）→ 不可测，正式比率 null（#34 P1-2）
                 self.assertEqual(res["measurement_status"], "not_measured")
-                self.assertEqual(res["not_measured_reason"], "v4_structurally_blocked_unspecified_relation")
+                self.assertEqual(res["not_measured_reason"], "v4_blocked_missing_trusted_relation")
+                self.assertGreater(diag["blocked_reason_counts"]["v4_missing_trusted_relation"], 0)
+                self.assertIsNone(res["reconstruction_rate_top1"])
+                self.assertIsNone(res["trajectory_clean_rate"])
             else:
                 self.assertEqual(res["measurement_status"], "measured_real_corpus")
                 self.assertTrue(res["metric"]["is_real_corpus"])
@@ -317,13 +322,11 @@ class TestE1RealAtlas(unittest.TestCase):
             self.assertIn("dangling_oracle_rate", res["baselines"])
             for c in res["cases"]:
                 self.assertEqual(c["universe_mode"], "whole_graph_minus_hidden")
-            self.assertEqual(res["trajectory_clean_rate"], 1.0)
+            self.assertTrue(all(c["trajectory_audit_valid"] for c in res["cases"]))
             self.assertEqual(res["tokens_used_actual"], 0)
             for c in res["cases"]:
                 # 被 V4 拦截的重建一律不计分（第一战役：未标注 relation fail-closed）
                 self.assertEqual(c["leaked_terms"], [])
-            self.assertEqual(res["reconstruction_triggered_v4"],
-                             sum(1 for c in res["cases"] if c["reconstruction_triggered_v4"]))
             proc = subprocess.run(
                 [sys.executable, "-m", "research.amplifier.cli", "run-replay-bench", "--real-atlas", str(out),
                  "--real-atlas-label", "kb-lean-kits", "--corpus-kind", "real",
@@ -338,11 +341,11 @@ class TestE1RealAtlas(unittest.TestCase):
             if e1r["measurement_status"] == "measured_real_corpus":
                 self.assertEqual(blind["measurement_status"], "measured_real_corpus")
             else:
-                # 真实图谱当前不可测（V4 结构性拦截）→ 盲重建指标保持合成口径，不得冒充 real
-                self.assertEqual(e1r["not_measured_reason"], "v4_structurally_blocked_unspecified_relation")
+                # 真实图谱当前不可测（缺少可信关系）→ 盲重建指标保持合成口径，不得冒充 real
+                self.assertEqual(e1r["not_measured_reason"], "v4_blocked_missing_trusted_relation")
                 self.assertEqual(blind["measurement_status"], "measured_offline_synthetic")
                 self.assertFalse(blind["is_real_corpus"])
-                self.assertIn("v4_structurally_blocked_unspecified_relation", blind["note"])
+                self.assertIn("v4_blocked_missing_trusted_relation", blind["note"])
             self.assertEqual(rb["tokens_used_actual"], 0)
 
     def test_replay_without_real_atlas_keeps_synthetic_label(self) -> None:

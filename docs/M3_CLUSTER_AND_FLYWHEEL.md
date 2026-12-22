@@ -52,10 +52,11 @@
 2. **隐藏中间声明 `C`**。复审 P0-1 修正：旧版宇宙 = `D` 的祖先 − {C}，会把 `C` 的前提作为无消费者的“悬空事实”留下，等于泄漏答案位置。现在宇宙 = 整张图去掉 `C`（≤ `max_universe=120` 时，`universe_mode=whole_graph_minus_hidden`）；超限时取 `D` 的祖先闭包（跳过 `C`）再用确定性随机干扰节点补足（`goal_ancestors_plus_random_distractors`）。叶子结论为可用事实。
 3. **α-等价去标识化**：复用 M2 `anonymize_proof_graph`（`Sym_###` / `Lemma_A##`）。
 4. **轨迹防泄漏审计**：复用 `audit_reasoning_trajectory`，禁词 = 默认文献名 + 隐藏声明与目标的真实名。
-5. **判定**：排名第一的**非 V4 空心**桥接路线，前提 ∈ `C.premises`、结论 = `C`，且 `bridge_closes_goal_if_proved=true`，才计 1（`rebuilt_top1`）；另报 `rebuilt_in_candidates`、逐例 `reconstruction_triggered_v4`（实算）。
+5. **判定**（#34 复审 P1-1/P1-2）：逐候选记录实际阻断原因 `blocks`；只有无任何阻断（非 V4 拦截、非 V5 `cross_slot_unaligned`、轨迹审计通过）的候选可计分，且所在用例整体轨迹审计通过才累计命中。排名第一的可计分桥接前提 ∈ `C.premises`、结论 = `C`、`bridge_closes_goal_if_proved=true` 才计 1（`rebuilt_top1`），另报 `rebuilt_in_candidates`。端点匹配为阶段 A 沿用口径，多前提完整判据待与 #33 统一（阶段 B）。
 6. **无搜索基线**（同一去标识化输入）：`random_pair_expected_rate`（前沿事实对均匀随机的精确命中期望）与 `dangling_oracle_rate`（复审提出的“悬空事实”启发式）。
 7. `measurement_status`（复审 P1-1）：只有 `corpus_kind=real` **且** `verify_atlas_provenance` 通过（`generator` 以 `pm-atlas/` 开头、重算 `entries_sha256` 一致、给出 `--corpus-root SLOT=PATH` 且每个源文件 `file_sha256` 复核一致）**且**用 pm-atlas 对语料根目录重新索引、重算的 `entries_sha256` 与送检 atlas 一致（复审第 3 轮 P1-C：防删条目、伪造 `referenced_decls` 后重算摘要；找不到 `PM_ATLAS_BIN`/`--pm-atlas-bin` 时一律不算 real）才记 `measured_real_corpus`；否则降级 `measured_offline_synthetic` 并给出 `downgrade_reason`；降级图/无样本 → `not_measured`。CLI `--corpus-kind` 默认 `synthetic`。
-8. **结构性不可测**（复审第 3 轮 P2-E）：若全部桥接候选都被 V4 拦截，指标记 `not_measured`，`not_measured_reason=v4_structurally_blocked_unspecified_relation`，并报告 `bridge_candidates_total` / `blocked_candidates`；此时 0 不是“测得 0”，而是当前流水线无法计分。
+8. **阻断原因与可评性**（#34 复审 P1-2，取代第 3 轮“全部被拦即归因 unspecified”）：阻断原因分开统计——`v4_missing_trusted_relation`、`v4_hollow_bridge`、`v4_equivalence_rewrite`、`v4_strengthened_goal`、`v4_structural_budget`、`v4_other`、`v5_cross_slot_unaligned`、`trajectory_audit_leak`。V4 被拦候选先判空心（无降难证据 / RHS 与目标等价 / 空心原因码）；否则做**仅诊断用**反事实复核：把图中未标注关系假设为 `implication` 后重跑同一 V4 审计，放行才归因“缺少可信关系”，仍被拦则按剩余原因码记为真实失败。反事实从不计分、不改写图谱。用例**可评**当且仅当没有候选属于“缺少可信关系”；正式比率（`reconstruction_rate_top1/any`、`trajectory_clean_rate`、基线比率、`metric.value`）只在可评用例上计算，无可评用例时为 `not_measured`（`not_measured_reason=v4_blocked_missing_trusted_relation`）且一律 `null`；原始计数（候选总数、各原因计数、`all_v4_blocked_are_missing_relation`、全体用例基线命中）放在 `diagnostics`，另报 `evaluable_cases` / `evaluable_coverage`。已显式标注关系但全部重建失败 → `measured`、比率 0，不归因于关系。
+8a. **关系标注**：`apply_relation_annotations` 接受 `pm-amplifier/relation-annotations/v1`（`fixture_kind ∈ {test_only_fixture, human_curated}`，每条须有 `qualified_name`、非 `unspecified` 的 `relation` 与非空 `source`；未知声明/重复 fail-closed）。不会把引用边默认标成 `implication`。`test_only_fixture` 仅用于证明计分路径可达，使用它的结果绝不记 `measured_real_corpus`。
 9. 本 PR 自建的 `PrimitiveBridgeSample.lean` 默认从 E1 语料中排除（`DEFAULT_E1_EXCLUDED_REL_PATHS`），可用 `--no-default-exclude` 显式取消。
 
 真实语料来源用 CLI/环境变量传入（不硬编码路径）：
@@ -80,7 +81,22 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 | “悬空事实”预言机基线 | 0 / 24 | 0 / 23 |
 | 轨迹审计干净率 / 依赖 V4 空心桥接的重建 | 1.0 / 0 | 1.0 / 0 |
 
-**第 3 轮复审修复后当前结果**（rebase 到 f995ced；同语料、同 seed，重新索引核验通过，`entries_sha256_reindexed` 一致）：
+**#34 复审阶段 A 当前结果**（同语料、同 seed，来源核验含重新索引通过）：
+
+| 项 | 默认（排除 `PrimitiveBridgeSample.lean`） | `--no-default-exclude` |
+| :--- | :--- | :--- |
+| `measurement_status` / `not_measured_reason` | **`not_measured`** / `v4_blocked_missing_trusted_relation` | 同左 |
+| 可抽样链 / 用例 / 可评用例 | 23 / 23 / 0（覆盖率 0.0） | 25 / 24 / 0 |
+| 桥接候选 / 可计分 / V4 拦截 | 115 / 0 / 115 | 120 / 0 / 120 |
+| 阻断原因 | `v4_missing_trusted_relation` 115，其余各类 0 | `v4_missing_trusted_relation` 120 |
+| `all_v4_blocked_are_missing_relation` | true（每个候选都经反事实复核证实） | true |
+| 端点上重建出隐藏步骤的候选（不计分） | 8 个，分布于 7 个用例 | 4 个 / 4 个用例 |
+| 正式比率 | 全部 `null` | 全部 `null` |
+| 全体用例随机配对期望命中 / 悬空预言机命中（诊断） | 0.2671 / 0 | 0.2349 / 0 |
+
+这次“不可测”的归因有逐候选证据：115 个候选在只把未标注关系假设为 `implication` 时全部被同一 V4 审计放行，没有空心、等价改写、加强版目标、V5 或泄漏。
+
+历史记录——第 3 轮复审修复后（rebase 到 f995ced；同语料、同 seed，重新索引核验通过，`entries_sha256_reindexed` 一致；旧口径按“全部被拦”整体归因）：
 
 | 项 | 默认（排除 `PrimitiveBridgeSample.lean`） | `--no-default-exclude` |
 | :--- | :--- | :--- |
@@ -199,18 +215,18 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 
 ## 8. 测试
 
-`tests/test_m3_cluster_and_flywheel.py`（31 例）与 `tests/test_m3_review_fixes.py`（58 例，无 `expectedFailure`）覆盖：
+`tests/test_m3_cluster_and_flywheel.py`（31 例）与 `tests/test_m3_review_fixes.py`（69 例，无 `expectedFailure`）、`tests/test_m3_e1_block_reasons.py`（10 例）覆盖：
 
 - 全链路：`pm-atlas index` → `atlas_to_graph` → `discover` → `arbitrate_obstacle` → `tool_discovery`（CEGIS 结构证据 + `synthesize_breaking_operator` 自主合成 + 通道 D/E）→ 持久化 `CircuitBreakerRouter`（跨进程重载后 F1 折叠）→ 决策卡 → `cluster_dispatch` → 飞轮（证毕 + 失败）。
 - 负例：符号链接（atlas / 陷阱包）、NaN/Infinity、重复 JSON 键、路径穿越 / 绝对路径、敏感环境变量剥离（值不入包）、空心 `F ⇒ G`、无证据的 `STRUCTURAL_LIMIT_EVIDENCED`、`cross_slot_unaligned`（vonMangoldt / DirichletCharacter / LSeries / WeierstrassCurve 必阻断，L3/L4 门禁 `blocked_v5_cross_slot_unaligned`）、L2 超预算、状态篡改、轨迹泄漏文献名、闭包 sorry/admit/本地公理/非标准公理/SHA 不符/claim 不符、陷阱包超行/超长/空行/内置 id 覆盖/固定 SHA 不符、A/B 回执篡改/越预算。
-- 复审修复回归：E1 宇宙与基线、M3 闭合派发/回流推导树链路 12 例（图谱 JSON → `build_theorem_graph` → `discover_routes` → `check_route_derivation` → 派发 → 回流；正常闭合、嵌套多前提、缺嵌套前提、环依赖、`decl:` 大小写碰撞、通用大小写碰撞、路径与推导树不一致、目标不一致、开放路线冒充闭合、回流缺失/篡改/替换推导、CLI `--derivation-context`、共享预算作用域；通用多前提场景与第一战役 `TestMultiPremiseStrictDerivation` 去重，不再重复）、伪造 atlas 降级、真实 Lean → pm-atlas → atlas_to_graph → V5 端到端负例（`Λ`、`μ`、`abbrev Lam := vonMangoldt`、`Nat.ArithmeticFunction.sigma`、短名 `vonMangoldt`、`abbrev Curve := WeierstrassCurve ℚ`、`DirichletCharacter`、`LSeries` 全部 `primitive_only=false`，跨槽边 `v5_blocked`；`∑ helper ∈ s`、`generalize … = helper`、`| succ helper ih` 不再解析成 `SlotA.helper`）、派发门禁重算、闭合审计绕过、A/B 来源核验、去标识化保留槽位/符号、E3 结构化原因码、悬空符号链接输出、孤立代理项、扩展敏感变量、8 进程并发回流；第 3 轮：A1/A1b/A2 推导输入伪造、假设叶子须来自 claim、`derivation_sha256` 绑定 atlas、A4 跨槽推导树 V5、空三元组不算原语、元编程绕过（rev3 `Cheat.lean` 的 `run_cmd`+`addDecl`、`skipKernelTC`、自定义 `macro`、`elab_rules`、`syntax`、`#eval`、`initialize`、`run_elab`/`run_meta`）与普通 Mathlib 风格证明不误杀、缺 pm-atlas 二进制不算 real、重新索引识破“删条目 + 伪造引用 + 重算摘要”、全部候选被 V4 拦截 → `not_measured`、默认排除自建样例、五项指标 `tokens_used_actual=0`、锁顺序与同路径拒绝、派发 CLI 输出失败返回 1、深度嵌套 JSON → `ValueError`。
+- 复审修复回归：E1 宇宙与基线、M3 闭合派发/回流推导树链路 12 例（图谱 JSON → `build_theorem_graph` → `discover_routes` → `check_route_derivation` → 派发 → 回流；正常闭合、嵌套多前提、缺嵌套前提、环依赖、`decl:` 大小写碰撞、通用大小写碰撞、路径与推导树不一致、目标不一致、开放路线冒充闭合、回流缺失/篡改/替换推导、CLI `--derivation-context`、共享预算作用域；通用多前提场景与第一战役 `TestMultiPremiseStrictDerivation` 去重，不再重复）、伪造 atlas 降级、真实 Lean → pm-atlas → atlas_to_graph → V5 端到端负例（`Λ`、`μ`、`abbrev Lam := vonMangoldt`、`Nat.ArithmeticFunction.sigma`、短名 `vonMangoldt`、`abbrev Curve := WeierstrassCurve ℚ`、`DirichletCharacter`、`LSeries` 全部 `primitive_only=false`，跨槽边 `v5_blocked`；`∑ helper ∈ s`、`generalize … = helper`、`| succ helper ih` 不再解析成 `SlotA.helper`）、派发门禁重算、闭合审计绕过、A/B 来源核验、去标识化保留槽位/符号、E3 结构化原因码、悬空符号链接输出、孤立代理项、扩展敏感变量、8 进程并发回流；第 3 轮：A1/A1b/A2 推导输入伪造、假设叶子须来自 claim、`derivation_sha256` 绑定 atlas、A4 跨槽推导树 V5、空三元组不算原语、元编程绕过（rev3 `Cheat.lean` 的 `run_cmd`+`addDecl`、`skipKernelTC`、自定义 `macro`、`elab_rules`、`syntax`、`#eval`、`initialize`、`run_elab`/`run_meta`）与普通 Mathlib 风格证明不误杀、缺 pm-atlas 二进制不算 real、重新索引识破“删条目 + 伪造引用 + 重算摘要”、全部候选被 V4 拦截 → `not_measured`、默认排除自建样例；#34 阶段 A：`tests/test_m3_e1_block_reasons.py`（10 例：全部缺关系 → `not_measured` 且比率 null；`iff`/定义展开标注后全部失败 → measured 0、不归因关系；混合样本只在可评用例计分；test-only 人工标注夹具证明计分路径可达且不记 real；未标注图不默认 implication；标注 fail-closed；V5 未对齐候选不计分；用例轨迹审计失败不累计命中；泄漏候选被阻断）、五项指标 `tokens_used_actual=0`、锁顺序与同路径拒绝、派发 CLI 输出失败返回 1、深度嵌套 JSON → `ValueError`。
 - 依赖 `PM_ATLAS_BIN` / `PM_MATH_CORE_BIN` 的 3 例在未设置时 skip 并写明原因；pm-atlas 产出不含 `referenced_decls` 时同样 skip（不失败）。
 
 ## 9. 五项核心指标（离线；每项指标对象自带 `tokens_used_actual = 0`）
 
 | 指标 | 状态 | 数据集 |
 | :--- | :--- | :--- |
-| `blind_breakthrough_reconstruction_rate` | 当前 `measured_offline_synthetic` 3/3（合成）；真实图谱 E1 为 `not_measured`（`v4_structurally_blocked_unspecified_relation`，115/115 候选被 V4 拦截），note 写明原因。只有真实图谱、来源核验（含重新索引）通过且有可计分候选时才会记 `measured_real_corpus` | `m2-e1-hidden-step-replay-v1`（真实图谱可测时为 `E1_real_atlas:<label>:<graph12>`） |
+| `blind_breakthrough_reconstruction_rate` | 当前 `measured_offline_synthetic` 3/3（合成）；真实图谱 E1 为 `not_measured`（`v4_blocked_missing_trusted_relation`：23 例可评 0，115/115 候选经反事实复核证实仅因缺少可信关系被 V4 拦截；正式比率 null），note 写明原因。只有真实图谱、来源核验（含重新索引）通过且有可计分候选时才会记 `measured_real_corpus` | `m2-e1-hidden-step-replay-v1`（真实图谱可测时为 `E1_real_atlas:<label>:<graph12>`） |
 | `cross_theorem_composition_success_rate` | `measured_offline_synthetic` | M2 合成组合图 |
 | `valuable_route_recall` | `measured_offline_synthetic` | M2 合成路线池 |
 | `implicit_assumption_accuracy` | `not_measured`（replay 套件内未接 Rust eval-assumptions 结果） | — |
@@ -220,7 +236,9 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 
 - 真实语料只有仓内 4 个 Lean 文件（自建工具包）；Mathlib 全量/子集语料未跑。真实图谱盲重建当前无法测得增益（`not_measured`，见 §2.3），首版 8/24 作废。
 - 闭包审计是静态词法黑名单 + 自报 `#print axioms`，不是 Lean 内核复跑；回流产物因此一律 `conjectural` / `pending_kernel_recheck`。
-- 真实图谱节点关系一律 `unspecified`，在第一战役 V4 fail-closed 规则下桥接全部不计分；要在真实语料上得到非零盲重建率，需要可核验的关系来源（例如由 Lean 声明形状判定 `→`/`↔`/定义展开），本轮未做。
+- 真实图谱节点关系一律 `unspecified`，在第一战役 V4 fail-closed 规则下桥接全部不计分；现已可通过带来源的关系标注（`apply_relation_annotations`）接入，但仓内只有 test-only 夹具，没有人工核对过的真实语料标注，也没有由 Lean 声明形状自动判定 `→`/`↔`/定义展开；因此真实 E1 仍不可测。
+- “缺少可信关系”的归因依赖反事实复核（未标注 → implication 后同一 V4 审计放行）；它说明的是“若关系可信则不会被拦”，不说明关系确实是 implication。
+- 真实 E1 与合成 E1 的重建判定仍是端点/前提成员匹配（单前提 A→C 可匹配 A∧B→C），完整多前提判据待阶段 B 与 #33 统一。
 - pm-atlas 原语层改为严格白名单后，作用域假设（如 `ERH`）与所有未知符号都计为非原语，V5 更保守，可能多阻断。
 - `referenced_decls` 是表层标识符，解析为启发式，多义一律视为外部引用（偏保守，可能漏边）。
 - `referenced_decls` 丢弃单字母标识符（如 `And.intro C D` 只记 `And.intro`），引用单字母兄弟声明的定理在图中可能显得无依赖而被当作叶子（复审第 4 轮 rev3 P3-1）。

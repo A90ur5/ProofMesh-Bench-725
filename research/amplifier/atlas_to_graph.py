@@ -26,8 +26,17 @@ from pathlib import Path
 from typing import Any
 
 from .core_metrics import make_metric
-from .discovery import TheoremNode, discover_routes
-from .ir import canonical_json_bytes, load_json_bounded, sha256_hex
+from .discovery import TheoremNode, derive_closure, discover_routes
+from .ir import (
+    RELATION_UNSPECIFIED,
+    THEOREM_RELATIONS,
+    V4_REASON_STRENGTHENED_GOAL,
+    V4_REASON_STRUCTURAL_BUDGET,
+    audit_bridge_lemmas_trusted_index,
+    canonical_json_bytes,
+    load_json_bounded,
+    sha256_hex,
+)
 from .replay_bench import DEFAULT_FORBIDDEN_LEAK_TERMS, anonymize_proof_graph, audit_reasoning_trajectory
 from .tier2_audit import check_cross_slot_bridge
 
@@ -403,9 +412,62 @@ def theorem_nodes_from_graph(graph: dict[str, Any]) -> list[TheoremNode]:
                 primitive_only=bool(d["primitive_only"]),
                 cost=float(d["cost"]),
                 tactic_tag=d["tactic_tag"],
+                relation=str(d.get("relation") or RELATION_UNSPECIFIED),
                 triple=d.get("triple") or {},
             )
         )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 关系标注（pm-atlas 只给引用边，不给蕴含/等价方向；标注须带可核对来源）
+# ---------------------------------------------------------------------------
+
+RELATION_ANNOTATIONS_SCHEMA = "pm-amplifier/relation-annotations/v1"
+RELATION_FIXTURE_KINDS = ("test_only_fixture", "human_curated")
+
+
+def apply_relation_annotations(graph: dict[str, Any], annotations: dict[str, Any]) -> dict[str, Any]:
+    """按显式标注给图谱节点写入 relation（返回新图，不改原图）。
+
+    #34 复审：严禁把引用边默认标成 implication。每条标注必须给出 `qualified_name`、合法 `relation`
+    与非空 `source`（人工核对依据）；`fixture_kind=test_only_fixture` 的标注只用于证明计分路径可达，
+    E1_real_atlas 遇到它一律不记 measured_real_corpus。未知声明名或重复标注 fail-closed。
+    """
+    if not isinstance(annotations, dict) or annotations.get("schema") != RELATION_ANNOTATIONS_SCHEMA:
+        raise AtlasGraphError(f"relation annotations schema must be {RELATION_ANNOTATIONS_SCHEMA}")
+    kind = annotations.get("fixture_kind")
+    if kind not in RELATION_FIXTURE_KINDS:
+        raise AtlasGraphError(f"relation annotations fixture_kind must be one of {RELATION_FIXTURE_KINDS}")
+    entries = annotations.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise AtlasGraphError("relation annotations entries must be a non-empty list")
+    out = json.loads(json.dumps(graph))
+    by_name = {n["qualified_name"]: n for n in out["nodes"]}
+    seen: set[str] = set()
+    for e in entries:
+        if not isinstance(e, dict):
+            raise AtlasGraphError("relation annotation entry must be an object")
+        q, rel, src = e.get("qualified_name"), e.get("relation"), e.get("source")
+        if not isinstance(q, str) or q not in by_name:
+            raise AtlasGraphError(f"relation annotation for unknown declaration: {q!r}")
+        if q in seen:
+            raise AtlasGraphError(f"duplicate relation annotation: {q!r}")
+        if rel not in THEOREM_RELATIONS or rel == RELATION_UNSPECIFIED:
+            raise AtlasGraphError(f"relation annotation {q!r}: relation must be one of implication/iff/definitional_unfolding")
+        if not isinstance(src, str) or not src.strip():
+            raise AtlasGraphError(f"relation annotation {q!r}: non-empty 'source' is required")
+        seen.add(q)
+        by_name[q]["relation"] = rel
+        by_name[q]["relation_source"] = src
+    out.pop("graph_sha256", None)
+    out["relation_annotations"] = {
+        "schema": RELATION_ANNOTATIONS_SCHEMA,
+        "fixture_kind": kind,
+        "count": len(entries),
+        "annotations_sha256": sha256_hex(canonical_json_bytes(annotations)),
+    }
+    out["graph_sha256"] = sha256_hex(canonical_json_bytes(out))
     return out
 
 
@@ -552,6 +614,84 @@ def _baselines_for_case(
     }
 
 
+# 候选阻断原因（#34 复审 P1-2：按候选记录实际原因，分开统计，只有证据充分时才归因“缺少可信关系”）
+BLOCK_RELATION_MISSING = "v4_missing_trusted_relation"
+BLOCK_HOLLOW = "v4_hollow_bridge"
+BLOCK_EQUIVALENCE = "v4_equivalence_rewrite"
+BLOCK_STRENGTHENED = "v4_strengthened_goal"
+BLOCK_BUDGET = "v4_structural_budget"
+BLOCK_V4_OTHER = "v4_other"
+BLOCK_V5 = "v5_cross_slot_unaligned"
+BLOCK_AUDIT = "trajectory_audit_leak"
+BLOCK_CATEGORIES = (
+    BLOCK_RELATION_MISSING,
+    BLOCK_HOLLOW,
+    BLOCK_EQUIVALENCE,
+    BLOCK_STRENGTHENED,
+    BLOCK_BUDGET,
+    BLOCK_V4_OTHER,
+    BLOCK_V5,
+    BLOCK_AUDIT,
+)
+NOT_MEASURED_MISSING_RELATION = "v4_blocked_missing_trusted_relation"
+_HOLLOW_CODES = frozenset({"unreduced_forward_chain_to_goal", "direct_goal_equivalence", "vacuous_drop_mechanism"})
+
+
+def _counterfactual_nodes(nodes: list[TheoremNode]) -> list[TheoremNode]:
+    """仅供诊断：把“未标注”关系假设为 implication，其余（显式 iff/定义展开）不动。"""
+    import dataclasses
+
+    return [
+        dataclasses.replace(n, relation="implication") if n.relation == RELATION_UNSPECIFIED else n for n in nodes
+    ]
+
+
+def classify_v4_block(
+    route: dict[str, Any],
+    *,
+    goal: str,
+    nodes: list[TheoremNode],
+    known_facts: list[str],
+) -> str:
+    """对被 V4 拦截的桥接候选判定实际阻断原因。
+
+    - 无降难证据（反向零拆解/含 G）或原因码属于“正向链直达 G/直接等价/空洞机制” → `v4_hollow_bridge`；
+    - 否则做**仅诊断用**的反事实复核：把图中未标注关系假设为 implication 后重跑同一 V4 审计。
+      若因此放行 → 阻断仅源于缺少可信关系（`v4_missing_trusted_relation`）；
+      仍被拦 → 按剩余原因码归为等价改写/加强版目标/预算/其他（真实失败，不是“不可测”）。
+    反事实结果**从不**用于计分。
+    """
+    lemma = route.get("bridge_lemma") or {}
+    codes = set(route.get("v4_reason_codes") or [])
+    if not lemma.get("difficulty_drop_evidence") or route.get("bridge_rhs_goal_equivalent") or codes & _HOLLOW_CODES:
+        return BLOCK_HOLLOW
+    cf_nodes = _counterfactual_nodes(nodes)
+    from .discovery import _theorem_index
+
+    audit = audit_bridge_lemmas_trusted_index(
+        goal_statement=goal,
+        bridge_lemmas=[lemma],
+        theorem_index=_theorem_index(cf_nodes),
+        known_facts=known_facts,
+    )
+    if not any(a["trivial"] for a in audit):
+        return BLOCK_RELATION_MISSING
+    cf_codes = {c for a in audit for c in a["reason_codes"]}
+    if cf_codes & _HOLLOW_CODES:
+        return BLOCK_HOLLOW
+    if V4_REASON_STRENGTHENED_GOAL in cf_codes:
+        return BLOCK_STRENGTHENED
+    if V4_REASON_STRUCTURAL_BUDGET in cf_codes:
+        return BLOCK_BUDGET
+    if "equivalence_only_reduction" in cf_codes:
+        return BLOCK_EQUIVALENCE
+    return BLOCK_V4_OTHER
+
+
+def _rate(num: int, den: int) -> float | None:
+    return round(num / den, 4) if den else None
+
+
 def run_e1_real_atlas(
     graph: dict[str, Any],
     *,
@@ -564,9 +704,11 @@ def run_e1_real_atlas(
 ) -> dict[str, Any]:
     """在 pm-atlas 图谱上执行隐藏中间声明盲重建。
 
-    只有 `corpus_kind == "real"` 且 `provenance["verified"]`（生成器为 pm-atlas、重算 entries_sha256 一致、
-    语料根下源文件摘要逐一复核一致）时才计为 `measured_real_corpus`；否则一律 `measured_offline_synthetic`
-    并在输出中写明原因。
+    计分（#34 复审）：候选必须同时满足非 V4 空心、非 V5 跨槽未对齐、轨迹审计通过，且所在用例整体
+    轨迹审计通过，才可计为命中。用例“可评”当且仅当没有任何候选**仅因缺少可信关系**被 V4 拦截
+    （否则该候选若关系可信也可能命中/排第一，结论不确定）。正式比率只在可评用例上计算；
+    无可评用例时为 not_measured，正式比率一律 null，原始计数放在 `diagnostics`。
+    只有 `corpus_kind == "real"`、来源核验通过且未使用 test-only 关系标注时才记 `measured_real_corpus`。
     """
     if corpus_kind not in CORPUS_KINDS:
         raise AtlasGraphError(f"corpus_kind must be one of {CORPUS_KINDS}")
@@ -589,19 +731,16 @@ def run_e1_real_atlas(
             "cases": [],
         }
 
+    annotations = graph.get("relation_annotations")
+    test_only_relations = bool(annotations) and annotations.get("fixture_kind") == "test_only_fixture"
     sample = sample_hidden_step_chains(graph, max_cases=max_cases, seed=seed)
     nodes = theorem_nodes_from_graph(graph)
     by_id = {n.node_id: n for n in nodes}
     rel_of = {n["node_id"]: n.get("rel_path") for n in graph["nodes"]}
     results: list[dict[str, Any]] = []
-    rebuilt_top1 = 0
-    rebuilt_any = 0
-    clean = 0
-    triggered_v4 = 0
-    random_expected_total = 0.0
-    oracle_hits = 0
-    bridge_candidates_total = 0
-    bridge_candidates_v4_blocked = 0
+    block_counts = {k: 0 for k in BLOCK_CATEGORIES}
+    candidates_total = 0
+    candidates_scorable = 0
     for idx, case in enumerate(sample["cases"]):
         hidden = by_id[case["hidden"]]
         goal_node = by_id[case["goal"]]
@@ -621,46 +760,55 @@ def run_e1_real_atlas(
             max_bridges=5,
         )
         base = _baselines_for_case(anon, hidden, max_depth=max_depth)
-        random_expected_total += base["random_pair_expected_hit"]
-        oracle_hits += int(base["dangling_oracle_hit"])
         rev = anon["reverse_fact_map"]
+        known_facts = [ent["fact"] for ent in derive_closure(anon["available_facts"], anon["nodes"]).values()]
         forbidden = tuple(DEFAULT_FORBIDDEN_LEAK_TERMS) + tuple(
             t.lower()
             for t in {hidden.qualified_name, hidden.qualified_name.split(".")[-1], goal_node.qualified_name}
         )
-        audit_ok = True
+        case_audit_ok = True
         leaked: set[str] = set()
-        matched_rank: int | None = None
-        case_triggered_v4 = False
-        v4_routes = 0
+        candidates: list[dict[str, Any]] = []
         for rank, r in enumerate(disc["routes"]):
             audit = audit_reasoning_trajectory(r, allowed_node_ids=set(anon["allowed_node_ids"]), forbidden_terms=forbidden)
             if not audit["valid"]:
-                audit_ok = False
+                case_audit_ok = False
                 leaked.update(audit["leaked_terms"])
-            if r.get("v4_trivial_bridge"):
-                v4_routes += 1
             lemma = r.get("bridge_lemma")
             if not lemma:
                 continue
+            blocks: list[str] = []
+            if r.get("v4_trivial_bridge"):
+                blocks.append(classify_v4_block(r, goal=anon["goal"], nodes=anon["nodes"], known_facts=known_facts))
+            if r.get("cross_slot_unaligned"):
+                blocks.append(BLOCK_V5)
+            if not audit["valid"]:
+                blocks.append(BLOCK_AUDIT)
+            # 阶段 A 沿用的端点匹配（多前提完整判据在 #33 同步后统一）
             rebuilds_c = rev.get(lemma["conclusion"]) == hidden.conclusion and rev.get(lemma["premise"]) in set(
                 hidden.premises
             )
-            if not rebuilds_c:
-                continue
-            if r.get("v4_trivial_bridge"):
-                case_triggered_v4 = True
-                continue
-            if matched_rank is None and r.get("bridge_closes_goal_if_proved"):
-                matched_rank = rank
-        bridge_routes = [r for r in disc["routes"] if r.get("bridge_lemma") and not r.get("v4_trivial_bridge")]
-        bridge_candidates_total += sum(1 for r in disc["routes"] if r.get("bridge_lemma"))
-        bridge_candidates_v4_blocked += sum(1 for r in disc["routes"] if r.get("bridge_lemma") and r.get("v4_trivial_bridge"))
-        top1 = bool(bridge_routes) and matched_rank is not None and disc["routes"][matched_rank] is bridge_routes[0]
-        rebuilt_top1 += int(top1)
-        rebuilt_any += int(matched_rank is not None)
-        clean += int(audit_ok)
-        triggered_v4 += int(case_triggered_v4)
+            candidates.append(
+                {
+                    "rank": rank,
+                    "blocks": blocks,
+                    "v4_reason_codes": list(r.get("v4_reason_codes") or []),
+                    "rebuilds_hidden_endpoints": bool(rebuilds_c),
+                    "closes_goal_if_proved": bool(r.get("bridge_closes_goal_if_proved")),
+                }
+            )
+        for c in candidates:
+            for b in c["blocks"]:
+                block_counts[b] += 1
+        candidates_total += len(candidates)
+        scorable = [c for c in candidates if not c["blocks"]]
+        candidates_scorable += len(scorable)
+        relation_unknown = any(BLOCK_RELATION_MISSING in c["blocks"] for c in candidates)
+        hits = [c for c in scorable if c["rebuilds_hidden_endpoints"] and c["closes_goal_if_proved"]]
+        # 轨迹审计不通过的用例一律不计命中（#34 复审 P1-1）
+        hit_any = case_audit_ok and bool(hits)
+        hit_top1 = case_audit_ok and bool(hits) and bool(scorable) and hits[0] is scorable[0]
+        evaluable = not relation_unknown
         results.append(
             {
                 "case_index": idx,
@@ -668,39 +816,51 @@ def run_e1_real_atlas(
                 "goal_node_id": goal_node.node_id,
                 "hidden_rel_path": rel_of.get(hidden.node_id),
                 "hidden_qualified_name_sha256": sha256_hex(hidden.qualified_name.encode("utf-8"))[:16],
+                "hidden_premise_count": len(hidden.premises),
                 "universe_mode": case["universe_mode"],
                 "universe_size": len(universe),
                 "available_leaf_facts": len(leaves),
                 "has_closed_route": disc["has_closed_route"],
-                "rebuilt_top1": top1,
-                "rebuilt_in_candidates": matched_rank is not None,
-                "matched_rank": matched_rank,
+                "evaluable": evaluable,
+                "rebuilt_top1": hit_top1 if evaluable else None,
+                "rebuilt_in_candidates": hit_any if evaluable else None,
                 "candidate_routes": len(disc["routes"]),
-                "trajectory_audit_valid": audit_ok,
+                "bridge_candidates": candidates,
+                "trajectory_audit_valid": case_audit_ok,
                 "leaked_terms": sorted(leaked),
-                "v4_trivial_routes_rejected": v4_routes,
-                "reconstruction_triggered_v4": case_triggered_v4,
                 "baselines": base,
             }
         )
     n = len(results)
-    measured = n > 0
-    real_ok = corpus_kind == "real" and bool(prov.get("verified"))
-    status = "not_measured"
-    if measured:
-        status = "measured_real_corpus" if real_ok else "measured_offline_synthetic"
-    # 复审 P2-E：若全部桥接候选都被 V4 结构性拦截（atlas 边 relation=unspecified），分子恒为 0，
-    # 这不是“测得 0 增益”，而是当前无法测量——显式 not_measured 并给出被拦截候选数。
-    structurally_blocked = (
-        measured and bridge_candidates_total > 0 and bridge_candidates_v4_blocked == bridge_candidates_total
+    ev = [r for r in results if r["evaluable"]]
+    n_ev = len(ev)
+    top1 = sum(1 for r in ev if r["rebuilt_top1"])
+    any_hits = sum(1 for r in ev if r["rebuilt_in_candidates"])
+    real_ok = corpus_kind == "real" and bool(prov.get("verified")) and not test_only_relations
+    blocked_total = sum(1 for r in results for c in r["bridge_candidates"] if c["blocks"])
+    v4_blocked = sum(1 for r in results for c in r["bridge_candidates"] if any(b.startswith("v4_") for b in c["blocks"]))
+    all_v4_relation_missing = v4_blocked > 0 and all(
+        BLOCK_RELATION_MISSING in c["blocks"]
+        for r in results
+        for c in r["bridge_candidates"]
+        if any(b.startswith("v4_") for b in c["blocks"])
     )
     not_measured_reason = None
-    if structurally_blocked:
+    if n == 0:
         status = "not_measured"
-        not_measured_reason = "v4_structurally_blocked_unspecified_relation"
+        not_measured_reason = "no_sampled_chains"
+    elif n_ev == 0:
+        status = "not_measured"
+        not_measured_reason = NOT_MEASURED_MISSING_RELATION
+    else:
+        status = "measured_real_corpus" if real_ok else "measured_offline_synthetic"
     downgrade_reason = None
-    if measured and corpus_kind == "real" and not real_ok:
-        downgrade_reason = "请求 real 但来源核验未通过：" + "; ".join(prov.get("reasons") or ["unknown"])
+    if n and corpus_kind == "real" and not real_ok:
+        why = list(prov.get("reasons") or []) if not prov.get("verified") else []
+        if test_only_relations:
+            why.append("使用了 test_only_fixture 关系标注")
+        downgrade_reason = "请求 real 但不满足真实语料条件：" + "; ".join(why or ["unknown"])
+    measured = status != "not_measured"
     composition: dict[str, dict[str, int]] = {}
     for nd in graph["nodes"]:
         composition.setdefault(str(nd.get("rel_path")), {"nodes": 0, "cases_hidden_here": 0, "top1_hits": 0})
@@ -708,33 +868,34 @@ def run_e1_real_atlas(
     for res in results:
         slot = composition.setdefault(str(res["hidden_rel_path"]), {"nodes": 0, "cases_hidden_here": 0, "top1_hits": 0})
         slot["cases_hidden_here"] += 1
-        slot["top1_hits"] += int(res["rebuilt_top1"])
-    countable = measured and not structurally_blocked
+        slot["top1_hits"] += int(bool(res["rebuilt_top1"]))
+    random_ev = sum(r["baselines"]["random_pair_expected_hit"] for r in ev)
+    oracle_ev = sum(int(r["baselines"]["dangling_oracle_hit"]) for r in ev)
+    if not_measured_reason == NOT_MEASURED_MISSING_RELATION:
+        note = (
+            f"E1_real_atlas 不可测：{n} 个用例均含“仅因缺少可信关系被 V4 拦截”的候选（反事实诊断：把未标注关系"
+            "假设为 implication 后同一 V4 审计放行），用例结论不确定；正式比率为 null。阻断原因分布见 "
+            "diagnostics.blocked_reason_counts"
+            + ("（全部 V4 拦截候选均属缺少可信关系）" if all_v4_relation_missing else "（V4 拦截候选中另有其他原因，见计数）")
+        )
+    elif not measured:
+        note = "无可抽样依赖链或语料为空，未计量"
+    else:
+        note = (
+            "E1_real_atlas：pm-atlas 图谱自动抽样 B->C->D，隐藏 C；宇宙不由答案结构决定，α-等价去标识化后盲搜；"
+            f"分子 = 排名第一的可计分桥接（非 V4 空心、非 V5 未对齐、轨迹审计通过）补上即闭合且重建 C 的用例数；"
+            f"分母 = 可评用例 {n_ev}/{n}（排除含仅因缺少可信关系被拦候选的用例）。"
+            + (f" 降级原因：{downgrade_reason}" if downgrade_reason else "")
+            + (" 使用 test_only_fixture 关系标注，仅证明计分路径可达。" if test_only_relations else "")
+        )
     metric = make_metric(
-        numerator=rebuilt_top1 if countable else None,
-        denominator=n if countable else None,
-        dataset_id=dataset_id if countable else None,
+        numerator=top1 if measured else None,
+        denominator=n_ev if measured else None,
+        dataset_id=dataset_id if measured else None,
         measurement_status=status,
         is_real_corpus=status == "measured_real_corpus",
-        note=(
-            (
-                "E1_real_atlas 当前无法测得增益：v4_structurally_blocked_unspecified_relation——"
-                f"{n} 个用例的全部 {bridge_candidates_total} 个桥接候选均因 atlas 边 relation=unspecified 被 V4 "
-                f"fail-closed 拦截（其中 {triggered_v4} 个用例的桥接本可重建隐藏步骤），分子结构性恒为 0，不计量。"
-            )
-            if structurally_blocked
-            else None
-        )
-        or (
-            (
-                "E1_real_atlas：pm-atlas 图谱自动抽样 B->C->D，隐藏 C；宇宙不由答案结构决定（整图去 C 或祖先闭包+随机干扰），"
-                "α-等价去标识化后盲搜；分子 = 排名第一的非空心、补上即闭合的桥接恰好重建 C 的用例数。"
-            )
-            + (f" 降级原因：{downgrade_reason}" if downgrade_reason else "")
-            if measured
-            else "无可抽样依赖链或语料为空，未计量"
-        ),
-        sample_size=n if countable else None,
+        note=note,
+        sample_size=n_ev if measured else None,
     )
     return {
         "level": "E1_real_atlas",
@@ -742,33 +903,41 @@ def run_e1_real_atlas(
         "corpus_label": corpus_label,
         "measurement_status": status,
         "not_measured_reason": not_measured_reason,
-        "bridge_candidates_total": bridge_candidates_total,
-        "blocked_candidates": bridge_candidates_v4_blocked,
         "downgrade_reason": downgrade_reason,
         "provenance": prov,
+        "relation_annotations": annotations,
         "graph_sha256": graph.get("graph_sha256"),
         "corpus_composition": composition,
         "eligible_chains": sample["eligible_chains"],
         "rejected_chains": sample["rejected"],
         "total_cases": n,
-        "rebuilt_top1": rebuilt_top1,
-        "rebuilt_in_candidates": rebuilt_any,
-        "reconstruction_rate_top1": round(rebuilt_top1 / n, 4) if n else None,
-        "reconstruction_rate_any": round(rebuilt_any / n, 4) if n else None,
+        "evaluable_cases": n_ev,
+        "evaluable_coverage": _rate(n_ev, n),
+        # 正式比率：仅在可测时给出（分母 = 可评用例）
+        "reconstruction_rate_top1": _rate(top1, n_ev) if measured else None,
+        "reconstruction_rate_any": _rate(any_hits, n_ev) if measured else None,
+        "trajectory_clean_rate": _rate(sum(1 for r in ev if r["trajectory_audit_valid"]), n_ev) if measured else None,
         "baselines": {
-            "random_pair_expected_hits": round(random_expected_total, 4),
-            "random_pair_expected_rate": round(random_expected_total / n, 4) if n else None,
-            "dangling_oracle_hits": oracle_hits,
-            "dangling_oracle_rate": round(oracle_hits / n, 4) if n else None,
+            "random_pair_expected_rate": _rate(random_ev, n_ev) if measured else None,
+            "dangling_oracle_rate": _rate(oracle_ev, n_ev) if measured else None,
         },
-        "trajectory_clean_rate": round(clean / n, 4) if n else None,
-        "reconstruction_triggered_v4": triggered_v4,
-        # 第一战役 V4：图谱边的 relation 未标注（pm-atlas 只给出引用关系，不给蕴含/等价方向）时
-        # 按“可能的等价改写” fail-closed，正确重建出隐藏步骤的桥接也会被拦截且不计分。
-        "v4_note": (
-            "atlas 边 relation=unspecified：V4 对未标注关系 fail-closed（equivalence_only_reduction），"
-            "reconstruction_triggered_v4 计数的是“桥接命中隐藏步骤但被 V4 拦截、不计分”的用例数。"
-        ),
+        "diagnostics": {
+            "bridge_candidates_total": candidates_total,
+            "bridge_candidates_scorable": candidates_scorable,
+            "bridge_candidates_blocked": blocked_total,
+            "bridge_candidates_v4_blocked": v4_blocked,
+            "blocked_reason_counts": block_counts,
+            "all_v4_blocked_are_missing_relation": all_v4_relation_missing,
+            "unevaluable_cases": n - n_ev,
+            "rebuilt_top1_evaluable": top1,
+            "rebuilt_any_evaluable": any_hits,
+            "random_pair_expected_hits_all_cases": round(sum(r["baselines"]["random_pair_expected_hit"] for r in results), 4),
+            "dangling_oracle_hits_all_cases": sum(int(r["baselines"]["dangling_oracle_hit"]) for r in results),
+            "counterfactual_note": (
+                "v4_missing_trusted_relation 由仅诊断用的反事实复核判定（未标注关系假设为 implication 后同一 V4 审计放行）；"
+                "反事实从不计分，也不改写图谱关系。"
+            ),
+        },
         "tokens_used_actual": 0,
         "metric": metric,
         "cases": results,

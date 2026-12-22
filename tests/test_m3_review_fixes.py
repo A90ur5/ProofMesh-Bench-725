@@ -1265,10 +1265,11 @@ class TestRound3E1AndMisc(unittest.TestCase):
         atlas = {"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "stats": {},
                  "entries": [_entry(str(i), "s", "K." + k, ["K." + r for r in v]) for i, (k, v) in enumerate(spec.items())]}
         res = run_e1_real_atlas(build_theorem_graph(atlas), corpus_kind="synthetic", corpus_label="chain")
-        self.assertGreater(res["bridge_candidates_total"], 0)
-        self.assertEqual(res["blocked_candidates"], res["bridge_candidates_total"])
+        self.assertGreater(res["diagnostics"]["bridge_candidates_total"], 0)
+        self.assertEqual(res["diagnostics"]["bridge_candidates_blocked"], res["diagnostics"]["bridge_candidates_total"])
         self.assertEqual(res["measurement_status"], "not_measured")
-        self.assertEqual(res["not_measured_reason"], "v4_structurally_blocked_unspecified_relation")
+        self.assertEqual(res["not_measured_reason"], "v4_blocked_missing_trusted_relation")
+        self.assertIsNone(res["reconstruction_rate_top1"])
         self.assertIsNone(res["metric"]["value"])
         self.assertEqual(res["metric"]["measurement_status"], "not_measured")
 
