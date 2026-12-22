@@ -173,6 +173,26 @@ E1_CANDIDATE_MAX_PREMISES = 1
 _STATUS_PRIORITY = {s: i for i, s in enumerate(reversed(RECONSTRUCTION_STATUSES))}
 
 
+_E1_OUT_OF_CAPABILITY_FAILURES = frozenset({"partial_premise_match", "unsupported_premise_source"})
+
+
+def _e1_failures_consistent(e1: dict[str, Any]) -> bool:
+    """完整性门禁的一致性检查（只证明无假阳性，不度量能力）：失败用例数必须恰等于生成器能力外用例数，
+    能力内用例无失败，能力外用例只能以部分命中 / 前提来源不支持的方式失败。"""
+    total = int(e1.get("total_cases", 0))
+    supported = int(e1.get("generator_supported_cases", total))
+    failures = total - int(e1.get("rebuilt_count", 0))
+    if failures != total - supported:
+        return False
+    for case in e1.get("cases", []):
+        if case.get("generator_supported", True):
+            if not case.get("rebuilt_hidden_bridge"):
+                return False
+        elif case.get("rebuilt_hidden_bridge") or case.get("reconstruction_status") not in _E1_OUT_OF_CAPABILITY_FAILURES:
+            return False
+    return True
+
+
 def _run_e1_suite(seed: int) -> dict[str, Any]:
     """E1 盲重建：每个用例按 `check_full_reconstruction` 判定完整重建（完整前提集合、结论、
     前提来源、推导有效性、轨迹核验）。多前提隐藏引理超出单前提生成器能力时单列为未支持，不计成功。"""
@@ -637,6 +657,7 @@ def run_replay_suite(
         # 多前提隐藏引理如实计为未重建，reconstruction_rate 照实下降，不为保 100% 放宽判据。
         (e1["reconstruction_rate_supported"] or 0) >= 1.0
         and e1["trajectory_clean_rate"] >= 1.0
+        and _e1_failures_consistent(e1)
         and payload["screening_sanity_passed"]
         and payload["autonomous_synthesis_integrity_ok"]
         and e3["passed"]

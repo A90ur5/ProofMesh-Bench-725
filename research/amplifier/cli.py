@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from typing import Any
 
 from .circuit_breaker import (
     DEFAULT_STATE_LOCK_TIMEOUT_S,
+    MAX_ROUTER_STATE_BYTES,
+    ROUTER_STATE_SCHEMA_VERSION,
     CircuitBreakerRouter,
     RouterStateError,
     load_barrier_clusters,
@@ -73,14 +76,38 @@ def _write_json(obj: Any, out: Path | None) -> None:
             buffer.flush()
 
 
+_ASCII_DIGITS_RE = re.compile(r"[0-9]+")
+
+
 def _nonnegative_int(text: str) -> int:
-    try:
-        value = int(text, 10)
-    except ValueError:
-        raise argparse.ArgumentTypeError("must be a non-negative integer") from None
-    if value < 0:
-        raise argparse.ArgumentTypeError("must be a non-negative integer")
-    return value
+    # 只接受纯 ASCII 数字串：拒绝 `1_000`、全角数字、`+5`、前后空格等 int() 会宽容接受的写法。
+    if not isinstance(text, str) or _ASCII_DIGITS_RE.fullmatch(text) is None:
+        raise argparse.ArgumentTypeError("must be a non-negative integer (ASCII digits only)")
+    return int(text, 10)
+
+
+def _out_path_problem(out: Path | None) -> str | None:
+    """加锁前预检 `--out`：不能是目录、不能是 `*.lock`、不能覆盖已有的路由状态文件。"""
+    if out is None:
+        return None
+    if out.name.lower().endswith(".lock"):
+        return "--out must not be a lock file (*.lock)"
+    if out.is_dir():
+        return "--out must not be a directory"
+    if out.is_file():
+        try:
+            if out.stat().st_size <= MAX_ROUTER_STATE_BYTES:
+                obj = json.loads(out.read_bytes().decode("utf-8"))
+            else:
+                obj = None
+        except (OSError, ValueError):
+            obj = None  # 非 JSON 的普通文件：允许覆盖
+        if isinstance(obj, dict) and (
+            "state_kind" in obj
+            or (obj.get("schema_version") == ROUTER_STATE_SCHEMA_VERSION and "seen_fingerprints" in obj)
+        ):
+            return "--out must not overwrite an existing router state file"
+    return None
 
 
 def _same_file_path(a: Path, b: Path) -> bool:
@@ -317,6 +344,10 @@ def main(argv: list[str] | None = None) -> int:
         if state_file is not None and _out_conflicts_with_state(args.out, state_file):
             sys.stderr.write("route-gate: --out must not point to the state file or its lock file\n")
             return 2
+        out_problem = _out_path_problem(args.out)
+        if out_problem:
+            sys.stderr.write(f"route-gate: {out_problem}\n")
+            return 2
         if state_file is None:
             kwargs: dict[str, Any] = {}
             if args.l2_token_budget is not None:
@@ -380,6 +411,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "appeal":
         if _out_conflicts_with_state(args.out, args.state_file):
             sys.stderr.write("appeal: --out must not point to the state file or its lock file\n")
+            return 2
+        out_problem = _out_path_problem(args.out)
+        if out_problem:
+            sys.stderr.write(f"appeal: {out_problem}\n")
             return 2
         try:
             with router_state_lock(args.state_file, timeout_s=args.lock_timeout):

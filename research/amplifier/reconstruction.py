@@ -12,7 +12,8 @@ from typing import Any, Iterable
 from .ir import normalize_statement_strict
 
 RECONSTRUCTION_STATUSES = (
-    "full_reconstruction",  # 完整重建：结论与完整前提集合一致、来源与推导均有效
+    "full_reconstruction",
+    "degenerate_hidden_lemma",  # 隐藏引理本身退化（无前提，或某前提 ≡ 结论），不可计作重建  # 完整重建：结论与完整前提集合一致、来源与推导均有效
     "partial_premise_match",  # 结论一致，但候选只覆盖隐藏引理的部分前提（不计成功）
     "conclusion_mismatch",  # 结论不一致
     "premise_mismatch",  # 结论一致，但候选前提不是隐藏前提的子集（含多余/错误前提）
@@ -67,6 +68,8 @@ def check_full_reconstruction(
     - `trajectory_ok`：调用方对产生该候选的推理轨迹做的防泄漏核验结果（如 `audit_reasoning_trajectory`）。
     - `v4_trivial_bridge` / `cross_slot_unaligned`：候选桥接的 V4 / V5 判定；任一为真即推导无效。
 
+    隐藏引理退化（前提集合为空，或某前提与结论严格键相等）时直接判 `degenerate_hidden_lemma`。
+
     当且仅当以下全部成立时 `ok = True`（`status = "full_reconstruction"`）：
       1. 候选结论 ≡ 隐藏结论；
       2. 候选前提集合 ≡ 隐藏前提集合（不多不少；只命中部分前提记 `partial_premise_match`）；
@@ -91,7 +94,10 @@ def check_full_reconstruction(
 
     reasons: list[str] = []
     status = "full_reconstruction"
-    if _norm(c_concl) != _norm(h_concl):
+    if not h_map or _norm(h_concl) in h_map:
+        status = "degenerate_hidden_lemma"
+        reasons.append("隐藏引理退化（前提集合为空或某前提与结论严格相等），不构成可评测的重建目标")
+    elif _norm(c_concl) != _norm(h_concl):
         status = "conclusion_mismatch"
         reasons.append("候选结论与隐藏引理结论不一致")
     elif extra:

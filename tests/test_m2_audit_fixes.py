@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -1887,6 +1888,118 @@ class TestPR33ReviewFixes(unittest.TestCase):
         self.assertIn("conf", loaded.records)
         ok = _cli(["route-gate", "--proposal", str(prop2), "--state-file", str(state), "--out", str(self.tmp / "o.json")])
         self.assertEqual(ok.returncode, 0, ok.stderr)
+
+
+
+class TestPR33FollowUp(unittest.TestCase):
+    """PR #33 第二轮内部复核：退化隐藏引理、E1 完整性门禁一致性、--out 预检、严格 ASCII 整数、L0/L1 信任假设。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _prop_file(self, pid: str, level: str = "L2") -> Path:
+        prop = build_proposal_ir(title=pid, natural_summary=pid, tactic_tag="T2", candidate_refs=[pid],
+                                 proposal_id=pid, autonomy_level=level)
+        path = self.tmp / f"{pid}.json"
+        path.write_text(json.dumps(prop, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_degenerate_hidden_lemma_is_rejected(self) -> None:
+        from research.amplifier.reconstruction import check_full_reconstruction as chk
+
+        cases = {
+            "empty_premises": ({"premises": [], "conclusion": "C"}, {"premises": [], "conclusion": "C"}),
+            "premise_equals_conclusion": ({"premises": ["C"], "conclusion": "C"}, {"premises": ["C"], "conclusion": "C"}),
+            "premise_equals_conclusion_up_to_spacing": (
+                {"premises": ["A", "f  x"], "conclusion": "f x"}, {"premises": ["A", "f x"], "conclusion": "f x"}),
+        }
+        for name, (hidden, cand) in cases.items():
+            with self.subTest(name):
+                res = chk(hidden, cand, ["A", "C", "f x"], trajectory_ok=True)
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["status"], "degenerate_hidden_lemma")
+
+    def test_e1_integrity_gate_requires_failures_only_outside_capability(self) -> None:
+        good = replay_bench._run_e1_suite(20261221)
+        self.assertTrue(replay_bench._e1_failures_consistent(good))
+        bad_inside = json.loads(json.dumps(good))
+        inside = next(c for c in bad_inside["cases"] if c["generator_supported"])
+        inside["rebuilt_hidden_bridge"] = False
+        inside["reconstruction_status"] = "conclusion_mismatch"
+        bad_inside["rebuilt_count"] -= 1
+        self.assertFalse(replay_bench._e1_failures_consistent(bad_inside))
+        bad_kind = json.loads(json.dumps(good))
+        next(c for c in bad_kind["cases"] if not c["generator_supported"])["reconstruction_status"] = "invalid_derivation"
+        self.assertFalse(replay_bench._e1_failures_consistent(bad_kind))
+        bad_count = {**good, "rebuilt_count": good["rebuilt_count"] - 1}
+        self.assertFalse(replay_bench._e1_failures_consistent(bad_count))
+        with mock.patch.object(replay_bench, "_run_e1_suite", return_value=bad_kind):
+            report = run_replay_suite(seed=20261221)
+        self.assertFalse(report["pipeline_integrity_passed"])
+        # 正式比率口径不变
+        self.assertEqual(good["reconstruction_rate"], 0.6667)
+
+    def test_out_precheck_rejects_directory_lock_and_other_router_state(self) -> None:
+        prop = self._prop_file("pre")
+        state = self.tmp / "state.json"
+        first = _cli(["route-gate", "--proposal", str(prop), "--state-file", str(state), "--estimated-tokens", "5"])
+        self.assertEqual(first.returncode, 0, first.stderr)
+        other_state = self.tmp / "other_state.json"
+        other = CircuitBreakerRouter(barriers=[])
+        other.save_state(other_state)
+        other_bytes = other_state.read_bytes()
+        state_bytes = state.read_bytes()
+        outdir = self.tmp / "outdir"
+        outdir.mkdir()
+        prop2 = self._prop_file("pre2")
+        for out in (outdir, other_state, self.tmp / "something.lock"):
+            with self.subTest(str(out)):
+                r = _cli(["route-gate", "--proposal", str(prop2), "--state-file", str(state), "--out", str(out)])
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                a = _cli(["appeal", "--state-file", str(state), "--appeal-id", "pre",
+                          "--appeal-reason", "新的结构证据需要复核", "--out", str(out)])
+                self.assertEqual(a.returncode, 2, a.stderr)
+                self.assertNotIn("Traceback", a.stderr)
+        self.assertEqual(other_state.read_bytes(), other_bytes)
+        self.assertEqual(state.read_bytes(), state_bytes)
+        self.assertFalse((self.tmp / "something.lock").exists())
+        # 覆盖自己上一次的 route-gate 输出仍然允许
+        out = self.tmp / "o.json"
+        for pid in ("pre3", "pre4"):
+            r = _cli(["route-gate", "--proposal", str(self._prop_file(pid)), "--state-file", str(state), "--out", str(out)])
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_cli_integer_arguments_are_strict_ascii(self) -> None:
+        from research.amplifier import cli
+
+        for good, value in (("0", 0), ("15", 15), ("007", 7)):
+            self.assertEqual(cli._nonnegative_int(good), value)
+        for bad in ("1_000", "１２", "+5", " 5", "5 ", "-1", "", "1.0", "nan", "٣"):
+            with self.subTest(bad):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    cli._nonnegative_int(bad)
+        prop = self._prop_file("ascii")
+        r = _cli(["route-gate", "--proposal", str(prop), "--estimated-tokens", "1_000"])
+        self.assertEqual(r.returncode, 2)
+
+    def test_self_declared_l0_l1_bypasses_l2_budget_known_trust_assumption(self) -> None:
+        # 已知信任假设（docs 预算一节）：autonomy_level 由提交方自报，路由不核验；L0/L1 不计入 L2 预算。
+        # 本测试固定当前行为；若日后改为独立核验级别，应同步修改文档与本测试。
+        router = CircuitBreakerRouter(barriers=[], l2_token_budget=0, l2_step_budget=0, audit_rate=0.0)
+        for level in ("L0", "L1"):
+            with self.subTest(level):
+                prop = build_proposal_ir(title=level, natural_summary=level, tactic_tag="T2", candidate_refs=[level],
+                                         proposal_id=f"trust-{level}", autonomy_level=level)
+                res = router.submit_proposal(prop, estimated_tokens=10_000, estimated_steps=100)
+                self.assertNotEqual(res["action"], "paused_budget_exceeded")
+                self.assertEqual((router.l2_tokens_used, router.l2_steps_used), (0, 0))
+        l2 = build_proposal_ir(title="L2", natural_summary="L2", tactic_tag="T2", candidate_refs=["L2"], proposal_id="trust-L2")
+        self.assertEqual(router.submit_proposal(l2, estimated_tokens=1)["action"], "paused_budget_exceeded")
 
 
 if __name__ == "__main__":
