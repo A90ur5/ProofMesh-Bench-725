@@ -51,6 +51,18 @@ class TestAmplifierAdapter(unittest.TestCase):
             self.assertEqual(result["status"],"complete")
             self.assertEqual([item["verdict"] for item in result["rounds"]],["rejected","accepted"])
 
+    def test_v5_blocks_non_adjacent_and_dependency_across_slots(self):
+        spec={"goal":"G","available_facts":["A","B"],"nodes":[
+            {"node_id":"step-x","slot_id":"s1","premises":["A"],"conclusion":"X",
+             "primitive_only":False,"triple":{"non_primitive_symbols":["Drift"]},"relation":"implication"},
+            {"node_id":"step-y","slot_id":"s1","premises":["B"],"conclusion":"Y",
+             "primitive_only":True,"triple":{"non_primitive_symbols":[]},"relation":"implication"},
+            {"node_id":"step-z","slot_id":"s2","premises":["X","Y"],"conclusion":"G",
+             "primitive_only":True,"triple":{"non_primitive_symbols":[]},"relation":"implication"}]}
+        result=_m3_discover(spec,{})
+        self.assertEqual(result["routes"],[])
+        self.assertGreaterEqual(result["amplifier_check"]["bridge_gate"]["blocked_open_or_unverified"],1)
+
     def test_m3_adapter_preserves_triples_and_blocks_v5_route_and_goal_leaf(self):
         spec={"goal":"G","available_facts":["A"],"nodes":[
             {"node_id":"step-a","slot_id":"s1","premises":["A"],"conclusion":"B",

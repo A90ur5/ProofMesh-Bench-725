@@ -41,7 +41,9 @@ def _offline_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | N
 
 def _m3_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | None = None) -> dict[str, Any]:
     """Adapter to #34's existing theorem route discovery API."""
-    from research.amplifier import TheoremNode, arbitrate_obstacle, discover_routes
+    from research.amplifier import (
+        TheoremNode, arbitrate_obstacle, check_cross_slot_bridge, discover_routes,
+    )
 
     nodes = [TheoremNode(
         node_id=n["node_id"], slot_id=n.get("slot_id", "offline"),
@@ -57,12 +59,84 @@ def _m3_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | None =
     )
     arbiter = arbitrate_obstacle(discovery_result=result)
     rejected = set((feedback_context or {}).get("rejected_candidate_ids", []))
-    eligible = [r for r in result.get("routes", [])
+    nodes_by_id = {node.node_id: node for node in nodes}
+    routes = result.get("routes", [])
+    blocked_route_ids: set[int] = set()
+    for route in routes:
+        native_checks = route.get("v5_checks")
+        if native_checks is not None:
+            # Native #34 checks follow actual dependency edges; preserve and trust
+            # their evidence without rewriting the route or its candidate digest.
+            v5_blocked = any(
+                bool(check.get("cross_slot_unaligned"))
+                or bool(check.get("auto_assembly_blocked"))
+                for check in native_checks
+            )
+        else:
+            # M2-compatible fallback: no native V5 evidence exists, so verify each
+            # adjacent theorem step independently using its supplied signature triple.
+            path_ids = route.get("path_node_ids", [])
+            path_nodes = [nodes_by_id[node_id] for node_id in path_ids if node_id in nodes_by_id]
+            v5_checks = []
+            if len(path_nodes) != len(path_ids):
+                v5_checks.append({"cross_slot_unaligned": True, "auto_assembly_blocked": True})
+            dependency_pairs: set[tuple[str, str]] = set()
+            derivation = route.get("derivation")
+            steps = derivation.get("steps") if isinstance(derivation, dict) else None
+            step_nodes = {
+                step.get("step_id"): step.get("node_id")
+                for step in (steps or [])
+                if isinstance(step, dict) and step.get("source") == "theorem"
+                and isinstance(step.get("node_id"), str)
+            }
+            complete_edges = isinstance(steps, list) and bool(steps)
+            if complete_edges:
+                for step in steps:
+                    if not isinstance(step, dict) or step.get("source") != "theorem":
+                        continue
+                    child_id = step.get("node_id")
+                    parent_ids = step.get("premise_step_ids")
+                    if not isinstance(child_id, str) or not isinstance(parent_ids, list):
+                        complete_edges = False
+                        break
+                    for parent_step_id in parent_ids:
+                        parent_id = step_nodes.get(parent_step_id)
+                        if parent_id is not None and parent_id != child_id:
+                            dependency_pairs.add((parent_id, child_id))
+            if not complete_edges:
+                # M2 may omit complete derivation edges. Check every cross-slot
+                # theorem pair conservatively so non-adjacent dependencies cannot pass.
+                dependency_pairs = {
+                    (left.node_id, right.node_id)
+                    for i, left in enumerate(path_nodes)
+                    for right in path_nodes[i + 1:]
+                    if left.slot_id != right.slot_id
+                }
+            for left_id, right_id in sorted(dependency_pairs):
+                left, right = nodes_by_id.get(left_id), nodes_by_id.get(right_id)
+                if left is None or right is None or left.slot_id == right.slot_id:
+                    continue
+                left_entry = {"slot_id": left.slot_id, "primitive_only": left.primitive_only,
+                              "triple": left.triple}
+                right_entry = {"slot_id": right.slot_id, "primitive_only": right.primitive_only,
+                              "triple": right.triple}
+                try:
+                    v5_checks.append(check_cross_slot_bridge(left_entry, right_entry))
+                except Exception:
+                    v5_checks.append({"cross_slot_unaligned": True, "auto_assembly_blocked": True})
+            v5_blocked = any(
+                bool(check.get("cross_slot_unaligned"))
+                or bool(check.get("auto_assembly_blocked"))
+                for check in v5_checks
+            )
+        if (bool(route.get("v5_blocked")) or bool(route.get("cross_slot_unaligned"))
+                or bool(route.get("auto_assembly_blocked")) or v5_blocked):
+            blocked_route_ids.add(id(route))
+    eligible = [r for r in routes
                 if r.get("closed") is True
                 and bool(r.get("path_node_ids"))
                 and not r.get("v4_trivial_bridge")
-                and not r.get("v5_blocked")
-                and not r.get("cross_slot_unaligned")]
+                and id(r) not in blocked_route_ids]
     return {"routes": [r for r in eligible if _candidate_id(r) not in rejected],
             "amplifier_check": {
                 "tool_discovery": {"status": "called", "decision": arbiter,
