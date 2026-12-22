@@ -39,9 +39,9 @@ def _offline_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | N
     return out
 
 
-def _m3_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def _m3_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | None = None) -> dict[str, Any]:
     """Adapter to #34's existing theorem route discovery API."""
-    from research.amplifier import TheoremNode, discover_routes
+    from research.amplifier import TheoremNode, arbitrate_obstacle, discover_routes
 
     nodes = [TheoremNode(
         node_id=n["node_id"], slot_id=n.get("slot_id", "offline"),
@@ -49,13 +49,29 @@ def _m3_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | None =
         conclusion=n["conclusion"], assumptions=tuple(n.get("assumptions", [])),
         primitive_only=bool(n.get("primitive_only", True)), cost=float(n.get("cost", 1)),
         tactic_tag=n.get("tactic_tag", "CUSTOM"), relation=n.get("relation", "unspecified"),
+        triple=n.get("triple", {}),
     ) for n in spec.get("nodes", [])]
     result = discover_routes(
         goal=spec["goal"], nodes=nodes, available_facts=spec.get("available_facts", []),
         max_depth=spec.get("max_depth", 3), max_bridges=spec.get("max_bridges", 5),
     )
+    arbiter = arbitrate_obstacle(discovery_result=result)
     rejected = set((feedback_context or {}).get("rejected_candidate_ids", []))
-    return [r for r in result.get("routes", []) if _candidate_id(r) not in rejected]
+    eligible = [r for r in result.get("routes", [])
+                if r.get("closed") is True
+                and bool(r.get("path_node_ids"))
+                and not r.get("v4_trivial_bridge")
+                and not r.get("v5_blocked")
+                and not r.get("cross_slot_unaligned")]
+    return {"routes": [r for r in eligible if _candidate_id(r) not in rejected],
+            "amplifier_check": {
+                "tool_discovery": {"status": "called", "decision": arbiter,
+                                   "reason": "existing four-state arbiter on actual discovery result"},
+                "bridge_gate": {"status": "called", "eligible_closed_routes": len(eligible),
+                                "blocked_open_or_unverified": len(result.get("routes", [])) - len(eligible)},
+                "circuit_breaker": {"status": "not_applicable", "reason": "no Proposal IR exists for a discovered route"},
+                "cluster_dispatch": {"status": "not_applicable", "reason": "discovery route is not a validated GoldbachRoute IR with dispatch contract IDs"},
+            }}
 
 
 def _atomic_json(path: Path, value: Any) -> None:
@@ -189,7 +205,17 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
                    "rejected_candidate_ids": rejected_ids,
                    "previous_feedback": rounds[-1].get("feedback") if rounds else None}
         try:
-            routes = discovery(spec, context)[:max_candidates]
+            discovery_output = discovery(spec, context)
+            if isinstance(discovery_output, dict):
+                routes = discovery_output.get("routes", [])[:max_candidates]
+                amplifier_check = discovery_output.get("amplifier_check", {})
+            else:
+                routes = discovery_output[:max_candidates]
+                amplifier_check = {
+                    "tool_discovery": {"status": "not_applicable", "reason": "offline fixed replay backend has no theorem graph evidence"},
+                    "circuit_breaker": {"status": "not_applicable", "reason": "offline route fixtures are not Proposal IR"},
+                    "cluster_dispatch": {"status": "not_applicable", "reason": "offline route fixtures are not validated route IR"},
+                }
         except Exception as exc:
             events.append({"event": "discovery_failed", "round": calls_started,
                            "backend": backend, "goal": spec["goal"],
@@ -220,7 +246,8 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             break
         events.append({"event": "discovery_result", "round": calls_started,
                        "backend": backend, "goal": spec["goal"],
-                       "candidate_ids": [_candidate_id(route) for route in routes]})
+                       "candidate_ids": [_candidate_id(route) for route in routes],
+                       "amplifier_check": amplifier_check})
         first_id = _candidate_id(routes[0]) if routes else None
         fresh = [(routes[0], first_id)] if routes and first_id not in seen else []
         if not fresh:

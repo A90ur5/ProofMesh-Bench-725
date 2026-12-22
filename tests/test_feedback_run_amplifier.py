@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from research.feedback_run import _candidate_id, main
+from research.feedback_run import _candidate_id, _m3_discover, main
 
 HAS_AMPLIFIER = importlib.util.find_spec("research.amplifier") is not None
 if HAS_AMPLIFIER:
@@ -50,6 +50,19 @@ class TestAmplifierAdapter(unittest.TestCase):
             result=run(spec,Path(td),feedback=True,discovery=discover)
             self.assertEqual(result["status"],"complete")
             self.assertEqual([item["verdict"] for item in result["rounds"]],["rejected","accepted"])
+
+    def test_m3_adapter_preserves_triples_and_blocks_v5_route_and_goal_leaf(self):
+        spec={"goal":"G","available_facts":["A"],"nodes":[
+            {"node_id":"step-a","slot_id":"s1","premises":["A"],"conclusion":"B",
+             "primitive_only":False,"triple":{"non_primitive_symbols":["Drift"]},"relation":"implication"},
+            {"node_id":"step-b","slot_id":"s2","premises":["B"],"conclusion":"G",
+             "primitive_only":True,"triple":{"non_primitive_symbols":[]},"relation":"implication"}]}
+        result=_m3_discover(spec,{})
+        self.assertEqual(result["routes"],[])
+        self.assertGreaterEqual(result["amplifier_check"]["bridge_gate"]["blocked_open_or_unverified"],1)
+        leaf_spec={**spec,"available_facts":["A","G"]}
+        leaf=_m3_discover(leaf_spec,{})
+        self.assertFalse(any(not route.get("path_node_ids") for route in leaf["routes"]))
 
 
 if __name__ == "__main__":
