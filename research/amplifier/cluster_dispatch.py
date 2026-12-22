@@ -576,7 +576,8 @@ _META_PROOF_COMPONENTS = frozenset(
 _LEAN_QUALIFIED_ONLY = frozenset({"Kernel", "Meta", "Environment"})
 # 复审第 4 轮 rev4 P3-4：闭包 import 白名单（Init/Std/Mathlib 及仓库内 Lean 工具包模块）。
 _IMPORT_ROOTS = ("Init", "Std", "Mathlib")
-_IMPORT_RE = re.compile(r"^[ \t]*(?:(?:public|private|meta)[ \t]+)*import[ \t]+([^\n]+)$", re.MULTILINE)
+# 复审第 4 轮 rev4 P3：`import` 与模块名之间允许换行（含注释剥离后留下的换行），用 \s+ 而非 [ \t]+。
+_IMPORT_RE = re.compile(r"^[ \t]*(?:(?:public|private|meta)\s+)*import\s+([^\n]+)$", re.MULTILINE)
 _GUILLEMET_RE = re.compile(r"«([^»\n]*)»")
 
 

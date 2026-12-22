@@ -890,6 +890,10 @@ class TestClosureAuditBypasses(unittest.TestCase):
             with self.subTest(mod=mod):
                 src = f"import Mathlib\nimport {mod}\n" + self.BASE
                 self.assertEqual(audit_lean_closure(src, STD_AXIOMS)["disallowed_imports"], [mod])
+        # 复审第 4 轮 rev4 P3：import 与模块名之间换行 / 夹行注释（Lean 4.36 均可编译）也必须被识别。
+        for head in ("import\n  Lean\n", "import -- c\n Lean\n", "public import\n Lean.Elab\n"):
+            with self.subTest(head=head):
+                self.assertTrue(audit_lean_closure(head + self.BASE, STD_AXIOMS)["disallowed_imports"], head)
         route = _route(goal_statement="decl:ok")
         pkg = build_dispatch_package(route_ir=route, project_id="p", work_id="w", request_id="q")
         src = "import Foo\n" + self.BASE

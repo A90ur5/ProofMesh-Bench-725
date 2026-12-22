@@ -223,6 +223,9 @@ python -m research.amplifier.cli run-replay-bench --real-atlas /tmp/kb_atlas.jso
 - 真实图谱节点关系一律 `unspecified`，在第一战役 V4 fail-closed 规则下桥接全部不计分；要在真实语料上得到非零盲重建率，需要可核验的关系来源（例如由 Lean 声明形状判定 `→`/`↔`/定义展开），本轮未做。
 - pm-atlas 原语层改为严格白名单后，作用域假设（如 `ERH`）与所有未知符号都计为非原语，V5 更保守，可能多阻断。
 - `referenced_decls` 是表层标识符，解析为启发式，多义一律视为外部引用（偏保守，可能漏边）。
+- `referenced_decls` 丢弃单字母标识符（如 `And.intro C D` 只记 `And.intro`），引用单字母兄弟声明的定理在图中可能显得无依赖而被当作叶子（复审第 4 轮 rev3 P3-1）。
+- 多槽语料中出现同名声明时，凡以该名作叶子或推导经过该名的路线一律拒绝（fail-closed，偏保守，可能误拒诚实推导；rev3 P3-2）。
+- 闭包 import 白名单只核对模块名前缀：`Mathlib.*` 不与真实 Mathlib 模块清单比对，伪造的 `Mathlib.Cheat` 会被放行；其中的元编程仍由成分黑名单拦截，回流产物仍为 `conjectural`（rev4 P3）。
 - 同预算在线 A/B 未运行，只有 `not_measured` 回执与校验器。
 - 集群派发只做 dry-run；真实 sandbox/real 阶段需要凭据与人工批准。
 - PrimitiveBridgeSample 的下游 import 消费回执与人工审查仍待完成。
