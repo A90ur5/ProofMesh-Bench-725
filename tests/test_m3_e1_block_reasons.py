@@ -321,9 +321,19 @@ class TestRelationAnnotationLaundering(unittest.TestCase):
         for ann in (_human(CHAIN, review=None), _human(CHAIN, author=None),
                     _human(CHAIN, review={**REVIEW, "reviewer": "author-a"}),
                     _human(CHAIN, review={**REVIEW, "verdict": "rejected"}),
-                    _human(CHAIN, review={**REVIEW, "notes": " "})):
+                    _human(CHAIN, review={**REVIEW, "notes": " "}),
+                    _human(CHAIN, review={**REVIEW, "notes": "ok"}),
+                    _human(CHAIN, review={**REVIEW, "reviewer": " "}),
+                    _human(CHAIN, review={**REVIEW, "reviewer": "AUTHOR-A"}),
+                    _human(CHAIN, review={**REVIEW, "reviewed_at": "yesterday"})):
             with self.assertRaises(AtlasGraphError):
                 apply_relation_annotations(_chain_graph(), ann)
+        # rev4 probe_ann：human_curated + 敷衍来源 "."（即使附合格复核）被拒
+        lazy = _human(CHAIN)
+        for e in lazy["entries"]:
+            e["source"] = "."
+        with self.assertRaises(AtlasGraphError):
+            apply_relation_annotations(_chain_graph(), lazy)
         # 合格复核记录：关系来源一致，才不因关系来源降级（真实性仍取决于语料来源核验）
         g = apply_relation_annotations(_chain_graph(), _human(CHAIN))
         self.assertTrue(all(nd["relation_fixture_kind"] == "human_curated" for nd in g["nodes"]))

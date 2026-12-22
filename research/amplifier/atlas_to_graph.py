@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import os
 import random
 import subprocess
@@ -421,6 +422,10 @@ def theorem_nodes_from_graph(graph: dict[str, Any]) -> list[TheoremNode]:
 
 
 _REVIEW_FIELDS = ("reviewer", "verdict", "reviewed_at", "notes")
+# rev4：拒绝敷衍值（source="."、空泛复核说明）；阈值只挡明显敷衍，不证明内容真实
+MIN_HUMAN_SOURCE_CHARS = 12
+MIN_REVIEW_NOTES_CHARS = 12
+_ISO_UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
 def _validate_independent_review(annotations: dict[str, Any]) -> dict[str, Any]:
@@ -433,8 +438,12 @@ def _validate_independent_review(annotations: dict[str, Any]) -> dict[str, Any]:
         raise AtlasGraphError(
             "human_curated relation annotations require independent_review with non-empty reviewer/verdict/reviewed_at/notes"
         )
-    if rev["reviewer"].strip() == author.strip():
+    if rev["reviewer"].strip().casefold() == author.strip().casefold():
         raise AtlasGraphError("independent_review.reviewer must differ from annotations author")
+    if not _ISO_UTC_RE.match(rev["reviewed_at"]):
+        raise AtlasGraphError("independent_review.reviewed_at must be ISO UTC YYYY-MM-DDTHH:MM:SSZ")
+    if len(rev["notes"].strip()) < MIN_REVIEW_NOTES_CHARS:
+        raise AtlasGraphError(f"independent_review.notes too short (< {MIN_REVIEW_NOTES_CHARS} chars)")
     if rev["verdict"] != "approved":
         raise AtlasGraphError("independent_review.verdict must be 'approved'")
     excluded = rev.get("excluded_parties")
@@ -541,6 +550,10 @@ def apply_relation_annotations(graph: dict[str, Any], annotations: dict[str, Any
             raise AtlasGraphError(f"relation annotation {q!r}: relation must be one of implication/iff/definitional_unfolding")
         if not isinstance(src, str) or not src.strip():
             raise AtlasGraphError(f"relation annotation {q!r}: non-empty 'source' is required")
+        if kind == "human_curated" and len(src.strip()) < MIN_HUMAN_SOURCE_CHARS:
+            raise AtlasGraphError(
+                f"relation annotation {q!r}: human_curated 'source' too short (< {MIN_HUMAN_SOURCE_CHARS} chars)"
+            )
         seen.add(q)
         by_name[q]["relation"] = rel
         by_name[q]["relation_source"] = src
