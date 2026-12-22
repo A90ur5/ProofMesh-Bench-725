@@ -73,6 +73,33 @@ def _write_json(obj: Any, out: Path | None) -> None:
             buffer.flush()
 
 
+def _nonnegative_int(text: str) -> int:
+    try:
+        value = int(text, 10)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a non-negative integer") from None
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be a non-negative integer")
+    return value
+
+
+def _same_file_path(a: Path, b: Path) -> bool:
+    """按真实路径比较（解析符号链接/联接点、`..`；Windows 上大小写不敏感），存在时再用 samefile 兜底。"""
+    if os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b)):
+        return True
+    try:
+        return a.exists() and b.exists() and os.path.samefile(a, b)
+    except OSError:
+        return True  # 无法判定时按冲突处理（fail-closed）
+
+
+def _out_conflicts_with_state(out: Path | None, state_file: Path) -> bool:
+    if out is None:
+        return False
+    lock = state_file.with_name(state_file.name + ".lock")
+    return _same_file_path(out, state_file) or _same_file_path(out, lock)
+
+
 def _positive_seconds(text: str) -> float:
     value = float(text)
     if not math.isfinite(value) or value <= 0:
@@ -177,11 +204,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="跨进程持久化路由状态（指纹/预算/记录/申诉）；不存在则新建，损坏/篡改则拒绝",
     )
-    p_rg.add_argument("--estimated-tokens", type=int, default=0)
-    p_rg.add_argument("--estimated-steps", type=int, default=1)
-    p_rg.add_argument("--l2-token-budget", type=int, default=None, help="新建状态时生效；与已有状态不一致则报错（退出码 2）")
+    p_rg.add_argument("--estimated-tokens", type=_nonnegative_int, default=0)
+    p_rg.add_argument("--estimated-steps", type=_nonnegative_int, default=1, help="L2 提案须 >= 1")
+    p_rg.add_argument("--l2-token-budget", type=_nonnegative_int, default=None, help="新建状态时生效；与已有状态不一致则报错（退出码 2）")
     p_rg.add_argument(
-        "--l2-step-budget", type=int, default=None, help="新建状态时生效；与已有状态不一致则报错（退出码 2）"
+        "--l2-step-budget", type=_nonnegative_int, default=None, help="新建状态时生效；与已有状态不一致则报错（退出码 2）"
     )
     p_rg.add_argument("--appeal-reason", default=None, help="随提交一并申诉（跳过折叠/熔断，升格 L3）")
     p_rg.add_argument("--lock-timeout", type=_positive_seconds, default=DEFAULT_STATE_LOCK_TIMEOUT_S,
@@ -287,6 +314,9 @@ def main(argv: list[str] | None = None) -> int:
         proposal = load_json_bounded(args.proposal)
         barriers = load_barrier_clusters()
         state_file: Path | None = args.state_file
+        if state_file is not None and _out_conflicts_with_state(args.out, state_file):
+            sys.stderr.write("route-gate: --out must not point to the state file or its lock file\n")
+            return 2
         if state_file is None:
             kwargs: dict[str, Any] = {}
             if args.l2_token_budget is not None:
@@ -348,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "appeal":
+        if _out_conflicts_with_state(args.out, args.state_file):
+            sys.stderr.write("appeal: --out must not point to the state file or its lock file\n")
+            return 2
         try:
             with router_state_lock(args.state_file, timeout_s=args.lock_timeout):
                 router = CircuitBreakerRouter.from_state_file(args.state_file, barriers=load_barrier_clusters())

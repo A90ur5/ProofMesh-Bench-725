@@ -54,6 +54,25 @@ def _strip_outer_parens(toks: list[str]) -> list[str]:
     return toks
 
 
+_QUOTED_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def _split_quoted(s: str) -> list[tuple[bool, str]] | None:
+    """独立于 `ir` 的字面量切分：`"…"`（含 `\\` 转义）原样保留；残留未闭合引号返回 `None`。"""
+    out: list[tuple[bool, str]] = []
+    pos = 0
+    for m in _QUOTED_RE.finditer(s):
+        if '"' in s[pos : m.start()]:
+            return None
+        out.append((False, s[pos : m.start()]))
+        out.append((True, m.group(0)))
+        pos = m.end()
+    if '"' in s[pos:]:
+        return None
+    out.append((False, s[pos:]))
+    return out
+
+
 def conservative_statement_key(text: str) -> tuple[str, ...]:
     """独立于 `ir` 的保守判等键：NFC + 剔除控制/格式字符 + 纯记号别名 + 剥最外层冗余括号后逐记号精确比较
     （大小写、下标、绑定变量名、操作数顺序、比较方向均保留）。"""
@@ -63,6 +82,15 @@ def conservative_statement_key(text: str) -> tuple[str, ...]:
     if "--" in s:
         # Lean 行注释记号：保守键 fail-closed，只与逐字相同（经 NFC/去控制字符）的输入相等。
         return ("\x00lean_comment_raw", s)
+    if '"' in s:
+        # 字符串字面量：内容原样作为单个记号（不改空白/大小写/转义）；引号未闭合则整体逐字比较。
+        lits = _split_quoted(s)
+        if lits is None:
+            return ("\x00quoted_raw", s)
+        toks = []
+        for is_lit, seg in lits:
+            toks.extend([seg] if is_lit else [_CONSERVATIVE_ALIASES.get(t, t) for t in _CONSERVATIVE_TOKEN_RE.findall(seg)])
+        return tuple(_strip_outer_parens(toks))
     toks = [_CONSERVATIVE_ALIASES.get(t, t) for t in _CONSERVATIVE_TOKEN_RE.findall(s)]
     return tuple(_strip_outer_parens(toks))
 

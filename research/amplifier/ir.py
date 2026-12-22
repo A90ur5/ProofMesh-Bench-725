@@ -311,17 +311,63 @@ def _clean_text(text: str) -> str:
     return "".join(out)
 
 
+def split_string_literals(text: str) -> list[tuple[bool, str]] | None:
+    """把文本切成 [(是否字符串字面量, 片段)]；字面量为 `"…"`（支持 `\\` 转义），内容原样保留。
+    存在未闭合的引号时返回 `None`（调用方须回退为逐字比较）。"""
+    parts: list[tuple[bool, str]] = []
+    buf: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch != '"':
+            buf.append(ch)
+            i += 1
+            continue
+        j = i + 1
+        while j < n and text[j] != '"':
+            j += 2 if text[j] == "\\" else 1
+        if j >= n:
+            return None
+        if buf:
+            parts.append((False, "".join(buf)))
+            buf = []
+        parts.append((True, text[i : j + 1]))
+        i = j + 1
+    if buf:
+        parts.append((False, "".join(buf)))
+    return parts
+
+
 def _equiv_tokens(text: str, strict: bool = False) -> list[str]:
+    raw = str(text).strip()
+    if '"' in raw:
+        # 字符串字面量内容（含空白、大小写、转义）原样作为单个记号保留，只归一化字面量之外的部分；
+        # 引号未闭合时整体回退为逐字比较。
+        parts = split_string_literals(raw.rstrip(".;, ") if not raw.endswith('"') else raw)
+        if parts is None:
+            return ["quoted_raw:" + raw]
+        toks: list[str] = []
+        for is_lit, seg in parts:
+            toks.extend([seg] if is_lit else _equiv_tokens_plain(seg, strict, trim=False))
+        return toks
+    return _equiv_tokens_plain(raw, strict)
+
+
+def _equiv_tokens_plain(text: str, strict: bool, trim: bool = True) -> list[str]:
     s = _clean_text(text)
     for src, dst in _SYMBOL_ALIASES:
         s = s.replace(src, dst)
     if strict:
         # 严格模式：不做 NFKC（会把下标 ₁ 折成 1、ℓ 折成 l）、不做大小写折叠。
-        s = s.strip().rstrip(".;, ")
+        s = s.strip()
+        if trim:
+            s = s.rstrip(".;, ")
         toks = _STRICT_TOKEN_RE.findall(s)
         return [t.lower() if t.lower() in _STRICT_KEYWORDS else t for t in toks]
     s = _clean_text(unicodedata.normalize("NFKC", s))
-    s = s.lower().strip().rstrip(".;, ")
+    s = s.lower().strip()
+    if trim:
+        s = s.rstrip(".;, ")
     return _EQUIV_TOKEN_RE.findall(s)
 
 

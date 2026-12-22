@@ -353,6 +353,12 @@ def _validate_state_payload(state: dict[str, Any]) -> None:
         raise RouterStateError("recorded L2 usage exceeds configured budget")
 
 
+def _require_nonnegative_int(name: str, value: Any) -> None:
+    """预算与估算只接受非负整数；布尔、浮点（含 NaN/Infinity）、负数一律 `ValueError`。"""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer, got {value!r}")
+
+
 class CircuitBreakerRouter:
     """结合 F1 结构指纹去重、死因簇 `Delta-Claim` 熔断与 `L0`–`L4` 预算/抽查/申诉路由。"""
 
@@ -365,6 +371,12 @@ class CircuitBreakerRouter:
         audit_rate: float = DEFAULT_RANDOM_AUDIT_RATE,
     ) -> None:
         self.barriers = barriers if barriers is not None else []
+        _require_nonnegative_int("l2_token_budget", l2_token_budget)
+        _require_nonnegative_int("l2_step_budget", l2_step_budget)
+        if isinstance(audit_rate, bool) or not isinstance(audit_rate, (int, float)) or not (
+            math.isfinite(audit_rate) and 0.0 <= audit_rate <= 1.0
+        ):
+            raise ValueError("audit_rate must be a finite number in [0, 1]")
         self.l2_token_budget = l2_token_budget
         self.l2_step_budget = l2_step_budget
         self.audit_rate = audit_rate
@@ -391,9 +403,16 @@ class CircuitBreakerRouter:
         同一 `proposal_id` 重复提交：指纹一致则幂等返回原记录（不改状态；带申诉理由时转为申诉），
         指纹不一致则抛 `ValueError`（拒绝覆盖既有记录）。
         """
+        # 入口校验：在任何查重、登记或改状态之前拒绝非法估算（负数、非整数、NaN、布尔）。
+        _require_nonnegative_int("estimated_tokens", estimated_tokens)
+        _require_nonnegative_int("estimated_steps", estimated_steps)
         pid = str(proposal["proposal_id"])
         fp = str(proposal["structure_fingerprint"])
         level = str(proposal.get("autonomy_level", "L2"))
+        if level == "L2" and estimated_steps < 1:
+            # L2 零步数语义：L2 提案至少声明 1 步，0 步不能用来绕开步骤上限；
+            # 因此 l2_step_budget = 0 表示不自动放行任何 L2 提案。
+            raise ValueError("L2 proposals must declare estimated_steps >= 1")
         delta_claim = proposal.get("delta_claim")
         appeal_active = isinstance(appeal_reason, str) and bool(appeal_reason.strip())
         if appeal_reason is not None and appeal_active and len(appeal_reason.strip()) < 6:
@@ -446,8 +465,8 @@ class CircuitBreakerRouter:
             return res
 
         # 3. `L2` 预算硬上限检查（只有真正放行的 L2 提案才计入消耗）。
-        tokens = max(int(estimated_tokens), 0)
-        steps = max(int(estimated_steps), 0)
+        tokens = estimated_tokens
+        steps = estimated_steps
         budget_ok = True
         if level == "L2":
             budget_ok = (

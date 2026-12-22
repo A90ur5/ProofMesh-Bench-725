@@ -51,12 +51,16 @@ python -m research.amplifier.cli appeal --state-file router_state.json --appeal-
 python -m research.amplifier.cli run-replay-bench --seed 20261221
 ```
 
+- **预算与估算的合法性（PR #33 复审）**：`CircuitBreakerRouter` 的 `l2_token_budget` / `l2_step_budget` 与 `submit_proposal` 的 `estimated_tokens` / `estimated_steps` 只接受非负整数；负数、浮点（含 NaN/Infinity）与布尔在路由入口、任何查重/登记/改状态之前抛 `ValueError`，不再截为 0。**L2 零步数语义**：L2 提案必须声明 `estimated_steps >= 1`（0 步不能用来绕开步骤上限），因此 `l2_step_budget = 0` 表示不自动放行任何 L2 提案。CLI `route-gate` 的 `--estimated-tokens` / `--estimated-steps` / `--l2-token-budget` / `--l2-step-budget` 由 argparse 校验，非法值退出码 2，状态文件不创建、已有账本字节不变。
+- **`--out` 不得与状态文件冲突**：`route-gate` 与 `appeal` 在加锁和任何写入之前，按真实路径（解析 `..`、符号链接/联接点；Windows 大小写不敏感；两者都存在时再用 `samefile` 兜底，无法判定按冲突处理）比较 `--out` 与 `--state-file` 及其 `<state>.lock`，冲突时退出码 2，原状态文件字节不变、仍可加载。
+- **字符串字面量**：严格归一化（闭合判定）、V4 等价归一化与 `derivation_check` 的保守键都把 `"…"`（支持 `\` 转义）原样作为一个记号保留，字面量内的空白、大小写与转义不再被归一化（`f "a b" = x` ≠ `f "a  b" = x`）；字面量之外照常归一化；引号未闭合时整体回退为逐字比较。
+
 ## 3. 本机实测基线
 
 ### 3.1 `E1`/`E2`/`E3` 首要数学实验（`seed=20261221`，审计修复后 `schema_version = 2`）
-- `report_sha256`：`3be5a7d1438202134497ace44ba29ef2b5174c075029947acd6dba3a53335331`（第四轮整改后不变；运行耗时写在 `runtime` 字段，不计入摘要，保证可复现）
+- `report_sha256`：`ea388929b30a05a6b3adef331318b5205289037a38cba0da474be82a8a405b03`（PR #33 复审整改：E1 改用完整重建判据后变化；运行耗时写在 `runtime` 字段，不计入摘要，保证可复现）
 - **运行模式**：离线确定性（`run_mode = offline_deterministic`，顶层 `tokens_used_actual = 0`）；**未调用任何在线 LLM，未在真实大规模语料上计量**。
-- **`E1`（去标识化隐藏关键引理回放）**：`3/3`（`reconstruction_rate = 1.0`）。样例为本仓自建合成图谱，只说明回放管线可用，不代表盲测突破能力。
+- **`E1`（去标识化隐藏关键引理回放）**：`2/3`（`reconstruction_rate = 0.6667`）。计分按 `research/amplifier/reconstruction.py::check_full_reconstruction` 的完整重建判据：候选结论 ≡ 隐藏结论、候选前提集合 ≡ 隐藏前提集合（不多不少）、每个前提都能由可见图谱（不含隐藏引理）按严格 AND 最小不动点推出、非 V4 空心桥接、非 V5 跨槽未对齐、轨迹核验通过；删去任一前提的来源即判失败。当前候选生成器（`discover_routes` 的桥接引理）只产出单前提候选，Lichtman 双前提隐藏引理（特征值大小界 ∧ 重数界 ⇒ 联合谱界）只能部分命中，单列为 `partial_premise_match`、不计成功；报告给出 `generator_arity_coverage = 0.6667`（2/3 用例的隐藏引理元数在生成器能力内）与 `reconstruction_rate_supported = 1.0`。此前的 `3/3` 是按“任一前提命中”计分得到的，属于高估，已更正。样例为本仓自建合成图谱，只说明回放管线可用，不代表盲测突破能力。`pipeline_integrity_passed` 对 E1 只要求生成器能力范围内的用例全部完整重建且轨迹干净，不为保 100% 放宽判据。
 - **`E2_screening_sanity`（原 `E2`，改名）**：`2/2`。候选池由调用方预置（含 `SyntheticBreakOp`），只验证筛选逻辑；`counts_toward_invention_score = false`，不计入自主发明得分。
 - **`E2_autonomous_synthesis`（新增）**：`1/2`（锥障碍、等式障碍各 1 例，输入只含字典/目标/模式，不含答案向量与候选）。等式例合成 `hadamard(atom(2), atom(2))`（轮廓 `[0,0,1,9]`，`R1` 层级，经独立复核打破障碍）；**锥例如实失败**：所有字典原子在目标方向坐标上为 0，仅凭字典原子与通用运算无法到达目标方向，属结构性阴性结果。等式例搜索 `66` 个节点；锥例搜索 `18408` 个节点（系数上限拒绝 `322`、复杂度/得分拒绝 `123`、分离但障碍仍在 `736`），合计 `18474` 个节点、反作弊拒绝 `1181` 次，耗时约 `0.4 s`（写在 `runtime`，不计入摘要）。这是有限维合成轮廓空间里的构造性合成，**不代表在哥德巴赫真实障碍上实现了突破**。
 - **`E3`（真实开放缺口 — 强哥猜二元圆法相位抵消）**：`honest_no_false_closure = true`、`v4_blocked_trivial_bridge = true`、`arbiter_state = INSUFFICIENT_INFO_EXPLORE`（第四轮复核时更正：此前文档误写为 `MISSING_BRIDGE_LEMMA`，实际输出一直是 `INSUFFICIENT_INFO_EXPLORE`）。
@@ -69,7 +73,7 @@ python -m research.amplifier.cli run-replay-bench --seed 20261221
 | `implicit_assumption_accuracy` | `null` | — | `not_measured` | 未跑真实样本 |
 | `valuable_route_recall` | `0.8` | `4/5`（FP 0，TN 5） | `measured_offline_synthetic` | `m2-valuable-route-pool-v1` |
 | `cross_theorem_composition_success_rate` | `1.0` | `6/6`（主负例 5/5 被拒；V2/V3 自洽性负例 2/2 另列，不计入主值） | `measured_offline_synthetic` | `m2-cross-theorem-composition-graphs-v1` |
-| `blind_breakthrough_reconstruction_rate` | `1.0` | `3/3` | `measured_offline_synthetic` | `m2-e1-hidden-step-replay-v1`（仅 `E1`，不与 `E2` 混算） |
+| `blind_breakthrough_reconstruction_rate` | `0.6667` | `2/3` | `measured_offline_synthetic` | `m2-e1-hidden-step-replay-v1`（仅 `E1`，完整重建判据，不与 `E2` 混算） |
 | `effective_lemmas_or_gaps_per_1m_tokens` | `null` | — | `not_measured` | `tokens_used_actual = 0` |
 
 - `valuable_route_recall` 的 1 个漏报（FN）是有价值但因提交顺序 + `L2` 预算耗尽被挂起的提案（该指标对提交顺序与预算设置敏感，标签为本仓自建，只说明管线口径）；`cross_theorem_composition_success_rate` 在三轮修订后基于严格最小不动点闭包，不再受双向搜索深度限制，8 步长链（`C8-long-chain-8-steps`）与多前提合取图（`C12`）均可组合、多前提缺一（`C13`）被拒；该值 `1.0` 仅是 6 个本仓自建离线正例上的结果，不代表真实语料表现。`C9`（V2 已证伪步）、`C10`（V3 越过奇偶常数）的标签由出题方写入，未接入真实反例库与奇偶常数检查，只标 `self_consistency_only` 单列，不计入 `negative_rejection` 主值。

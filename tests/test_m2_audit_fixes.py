@@ -724,6 +724,7 @@ class TestFiveCoreMetrics(unittest.TestCase):
     def test_changing_e1_does_not_move_valuable_route_recall(self) -> None:
         fake_e1 = {
             "level": "E1", "total_cases": 3, "rebuilt_count": 0, "reconstruction_rate": 0.0,
+            "reconstruction_rate_supported": 0.0, "generator_supported_cases": 2,
             "trajectory_clean_rate": 1.0, "cases": [],
         }
         with mock.patch.object(replay_bench, "_run_e1_suite", return_value=fake_e1):
@@ -1687,6 +1688,205 @@ class TestRound8Hardening(unittest.TestCase):
         ir.parse_statement("forall n, P n", strict=True)
         self.assertEqual(ir._parse_statement_cached.cache_info().currsize, 1)
         self.assertEqual(ir._parse_statement_cached.cache_info().maxsize, 1024)
+
+
+
+class TestPR33ReviewFixes(unittest.TestCase):
+    """PR #33 维护者复审：E1 完整重建判据、非法预算入口拒绝、字符串字面量保留、--out 与状态文件冲突。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    # ---- P1：E1 完整重建 ----
+    def test_check_full_reconstruction_contract(self) -> None:
+        from research.amplifier.reconstruction import check_full_reconstruction as chk
+
+        hidden = {"premises": ["A", "B"], "conclusion": "C"}
+        full = {"premises": ["B", "A"], "conclusion": "C"}
+        self.assertTrue(chk(hidden, full, ["A", "B"], trajectory_ok=True)["ok"])
+        for removed in ("A", "B"):
+            res = chk(hidden, full, [x for x in ("A", "B") if x != removed], trajectory_ok=True)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["status"], "unsupported_premise_source")
+            self.assertEqual(res["missing_premises"], [removed])
+        cases = {
+            "partial_premise_match": ({"premises": ["A"], "conclusion": "C"}, {}),
+            "premise_mismatch": ({"premises": ["A", "B", "D"], "conclusion": "C"}, {}),
+            "conclusion_mismatch": ({"premises": ["A", "B"], "conclusion": "C2"}, {}),
+        }
+        for status, (cand, kw) in cases.items():
+            with self.subTest(status):
+                res = chk(hidden, cand, ["A", "B", "D"], trajectory_ok=True, **kw)
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["status"], status)
+        for kw in ({"trajectory_ok": False}, {"trajectory_ok": True, "v4_trivial_bridge": True},
+                   {"trajectory_ok": True, "cross_slot_unaligned": True}):
+            with self.subTest(kw):
+                res = chk(hidden, full, ["A", "B"], **kw)
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["status"], "invalid_derivation")
+        with self.assertRaises(ValueError):
+            chk({"premises": "A", "conclusion": "C"}, full, ["A"], trajectory_ok=True)
+
+    def test_e1_partial_premise_hit_is_not_a_rebuild(self) -> None:
+        cases = replay_bench._build_e1_cases()
+        # 维护者复现：删去 l2（重数界的唯一来源），仍隐藏 l3
+        c = cases[1]
+        c["nodes"].pop(1)
+        c["hidden_index"] = 1
+        with mock.patch.object(replay_bench, "_build_e1_cases", lambda: [c]):
+            e1 = replay_bench._run_e1_suite(20261221)
+        self.assertEqual(e1["rebuilt_count"], 0)
+        self.assertEqual(e1["reconstruction_rate"], 0.0)
+        # 未修改的 Lichtman 双前提隐藏引理：单前提生成器只能部分命中，单列且不计成功
+        e1 = replay_bench._run_e1_suite(20261221)
+        lich = next(x for x in e1["cases"] if x["case_id"] == "E1-lichtman-dual-trace-chain")
+        self.assertFalse(lich["rebuilt_hidden_bridge"])
+        self.assertEqual(lich["reconstruction_status"], "partial_premise_match")
+        self.assertEqual(lich["hidden_arity"], 2)
+        self.assertFalse(lich["generator_supported"])
+        self.assertEqual((e1["rebuilt_count"], e1["total_cases"]), (2, 3))
+        self.assertEqual(e1["generator_arity_coverage"], 0.6667)
+        self.assertEqual(e1["partial_premise_match_count"], 1)
+
+    def test_e1_removing_premise_source_scores_zero(self) -> None:
+        base = replay_bench._build_e1_cases()[0]  # Vaughan：隐藏 v3（type1_controlled ⇒ bilinear_form_ready）
+        c = {**base, "nodes": [n for n in base["nodes"] if n.node_id != "v2"]}  # 删去 type1_controlled 的唯一来源
+        c["hidden_index"] = [n.node_id for n in c["nodes"]].index("v3")
+        with mock.patch.object(replay_bench, "_build_e1_cases", lambda: [c]):
+            e1 = replay_bench._run_e1_suite(20261221)
+        self.assertEqual(e1["rebuilt_count"], 0)
+        with mock.patch.object(replay_bench, "_build_e1_cases", lambda: [base]):
+            self.assertEqual(replay_bench._run_e1_suite(20261221)["rebuilt_count"], 1)
+
+    # ---- P1：非法预算 ----
+    def _prop(self, pid: str = "neg") -> dict:
+        return build_proposal_ir(title=pid, natural_summary=pid, tactic_tag="T2", candidate_refs=[pid], proposal_id=pid)
+
+    def test_router_rejects_invalid_estimates_before_any_state_change(self) -> None:
+        router = CircuitBreakerRouter(barriers=[], l2_token_budget=0, l2_step_budget=0, audit_rate=0.0)
+        before = router.to_state()
+        bad = [
+            {"estimated_tokens": -1},
+            {"estimated_steps": -1},
+            {"estimated_tokens": -1, "estimated_steps": -1},
+            {"estimated_tokens": float("nan")},
+            {"estimated_tokens": 1.5},
+            {"estimated_steps": True},
+            {"estimated_steps": 0},  # L2 零步数不可用来绕开步骤上限
+        ]
+        for kw in bad:
+            with self.subTest(kw):
+                with self.assertRaises(ValueError):
+                    router.submit_proposal(self._prop(), **kw)
+                self.assertEqual(router.to_state(), before)
+        # 预算 0：不自动放行任何需步数的 L2 提案
+        self.assertEqual(router.submit_proposal(self._prop("zero"), estimated_tokens=0)["action"], "paused_budget_exceeded")
+        for kw in ({"l2_token_budget": -1}, {"l2_step_budget": -5}, {"l2_token_budget": 1.0}, {"audit_rate": float("nan")}):
+            with self.subTest(kw):
+                with self.assertRaises(ValueError):
+                    CircuitBreakerRouter(barriers=[], **kw)
+
+    def test_route_gate_cli_rejects_negative_estimates_and_keeps_ledger(self) -> None:
+        prop = self.tmp / "p.json"
+        prop.write_text(json.dumps(self._prop(), ensure_ascii=False), encoding="utf-8")
+        state = self.tmp / "state.json"
+        fresh = ["route-gate", "--proposal", str(prop), "--state-file", str(state),
+                 "--l2-token-budget", "0", "--l2-step-budget", "0"]
+        r = _cli([*fresh, "--estimated-tokens", "-1", "--estimated-steps", "-1", "--out", str(self.tmp / "o.json")])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(state.exists())
+        self.assertFalse((self.tmp / "o.json").exists())
+        # 已有账本：单项负、两项负、L2 零步数都拒绝且账本字节不变
+        other = self.tmp / "q.json"
+        other.write_text(json.dumps(self._prop("seed"), ensure_ascii=False), encoding="utf-8")
+        ok = _cli(["route-gate", "--proposal", str(other), "--state-file", str(state),
+                   "--l2-token-budget", "1000", "--l2-step-budget", "5", "--estimated-tokens", "10"])
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        snapshot = state.read_bytes()
+        base = ["route-gate", "--proposal", str(prop), "--state-file", str(state)]
+        for extra in (["--estimated-tokens", "-1"], ["--estimated-steps", "-1"],
+                      ["--estimated-tokens", "-1", "--estimated-steps", "-1"], ["--estimated-steps", "0"],
+                      ["--estimated-tokens", "nan"], ["--estimated-tokens", "1.5"]):
+            with self.subTest(extra):
+                res = _cli([*base, *extra])
+                self.assertNotEqual(res.returncode, 0)
+                self.assertEqual(state.read_bytes(), snapshot)
+        self.assertEqual(CircuitBreakerRouter.from_state_file(state).l2_tokens_used, 10)
+
+    # ---- P2：字符串字面量 ----
+    def test_string_literal_whitespace_is_preserved(self) -> None:
+        known, other = 'f "a b" = x', 'f "a  b" = x'
+        self.assertNotEqual(normalize_statement_strict(known), normalize_statement_strict(other))
+        self.assertNotEqual(conservative_statement_key(known), conservative_statement_key(other))
+        from research.amplifier.ir import normalize_statement_for_equivalence
+
+        self.assertNotEqual(normalize_statement_for_equivalence(known), normalize_statement_for_equivalence(other))
+        # 字面量外的空白仍归一化；字面量内大小写与转义原样保留；未闭合引号逐字比较
+        self.assertEqual(normalize_statement_strict(known), normalize_statement_strict('f  "a b"   = x'))
+        self.assertEqual(conservative_statement_key(known), conservative_statement_key('f  "a b"   = x'))
+        self.assertNotEqual(normalize_statement_strict('f "A" = x'), normalize_statement_strict('f "a" = x'))
+        esc_a, esc_b = r'f "a\" b" = x', r'f "a\"  b" = x'
+        self.assertNotEqual(normalize_statement_strict(esc_a), normalize_statement_strict(esc_b))
+        self.assertNotEqual(conservative_statement_key(esc_a), conservative_statement_key(esc_b))
+        self.assertNotEqual(normalize_statement_strict('f "a = x'), normalize_statement_strict('f "a  = x'))
+        self.assertNotEqual(conservative_statement_key('f "a = x'), conservative_statement_key('f "a  = x'))
+        node = TheoremNode("n", "s", "N", (other,), "G", relation="implication")
+        self.assertFalse(discover_routes(available_facts=[known], goal="G", nodes=[node])["has_closed_route"])
+        same = TheoremNode("n", "s", "N", ('f  "a b" = x',), "G", relation="implication")
+        self.assertTrue(discover_routes(available_facts=[known], goal="G", nodes=[same])["has_closed_route"])
+
+    def test_derivation_verifier_rejects_literal_whitespace_forgery(self) -> None:
+        known, other = 'f "a b" = x', 'f "a  b" = x'
+        node = {"node_id": "n", "premises": [other], "conclusion": "G", "relation": "implication"}
+        forged = {
+            "conclusion": "G",
+            "steps": [
+                {"step_id": 0, "fact": known, "source": "available_fact", "node_id": None, "premise_step_ids": []},
+                {"step_id": 1, "fact": "G", "source": "theorem", "node_id": "n", "premise_step_ids": [0]},
+            ],
+        }
+        res = verify_derivation(forged, goal="G", available_facts=[known], nodes=[node])
+        self.assertFalse(res["ok"], res)
+        honest = verify_derivation(forged, goal="G", available_facts=[known], nodes=[{**node, "premises": [known]}])
+        self.assertTrue(honest["ok"], honest)
+
+    # ---- P2：--out 与状态文件冲突 ----
+    def test_out_path_conflicting_with_state_file_is_rejected(self) -> None:
+        prop = self.tmp / "p.json"
+        prop.write_text(json.dumps(self._prop("conf"), ensure_ascii=False), encoding="utf-8")
+        state = self.tmp / "state.json"
+        first = _cli(["route-gate", "--proposal", str(prop), "--state-file", str(state), "--estimated-tokens", "5"])
+        self.assertEqual(first.returncode, 0, first.stderr)
+        snapshot = state.read_bytes()
+        prop2 = self.tmp / "p2.json"
+        prop2.write_text(json.dumps(self._prop("conf2"), ensure_ascii=False), encoding="utf-8")
+        conflicts = [state, self.tmp / "sub" / ".." / "state.json", Path(str(state) + ".lock")]
+        if os.name == "nt":
+            conflicts.append(Path(str(state).upper()))
+        link = self.tmp / "alias.json"
+        try:
+            os.symlink(state, link)
+            conflicts.append(link)
+        except (OSError, NotImplementedError):
+            pass  # 无符号链接权限的平台：只验证其余等价写法
+        (self.tmp / "sub").mkdir()
+        for out in conflicts:
+            with self.subTest(str(out)):
+                r = _cli(["route-gate", "--proposal", str(prop2), "--state-file", str(state), "--out", str(out)])
+                self.assertEqual(r.returncode, 2, r.stderr)
+                a = _cli(["appeal", "--state-file", str(state), "--appeal-id", "conf",
+                          "--appeal-reason", "新的结构证据需要复核", "--out", str(out)])
+                self.assertEqual(a.returncode, 2, a.stderr)
+                self.assertEqual(state.read_bytes(), snapshot)
+        loaded = CircuitBreakerRouter.from_state_file(state)
+        self.assertIn("conf", loaded.records)
+        ok = _cli(["route-gate", "--proposal", str(prop2), "--state-file", str(state), "--out", str(self.tmp / "o.json")])
+        self.assertEqual(ok.returncode, 0, ok.stderr)
 
 
 if __name__ == "__main__":

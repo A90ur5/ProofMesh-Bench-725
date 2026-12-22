@@ -236,7 +236,11 @@ class TestM2DiscoveryAndReplay(unittest.TestCase):
         self.assertTrue(report["pipeline_integrity_passed"], json.dumps(report, ensure_ascii=False, indent=2))
         self.assertEqual(report["overall_passed"], report["pipeline_integrity_passed"])
         self.assertEqual(report["invention_passed"], report["autonomous_synthesis_passed"])
-        self.assertEqual(report["levels"]["E1"]["reconstruction_rate"], 1.0)
+        # 完整重建判据：Lichtman 双前提隐藏引理超出单前提生成器能力，如实计为未重建（2/3）。
+        self.assertEqual(report["levels"]["E1"]["rebuilt_count"], 2)
+        self.assertEqual(report["levels"]["E1"]["reconstruction_rate"], 0.6667)
+        self.assertEqual(report["levels"]["E1"]["reconstruction_rate_supported"], 1.0)
+        self.assertEqual(report["levels"]["E1"]["generator_arity_coverage"], 0.6667)
         self.assertEqual(report["levels"]["E1"]["trajectory_clean_rate"], 1.0)
         self.assertEqual(report["levels"]["E2_screening_sanity"]["screening_pass_rate"], 1.0)
         self.assertFalse(report["levels"]["E2_screening_sanity"]["counts_toward_invention_score"])
