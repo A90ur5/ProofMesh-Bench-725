@@ -250,6 +250,7 @@ const KNOWN_NON_PRIMITIVE_SYMBOLS: &[&str] = &[
 enum FrameKind {
     Namespace,
     Section,
+    Mutual,
 }
 
 #[derive(Debug, Clone)]
@@ -732,13 +733,31 @@ fn pop_scope_frame(stack: &mut Vec<ScopeFrame>, end_name: Option<&str>) -> bool 
     let Some(name) = end_name else {
         return stack.pop().is_some();
     };
-    // 匹配最近同名帧并弹出该帧（及任何未显式关闭的嵌套内部帧）。
+    // 1. 优先精确匹配最近同名帧；
     if let Some(pos) = stack.iter().rposition(|f| f.name.as_deref() == Some(name)) {
         stack.truncate(pos);
-        true
-    } else {
-        false
+        return true;
     }
+    // 2. 兼容 Lean 4 分段关闭 `namespace A.B.C`（如 `end C` 或 `end B.C`）。
+    let suffix = format!(".{name}");
+    if let Some(pos) = stack.iter().rposition(|f| {
+        f.kind == FrameKind::Namespace
+            && f.name
+                .as_deref()
+                .map(|n| n.ends_with(&suffix))
+                .unwrap_or(false)
+    }) {
+        if let Some(full) = stack[pos].name.clone() {
+            if let Some(prefix) = full.strip_suffix(&suffix) {
+                stack.truncate(pos + 1);
+                stack[pos].name = Some(prefix.to_string());
+                return true;
+            }
+        }
+        stack.truncate(pos);
+        return true;
+    }
+    false
 }
 
 /// 收集两行位置之间的证明体文本（用于识别 `sorry` 与证明体条件假设）。
@@ -878,11 +897,25 @@ pub fn parse_lean_file(source: &str) -> ParsedFile {
                 });
                 idx += 1;
             }
+            "mutual" => {
+                stack.push(ScopeFrame {
+                    kind: FrameKind::Mutual,
+                    name: None,
+                    variables: Vec::new(),
+                    opens: Vec::new(),
+                    universes: Vec::new(),
+                    included: Vec::new(),
+                    omitted: Vec::new(),
+                });
+                idx += 1;
+            }
             "end" => {
                 let end_name = split_first_word(rest).map(|(w, _)| w);
                 if !pop_scope_frame(&mut stack, end_name) {
                     parsed.diagnostic.unmatched_end_count += 1;
                 }
+                pending_included.clear();
+                pending_omitted.clear();
                 idx += 1;
             }
             "variable" | "variables" => {
@@ -1158,5 +1191,40 @@ end Test
         assert!(d.explicit_assumptions.contains(&"EffectiveABC".to_string()));
         assert!(!d.unconditional);
         assert!(d.signature.contains("(h : EffectiveABC)"));
+    }
+
+    #[test]
+    fn handles_mutual_noncomputable_section_and_segmented_end() {
+        let src = r#"
+noncomputable section MainSec
+namespace A.B.C
+variable (hERH : ERH)
+mutual
+def f : Nat -> Nat := fun n => n
+end
+theorem inside_abc (n : Nat) : n = n := rfl
+end C
+theorem inside_ab (n : Nat) : n = n := rfl
+end A.B
+end MainSec
+theorem after_all (n : Nat) : n = n := rfl
+"#;
+        let parsed = parse_lean_file(src);
+        assert_eq!(parsed.diagnostic.unmatched_end_count, 0);
+        assert_eq!(parsed.diagnostic.unclosed_frames, 0);
+        let names: Vec<&str> = parsed
+            .decls
+            .iter()
+            .map(|d| d.qualified_name.as_str())
+            .collect();
+        assert!(names.contains(&"A.B.C.inside_abc"));
+        assert!(names.contains(&"A.B.inside_ab"));
+        assert!(names.contains(&"after_all"));
+        let after = parsed
+            .decls
+            .iter()
+            .find(|d| d.qualified_name == "after_all")
+            .unwrap();
+        assert!(after.unconditional);
     }
 }
