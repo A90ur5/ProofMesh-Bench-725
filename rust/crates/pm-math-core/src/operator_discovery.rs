@@ -126,11 +126,17 @@ pub fn discover_exact_identity(
         deadline.check("identity normal equations")?;
         for j in i..m {
             let mut acc = 0.0f64;
-            for n in 1..=limit {
+            for (n, (a, b)) in basis_vecs[i]
+                .iter()
+                .zip(&basis_vecs[j])
+                .enumerate()
+                .take(limit + 1)
+                .skip(1)
+            {
                 if n & 0x0fff == 0 {
                     deadline.check("identity normal equations inner")?;
                 }
-                acc += basis_vecs[i][n] * basis_vecs[j][n];
+                acc += a * b;
             }
             gram[i * m + j] = acc;
             gram[j * m + i] = acc;
@@ -615,12 +621,16 @@ pub fn run_operator_discovery(
 
         // Mod-5 leakage via normalized cosine similarity with χ₅λ.
         let (mut num, mut nw, mut nq) = (0.0f64, 0.0f64, 0.0f64);
-        for i in 1..=limit {
+        for (i, (&wi, &qi)) in matched
+            .iter()
+            .zip(&twist_q5.values)
+            .enumerate()
+            .take(limit + 1)
+            .skip(1)
+        {
             if i & 0x0fff == 0 {
                 deadline.check("discovery mod5 dot")?;
             }
-            let wi = matched[i];
-            let qi = twist_q5.values[i];
             num += wi * qi;
             nw += wi * wi;
             nq += qi * qi;

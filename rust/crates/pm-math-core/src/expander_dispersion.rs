@@ -102,10 +102,9 @@ impl SparseWeightedGraph {
         let mut inv_sqrt_deg = vec![0.0f64; self.n];
         let mut total_deg = 0.0f64;
         let mut active = 0usize;
-        for u in 0..self.n {
-            let d = self.deg[u];
+        for (inv, &d) in inv_sqrt_deg.iter_mut().zip(&self.deg) {
             if d > 0.0 {
-                inv_sqrt_deg[u] = 1.0 / d.sqrt();
+                *inv = 1.0 / d.sqrt();
                 total_deg += d;
                 active += 1;
             }
@@ -118,9 +117,9 @@ impl SparseWeightedGraph {
 
         // Exact Perron-Frobenius trivial eigenvector v1[u] = sqrt(deg[u] / total_deg).
         let mut v1 = vec![0.0f64; self.n];
-        for u in 0..self.n {
-            if self.deg[u] > 0.0 {
-                v1[u] = (self.deg[u] / total_deg).sqrt();
+        for (v, &d) in v1.iter_mut().zip(&self.deg) {
+            if d > 0.0 {
+                *v = (d / total_deg).sqrt();
             }
         }
         let mut av1 = vec![0.0f64; self.n];
