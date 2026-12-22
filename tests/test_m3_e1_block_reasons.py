@@ -82,7 +82,8 @@ class TestE1BlockReasonAttribution(unittest.TestCase):
         self.assertEqual(res["evaluable_coverage"], 0.0)
         for key in ("reconstruction_rate_top1", "reconstruction_rate_any", "trajectory_clean_rate"):
             self.assertIsNone(res[key], key)
-        self.assertIsNone(res["baselines"]["random_pair_expected_rate"])
+        self.assertIsNone(res["baselines"]["random_pair_full_expected_rate"])
+        self.assertIsNone(res["endpoint_hit_baseline"]["random_pair_expected_rate"])
         self.assertIsNone(res["metric"]["value"])
         # 原始计数保留在诊断中，且按原因分开
         self.assertGreater(d["bridge_candidates_total"], 0)
@@ -140,7 +141,9 @@ class TestE1BlockReasonAttribution(unittest.TestCase):
         self.assertGreater(res["reconstruction_rate_top1"], 0.0)
         hit = next(c for c in res["cases"] if c["rebuilt_top1"])
         first = next(b for b in hit["bridge_candidates"] if not b["blocks"])
-        self.assertTrue(first["rebuilds_hidden_endpoints"] and first["closes_goal_if_proved"])
+        self.assertTrue(first["full_reconstruction"] and first["closes_goal_if_proved"])
+        self.assertEqual(first["reconstruction_status"], "full_reconstruction")
+        self.assertEqual(res["criterion"], "check_full_reconstruction")
 
     def test_test_only_annotations_never_count_as_real_corpus(self) -> None:
         g = apply_relation_annotations(_chain_graph(), _annotations("implication", CHAIN))
@@ -177,6 +180,89 @@ class TestRelationAnnotationsFailClosed(unittest.TestCase):
         out = apply_relation_annotations(g, good)
         self.assertNotEqual(out["graph_sha256"], g["graph_sha256"])
         self.assertNotIn("relation_source", next(nd for nd in g["nodes"] if nd["qualified_name"] == "K.n1"))
+
+
+def _multi_premise_graph():
+    # K.c 有两个前提 K.p（A）与 K.b（B）；K.p、K.d、K.e 各一个前提
+    refs = {"a": [], "b": [], "p": ["K.a"], "c": ["K.p", "K.b"], "d": ["K.c"], "e": ["K.d"]}
+    entries = [_entry(str(i), "K." + k, r) for i, (k, r) in enumerate(refs.items())]
+    g = build_theorem_graph({"schema_version": 2, "generator": "pm-atlas/0.3.0", "slots": [], "stats": {},
+                             "entries": entries})
+    return apply_relation_annotations(g, _annotations("implication", list(refs)))
+
+
+class TestE1RealFullReconstructionCriterion(unittest.TestCase):
+    """#33 同步：真实 E1 与合成 E1 同一完整重建判据；端点命中只作诊断。"""
+
+    def setUp(self) -> None:
+        self.res = run_e1_real_atlas(_multi_premise_graph(), corpus_kind="synthetic", corpus_label="multi")
+        self.case_c = next(c for c in self.res["cases"] if c["hidden_arity"] == 2)
+
+    def test_full_match_counts(self) -> None:
+        hits = [c for c in self.res["cases"] if c["rebuilt_top1"]]
+        self.assertTrue(hits)
+        for c in hits:
+            self.assertEqual(c["hidden_arity"], 1)
+            top = next(b for b in c["bridge_candidates"] if not b["blocks"])
+            self.assertEqual(top["reconstruction_status"], "full_reconstruction")
+            self.assertTrue(top["full_reconstruction"])
+        self.assertEqual(self.res["criterion"], "check_full_reconstruction")
+
+    def test_missing_premise_a_or_b_never_counts(self) -> None:
+        c = self.case_c
+        self.assertFalse(c["generator_supported"])
+        self.assertFalse(c["rebuilt_top1"])
+        self.assertFalse(c["rebuilt_in_candidates"])
+        self.assertEqual(c["best_reconstruction_status"], "partial_premise_match")
+        partial = [b for b in c["bridge_candidates"] if b["reconstruction_status"] == "partial_premise_match"]
+        missing = {tuple(b["unmatched_hidden_premises"]) for b in partial}
+        self.assertIn(("decl:K.b",), missing)  # 缺 B：只给了 A
+        self.assertIn(("decl:K.p",), missing)  # 缺 A：只给了 B
+        for b in partial:
+            self.assertFalse(b["full_reconstruction"])
+            self.assertTrue(b["endpoint_hit"])  # 旧端点口径会算命中——现仅诊断
+
+    def test_arity_coverage_and_endpoint_baseline_separated(self) -> None:
+        r = self.res
+        self.assertEqual(r["candidate_max_premises"], 1)
+        self.assertEqual(r["generator_supported_cases"], 2)
+        self.assertAlmostEqual(r["generator_arity_coverage"], 2 / 3, places=3)
+        self.assertGreaterEqual(r["partial_premise_match_count"], 1)
+        self.assertIn("random_pair_full_expected_rate", r["baselines"])
+        self.assertIn("dangling_oracle_full_rate", r["baselines"])
+        self.assertNotIn("random_pair_expected_rate", r["baselines"])
+        ep = r["endpoint_hit_baseline"]
+        self.assertGreaterEqual(ep["random_pair_expected_rate"], r["baselines"]["random_pair_full_expected_rate"])
+        self.assertGreater(r["diagnostics"]["endpoint_hit_candidates"],
+                           r["diagnostics"]["full_reconstruction_candidates"])
+
+    def test_trajectory_leak_and_v5_mark_candidates_not_full(self) -> None:
+        orig_audit, orig_routes = ag.audit_reasoning_trajectory, ag.discover_routes
+
+        def leaky(*a, **kw):
+            out = dict(orig_audit(*a, **kw))
+            out["valid"] = False
+            return out
+
+        with mock.patch.object(ag, "audit_reasoning_trajectory", side_effect=leaky):
+            res = run_e1_real_atlas(_multi_premise_graph(), corpus_kind="synthetic", corpus_label="multi")
+        cands = [b for c in res["cases"] for b in c["bridge_candidates"]]
+        self.assertFalse(any(b["full_reconstruction"] for b in cands))
+        self.assertTrue(any(b["reconstruction_status"] == "invalid_derivation" and b["endpoint_hit"] for b in cands))
+        self.assertEqual(res["diagnostics"]["rebuilt_any_evaluable"], 0)
+
+        def unaligned(**kw):
+            out = orig_routes(**kw)
+            for r in out["routes"]:
+                if r.get("bridge_lemma"):
+                    r["cross_slot_unaligned"] = True
+            return out
+
+        with mock.patch.object(ag, "discover_routes", side_effect=unaligned):
+            res = run_e1_real_atlas(_multi_premise_graph(), corpus_kind="synthetic", corpus_label="multi")
+        cands = [b for c in res["cases"] for b in c["bridge_candidates"]]
+        self.assertFalse(any(b["full_reconstruction"] for b in cands))
+        self.assertEqual(res["diagnostics"]["rebuilt_any_evaluable"], 0)
 
 
 class TestE1ScoringExclusions(unittest.TestCase):
@@ -223,7 +309,7 @@ class TestE1ScoringExclusions(unittest.TestCase):
             self.assertFalse(c["rebuilt_top1"])
             self.assertFalse(c["rebuilt_in_candidates"])
             clean_hit_candidate |= any(
-                not b["blocks"] and b["rebuilds_hidden_endpoints"] and b["closes_goal_if_proved"]
+                not b["blocks"] and b["endpoint_hit"] and b["closes_goal_if_proved"]
                 for b in c["bridge_candidates"]
             )
         self.assertTrue(clean_hit_candidate)  # 确实走到了“候选可计分但用例审计失败”分支

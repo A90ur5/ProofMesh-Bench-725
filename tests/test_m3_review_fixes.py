@@ -103,8 +103,9 @@ class TestE1Blindness(unittest.TestCase):
             self.assertEqual(set(case["universe"]), ids - {case["hidden"]})
         res = run_e1_real_atlas(g, corpus_kind="synthetic", corpus_label="wide")
         self.assertIn("baselines", res)
-        for k in ("random_pair_expected_rate", "dangling_oracle_rate"):
+        for k in ("random_pair_full_expected_rate", "dangling_oracle_full_rate"):
             self.assertIn(k, res["baselines"])
+        self.assertIn("random_pair_expected_rate", res["endpoint_hit_baseline"])
 
     def test_universe_with_cap_skips_hidden_premises_and_adds_distractors(self) -> None:
         g = build_theorem_graph(self._wide_atlas())

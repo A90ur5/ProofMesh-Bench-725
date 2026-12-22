@@ -27,6 +27,7 @@ from typing import Any
 
 from .core_metrics import make_metric
 from .discovery import TheoremNode, derive_closure, discover_routes
+from .reconstruction import check_full_reconstruction
 from .ir import (
     RELATION_UNSPECIFIED,
     THEOREM_RELATIONS,
@@ -572,12 +573,17 @@ def _norm(fact: str) -> str:
 def _baselines_for_case(
     anon: dict[str, Any],
     hidden: TheoremNode,
+    derivable: list[str],
     *,
     max_depth: int,
 ) -> dict[str, Any]:
-    """无搜索基线（与被测系统同一去标识化输入）：
-    - `random_pair_expected_hit`：在正/反向前沿事实对中均匀随机取一对的精确命中期望；
-    - `dangling_oracle_hit`：复审提出的“悬空事实”启发式——取无消费者的正向事实与首个“补上即闭合”的反向事实。
+    """无搜索基线（与被测系统同一去标识化输入）。
+
+    正式基线与被测系统同一判据 `check_full_reconstruction`（完整前提集合、结论、前提来源）：
+    - `random_pair_full_expected_hit`：正/反向前沿事实对均匀随机取一对，构成完整重建的期望；
+    - `dangling_oracle_full_hit`：“悬空事实”启发式（无消费者的正向事实 + 首个“补上即闭合”的反向事实）。
+    基线不经搜索、无推理轨迹，也不做 V4/V5 判定（按 trajectory_ok=True、非空心、已对齐计），对基线偏宽。
+    只看端点（前提 ∈ 隐藏前提、结论 = 隐藏结论）的旧口径单列为 `endpoint_hit_*`，仅作诊断，不进正式比率。
     """
     from .discovery import _backward_chain_closes, backward_expand, forward_expand
 
@@ -589,28 +595,36 @@ def _baselines_for_case(
     bwd = backward_expand(anon["goal"], nodes, max_depth=max_depth)
     fwd_keys = set(fwd)
     hidden_prem = set(hidden.premises)
+
+    def endpoint(fk: str, bk: str) -> bool:
+        return rev.get(fwd[fk]["fact"]) in hidden_prem and rev.get(bwd[bk]["fact"]) == hidden.conclusion
+
+    def full(fk: str, bk: str) -> bool:
+        pf, cf = fwd[fk]["fact"], bwd[bk]["fact"]
+        cand = {"premises": [rev.get(pf, pf)], "conclusion": rev.get(cf, cf)}
+        return check_full_reconstruction(hidden, cand, derivable, trajectory_ok=True)["ok"]
+
     pairs = [(fk, bk) for fk in fwd for bk in bwd if fk != bk]
-    hits = [
-        (fk, bk)
-        for fk, bk in pairs
-        if rev.get(fwd[fk]["fact"]) in hidden_prem and rev.get(bwd[bk]["fact"]) == hidden.conclusion
-    ]
-    random_expected = (len(hits) / len(pairs)) if pairs else 0.0
+    endpoint_hits = [pr for pr in pairs if endpoint(*pr)]
+    full_hits = [pr for pr in endpoint_hits if full(*pr)]  # 完整重建必为端点命中
     consumed = {_norm(p) for n in nodes for p in n.premises}
-    dangling = sorted(fk for fk, fs in fwd.items() if fk not in consumed and fk != goal_norm)
+    dangling = sorted(fk for fk in fwd if fk not in consumed and fk != goal_norm)
     closing = sorted(
         bk for bk, bs in bwd.items() if bk != goal_norm and _backward_chain_closes(bs, fwd_keys, goal_norm, node_by_id)
     )
-    oracle_hit = False
+    oracle_endpoint = oracle_full = False
     if dangling and closing:
-        fk, bk = dangling[0], closing[0]
-        oracle_hit = rev.get(fwd[fk]["fact"]) in hidden_prem and rev.get(bwd[bk]["fact"]) == hidden.conclusion
+        oracle_endpoint = endpoint(dangling[0], closing[0])
+        oracle_full = oracle_endpoint and full(dangling[0], closing[0])
+    n_pairs = len(pairs)
     return {
         "forward_frontier": len(fwd),
         "backward_frontier": len(bwd),
-        "random_pair_expected_hit": random_expected,
+        "random_pair_full_expected_hit": (len(full_hits) / n_pairs) if n_pairs else 0.0,
+        "dangling_oracle_full_hit": bool(oracle_full),
         "dangling_forward_facts": len(dangling),
-        "dangling_oracle_hit": bool(oracle_hit),
+        "endpoint_hit_random_pair_expected": (len(endpoint_hits) / n_pairs) if n_pairs else 0.0,
+        "endpoint_hit_dangling_oracle": bool(oracle_endpoint),
     }
 
 
@@ -634,6 +648,25 @@ BLOCK_CATEGORIES = (
     BLOCK_AUDIT,
 )
 NOT_MEASURED_MISSING_RELATION = "v4_blocked_missing_trusted_relation"
+# discover_routes 的桥接候选只有单个前提；多前提隐藏声明超出生成器能力（单列覆盖率，不计成功）
+E1_REAL_CANDIDATE_MAX_PREMISES = 1
+_STATUS_ORDER = (
+    "full_reconstruction",
+    "degenerate_hidden_lemma",  # #33：隐藏引理退化（无前提或前提 ≡ 结论），整个用例不可计作重建
+    "invalid_derivation",
+    "unsupported_premise_source",
+    "partial_premise_match",
+    "premise_mismatch",
+    "conclusion_mismatch",
+)
+
+
+def _best_status(candidates: list[dict[str, Any]]) -> str:
+    """用例内最接近完整重建的候选状态（仅诊断）；未知状态排在最后。"""
+    if not candidates:
+        return "no_candidate"
+    rank = {st: i for i, st in enumerate(_STATUS_ORDER)}
+    return min((c["reconstruction_status"] for c in candidates), key=lambda st: rank.get(st, len(rank)))
 _HOLLOW_CODES = frozenset({"unreduced_forward_chain_to_goal", "direct_goal_equivalence", "vacuous_drop_mechanism"})
 
 
@@ -759,9 +792,13 @@ def run_e1_real_atlas(
             max_depth=max_depth,
             max_bridges=5,
         )
-        base = _baselines_for_case(anon, hidden, max_depth=max_depth)
         rev = anon["reverse_fact_map"]
+        # 前提来源：只用可见图谱（宇宙已去掉隐藏节点）推出的事实；匿名名映射回原名供完整判据使用
         known_facts = [ent["fact"] for ent in derive_closure(anon["available_facts"], anon["nodes"]).values()]
+        derivable = [rev.get(f, f) for f in known_facts]
+        base = _baselines_for_case(anon, hidden, derivable, max_depth=max_depth)
+        hidden_arity = len(set(hidden.premises))
+        generator_supported = hidden_arity <= E1_REAL_CANDIDATE_MAX_PREMISES
         forbidden = tuple(DEFAULT_FORBIDDEN_LEAK_TERMS) + tuple(
             t.lower()
             for t in {hidden.qualified_name, hidden.qualified_name.split(".")[-1], goal_node.qualified_name}
@@ -784,16 +821,27 @@ def run_e1_real_atlas(
                 blocks.append(BLOCK_V5)
             if not audit["valid"]:
                 blocks.append(BLOCK_AUDIT)
-            # 阶段 A 沿用的端点匹配（多前提完整判据在 #33 同步后统一）
-            rebuilds_c = rev.get(lemma["conclusion"]) == hidden.conclusion and rev.get(lemma["premise"]) in set(
-                hidden.premises
+            prem, concl = str(lemma.get("premise", "")), str(lemma.get("conclusion", ""))
+            cand = {"premises": [rev.get(prem, prem)], "conclusion": rev.get(concl, concl)}
+            # 与合成 E1 同一完整判据（#33）：完整前提集合、结论、前提来源、V4/V5、轨迹
+            check = check_full_reconstruction(
+                hidden,
+                cand,
+                derivable,
+                trajectory_ok=bool(audit["valid"]),
+                v4_trivial_bridge=bool(r.get("v4_trivial_bridge")),
+                cross_slot_unaligned=bool(r.get("cross_slot_unaligned")),
             )
             candidates.append(
                 {
                     "rank": rank,
                     "blocks": blocks,
                     "v4_reason_codes": list(r.get("v4_reason_codes") or []),
-                    "rebuilds_hidden_endpoints": bool(rebuilds_c),
+                    "reconstruction_status": check["status"],
+                    "full_reconstruction": bool(check["ok"]),
+                    "unmatched_hidden_premises": sorted(check.get("unmatched_hidden_premises") or []),
+                    # 仅诊断：只看端点（前提 ∈ 隐藏前提、结论 = 隐藏结论），不计分
+                    "endpoint_hit": bool(check["matched_premises"]) and check["status"] != "conclusion_mismatch",
                     "closes_goal_if_proved": bool(r.get("bridge_closes_goal_if_proved")),
                 }
             )
@@ -804,7 +852,7 @@ def run_e1_real_atlas(
         scorable = [c for c in candidates if not c["blocks"]]
         candidates_scorable += len(scorable)
         relation_unknown = any(BLOCK_RELATION_MISSING in c["blocks"] for c in candidates)
-        hits = [c for c in scorable if c["rebuilds_hidden_endpoints"] and c["closes_goal_if_proved"]]
+        hits = [c for c in scorable if c["full_reconstruction"] and c["closes_goal_if_proved"]]
         # 轨迹审计不通过的用例一律不计命中（#34 复审 P1-1）
         hit_any = case_audit_ok and bool(hits)
         hit_top1 = case_audit_ok and bool(hits) and bool(scorable) and hits[0] is scorable[0]
@@ -816,7 +864,9 @@ def run_e1_real_atlas(
                 "goal_node_id": goal_node.node_id,
                 "hidden_rel_path": rel_of.get(hidden.node_id),
                 "hidden_qualified_name_sha256": sha256_hex(hidden.qualified_name.encode("utf-8"))[:16],
-                "hidden_premise_count": len(hidden.premises),
+                "hidden_arity": hidden_arity,
+                "generator_supported": generator_supported,
+                "best_reconstruction_status": _best_status(candidates),
                 "universe_mode": case["universe_mode"],
                 "universe_size": len(universe),
                 "available_leaf_facts": len(leaves),
@@ -869,8 +919,15 @@ def run_e1_real_atlas(
         slot = composition.setdefault(str(res["hidden_rel_path"]), {"nodes": 0, "cases_hidden_here": 0, "top1_hits": 0})
         slot["cases_hidden_here"] += 1
         slot["top1_hits"] += int(bool(res["rebuilt_top1"]))
-    random_ev = sum(r["baselines"]["random_pair_expected_hit"] for r in ev)
-    oracle_ev = sum(int(r["baselines"]["dangling_oracle_hit"]) for r in ev)
+    random_ev = sum(r["baselines"]["random_pair_full_expected_hit"] for r in ev)
+    oracle_ev = sum(int(r["baselines"]["dangling_oracle_full_hit"]) for r in ev)
+    ep_random_ev = sum(r["baselines"]["endpoint_hit_random_pair_expected"] for r in ev)
+    ep_oracle_ev = sum(int(r["baselines"]["endpoint_hit_dangling_oracle"]) for r in ev)
+    sup_ev = [r for r in ev if r["generator_supported"]]
+    sup_top1 = sum(1 for r in sup_ev if r["rebuilt_top1"])
+    status_counts: dict[str, int] = {}
+    for r in results:
+        status_counts[r["best_reconstruction_status"]] = status_counts.get(r["best_reconstruction_status"], 0) + 1
     if not_measured_reason == NOT_MEASURED_MISSING_RELATION:
         note = (
             f"E1_real_atlas 不可测：{n} 个用例均含“仅因缺少可信关系被 V4 拦截”的候选（反事实诊断：把未标注关系"
@@ -883,7 +940,9 @@ def run_e1_real_atlas(
     else:
         note = (
             "E1_real_atlas：pm-atlas 图谱自动抽样 B->C->D，隐藏 C；宇宙不由答案结构决定，α-等价去标识化后盲搜；"
-            f"分子 = 排名第一的可计分桥接（非 V4 空心、非 V5 未对齐、轨迹审计通过）补上即闭合且重建 C 的用例数；"
+            f"分子 = 排名第一的可计分桥接（非 V4 拦截、非 V5 未对齐、轨迹审计通过）补上即闭合且按 check_full_reconstruction "
+            "完整重建 C（完整前提集合、结论、前提来源）的用例数；多前提 C 超出单前提生成器能力，计为未重建（覆盖率见 "
+            "generator_arity_coverage）；"
             f"分母 = 可评用例 {n_ev}/{n}（排除含仅因缺少可信关系被拦候选的用例）。"
             + (f" 降级原因：{downgrade_reason}" if downgrade_reason else "")
             + (" 使用 test_only_fixture 关系标注，仅证明计分路径可达。" if test_only_relations else "")
@@ -917,9 +976,22 @@ def run_e1_real_atlas(
         "reconstruction_rate_top1": _rate(top1, n_ev) if measured else None,
         "reconstruction_rate_any": _rate(any_hits, n_ev) if measured else None,
         "trajectory_clean_rate": _rate(sum(1 for r in ev if r["trajectory_audit_valid"]), n_ev) if measured else None,
+        "criterion": "check_full_reconstruction",
+        "candidate_max_premises": E1_REAL_CANDIDATE_MAX_PREMISES,
+        "generator_supported_cases": len(sup_ev) if measured else None,
+        "generator_arity_coverage": _rate(len(sup_ev), n_ev) if measured else None,
+        "reconstruction_rate_supported": _rate(sup_top1, len(sup_ev)) if measured else None,
+        "partial_premise_match_count": status_counts.get("partial_premise_match", 0),
+        # 基线与系统同一完整判据；不做搜索、无轨迹、不做 V4/V5（对基线偏宽）
         "baselines": {
-            "random_pair_expected_rate": _rate(random_ev, n_ev) if measured else None,
-            "dangling_oracle_rate": _rate(oracle_ev, n_ev) if measured else None,
+            "random_pair_full_expected_rate": _rate(random_ev, n_ev) if measured else None,
+            "dangling_oracle_full_rate": _rate(oracle_ev, n_ev) if measured else None,
+        },
+        # 只看端点的旧口径：单列，仅诊断，不进正式比率
+        "endpoint_hit_baseline": {
+            "random_pair_expected_rate": _rate(ep_random_ev, n_ev) if measured else None,
+            "dangling_oracle_rate": _rate(ep_oracle_ev, n_ev) if measured else None,
+            "note": "只比对端点（单前提 ∈ 隐藏前提、结论 = 隐藏结论），多前提部分命中也算；不是完整重建，不进正式比率",
         },
         "diagnostics": {
             "bridge_candidates_total": candidates_total,
@@ -931,8 +1003,25 @@ def run_e1_real_atlas(
             "unevaluable_cases": n - n_ev,
             "rebuilt_top1_evaluable": top1,
             "rebuilt_any_evaluable": any_hits,
-            "random_pair_expected_hits_all_cases": round(sum(r["baselines"]["random_pair_expected_hit"] for r in results), 4),
-            "dangling_oracle_hits_all_cases": sum(int(r["baselines"]["dangling_oracle_hit"]) for r in results),
+            "best_reconstruction_status_counts": dict(sorted(status_counts.items())),
+            "hidden_arity_counts": {
+                str(k): sum(1 for r in results if r["hidden_arity"] == k) for k in sorted({r["hidden_arity"] for r in results})
+            },
+            "generator_supported_cases_all": sum(1 for r in results if r["generator_supported"]),
+            "endpoint_hit_candidates": sum(1 for r in results for c in r["bridge_candidates"] if c["endpoint_hit"]),
+            "full_reconstruction_candidates": sum(
+                1 for r in results for c in r["bridge_candidates"] if c["full_reconstruction"]
+            ),
+            "random_pair_full_expected_hits_all_cases": round(
+                sum(r["baselines"]["random_pair_full_expected_hit"] for r in results), 4
+            ),
+            "dangling_oracle_full_hits_all_cases": sum(int(r["baselines"]["dangling_oracle_full_hit"]) for r in results),
+            "endpoint_hit_random_pair_expected_all_cases": round(
+                sum(r["baselines"]["endpoint_hit_random_pair_expected"] for r in results), 4
+            ),
+            "endpoint_hit_dangling_oracle_all_cases": sum(
+                int(r["baselines"]["endpoint_hit_dangling_oracle"]) for r in results
+            ),
             "counterfactual_note": (
                 "v4_missing_trusted_relation 由仅诊断用的反事实复核判定（未标注关系假设为 implication 后同一 V4 审计放行）；"
                 "反事实从不计分，也不改写图谱关系。"

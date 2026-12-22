@@ -318,8 +318,9 @@ class TestE1RealAtlas(unittest.TestCase):
             else:
                 self.assertEqual(res["measurement_status"], "measured_real_corpus")
                 self.assertTrue(res["metric"]["is_real_corpus"])
-            self.assertIn("random_pair_expected_rate", res["baselines"])
-            self.assertIn("dangling_oracle_rate", res["baselines"])
+            self.assertIn("random_pair_full_expected_rate", res["baselines"])
+            self.assertIn("dangling_oracle_full_rate", res["baselines"])
+            self.assertEqual(res["criterion"], "check_full_reconstruction")
             for c in res["cases"]:
                 self.assertEqual(c["universe_mode"], "whole_graph_minus_hidden")
             self.assertTrue(all(c["trajectory_audit_valid"] for c in res["cases"]))
