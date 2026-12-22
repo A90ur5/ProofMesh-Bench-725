@@ -18,7 +18,7 @@ CONFIG = {
     "base_tools": ["deterministic replay scorer", "sealed local ledger"],
     "parallelism": 1, "per_case_token_cap": 120, "per_case_time_cap_ms": 100,
     "total_arm_token_cap": 960, "total_arm_time_cap_ms": 800,
-    "seed": 400725, "score_rule": "valid_solution=1; all other outcomes=0; explicit correctness label required",
+    "seed": 400725, "score_rule": "only valid_solution=1; explicit reject on unsolvable=1; error=0 and retained in denominator; unknown/invalid labels rejected",
     "exclusion_rule": "exclude only explicitly unmeasurable; retain refusal, timeout, wrong and error",
     "blind_review": "synthetic sealed labels; no human reviewer and no real blind item",
     "arms": {"A":"one synthetic agent", "B":"ordinary synthetic multi-agent, same parallelism and limits",
@@ -48,6 +48,10 @@ def sha(obj):
     return hashlib.sha256(payload).hexdigest()
 
 def outcome(truth, answer):
+    if truth not in {"solvable", "unsolvable"}:
+        raise ValueError("illegal truth label")
+    if answer not in {"solve", "reject", "abstain", "timeout", "unmeasurable", "error"}:
+        raise ValueError("illegal answer label")
     if answer == "unmeasurable":
         return "unmeasurable"
     if answer == "timeout":
@@ -56,7 +60,11 @@ def outcome(truth, answer):
         return "refusal"
     if answer == "solve":
         return "valid_solution" if truth == "solvable" else "false_accept"
-    return "valid_solution" if truth == "unsolvable" else "wrong"
+    if answer == "reject":
+        return "valid_solution" if truth == "unsolvable" else "wrong_rejection"
+    if answer == "error":
+        return "error"
+    raise ValueError("illegal answer label")
 
 def summarize(rows, total_tokens, total_duration_ms):
     observed = [row for row in rows if row["outcome"] != "unmeasurable"]
@@ -67,6 +75,7 @@ def summarize(rows, total_tokens, total_duration_ms):
         "error_accepted": sum(row["error_accepted"] for row in observed),
         "refusal": sum(row["outcome"] == "refusal" for row in observed),
         "timeout": sum(row["outcome"] == "timeout" for row in observed),
+        "error": sum(row["outcome"] == "error" for row in observed),
         "unmeasurable": len(rows) - count,
         "success_rate": successes / count if count else None,
         "wilson95": wilson(successes, count),
@@ -226,6 +235,7 @@ def validate(r):
         raise ValueError("report_sha256 mismatch")
     if r.get("config") != CONFIG:
         raise ValueError("frozen config mismatch")
+    validate_budgets(r["config"], r["arms"])
     for row in r.get("arms", {}).get("C", {}).get("rows", []):
         evidence = row.get("725_card")
         expected_citation = f"{CARD['card_id']}:{row.get('case_id')}"
@@ -241,6 +251,38 @@ def validate(r):
         "status": "synthetic_offline_only",
         "report_sha256": recorded,
     }
+
+def validate_budgets(config, arms):
+    """Independently check every row, recomputed arm totals, and configured caps."""
+    if not isinstance(config, dict) or not isinstance(arms, dict):
+        raise ValueError("budget inputs must be objects")
+    case_token_cap = config["per_case_token_cap"]
+    case_time_cap = config["per_case_time_cap_ms"]
+    arm_token_cap = config["total_arm_token_cap"]
+    arm_time_cap = config["total_arm_time_cap_ms"]
+    for arm, data in arms.items():
+        rows = data.get("rows")
+        if not isinstance(rows, list):
+            raise ValueError(f"{arm}: rows required")
+        token_total = time_total = 0
+        seen = set()
+        for row in rows:
+            case_id = row.get("case_id")
+            if not isinstance(case_id, str) or case_id in seen:
+                raise ValueError(f"{arm}: missing or duplicate case_id")
+            seen.add(case_id)
+            tokens, elapsed = row.get("tokens"), row.get("duration_ms")
+            if (type(tokens) is not int or type(elapsed) is not int or tokens < 0 or elapsed < 0):
+                raise ValueError(f"{arm}/{case_id}: missing or invalid usage")
+            if tokens > case_token_cap or elapsed > case_time_cap:
+                raise ValueError(f"{arm}/{case_id}: per-case budget exceeded")
+            token_total += tokens
+            time_total += elapsed
+        if token_total != data.get("total_tokens") or time_total != data.get("total_duration_ms"):
+            raise ValueError(f"{arm}: reported usage totals do not match row sums")
+        if token_total > arm_token_cap or time_total > arm_time_cap:
+            raise ValueError(f"{arm}: total arm budget exceeded")
+    return True
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
