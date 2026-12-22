@@ -420,6 +420,74 @@ def theorem_nodes_from_graph(graph: dict[str, Any]) -> list[TheoremNode]:
     return out
 
 
+_REVIEW_FIELDS = ("reviewer", "verdict", "reviewed_at", "notes")
+
+
+def _validate_independent_review(annotations: dict[str, Any]) -> dict[str, Any]:
+    """human_curated 标注的独立复核记录（与 kb/scripts/validate_kb.py 的 independent_review 同口径）。"""
+    author = annotations.get("author")
+    rev = annotations.get("independent_review")
+    if not isinstance(author, str) or not author.strip():
+        raise AtlasGraphError("human_curated relation annotations require non-empty 'author'")
+    if not isinstance(rev, dict) or not all(isinstance(rev.get(k), str) and rev[k].strip() for k in _REVIEW_FIELDS):
+        raise AtlasGraphError(
+            "human_curated relation annotations require independent_review with non-empty reviewer/verdict/reviewed_at/notes"
+        )
+    if rev["reviewer"].strip() == author.strip():
+        raise AtlasGraphError("independent_review.reviewer must differ from annotations author")
+    if rev["verdict"] != "approved":
+        raise AtlasGraphError("independent_review.verdict must be 'approved'")
+    excluded = rev.get("excluded_parties")
+    if excluded is not None and (not isinstance(excluded, list) or rev["reviewer"] in excluded):
+        raise AtlasGraphError("independent_review.reviewer is excluded or excluded_parties is malformed")
+    return {"author": author, **{k: rev[k] for k in _REVIEW_FIELDS}}
+
+
+def relation_provenance(graph: dict[str, Any]) -> dict[str, Any]:
+    """判定图上的非 unspecified 关系能否支撑 measured_real_corpus（rev3：防 test-only / 裸改关系洗白）。
+
+    要求：每个关系非 unspecified 的节点都带 `relation_fixture_kind=human_curated`、非空 `relation_source`，
+    且其 `relation_annotations_sha256` 与图上唯一的、带独立复核记录的 human_curated 标注记录一致。
+    这只是记录一致性检查，不证明复核真实发生（图 JSON 可被整体伪造）。
+    """
+    rec = graph.get("relation_annotations") or {}
+    if not isinstance(rec, dict):
+        rec = {}
+    rec_ok = (
+        isinstance(rec, dict)
+        and rec.get("fixture_kind") == "human_curated"
+        and isinstance(rec.get("independent_review"), dict)
+        and all(isinstance(rec["independent_review"].get(k), str) and rec["independent_review"][k].strip() for k in _REVIEW_FIELDS)
+        and rec["independent_review"].get("verdict") == "approved"
+    )
+    labeled = [n for n in graph.get("nodes", []) if (n.get("relation") or RELATION_UNSPECIFIED) != RELATION_UNSPECIFIED]
+    test_only = [n for n in labeled if n.get("relation_fixture_kind") == "test_only_fixture"]
+    unrecorded = [
+        n
+        for n in labeled
+        if n.get("relation_fixture_kind") not in RELATION_FIXTURE_KINDS
+        or not str(n.get("relation_source") or "").strip()
+        or not rec.get("annotations_sha256")
+        or n.get("relation_annotations_sha256") != rec.get("annotations_sha256")
+    ]
+    reasons: list[str] = []
+    if test_only or (labeled and rec.get("fixture_kind") == "test_only_fixture"):
+        reasons.append("使用了 test_only_fixture 关系标注")
+    if unrecorded:
+        reasons.append(f"{len(unrecorded)} 个节点的关系无对应标注记录（疑似直接改写 relation）")
+    if labeled and not test_only and not rec_ok:
+        reasons.append("human_curated 标注缺少合格的独立复核记录")
+    return {
+        "labeled_nodes": len(labeled),
+        "test_only_nodes": len(test_only),
+        "unrecorded_nodes": len(unrecorded),
+        "record_fixture_kind": rec.get("fixture_kind") if isinstance(rec, dict) else None,
+        "independent_review_ok": bool(rec_ok),
+        "real_eligible": not reasons,
+        "reasons": reasons,
+    }
+
+
 # ---------------------------------------------------------------------------
 # 关系标注（pm-atlas 只给引用边，不给蕴含/等价方向；标注须带可核对来源）
 # ---------------------------------------------------------------------------
@@ -434,6 +502,12 @@ def apply_relation_annotations(graph: dict[str, Any], annotations: dict[str, Any
     #34 复审：严禁把引用边默认标成 implication。每条标注必须给出 `qualified_name`、合法 `relation`
     与非空 `source`（人工核对依据）；`fixture_kind=test_only_fixture` 的标注只用于证明计分路径可达，
     E1_real_atlas 遇到它一律不记 measured_real_corpus。未知声明名或重复标注 fail-closed。
+
+    rev3 复审（标注洗白）：图上已有标注记录或已有非 unspecified 关系时拒绝再次标注（防止 test-only 标注
+    叠一条 human_curated 后整体冒充人工标注）；每个被标注节点记录 `relation_fixture_kind` 与
+    `relation_annotations_sha256`；`human_curated` 须附与 kb `independent_review` 同口径的独立复核记录
+    （`author` 非空；`independent_review.{reviewer, verdict, reviewed_at, notes}` 非空、`verdict=approved`、
+    复核人 ≠ 作者），仅有非空 `source` 不够。
     """
     if not isinstance(annotations, dict) or annotations.get("schema") != RELATION_ANNOTATIONS_SCHEMA:
         raise AtlasGraphError(f"relation annotations schema must be {RELATION_ANNOTATIONS_SCHEMA}")
@@ -443,6 +517,15 @@ def apply_relation_annotations(graph: dict[str, Any], annotations: dict[str, Any
     entries = annotations.get("entries")
     if not isinstance(entries, list) or not entries:
         raise AtlasGraphError("relation annotations entries must be a non-empty list")
+    review = None
+    if kind == "human_curated":
+        review = _validate_independent_review(annotations)
+    if graph.get("relation_annotations"):
+        raise AtlasGraphError("graph already carries relation_annotations; re-annotation rejected (merge annotations upstream)")
+    pre = [n.get("qualified_name") for n in graph.get("nodes", []) if (n.get("relation") or RELATION_UNSPECIFIED) != RELATION_UNSPECIFIED]
+    if pre:
+        raise AtlasGraphError(f"graph nodes already carry non-unspecified relations without annotation record: {pre[:3]!r}")
+    ann_sha = sha256_hex(canonical_json_bytes(annotations))
     out = json.loads(json.dumps(graph))
     by_name = {n["qualified_name"]: n for n in out["nodes"]}
     seen: set[str] = set()
@@ -461,12 +544,15 @@ def apply_relation_annotations(graph: dict[str, Any], annotations: dict[str, Any
         seen.add(q)
         by_name[q]["relation"] = rel
         by_name[q]["relation_source"] = src
+        by_name[q]["relation_fixture_kind"] = kind
+        by_name[q]["relation_annotations_sha256"] = ann_sha
     out.pop("graph_sha256", None)
     out["relation_annotations"] = {
         "schema": RELATION_ANNOTATIONS_SCHEMA,
         "fixture_kind": kind,
         "count": len(entries),
-        "annotations_sha256": sha256_hex(canonical_json_bytes(annotations)),
+        "annotations_sha256": ann_sha,
+        "independent_review": review,
     }
     out["graph_sha256"] = sha256_hex(canonical_json_bytes(out))
     return out
@@ -765,7 +851,10 @@ def run_e1_real_atlas(
         }
 
     annotations = graph.get("relation_annotations")
-    test_only_relations = bool(annotations) and annotations.get("fixture_kind") == "test_only_fixture"
+    rel_prov = relation_provenance(graph)
+    test_only_relations = rel_prov["test_only_nodes"] > 0 or (
+        bool(annotations) and annotations.get("fixture_kind") == "test_only_fixture"
+    )
     sample = sample_hidden_step_chains(graph, max_cases=max_cases, seed=seed)
     nodes = theorem_nodes_from_graph(graph)
     by_id = {n.node_id: n for n in nodes}
@@ -886,7 +975,7 @@ def run_e1_real_atlas(
     n_ev = len(ev)
     top1 = sum(1 for r in ev if r["rebuilt_top1"])
     any_hits = sum(1 for r in ev if r["rebuilt_in_candidates"])
-    real_ok = corpus_kind == "real" and bool(prov.get("verified")) and not test_only_relations
+    real_ok = corpus_kind == "real" and bool(prov.get("verified")) and rel_prov["real_eligible"]
     blocked_total = sum(1 for r in results for c in r["bridge_candidates"] if c["blocks"])
     v4_blocked = sum(1 for r in results for c in r["bridge_candidates"] if any(b.startswith("v4_") for b in c["blocks"]))
     all_v4_relation_missing = v4_blocked > 0 and all(
@@ -907,8 +996,7 @@ def run_e1_real_atlas(
     downgrade_reason = None
     if n and corpus_kind == "real" and not real_ok:
         why = list(prov.get("reasons") or []) if not prov.get("verified") else []
-        if test_only_relations:
-            why.append("使用了 test_only_fixture 关系标注")
+        why.extend(rel_prov["reasons"])
         downgrade_reason = "请求 real 但不满足真实语料条件：" + "; ".join(why or ["unknown"])
     measured = status != "not_measured"
     composition: dict[str, dict[str, int]] = {}
@@ -965,6 +1053,7 @@ def run_e1_real_atlas(
         "downgrade_reason": downgrade_reason,
         "provenance": prov,
         "relation_annotations": annotations,
+        "relation_provenance": rel_prov,
         "graph_sha256": graph.get("graph_sha256"),
         "corpus_composition": composition,
         "eligible_chains": sample["eligible_chains"],
@@ -994,6 +1083,7 @@ def run_e1_real_atlas(
             "note": "只比对端点（单前提 ∈ 隐藏前提、结论 = 隐藏结论），多前提部分命中也算；不是完整重建，不进正式比率",
         },
         "diagnostics": {
+            "relation_provenance_reasons": list(rel_prov["reasons"]),
             "bridge_candidates_total": candidates_total,
             "bridge_candidates_scorable": candidates_scorable,
             "bridge_candidates_blocked": blocked_total,

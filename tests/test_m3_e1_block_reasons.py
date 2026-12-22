@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -263,6 +264,75 @@ class TestE1RealFullReconstructionCriterion(unittest.TestCase):
         cands = [b for c in res["cases"] for b in c["bridge_candidates"]]
         self.assertFalse(any(b["full_reconstruction"] for b in cands))
         self.assertEqual(res["diagnostics"]["rebuilt_any_evaluable"], 0)
+
+
+REVIEW = {"reviewer": "rev-b", "verdict": "approved", "reviewed_at": "2026-12-22T00:00:00Z",
+          "notes": "逐条核对 K.nI 证明直接 apply 前件"}
+
+
+def _human(names, *, review=REVIEW, author="author-a"):
+    ann = _annotations("implication", names, kind="human_curated")
+    if author is not None:
+        ann["author"] = author
+    if review is not None:
+        ann["independent_review"] = dict(review)
+    return ann
+
+
+class TestRelationAnnotationLaundering(unittest.TestCase):
+    """rev3 复审 r5/launder.py 四场景：均不得得到 measured_real_corpus。"""
+
+    def _real(self, g):
+        return run_e1_real_atlas(g, corpus_kind="real", corpus_label="chain", provenance=VERIFIED)
+
+    def test_test_only_then_human_curated_stacking_rejected(self) -> None:
+        g1 = apply_relation_annotations(_chain_graph(), _annotations("implication", CHAIN))
+        self.assertEqual(self._real(g1)["measurement_status"], "measured_offline_synthetic")
+        with self.assertRaises(AtlasGraphError):
+            apply_relation_annotations(g1, _human(CHAIN[:1]))  # 合格复核也不能叠加洗白
+        g1b = json.loads(json.dumps(g1))
+        g1b["relation_annotations"] = {**g1b["relation_annotations"], "fixture_kind": "human_curated",
+                                       "independent_review": {**REVIEW, "author": "author-a"}}
+        res = self._real(g1b)  # 直接改记录：节点仍标着 test_only_fixture
+        self.assertNotEqual(res["measurement_status"], "measured_real_corpus")
+        self.assertIn("test_only_fixture", res["downgrade_reason"])
+
+    def test_raw_node_relation_edit_downgraded(self) -> None:
+        g = _chain_graph()
+        for nd in g["nodes"]:
+            nd["relation"] = "implication"
+        res = self._real(g)
+        self.assertEqual(res["measurement_status"], "measured_offline_synthetic")
+        self.assertFalse(res["metric"]["is_real_corpus"])
+        self.assertIn("无对应标注记录", res["downgrade_reason"])
+        self.assertTrue(res["diagnostics"]["relation_provenance_reasons"])
+        with self.assertRaises(AtlasGraphError):
+            apply_relation_annotations(g, _human(CHAIN))  # 已有裸关系时也不接受补标注
+
+    def test_forged_node_kind_without_record_downgraded(self) -> None:
+        g = _chain_graph()
+        for nd in g["nodes"]:
+            nd.update(relation="implication", relation_source="x", relation_fixture_kind="human_curated")
+        res = self._real(g)
+        self.assertNotEqual(res["measurement_status"], "measured_real_corpus")
+        self.assertEqual(res["relation_provenance"]["unrecorded_nodes"], len(CHAIN))
+
+    def test_human_curated_requires_independent_review(self) -> None:
+        for ann in (_human(CHAIN, review=None), _human(CHAIN, author=None),
+                    _human(CHAIN, review={**REVIEW, "reviewer": "author-a"}),
+                    _human(CHAIN, review={**REVIEW, "verdict": "rejected"}),
+                    _human(CHAIN, review={**REVIEW, "notes": " "})):
+            with self.assertRaises(AtlasGraphError):
+                apply_relation_annotations(_chain_graph(), ann)
+        # 合格复核记录：关系来源一致，才不因关系来源降级（真实性仍取决于语料来源核验）
+        g = apply_relation_annotations(_chain_graph(), _human(CHAIN))
+        self.assertTrue(all(nd["relation_fixture_kind"] == "human_curated" for nd in g["nodes"]))
+        res = self._real(g)
+        self.assertTrue(res["relation_provenance"]["real_eligible"])
+        self.assertEqual(res["measurement_status"], "measured_real_corpus")
+        res_syn = run_e1_real_atlas(g, corpus_kind="real", corpus_label="chain",
+                                    provenance={"verified": False, "reasons": ["no corpus root"]})
+        self.assertNotEqual(res_syn["measurement_status"], "measured_real_corpus")
 
 
 class TestE1ScoringExclusions(unittest.TestCase):
