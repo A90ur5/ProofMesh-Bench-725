@@ -1132,7 +1132,7 @@
     "statement_declarations": 40,
     "unparsed": 0
   },
-  "graph_sha256": "3be808257bd86217fe372ae30357887b1e90e41445f26c6e1d98d5bc7c6c314b",
+  "graph_sha256": "d187a69f02e9458e30d0315302009c8f16917ff6ff3a946534f6a22d26dacd4f",
   "human_annotated": {
     "e1_with_human_annotations": "not_run",
     "manual_check": {
@@ -1661,9 +1661,19 @@
     "reasons": [
       "本报告不重跑来源核验；需要时用 #34 的 verify_atlas_provenance 另行核验"
     ],
+    "semantic_recheck_from_source": {
+      "atlas_entries_sha256": "e3fed6fde72244e393103e39429a277972e13c76eb93c17c4b3c0ff7b00f8dc2",
+      "records_sha256": "27724e4916839547a7f4948e7f6b3a7879e7ecf33dd7abf58b72c71519f662a3"
+    },
+    "semantic_recheck_note": "旁路载荷摘要已与对固定语料清单重新抽取的结果比对一致（records_sha256）；这不替代 #34 的来源核验。",
     "verified": false
   },
-  "report_sha256": "64787cade23dbaf85e16b60d4ad5f087df5e57645046350ffe5dcda82462f159",
+  "report_sha256": "11584f918f855d7e83647c12cffc009e977cf51925460f10385cb61be6a5952a",
   "schema": "pm-amplifier/semantic-report/v1",
-  "semantic_extractor": "pm-atlas-semantic/0.1.0"
+  "semantic_extractor": "pm-atlas-semantic/0.1.0",
+  "semantic_records_sha256": "27724e4916839547a7f4948e7f6b3a7879e7ecf33dd7abf58b72c71519f662a3",
+  "semantic_source_recheck": {
+    "atlas_entries_sha256": "e3fed6fde72244e393103e39429a277972e13c76eb93c17c4b3c0ff7b00f8dc2",
+    "records_sha256": "27724e4916839547a7f4948e7f6b3a7879e7ecf33dd7abf58b72c71519f662a3"
+  }
 }

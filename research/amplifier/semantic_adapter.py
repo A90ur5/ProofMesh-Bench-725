@@ -118,8 +118,26 @@ def _record_problems(entry: dict[str, Any], rec: dict[str, Any]) -> list[str]:
     return problems
 
 
-def validate_semantic_binding(atlas: dict[str, Any], semantic_index: dict[str, Any]) -> None:
-    """语义旁路必须与同一趟索引产出的图谱逐条对应；任何不一致都拒绝（fail-closed）。"""
+def semantic_records_sha256(records: list[dict[str, Any]]) -> str:
+    """语义载荷摘要：与生成端 `semantic_records_sha256` 同口径（`serde_json::to_vec` 紧凑序列化、
+    保持字段顺序、非 ASCII 原样 UTF-8）。"""
+    blob = json.dumps(records, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return sha256_hex(blob)
+
+
+def validate_semantic_binding(
+    atlas: dict[str, Any],
+    semantic_index: dict[str, Any],
+    *,
+    source_recheck: dict[str, str] | None = None,
+) -> None:
+    """语义旁路必须与同一趟索引产出的图谱逐条对应，且语义载荷本身与摘要绑定；任何不一致都拒绝（fail-closed）。
+
+    - 位置字段（entry_id/slot_id/rel_path/line_no/qualified_name/kind/file_sha256）逐条与 atlas 对应；
+    - `records_sha256` 必须等于对 `records` 实际内容的复算值（只改结论/前提/关系/绑定变量/量词/let 都会被发现）；
+    - `source_recheck`：从固定源重新抽取得到的 `{atlas_entries_sha256, records_sha256}`（见
+      `recheck_from_source`）。给出时必须与旁路一致——即使攻击者把载荷和摘要一起重算，也会被固定源比对拦下。
+    """
     if not isinstance(atlas, dict) or not isinstance(atlas.get("entries"), list):
         raise SemanticAdapterError("atlas must be an object with an entries list")
     entries = atlas["entries"]
@@ -135,13 +153,49 @@ def validate_semantic_binding(atlas: dict[str, Any], semantic_index: dict[str, A
             f"semantic index has {len(records) if isinstance(records, list) else 'no'} records "
             f"for {len(entries)} atlas entries"
         )
+    if not all(isinstance(r, dict) for r in records):
+        raise SemanticAdapterError("semantic index records must be objects")
+    declared = semantic_index.get("records_sha256")
+    if not isinstance(declared, str) or len(declared) != 64:
+        problems.append("semantic index lacks records_sha256 (payload not bound)")
+    elif semantic_records_sha256(records) != declared:
+        problems.append("semantic index records_sha256 does not match its records (semantic payload edited)")
+    if source_recheck is not None:
+        if source_recheck.get("atlas_entries_sha256") != recomputed:
+            problems.append("source re-extraction atlas_entries_sha256 differs from atlas")
+        if source_recheck.get("records_sha256") != declared:
+            problems.append("source re-extraction records_sha256 differs from semantic index (not from fixed source)")
     for entry, rec in zip(entries, records):
-        if not isinstance(entry, dict) or not isinstance(rec, dict):
-            problems.append("atlas entry / semantic record must be objects")
+        if not isinstance(entry, dict):
+            problems.append("atlas entry must be an object")
             continue
         problems.extend(_record_problems(entry, rec))
     if problems:
         raise SemanticAdapterError("; ".join(problems[:8]) + (f" (+{len(problems) - 8} more)" if len(problems) > 8 else ""))
+
+
+def recheck_from_source(
+    corpus: dict[str, Any],
+    pm_atlas_bin: str | Path,
+    repo_root: str | Path,
+    atlas: dict[str, Any],
+    semantic_index: dict[str, Any],
+) -> dict[str, str]:
+    """从固定语料清单重新运行 pm-atlas，返回 `{atlas_entries_sha256, records_sha256}` 供绑定比对。
+
+    重新抽取写进临时目录，不读调用方传入的旁路文件；语料根必须来自固定清单。
+    """
+    roots = [(s["slot_id"], str(Path(repo_root) / s["root"])) for s in corpus["slots"]]
+    with tempfile.TemporaryDirectory(prefix="pm35-recheck-") as tmp:
+        atlas_path = Path(tmp) / "atlas.json"
+        sem_path = Path(tmp) / "semantic.json"
+        _run_pm_atlas(str(pm_atlas_bin), roots, atlas_path, sem_path)
+        fresh_atlas = load_json_bounded(atlas_path, max_bytes=MAX_SEMANTIC_BYTES)
+        fresh_sem = load_semantic_index(sem_path)
+    return {
+        "atlas_entries_sha256": recompute_entries_sha256(fresh_atlas),
+        "records_sha256": semantic_records_sha256(fresh_sem["records"]),
+    }
 
 
 def _v5_entry(node: dict[str, Any]) -> dict[str, Any]:
@@ -162,13 +216,15 @@ def build_semantic_graph(
     *,
     slots: list[str] | None = None,
     exclude_rel_paths: list[str] | tuple[str, ...] | None = None,
+    source_recheck: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """在 #34 基础图上按语义旁路重建搜索节点；返回新图，不改输入。
 
     节点前提 = 声明自身的假设（合取）；节点结论 = 声明的结论陈述；关系来自旁路。
     引用边保留为 `proof_reference` 类型的边（跨槽仍跑 V5），不作为任何节点的前提。
+    `source_recheck` 给出时，旁路的载荷摘要还必须等于从固定源重新抽取的结果。
     """
-    validate_semantic_binding(atlas, semantic_index)
+    validate_semantic_binding(atlas, semantic_index, source_recheck=source_recheck)
     base = build_theorem_graph(atlas, slots=slots, exclude_rel_paths=exclude_rel_paths)
     rec_by_id = {r["entry_id"]: r for r in semantic_index["records"]}
     nodes: list[dict[str, Any]] = []
@@ -232,6 +288,7 @@ def build_semantic_graph(
         "atlas_schema_version": atlas.get("schema_version"),
         "atlas_generator": atlas.get("generator"),
         "atlas_entries_sha256": atlas.get("entries_sha256"),
+        "semantic_records_sha256": semantic_index.get("records_sha256"),
         "semantic_extractor": semantic_index.get("extractor"),
         "relation_origin": RELATION_ORIGIN_STATIC,
         "excluded_rel_paths": base.get("excluded_rel_paths", []),
@@ -356,6 +413,7 @@ def walkthrough_declaration(
     graph: dict[str, Any],
     qualified_name: str,
     *,
+    slot_id: str | None = None,
     seed: int = 20261221,
     max_depth: int = 8,
     max_bridges: int = 5,
@@ -375,8 +433,19 @@ def walkthrough_declaration(
         by_name.setdefault(n["qualified_name"], []).append(n)
     if qualified_name not in by_name:
         raise SemanticAdapterError(f"declaration {qualified_name!r} is not a searchable node of the semantic graph")
-    same_name_slots = sorted({n["slot_id"] for n in by_name[qualified_name]})
-    target = by_name[qualified_name][0]
+    matches = by_name[qualified_name]
+    same_name_slots = sorted({n["slot_id"] for n in matches})
+    if slot_id is not None:
+        matches = [n for n in matches if n["slot_id"] == slot_id]
+        if not matches:
+            raise SemanticAdapterError(
+                f"declaration {qualified_name!r} has no node in slot {slot_id!r}; slots: {same_name_slots}"
+            )
+    if len(matches) != 1:
+        raise SemanticAdapterError(
+            f"declaration {qualified_name!r} is ambiguous across slots {same_name_slots}; pass slot_id explicitly"
+        )
+    target = matches[0]
     hidden = _node_to_theorem(target)
     visible = [_node_to_theorem(n) for n in graph["nodes"] if n["node_id"] != target["node_id"]]
     leaves = sorted({n.conclusion for n in visible if not n.premises})
@@ -918,6 +987,7 @@ def build_report(
     manual: dict[str, Any] | None,
     cross_slot_probe: list[dict[str, Any]],
     provenance: dict[str, Any] | None,
+    source_recheck: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     records = semantic_index["records"]
     statements = [r for r in records if r["kind"] in STATEMENT_KINDS]
@@ -931,6 +1001,8 @@ def build_report(
         "schema": SEMANTIC_REPORT_SCHEMA,
         "corpus_id": corpus.get("corpus_id"),
         "atlas_entries_sha256": atlas.get("entries_sha256"),
+        "semantic_records_sha256": semantic_index.get("records_sha256"),
+        "semantic_source_recheck": source_recheck,
         "semantic_extractor": semantic_index.get("extractor"),
         "graph_sha256": graph.get("graph_sha256"),
         "counts": {
@@ -1018,13 +1090,17 @@ def _cmd_report(args: argparse.Namespace) -> int:
         _run_pm_atlas(args.pm_atlas_bin, roots, atlas_path, sem_path)
         atlas = load_json_bounded(atlas_path, max_bytes=MAX_SEMANTIC_BYTES)
         semantic_index = load_semantic_index(sem_path)
-        graph = build_semantic_graph(atlas, semantic_index)
+        # 固定源重提取比对：旁路的载荷摘要必须等于对固定语料清单重新抽取的结果。
+        recheck = recheck_from_source(corpus, args.pm_atlas_bin, repo_root, atlas, semantic_index)
+        graph = build_semantic_graph(atlas, semantic_index, source_recheck=recheck)
         provenance = {
             "verified": False,
             "reasons": ["本报告不重跑来源核验；需要时用 #34 的 verify_atlas_provenance 另行核验"],
+            "semantic_recheck_from_source": recheck,
+            "semantic_recheck_note": "旁路载荷摘要已与对固定语料清单重新抽取的结果比对一致（records_sha256）；这不替代 #34 的来源核验。",
         }
         e1 = run_semantic_e1(graph, corpus_label=corpus["corpus_id"], provenance=provenance)
-        walk = walkthrough_declaration(graph, args.declaration) if args.declaration else None
+        walk = walkthrough_declaration(graph, args.declaration, slot_id=args.slot) if args.declaration else None
         comparison = None
         if args.kernel:
             kernel = load_json_bounded(Path(args.kernel), max_bytes=64 * 1024 * 1024)
@@ -1044,6 +1120,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             manual=manual,
             cross_slot_probe=same_name_cross_slot_probe(graph),
             provenance=provenance,
+            source_recheck=recheck,
         )
     text = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
     if args.out:
@@ -1062,6 +1139,7 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--kernel", help="Tier-2 内核记录 JSON")
     rep.add_argument("--manual", help="人工核对表 JSON")
     rep.add_argument("--declaration", help="要做提取→遮蔽→重建→核对走通的声明全名")
+    rep.add_argument("--slot", help="声明所在槽位（同名声明跨槽时必须显式指定）")
     rep.add_argument("--out", help="报告输出路径（缺省写到 stdout）")
     rep.set_defaults(func=_cmd_report)
     args = parser.parse_args(argv)

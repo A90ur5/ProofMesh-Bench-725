@@ -322,8 +322,25 @@ pub struct SemanticIndex {
     pub atlas_schema_version: u32,
     pub atlas_generator: String,
     pub atlas_entries_sha256: String,
+    /// 语义载荷（`records`）的规范化摘要：sha256(serde_json::to_vec(&records))。
+    /// 适配层必须复算并与此值比对，且 `records` 实际内容与摘要绑定，防止只改载荷不改定位。
+    #[serde(default)]
+    pub records_sha256: String,
     pub stats: SemanticStats,
     pub records: Vec<SemanticIndexEntry>,
+}
+
+/// 语义旁路的载荷摘要：对 `records` 的规范化 JSON 字节取 SHA-256。
+pub fn semantic_records_sha256(records: &[SemanticIndexEntry]) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(records).unwrap_or_default();
+    let digest = Sha256::digest(&bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
 }
 
 /// 由记录汇总统计。

@@ -8,11 +8,13 @@
 
 | 层 | 位置 | 产出 | 用途 |
 | :--- | :--- | :--- | :--- |
-| Tier-1 静态 | `rust/crates/pm-atlas/src/semantic.rs`（`pm-atlas index --semantic-out FILE`） | `pm-atlas/semantic-index/v1` | 声明名、源码定位、slot、kind、绑定变量（名称/绑定方式/类型/角色/角色依据）、前提、let 绑定、量词、结论、关系与原因、结构摘要、`legacy_signature_diverges` |
+| Tier-1 静态 | `rust/crates/pm-atlas/src/semantic.rs`（`pm-atlas index --semantic-out FILE`） | `pm-atlas/semantic-index/v1` | 声明名、源码定位、slot、kind、绑定变量（名称/绑定方式/类型/角色/角色依据）、前提、let 绑定、量词、结论、关系与原因、结构摘要、`legacy_signature_diverges`；文件级 `records_sha256` = 对 `records` 规范化 JSON（`serde_json::to_vec` 紧凑序列化）的 SHA-256，绑定语义载荷本身 |
 | Tier-2 内核 | `kb/scripts/extract_semantic_record.lean`（`lean --run`） | `pm-atlas/semantic-kernel-record/v1` | 在已编译模块上沿类型 telescope 读绑定变量（`Meta.isProp` 判前提/参数）、let、结论与公理；用于与 Tier-1 逐条对照 |
 | 适配层 | `research/amplifier/semantic_adapter.py` | `pm-amplifier/semantic-graph/v1`、`pm-amplifier/semantic-report/v1` | 把旁路接到 #34 基础图上，构建可搜索节点（前提=声明自身假设，结论=声明结论），并跑 E1 / 走通 / 对照 |
 
 关系只有三类：`explicit_implication`（有前提且结论头非 `iff`）、`equivalence`（结论头 `iff`）、`unknown`（无前提的已证陈述或非命题/非语句）。证明引用（`referenced_decls`）单独保留为 `proof_reference` 边，**不是**蕴含关系，不进入任何节点的前提。
+
+**载荷绑定（复审修复）**：适配层 `validate_semantic_binding` 不只校验位置字段与 atlas 摘要，还复算 `records_sha256` 与 `records` 实际内容比对——只改结论、删一个并列前提、替换关系或改绑定变量/量词/let 都会拒绝（fail-closed）。`report` 命令另从固定语料清单重新运行 pm-atlas 抽取，把重提取的 `records_sha256` 与旁路比对（`semantic_source_recheck`），即使载荷与摘要一起被改也会被固定源比对拦下。`walkthrough_declaration` 遇到同名声明跨槽时要求显式 `slot_id`（`--slot`），不再按顺序取第一个。
 
 ## 2. 固定语料与结果
 
@@ -23,14 +25,14 @@ cargo build --locked --manifest-path rust/Cargo.toml --release -p pm-atlas
 python -m research.amplifier.semantic_adapter report \
   --corpus research/amplifier/semantic/corpus.json \
   --pm-atlas-bin rust/target/release/pm-atlas.exe \
-  --declaration Parity725.HeathBrownKit.heath_brown_k3_identity \
+  --declaration Parity725.HeathBrownKit.heath_brown_k3_identity --slot v4.36.0_mathlib-fc4f59e5 \
   --kernel research/amplifier/semantic/kernel_records.json \
   --manual research/amplifier/semantic/manual_check.json \
   --out research/amplifier/semantic/report.json
 python -m unittest discover -s tests -p "test_m35*.py" -v
 ```
 
-已提交报告：`research/amplifier/semantic/report.json`（`report_sha256` 见文件内，自洽校验在测试里）。
+已提交报告：`research/amplifier/semantic/report.json`（`report_sha256` 见文件内，自洽校验在测试里；`semantic_records_sha256` 与 `semantic_source_recheck` 记录固定源重提取比对结果）。
 
 | 计数 | 值 |
 | :--- | :--- |

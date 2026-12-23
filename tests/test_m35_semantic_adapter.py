@@ -57,7 +57,9 @@ def _atlas_and_index(entries, records):
     index = {
         "schema": sa.SEMANTIC_INDEX_SCHEMA, "extractor": "pm-atlas-semantic/0.1.0",
         "atlas_schema_version": 2, "atlas_generator": "pm-atlas/0.3.0",
-        "atlas_entries_sha256": atlas["entries_sha256"], "stats": {}, "records": records,
+        "atlas_entries_sha256": atlas["entries_sha256"],
+        "records_sha256": sa.semantic_records_sha256(records),
+        "stats": {}, "records": records,
     }
     return atlas, index
 
@@ -105,6 +107,71 @@ class TestSemanticBinding(unittest.TestCase):
         index["records"][1]["relation"] = "explicit_implication"
         with self.assertRaises(sa.SemanticAdapterError):
             sa.build_semantic_graph(atlas, index)
+
+    def test_edited_conclusion_is_rejected_even_with_original_digests(self) -> None:
+        # 复审回归：只改载荷（结论），保留全部原始定位、摘要与 atlas。
+        atlas, index = _chain_fixture()
+        index["records"][1]["conclusion"]["text"] = "changed"
+        with self.assertRaises(sa.SemanticAdapterError) as ctx:
+            sa.build_semantic_graph(atlas, index)
+        self.assertIn("records_sha256", str(ctx.exception))
+
+    def test_removed_parallel_premise_is_rejected(self) -> None:
+        entries = [
+            _entry("e0", "K.n0", []),
+            _entry("e1", "K.n1", ["K.n0"]),
+            _entry("e2", "K.n2", ["K.n0"]),
+            _entry("e3", "K.n3", ["K.n1", "K.n2"]),
+        ]
+        records = [
+            _record(entries[0], relation="unknown", conclusion="fact0", reason="no_premises_plain_statement"),
+            _record(entries[1], premises=[{"name": "h1", "form": "binder", "text": "hyp1", "connective": "atomic", "parts": []}], conclusion="fact1"),
+            _record(entries[2], premises=[{"name": "h2", "form": "binder", "text": "hyp2", "connective": "atomic", "parts": []}], conclusion="fact2"),
+            _record(entries[3], premises=[
+                {"name": "h1", "form": "binder", "text": "hyp1", "connective": "atomic", "parts": []},
+                {"name": "h2", "form": "binder", "text": "hyp2", "connective": "atomic", "parts": []},
+            ], conclusion="fact3"),
+        ]
+        atlas, index = _atlas_and_index(entries, records)
+        sa.build_semantic_graph(atlas, index)  # 原始旁路可建图
+        index["records"][3]["premises"] = index["records"][3]["premises"][:1]  # 删掉一个并列前提
+        with self.assertRaises(sa.SemanticAdapterError):
+            sa.build_semantic_graph(atlas, index)
+
+    def test_replaced_relation_is_rejected(self) -> None:
+        atlas, index = _chain_fixture()
+        index["records"][1]["relation"] = "unknown"
+        index["records"][1]["relation_reason"] = sa.PLAIN_STATEMENT_REASON
+        with self.assertRaises(sa.SemanticAdapterError):
+            sa.build_semantic_graph(atlas, index)
+
+    def test_edited_payload_with_recomputed_records_digest_is_caught_by_source_recheck(self) -> None:
+        # 攻击者同时改载荷并重算 records_sha256：给出固定源重提取结果时必须拒绝。
+        atlas, index = _chain_fixture()
+        index["records"][1]["conclusion"]["text"] = "changed"
+        index["records_sha256"] = sa.semantic_records_sha256(index["records"])
+        sa.build_semantic_graph(atlas, index)  # 无固定源比对时摘要自洽
+        recheck = {"atlas_entries_sha256": atlas["entries_sha256"], "records_sha256": "0" * 64}
+        with self.assertRaises(sa.SemanticAdapterError) as ctx:
+            sa.build_semantic_graph(atlas, index, source_recheck=recheck)
+        self.assertIn("source re-extraction", str(ctx.exception))
+
+    def test_walkthrough_requires_explicit_slot_for_same_name_across_slots(self) -> None:
+        atlas, index = _chain_fixture()
+        g = sa.build_semantic_graph(atlas, index)
+        # 同名声明出现在两个槽位：不指定 slot 必须拒绝歧义，指定 slot 才选中对应节点。
+        other = copy.deepcopy(next(n for n in g["nodes"] if n["qualified_name"] == "K.n1"))
+        other["node_id"] = "e1-slot-b"
+        other["slot_id"] = "s2"
+        g["nodes"].append(other)
+        with self.assertRaises(sa.SemanticAdapterError) as ctx:
+            sa.walkthrough_declaration(g, "K.n1")
+        self.assertIn("ambiguous", str(ctx.exception))
+        w = sa.walkthrough_declaration(g, "K.n1", slot_id="s2")
+        self.assertEqual(w["slot_id"], "s2")
+        self.assertEqual(w["same_name_slots"], ["s", "s2"])
+        w2 = sa.walkthrough_declaration(g, "K.n1", slot_id="s")
+        self.assertEqual(w2["slot_id"], "s")
 
     def test_sorry_and_non_statements_are_excluded_with_reason(self) -> None:
         entries = [

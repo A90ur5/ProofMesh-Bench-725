@@ -2,8 +2,8 @@
 
 use crate::scope::{parse_lean_file, ParsedDecl, ScopeDiagnostic};
 use crate::semantic::{
-    extract_file_semantics, summarize, SemanticIndex, SemanticIndexEntry, SemanticRecord,
-    SEMANTIC_EXTRACTOR, SEMANTIC_INDEX_SCHEMA,
+    extract_file_semantics, semantic_records_sha256, summarize, SemanticIndex, SemanticIndexEntry,
+    SemanticRecord, SEMANTIC_EXTRACTOR, SEMANTIC_INDEX_SCHEMA,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -672,12 +672,14 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
                 record,
             })
             .collect();
+        let records_sha256 = semantic_records_sha256(&semantic_entries);
         let semantic_index = SemanticIndex {
             schema: SEMANTIC_INDEX_SCHEMA.to_string(),
             extractor: SEMANTIC_EXTRACTOR.to_string(),
             atlas_schema_version: ATLAS_SCHEMA_VERSION,
             atlas_generator: ATLAS_GENERATOR.to_string(),
             atlas_entries_sha256: entries_sha256.clone(),
+            records_sha256,
             stats: summarize(&semantic_entries),
             records: semantic_entries,
         };
@@ -852,6 +854,11 @@ mod tests {
         let doc1: SemanticIndex = serde_json::from_slice(&fs::read(&semantic).unwrap()).unwrap();
         assert_eq!(doc1.schema, SEMANTIC_INDEX_SCHEMA);
         assert_eq!(doc1.atlas_entries_sha256, idx1.entries_sha256);
+        assert_eq!(
+            doc1.records_sha256,
+            crate::semantic::semantic_records_sha256(&doc1.records)
+        );
+        assert_eq!(doc1.records_sha256.len(), 64);
         assert_eq!(doc1.records.len(), 2);
         assert_eq!(doc1.records[0].entry_id, idx1.entries[0].id);
         assert_eq!(doc1.records[0].qualified_name, "t");
