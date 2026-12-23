@@ -129,7 +129,7 @@ def validate_semantic_binding(
     atlas: dict[str, Any],
     semantic_index: dict[str, Any],
     *,
-    source_recheck: dict[str, str] | None = None,
+    source_recheck: dict[str, str],
 ) -> None:
     """语义旁路必须与同一趟索引产出的图谱逐条对应，且语义载荷本身与摘要绑定；任何不一致都拒绝（fail-closed）。
 
@@ -216,13 +216,13 @@ def build_semantic_graph(
     *,
     slots: list[str] | None = None,
     exclude_rel_paths: list[str] | tuple[str, ...] | None = None,
-    source_recheck: dict[str, str] | None = None,
+    source_recheck: dict[str, str],
 ) -> dict[str, Any]:
     """在 #34 基础图上按语义旁路重建搜索节点；返回新图，不改输入。
 
     节点前提 = 声明自身的假设（合取）；节点结论 = 声明的结论陈述；关系来自旁路。
     引用边保留为 `proof_reference` 类型的边（跨槽仍跑 V5），不作为任何节点的前提。
-    `source_recheck` 给出时，旁路的载荷摘要还必须等于从固定源重新抽取的结果。
+    `source_recheck` 必须来自固定源重新抽取，旁路的载荷摘要必须与之相等。
     """
     validate_semantic_binding(atlas, semantic_index, source_recheck=source_recheck)
     base = build_theorem_graph(atlas, slots=slots, exclude_rel_paths=exclude_rel_paths)
@@ -987,7 +987,7 @@ def build_report(
     manual: dict[str, Any] | None,
     cross_slot_probe: list[dict[str, Any]],
     provenance: dict[str, Any] | None,
-    source_recheck: dict[str, str] | None = None,
+    source_recheck: dict[str, str],
 ) -> dict[str, Any]:
     records = semantic_index["records"]
     statements = [r for r in records if r["kind"] in STATEMENT_KINDS]

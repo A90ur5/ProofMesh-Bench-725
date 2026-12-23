@@ -64,6 +64,13 @@ def _atlas_and_index(entries, records):
     return atlas, index
 
 
+def _source_recheck(atlas, index):
+    return {
+        "atlas_entries_sha256": recompute_entries_sha256(atlas),
+        "records_sha256": sa.semantic_records_sha256(index["records"]),
+    }
+
+
 def _chain_fixture():
     # K.n0 (leaf) ← K.n1 (premise n0) ← K.n2 (premise n1)
     entries = [
@@ -84,7 +91,7 @@ def _chain_fixture():
 class TestSemanticBinding(unittest.TestCase):
     def test_valid_binding_builds_searchable_graph(self) -> None:
         atlas, index = _chain_fixture()
-        g = sa.build_semantic_graph(atlas, index)
+        g = sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
         self.assertEqual(g["stats"]["nodes"], 3)
         self.assertEqual(g["stats"]["relations"], {"implication": 2, "unspecified": 1})
         self.assertEqual(len(g["nodes"]), 3)
@@ -93,27 +100,27 @@ class TestSemanticBinding(unittest.TestCase):
         atlas, index = _chain_fixture()
         index["atlas_entries_sha256"] = "0" * 64
         with self.assertRaises(sa.SemanticAdapterError):
-            sa.build_semantic_graph(atlas, index)
+            sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
 
     def test_record_field_mismatch_is_rejected(self) -> None:
         atlas, index = _chain_fixture()
         index["records"][1]["qualified_name"] = "K.other"
         with self.assertRaises(sa.SemanticAdapterError):
-            sa.build_semantic_graph(atlas, index)
+            sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
 
     def test_non_parsed_record_must_be_unknown_without_premises(self) -> None:
         atlas, index = _chain_fixture()
         index["records"][1]["status"] = "partial"
         index["records"][1]["relation"] = "explicit_implication"
         with self.assertRaises(sa.SemanticAdapterError):
-            sa.build_semantic_graph(atlas, index)
+            sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
 
     def test_edited_conclusion_is_rejected_even_with_original_digests(self) -> None:
         # 复审回归：只改载荷（结论），保留全部原始定位、摘要与 atlas。
         atlas, index = _chain_fixture()
         index["records"][1]["conclusion"]["text"] = "changed"
         with self.assertRaises(sa.SemanticAdapterError) as ctx:
-            sa.build_semantic_graph(atlas, index)
+            sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
         self.assertIn("records_sha256", str(ctx.exception))
 
     def test_removed_parallel_premise_is_rejected(self) -> None:
@@ -133,32 +140,36 @@ class TestSemanticBinding(unittest.TestCase):
             ], conclusion="fact3"),
         ]
         atlas, index = _atlas_and_index(entries, records)
-        sa.build_semantic_graph(atlas, index)  # 原始旁路可建图
+        with self.assertRaises(TypeError):
+            sa.build_semantic_graph(atlas, index)
+        recheck = _source_recheck(atlas, index)
         index["records"][3]["premises"] = index["records"][3]["premises"][:1]  # 删掉一个并列前提
         with self.assertRaises(sa.SemanticAdapterError):
-            sa.build_semantic_graph(atlas, index)
+            sa.build_semantic_graph(atlas, index, source_recheck=recheck)
 
     def test_replaced_relation_is_rejected(self) -> None:
         atlas, index = _chain_fixture()
+        recheck = _source_recheck(atlas, index)
         index["records"][1]["relation"] = "unknown"
         index["records"][1]["relation_reason"] = sa.PLAIN_STATEMENT_REASON
         with self.assertRaises(sa.SemanticAdapterError):
-            sa.build_semantic_graph(atlas, index)
+            sa.build_semantic_graph(atlas, index, source_recheck=recheck)
 
     def test_edited_payload_with_recomputed_records_digest_is_caught_by_source_recheck(self) -> None:
         # 攻击者同时改载荷并重算 records_sha256：给出固定源重提取结果时必须拒绝。
         atlas, index = _chain_fixture()
         index["records"][1]["conclusion"]["text"] = "changed"
         index["records_sha256"] = sa.semantic_records_sha256(index["records"])
-        sa.build_semantic_graph(atlas, index)  # 无固定源比对时摘要自洽
-        recheck = {"atlas_entries_sha256": atlas["entries_sha256"], "records_sha256": "0" * 64}
+        with self.assertRaises(TypeError):
+            sa.build_semantic_graph(atlas, index)
+        recheck = _source_recheck(*_chain_fixture())
         with self.assertRaises(sa.SemanticAdapterError) as ctx:
             sa.build_semantic_graph(atlas, index, source_recheck=recheck)
         self.assertIn("source re-extraction", str(ctx.exception))
 
     def test_walkthrough_requires_explicit_slot_for_same_name_across_slots(self) -> None:
         atlas, index = _chain_fixture()
-        g = sa.build_semantic_graph(atlas, index)
+        g = sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
         # 同名声明出现在两个槽位：不指定 slot 必须拒绝歧义，指定 slot 才选中对应节点。
         other = copy.deepcopy(next(n for n in g["nodes"] if n["qualified_name"] == "K.n1"))
         other["node_id"] = "e1-slot-b"
@@ -186,7 +197,7 @@ class TestSemanticBinding(unittest.TestCase):
             _record(entries[2], status="unparsed", relation="unknown", reason="kind_not_a_statement"),
         ]
         atlas, index = _atlas_and_index(entries, records)
-        g = sa.build_semantic_graph(atlas, index)
+        g = sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
         reasons = {x["qualified_name"]: x["reason"] for x in g["excluded_nodes"]}
         self.assertEqual(reasons["K.n1"], "has_sorry")
         self.assertEqual(reasons["K.n2"], "kind_def_not_a_statement")
@@ -196,7 +207,7 @@ class TestSemanticBinding(unittest.TestCase):
 class TestWalkthroughControls(unittest.TestCase):
     def _graph(self):
         atlas, index = _chain_fixture()
-        return sa.build_semantic_graph(atlas, index)
+        return sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
 
     def test_walkthrough_controls_distinguish_counterexamples(self) -> None:
         g = self._graph()
@@ -230,7 +241,7 @@ class TestWalkthroughControls(unittest.TestCase):
             ], conclusion="fact3"),
         ]
         atlas, index = _atlas_and_index(entries, records)
-        g = sa.build_semantic_graph(atlas, index)
+        g = sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
         w = sa.walkthrough_declaration(g, "K.n3")
         by_name = {c["name"]: c for c in w["controls"]}
         self.assertEqual(by_name["full_match"]["status"], "full_reconstruction")
@@ -304,7 +315,9 @@ class TestRealDeclarationWalkthrough(unittest.TestCase):
                            check=True, capture_output=True)
             atlas = json.loads(atlas_path.read_text(encoding="utf-8"))
             sem = sa.load_semantic_index(sem_path)
-        g = sa.build_semantic_graph(atlas, sem)
+        corpus = {"slots": [{"slot_id": "v4.36.0_mathlib-fc4f59e5", "root": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5"}]}
+        recheck = sa.recheck_from_source(corpus, str(bin_path), REPO_ROOT, atlas, sem)
+        g = sa.build_semantic_graph(atlas, sem, source_recheck=recheck)
         rec = next(r for r in sem["records"] if r["qualified_name"] == "Parity725.HeathBrownKit.heath_brown_k3_identity")
         self.assertEqual(rec["status"], "parsed")
         self.assertEqual(rec["relation"], "explicit_implication")
