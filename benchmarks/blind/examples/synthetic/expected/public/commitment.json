@@ -1,0 +1,90 @@
+{
+  "created_at": "2026-12-22T00:00:00Z",
+  "family_counts": {
+    "hidden_step": 3,
+    "negative": 3,
+    "transfer": 3
+  },
+  "item_commitments": [
+    {
+      "commitment_sha256": "a7a309c0a99fa32bef59ef6d7338fd71094066b16a8696d3921934ea50849443",
+      "item_id": "syn-001",
+      "salt_sha256": "c844949ef62f228ea585a9a26d8314163d84c4628b111edea81d1a00d5613726",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "4fdbc761c80aa77f5ab51b20b893e6d7d6a1310509cdb09082f347bf573a47d9",
+      "item_id": "syn-002",
+      "salt_sha256": "4ff087b43b57aad31e4253e865d2d95db66ad527a495783666edc29d5ac6e545",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "4a73f6ac812b2c71c72975cb01ff4d2d1e6eac35a3080389d8f5b7ca94fc1105",
+      "item_id": "syn-003",
+      "salt_sha256": "f34b7daac23f9b691550f449ba560974423fd669a1c71447e85a364fc363b131",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "66db0ddcbeabb1652353b7cc716e30dd80c5741db8a1f6957851028e337f0069",
+      "item_id": "syn-004",
+      "salt_sha256": "fc423c5b2c1a2ad1888b6744c44ea1c3e8b1f72499327cf08b2ebd516459c74a",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "6cf474fcf812689d080a351505b4d412f4cc162776ea0b1f148e49198e291f37",
+      "item_id": "syn-005",
+      "salt_sha256": "acc94f5a824e56fca31128fa2df51babf755e57ca469bd082250bfc31a3029ed",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "e76a103703b8806f5f2f460a12d6344fb6e9e713cef9eccd5c312711d40b5f34",
+      "item_id": "syn-006",
+      "salt_sha256": "eef8fc45f06e05ae000cad280129649eeb9f36d0afc8e6b1e06bdb5eeb55889b",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "ef58e2ca6fe3e3591c8d649b1b88420812d589f02980db3e95df0bf4ebe3b6ec",
+      "item_id": "syn-007",
+      "salt_sha256": "38cf96af2a6aea0d0bc1fa12af7f987002abce0c48240672516c6a9bb21278c9",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "4d9acf8a21e4c88ca3f149178f426360813b14549f206a881f63ce47e7ba5087",
+      "item_id": "syn-008",
+      "salt_sha256": "d702cfd008727b098e6400c75f450658ebb09f6a4f91ebb9630966deeaa424f6",
+      "status": "unqualified"
+    },
+    {
+      "commitment_sha256": "70acfed32756495860c96a80f3a03b53eb60d702c8b729916eff5668dac1092a",
+      "item_id": "syn-009",
+      "salt_sha256": "a7e9bea2bbc4308be694d8d8f6fb5a8e9aabcd7707ff98ba4c5f489efa0f7011",
+      "status": "reviewed"
+    },
+    {
+      "commitment_sha256": "4484c67683eec1de55451475ff21eb91b8de4aa620409d5e0d944726bf7d66d4",
+      "item_id": "syn-010",
+      "salt_sha256": "dd0940b55ec419760504037b3f42afea2ef162ef2e2597a8c22e4f8076c9b194",
+      "status": "reviewed"
+    }
+  ],
+  "item_count": 10,
+  "order_commitment_sha256": "1f01769df3c105a5cd365a2f1eade06ade4d777045918d5dbf83356fa5bd5fca",
+  "profile": "synthetic-demo",
+  "qualified_count": 9,
+  "schema": "pm-blind/commitment/v1",
+  "set_commitment_sha256": "f6821dfb39b1b8605290aa41e867035c70b3970f841f81a433c935599b583133",
+  "set_id": "syn-demo-0",
+  "split": "synthetic",
+  "subtype_counts": {
+    "circular": 1,
+    "condition_change": 1,
+    "hidden_intermediate_step": 1,
+    "hidden_lemma": 2,
+    "invalid_generalization": 1,
+    "missing_premise": 1,
+    "parameter_change": 1,
+    "range_change": 1
+  },
+  "tool_version": "pm-blind-tools/0.1.0",
+  "unqualified_count": 1
+}

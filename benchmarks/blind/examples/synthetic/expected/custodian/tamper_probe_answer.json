@@ -1,0 +1,32 @@
+{
+  "checks": {
+    "commitment_ok": false,
+    "frozen_ok": true,
+    "pack_projection_ok": false,
+    "report_digest_ok": true,
+    "report_references_ok": true,
+    "score_recompute_ok": false
+  },
+  "issues": [
+    "commitment:syn-001:item_commitment_mismatch",
+    "commitment:*:set_commitment_mismatch",
+    "score_recompute_mismatch"
+  ],
+  "ok": false,
+  "recomputed_verdicts": {
+    "syn-001": "tampered",
+    "syn-002": "tampered",
+    "syn-003": "tampered",
+    "syn-004": "tampered",
+    "syn-005": "tampered",
+    "syn-006": "tampered",
+    "syn-007": "tampered",
+    "syn-008": "tampered",
+    "syn-009": "tampered",
+    "syn-010": "tampered"
+  },
+  "run_id": "syn-run-001",
+  "schema": "pm-blind/verify-report/v1",
+  "set_id": "syn-demo-0",
+  "tool_version": "pm-blind-tools/0.1.0"
+}

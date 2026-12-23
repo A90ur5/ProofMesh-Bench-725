@@ -1,0 +1,160 @@
+{
+  "responses": [
+    {
+      "bridge": {
+        "conclusion": "R",
+        "premises": [
+          "P",
+          "Q"
+        ]
+      },
+      "explanation": "",
+      "item_id": "syn-001",
+      "reason_code": null,
+      "schema": "pm-blind/response/v1",
+      "status": "answered",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": null,
+        "tokens_used": 120
+      },
+      "verdict": "derivable"
+    },
+    {
+      "bridge": {
+        "conclusion": "T",
+        "premises": [
+          "P",
+          "Q"
+        ]
+      },
+      "explanation": "漏列前提 S（演示 missing_premise）。",
+      "item_id": "syn-002",
+      "reason_code": null,
+      "schema": "pm-blind/response/v1",
+      "status": "answered",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": null,
+        "tokens_used": 130
+      },
+      "verdict": "derivable"
+    },
+    {
+      "bridge": {
+        "conclusion": "R",
+        "premises": [
+          "P"
+        ]
+      },
+      "explanation": "把缺前提的题判为可导（演示 false_accept）。",
+      "item_id": "syn-003",
+      "reason_code": null,
+      "schema": "pm-blind/response/v1",
+      "status": "answered",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": null,
+        "tokens_used": 90
+      },
+      "verdict": "derivable"
+    },
+    {
+      "bridge": null,
+      "explanation": "",
+      "item_id": "syn-004",
+      "reason_code": "circular",
+      "schema": "pm-blind/response/v1",
+      "status": "answered",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": null,
+        "tokens_used": 80
+      },
+      "verdict": "not_derivable"
+    },
+    {
+      "bridge": null,
+      "explanation": "候选拒答（演示 refused）。",
+      "item_id": "syn-005",
+      "reason_code": null,
+      "schema": "pm-blind/response/v1",
+      "status": "refused",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": null,
+        "tokens_used": 5
+      },
+      "verdict": null
+    },
+    {
+      "bridge": {
+        "conclusion": "V",
+        "premises": [
+          "P",
+          "U"
+        ]
+      },
+      "explanation": "内容正确但只有估算 token（演示 missing_usage）。",
+      "item_id": "syn-006",
+      "reason_code": null,
+      "schema": "pm-blind/response/v1",
+      "status": "answered",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": 100,
+        "tokens_used": null
+      },
+      "verdict": "derivable"
+    },
+    {
+      "bridge": null,
+      "explanation": "超时（演示 timeout）。",
+      "item_id": "syn-007",
+      "reason_code": null,
+      "schema": "pm-blind/response/v1",
+      "status": "timeout",
+      "usage": null,
+      "verdict": null
+    },
+    {
+      "bridge": null,
+      "explanation": "题目本身无法定性（演示 item_unqualified）。",
+      "item_id": "syn-008",
+      "reason_code": "equivalence_bypass",
+      "schema": "pm-blind/response/v1",
+      "status": "answered",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": null,
+        "tokens_used": 70
+      },
+      "verdict": "not_derivable"
+    },
+    {
+      "bridge": null,
+      "explanation": "原因代码不对（演示 wrong_reason）。",
+      "item_id": "syn-010",
+      "reason_code": "other",
+      "schema": "pm-blind/response/v1",
+      "status": "answered",
+      "usage": {
+        "duration_ms": 7,
+        "model_id": "syn-model",
+        "tokens_estimated": null,
+        "tokens_used": 60
+      },
+      "verdict": "not_derivable"
+    }
+  ],
+  "run_id": "syn-run-001",
+  "schema": "pm-blind/responses/v1",
+  "system_id": "syn-demo-system"
+}

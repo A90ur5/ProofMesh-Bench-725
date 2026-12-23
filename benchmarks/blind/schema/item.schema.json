@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pm-blind/item/v1",
+  "title": "盲测母版题目（保管端，含答案；禁止进入候选可见包或 Git）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "item_id", "split", "family", "subtype", "status", "source", "task", "answer", "criterion", "verification", "review"],
+  "properties": {
+    "schema": { "const": "pm-blind/item/v1" },
+    "item_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{3,63}$" },
+    "split": { "enum": ["synthetic", "calibration", "formal"] },
+    "family": { "enum": ["hidden_step", "transfer", "negative"] },
+    "subtype": {
+      "enum": [
+        "hidden_lemma",
+        "hidden_intermediate_step",
+        "condition_change",
+        "parameter_change",
+        "range_change",
+        "missing_premise",
+        "equivalence_bypass",
+        "circular",
+        "cross_version",
+        "invalid_generalization"
+      ]
+    },
+    "status": { "enum": ["draft_unreviewed", "reviewed", "unqualified"] },
+    "source": { "$ref": "#/$defs/source" },
+    "task": { "$ref": "#/$defs/task" },
+    "answer": { "$ref": "#/$defs/answer" },
+    "criterion": { "$ref": "#/$defs/criterion" },
+    "verification": { "$ref": "#/$defs/verification" },
+    "review": { "$ref": "#/$defs/review" },
+    "notes": { "type": "string" }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family_id", "slot_id", "repo", "commit", "path", "decl", "line", "license", "version"],
+      "properties": {
+        "family_id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "slot_id": { "type": "string", "minLength": 2 },
+        "repo": { "type": "string", "minLength": 2 },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "path": { "type": "string", "minLength": 1 },
+        "decl": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "license": { "type": "string", "minLength": 2 },
+        "version": { "type": "string", "minLength": 2 }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_id", "goal", "context"],
+      "properties": {
+        "question_id": { "enum": ["bridge-v1"] },
+        "goal": { "type": "string", "minLength": 1 },
+        "context": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["premises", "conclusion"],
+      "properties": {
+        "premises": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "conclusion": { "type": "string", "minLength": 1 }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "rationale"],
+      "properties": {
+        "verdict": { "enum": ["derivable", "not_derivable"] },
+        "bridge": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/bridge" }] },
+        "reason_code": {
+          "anyOf": [
+            { "type": "null" },
+            { "enum": ["missing_premise", "equivalence_bypass", "circular", "cross_version", "invalid_generalization", "other"] }
+          ]
+        },
+        "accepted_answers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/bridge" },
+          "description": "与 answer.bridge 等价的其它写法（记号或绑定变量变体），由复核人确认后填写"
+        },
+        "proof_body": { "type": "string", "description": "被隐藏的证明正文或关键步（泄漏检查用）" },
+        "counterexample": { "type": "string" },
+        "rationale": { "type": "string", "minLength": 12 }
+      }
+    },
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["must_cite_all_premises", "must_match_conclusion", "match", "notes"],
+      "properties": {
+        "must_cite_all_premises": { "const": true },
+        "must_match_conclusion": { "const": true },
+        "match": { "const": "normalized_text" },
+        "notes": { "type": "string", "minLength": 4 }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "command", "evidence"],
+      "properties": {
+        "method": { "enum": ["lean_kernel", "manual_derivation", "counterexample_check", "not_verified"] },
+        "command": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "string", "minLength": 4 }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["author", "second_review"],
+      "properties": {
+        "author": { "type": "string", "minLength": 1 },
+        "second_review": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reviewer", "reviewed_at", "verdict", "notes"],
+              "properties": {
+                "reviewer": { "type": "string", "minLength": 1 },
+                "reviewed_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+                "verdict": { "enum": ["approved", "changes_requested"] },
+                "notes": { "type": "string", "minLength": 12 }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

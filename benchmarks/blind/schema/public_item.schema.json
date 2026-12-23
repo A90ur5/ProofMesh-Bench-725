@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pm-blind/public-item/v1",
+  "title": "候选可见题目（公开；不得含答案、声明名、源码定位、判据或复核记录）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "item_id", "license", "source_version", "task"],
+  "properties": {
+    "schema": { "const": "pm-blind/public-item/v1" },
+    "item_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{3,63}$" },
+    "license": { "type": "string", "minLength": 2 },
+    "source_version": { "type": "string", "minLength": 2 },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_id", "question", "goal", "context"],
+      "properties": {
+        "question_id": { "enum": ["bridge-v1"] },
+        "question": { "type": "string", "minLength": 1 },
+        "goal": { "type": "string", "minLength": 1 },
+        "context": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      }
+    }
+  }
+}

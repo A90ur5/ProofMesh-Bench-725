@@ -1,0 +1,6 @@
+{
+  "cached_goals": [
+    "theorem syn_goal_1 (hP : P) (hQ : Q) : R"
+  ],
+  "note": "合成示例的候选侧缓存：只缓存可见题面。"
+}

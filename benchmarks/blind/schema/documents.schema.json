@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pm-blind/master/v1",
+  "title": "盲测母版与各阶段文档（pm-blind）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "set_id", "split", "profile", "description", "items"],
+  "properties": {
+    "schema": { "const": "pm-blind/master/v1" },
+    "set_id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "split": { "enum": ["synthetic", "calibration", "formal"] },
+    "profile": { "type": "string", "minLength": 2 },
+    "description": { "type": "string", "minLength": 4 },
+    "items": { "type": "array", "minItems": 1, "items": { "$ref": "item.schema.json" } }
+  },
+  "$defs": {
+    "SealedBundle": {
+      "title": "封存包（保管端：题目 + 答案 + 盐 + 顺序种子；禁止提交到 Git）",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "set_id", "split", "profile", "created_at", "tool_version", "order_seed", "items"],
+      "properties": {
+        "schema": { "const": "pm-blind/sealed-bundle/v1" },
+        "set_id": { "type": "string", "minLength": 2 },
+        "split": { "enum": ["synthetic", "calibration", "formal"] },
+        "profile": { "type": "string", "minLength": 2 },
+        "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "order_seed": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "salt"],
+            "properties": {
+              "item": { "$ref": "item.schema.json" },
+              "salt": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        }
+      }
+    },
+    "PublicPack": {
+      "title": "候选可见包（公开）",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "set_id", "split", "profile", "commitment_sha256", "include_unqualified", "item_count", "items", "pack_sha256"],
+      "properties": {
+        "schema": { "const": "pm-blind/public-pack/v1" },
+        "set_id": { "type": "string", "minLength": 2 },
+        "split": { "enum": ["synthetic", "calibration", "formal"] },
+        "profile": { "type": "string", "minLength": 2 },
+        "commitment_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "include_unqualified": { "type": "boolean", "description": "发布策略：是否把未定题（status=unqualified）放进候选可见包；随包摘要承诺，可追溯" },
+        "item_count": { "type": "integer", "minimum": 1 },
+        "items": { "type": "array", "minItems": 1, "items": { "$ref": "public_item.schema.json" } },
+        "pack_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "ResponsesDoc": {
+      "title": "候选作答文件",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "run_id", "system_id", "responses"],
+      "properties": {
+        "schema": { "const": "pm-blind/responses/v1" },
+        "run_id": { "type": "string", "minLength": 1 },
+        "system_id": { "type": "string", "minLength": 1 },
+        "responses": { "type": "array", "items": { "$ref": "response.schema.json" } }
+      }
+    },
+    "Frozen": {
+      "title": "冻结回执（候选作答与可见包的摘要）",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "run_id", "system_id", "frozen_at", "pack_sha256", "responses_sha256", "response_count", "responses"],
+      "properties": {
+        "schema": { "const": "pm-blind/frozen/v1" },
+        "run_id": { "type": "string", "minLength": 1 },
+        "system_id": { "type": "string", "minLength": 1 },
+        "frozen_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+        "pack_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "responses_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "response_count": { "type": "integer", "minimum": 0 },
+        "responses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item_id", "response_sha256"],
+            "properties": {
+              "item_id": { "type": "string", "minLength": 1 },
+              "response_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        }
+      }
+    },
+    "ScoreReport": {
+      "title": "评分报告",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "tool_version",
+        "set_id",
+        "run_id",
+        "system_id",
+        "commitment_sha256",
+        "frozen_sha256",
+        "pack_sha256",
+        "integrity_ok",
+        "summary",
+        "items",
+        "report_sha256"
+      ],
+      "properties": {
+        "schema": { "const": "pm-blind/score-report/v1" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "set_id": { "type": "string", "minLength": 1 },
+        "run_id": { "type": "string", "minLength": 1 },
+        "system_id": { "type": "string", "minLength": 1 },
+        "commitment_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "frozen_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "pack_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "integrity_ok": { "type": "boolean" },
+        "integrity_issues": { "type": "array", "items": { "type": "string" } },
+        "summary": { "type": "object" },
+        "items": { "type": "array" },
+        "report_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
+  }
+}
