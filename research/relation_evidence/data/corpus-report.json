@@ -1128,8 +1128,9 @@
  ],
  "lean_version": "4.36.0",
  "manual_inputs": {
-  "annotations": 0,
-  "lemmas": 0
+  "control_certificates": 31,
+  "corpus_annotations": 0,
+  "corpus_evidence_lemmas": 0
  },
  "method_comparison": {
   "goal_directed_blind": {
@@ -1155,78 +1156,713 @@
   }
  },
  "negative_controls": {
-  "by_kind": {
+  "mathematical": {
    "converse": {
-    "accepted_ids": [],
+    "accepts_on_uncertified": 0,
+    "certified_invalid": 21,
+    "certified_true": 8,
+    "correct_accepts_on_certified_true": 2,
+    "distinct_certified_invalid": 21,
     "false_accepts": 0,
-    "reasons": {
-     "insufficient:conclusion_mismatch": 5,
-     "insufficient:converse_only": 21,
-     "insufficient:open_premises": 3
-    },
-    "total": 29
+    "measurement_status": "measured",
+    "uncertified": 0
    },
-   "drop_evidence": {
-    "accepted_ids": [],
+   "drop_premise": {
+    "accepts_on_uncertified": 0,
+    "certified_invalid": 2,
+    "certified_true": 0,
+    "correct_accepts_on_certified_true": 0,
+    "distinct_certified_invalid": 1,
     "false_accepts": 0,
+    "measurement_status": "measured",
+    "uncertified": 0
+   }
+  },
+  "note": "certified_true 只表示改动后的陈述可证，不声称它与原命题等价。",
+  "policy": {
+   "drop_evidence": {
     "reasons": {
      "insufficient:open_after_rewrite": 2
     },
-    "total": 2
-   },
-   "drop_premise": {
-    "accepted_ids": [],
-    "false_accepts": 0,
-    "reasons": {
-     "insufficient:open_premises": 3
-    },
-    "total": 3
+    "total": 2,
+    "wrongly_accepted": 0
    },
    "hidden_dependency": {
-    "accepted_ids": [],
-    "false_accepts": 0,
     "reasons": {
      "conflict:hidden_dependency": 5
     },
-    "total": 5
+    "total": 5,
+    "wrongly_accepted": 0
    },
    "wrong_slot": {
-    "accepted_ids": [],
-    "false_accepts": 0,
     "reasons": {
      "conflict:slot_mismatch": 5
     },
-    "total": 5
+    "total": 5,
+    "wrongly_accepted": 0
    }
   },
-  "false_accepts": 0,
   "positives": 5,
   "positives_by_group": {
    "blind": 1,
    "diagnostic": 4
   },
-  "total": 44
+  "variants": [
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__chebyshev_exceptional_set_bound__hd",
+    "certificate_axioms": [],
+    "changed_premise": "hd",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound:hd",
+    "mutated_statement_sha256": "ee0c0687e9c1756a50bf473b9a7f43ea2790989a0b9b4c8d64e12858fd14d643",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+    "statement": "∀ (delta : Int) (xs : List Int), delta * delta * Parity725.CircleMethodSieveKit.countExceeding delta xs ≤ Parity725.CircleMethodSieveKit.sumSqList xs → 0 ≤ delta",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__harman_decomposition_lower_bound__hrec_le",
+    "certificate_axioms": [
+     "Quot.sound",
+     "propext"
+    ],
+    "changed_premise": "hrec_le",
+    "class": "certified_true",
+    "id": "converse:Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound:hrec_le",
+    "mutated_statement_sha256": "e4b0f47af4427924e332868155fb7def699526b5966bb13902d6bc20a1c3a617",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+    "statement": "∀ (main uncovered recovered target : Int), 0 ≤ recovered → main - 2 * (uncovered - recovered) ≤ target → main - 2 * uncovered ≤ target ∧ 0 ≤ uncovered - recovered ∧ main - 2 * (uncovered - recovered) ≤ main - 2 * uncovered + 2 * recovered ∧ (uncovered ≤ main / 2 → 0 ≤ target) → recovered ≤ uncovered",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__harman_decomposition_lower_bound__hrec_nn",
+    "certificate_axioms": [],
+    "changed_premise": "hrec_nn",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound:hrec_nn",
+    "mutated_statement_sha256": "a86c8f7800d3bd2e66dcf6aee935f0dce5bd6dc024156c0222290c31350379ae",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+    "statement": "∀ (main uncovered recovered target : Int), recovered ≤ uncovered → main - 2 * (uncovered - recovered) ≤ target → main - 2 * uncovered ≤ target ∧ 0 ≤ uncovered - recovered ∧ main - 2 * (uncovered - recovered) ≤ main - 2 * uncovered + 2 * recovered ∧ (uncovered ≤ main / 2 → 0 ≤ target) → 0 ≤ recovered",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__harman_decomposition_lower_bound__htarget",
+    "certificate_axioms": [],
+    "changed_premise": "htarget",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound:htarget",
+    "mutated_statement_sha256": "67eef11ef2f6954241f8af2025680a2bc84dd89f4c434f1d60441cabba440cf1",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+    "statement": "∀ (main uncovered recovered target : Int), 0 ≤ recovered → recovered ≤ uncovered → main - 2 * uncovered ≤ target ∧ 0 ≤ uncovered - recovered ∧ main - 2 * (uncovered - recovered) ≤ main - 2 * uncovered + 2 * recovered ∧ (uncovered ≤ main / 2 → 0 ≤ target) → main - 2 * (uncovered - recovered) ≤ target",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__short2_finite_variance_transfer_int__hd",
+    "certificate_axioms": [],
+    "changed_premise": "hd",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int:hd",
+    "mutated_statement_sha256": "aec88ba678baff8f7f6bf24b76918eb22d0765ad0cdc65c181e4001ed58c27a3",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "statement": "∀ (N d uCount sumR sumDiag sumOffDiag kappa : Int), 2 * uCount ≤ N → (10 - kappa) * N * d ≤ 10 * sumR → 10 * sumDiag ≤ kappa * N * (d * d) → sumOffDiag ≤ (4 - kappa) * N * (d * d) → 10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d) → 0 < d",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__short2_finite_variance_transfer_int__hdiag",
+    "certificate_axioms": [],
+    "changed_premise": "hdiag",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int:hdiag",
+    "mutated_statement_sha256": "2f562c867fb31ace4bf3de8c7baca77792329ab9c3bc7859c4fd32663ac34b83",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "statement": "∀ (N d uCount sumR sumDiag sumOffDiag kappa : Int), 0 < d → 2 * uCount ≤ N → (10 - kappa) * N * d ≤ 10 * sumR → sumOffDiag ≤ (4 - kappa) * N * (d * d) → 10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d) → 10 * sumDiag ≤ kappa * N * (d * d)",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__short2_finite_variance_transfer_int__hmean",
+    "certificate_axioms": [],
+    "changed_premise": "hmean",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int:hmean",
+    "mutated_statement_sha256": "574b3b289451dd2d521778d4a0161f4fee8d5c2298014902f8ef94ed5cfa2628",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "statement": "∀ (N d uCount sumR sumDiag sumOffDiag kappa : Int), 0 < d → 2 * uCount ≤ N → 10 * sumDiag ≤ kappa * N * (d * d) → sumOffDiag ≤ (4 - kappa) * N * (d * d) → 10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d) → (10 - kappa) * N * d ≤ 10 * sumR",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__short2_finite_variance_transfer_int__hoff",
+    "certificate_axioms": [],
+    "changed_premise": "hoff",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int:hoff",
+    "mutated_statement_sha256": "d6a7a6b18ab6b6c216ecfc8fa30eb6ea6c12f9df7cef61015026f0add936c159",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "statement": "∀ (N d uCount sumR sumDiag sumOffDiag kappa : Int), 0 < d → 2 * uCount ≤ N → (10 - kappa) * N * d ≤ 10 * sumR → 10 * sumDiag ≤ kappa * N * (d * d) → 10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d) → sumOffDiag ≤ (4 - kappa) * N * (d * d)",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__short2_finite_variance_transfer_int__hu",
+    "certificate_axioms": [],
+    "changed_premise": "hu",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int:hu",
+    "mutated_statement_sha256": "8748b5a8c2fdf372818b229325bd30815540e87cfd19d0f2c12a28818ba4a806",
+    "operator": "converse",
+    "source_positive": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "statement": "∀ (N d uCount sumR sumDiag sumOffDiag kappa : Int), 0 < d → (10 - kappa) * N * d ≤ 10 * sumR → 10 * sumDiag ≤ kappa * N * (d * d) → sumOffDiag ≤ (4 - kappa) * N * (d * d) → 10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d) → 2 * uCount ≤ N",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 34,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__add_cancel_left__h",
+    "certificate_axioms": [],
+    "changed_premise": "h",
+    "class": "certified_true",
+    "id": "converse:Parity725.HeathBrownKit.add_cancel_left:h",
+    "mutated_statement_sha256": "28a3eefbba431f79d2aedba258c51b7a090a5f5ef124c34c3cdadb7698bf4bc8",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.add_cancel_left",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {a b c : R}, b = c → D.add a b = D.add a c",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 38,
+     "insufficient:converse_only": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__bilinear_breaks_obstruction__h_break",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_break",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.bilinear_breaks_obstruction:h_break",
+    "mutated_statement_sha256": "b8c7b941a492237a3a79f67d5e85131b4bae3072cc875adba54f4c5e59790107",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+    "statement": "∀ {V : Type} (phi : V → Int) (dict : List V) (a_new : V), (¬∀ (a : V), a ∈ a_new :: dict → phi a = 0) → phi a_new ≠ 0",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [
+     "Parity725.HeathBrownKit.sub_eq_zero_iff"
+    ],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:open_after_rewrite": 2,
+     "insufficient:open_premises": 3,
+     "supported:kernel_checked": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__eq_from_add_neg_eq_zero__h",
+    "certificate_axioms": [],
+    "changed_premise": "h",
+    "class": "certified_true",
+    "id": "converse:Parity725.HeathBrownKit.eq_from_add_neg_eq_zero:h",
+    "mutated_statement_sha256": "1394a5cedd0ae8f71d12dbdb5dd06093599305283909d69148bcdf2be0388588",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {a b : R}, a = b → D.add a (D.neg b) = D.zero",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 26,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 8,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__eq_of_one_sub_sq_mul_zero__h",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h",
+    "class": "certified_true",
+    "id": "converse:Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero:h",
+    "mutated_statement_sha256": "9a5cb72a99b5ebfcbeeb1406fd57f1adb925a6cb1e0da7b2fd2b79c73945cbe0",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {x lam : R}, lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam) → D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one x) (Parity725.HeathBrownKit.sub D D.one x)) lam = D.zero",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [
+     "Parity725.HeathBrownKit.sub_eq_zero_iff"
+    ],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:open_after_rewrite": 2,
+     "insufficient:open_premises": 3,
+     "supported:kernel_checked": 1
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__eq_of_sub_eq_zero__h",
+    "certificate_axioms": [],
+    "changed_premise": "h",
+    "class": "certified_true",
+    "id": "converse:Parity725.HeathBrownKit.eq_of_sub_eq_zero:h",
+    "mutated_statement_sha256": "7923a10a5044f57866c14bd93be26885584f53faa6c6407860f785db465599d0",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {a b : R}, a = b → Parity725.HeathBrownKit.sub D a b = D.zero",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__heath_brown_k2_identity__h_lam_zeta",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_lam_zeta",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.heath_brown_k2_identity:h_lam_zeta",
+    "mutated_statement_sha256": "e29ab3795c36c4042e4c606c7cfe5af131a2c2269598ff7366689ca5ea100833",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero → lam = Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) → D.mul lam zeta = bigL",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 24,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 10,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__heath_brown_k2_identity__h_trunc",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_trunc",
+    "class": "certified_true",
+    "id": "converse:Parity725.HeathBrownKit.heath_brown_k2_identity:h_trunc",
+    "mutated_statement_sha256": "d36b34a9d93ebd85eeaf28c1f8413ab50e3d8d205000dfa9dae2ac613dae6e91",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul lam zeta = bigL → lam = Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) → D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_lam_zeta",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_lam_zeta",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_lam_zeta",
+    "mutated_statement_sha256": "2512fa4c4e290320fc57afad1f9de5d138410a508d5b5f994cbb9a1cf3f9b59f",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero → lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) → D.mul lam zeta = bigL",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 24,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 10,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_trunc",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_trunc",
+    "class": "certified_true",
+    "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_trunc",
+    "mutated_statement_sha256": "72733f199d5b2b2781a309a9ada437571b1984c626ca133a7c41cf005a3978e6",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul lam zeta = bigL → lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) → D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__heath_brown_k4_identity__h_lam_zeta",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_lam_zeta",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.heath_brown_k4_identity:h_lam_zeta",
+    "mutated_statement_sha256": "407375fd0d7b99c6f59c259475d56914a9e0c371618f7f7928ed34628116c638",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))))) lam = D.zero → lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL) → D.mul lam zeta = bigL",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 24,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 10,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__heath_brown_k4_identity__h_trunc",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_trunc",
+    "class": "certified_true",
+    "id": "converse:Parity725.HeathBrownKit.heath_brown_k4_identity:h_trunc",
+    "mutated_statement_sha256": "27c2310a736c4a24880f6dcf20ed2b37f16e67a26109c1b38f67a936e4b184ef",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul lam zeta = bigL → lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL) → D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))))) lam = D.zero",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 35,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__selberg_farkas_obstruction__h_add",
+    "certificate_axioms": [
+     "Quot.sound",
+     "propext"
+    ],
+    "changed_premise": "h_add",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.selberg_farkas_obstruction:h_add",
+    "mutated_statement_sha256": "85f0bc96f1c0f9fa43bb195bd9e3228ddc66346c3afaf424384cca0144554265",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "statement": "∀ {V : Type} (zero : V) (add : V → V → V) (smul : Int → V → V) (phi : V → Int), phi zero = 0 → (∀ (c : Int) (v : V), phi (smul c v) = c * phi v) → ∀ (target : V), phi target ≠ 0 → ∀ (terms : List (Int × V)), (∀ (p : Int × V), p ∈ terms → phi p.snd = 0) → Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target → ∀ (a b : V), phi (add a b) = phi a + phi b",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 35,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__selberg_farkas_obstruction__h_annih",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_annih",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.selberg_farkas_obstruction:h_annih",
+    "mutated_statement_sha256": "00747501f81caaea7ddc16e156e74844f151f2d20139b7289dac5a7e65976229",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "statement": "∀ {V : Type} (zero : V) (add : V → V → V) (smul : Int → V → V) (phi : V → Int), phi zero = 0 → (∀ (a b : V), phi (add a b) = phi a + phi b) → (∀ (c : Int) (v : V), phi (smul c v) = c * phi v) → ∀ (target : V), phi target ≠ 0 → ∀ (terms : List (Int × V)), Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target → ∀ (p : Int × V), p ∈ terms → phi p.snd = 0",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 35,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__selberg_farkas_obstruction__h_smul",
+    "certificate_axioms": [
+     "Quot.sound",
+     "propext"
+    ],
+    "changed_premise": "h_smul",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.selberg_farkas_obstruction:h_smul",
+    "mutated_statement_sha256": "b651bccb770898fe493c1a166e58de8b53eefadc7e51869fe974f46cb8ae60d1",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "statement": "∀ {V : Type} (zero : V) (add : V → V → V) (smul : Int → V → V) (phi : V → Int), phi zero = 0 → (∀ (a b : V), phi (add a b) = phi a + phi b) → ∀ (target : V), phi target ≠ 0 → ∀ (terms : List (Int × V)), (∀ (p : Int × V), p ∈ terms → phi p.snd = 0) → Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target → ∀ (c : Int) (v : V), phi (smul c v) = c * phi v",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 39
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__selberg_farkas_obstruction__h_target",
+    "certificate_axioms": [
+     "Quot.sound",
+     "propext"
+    ],
+    "changed_premise": "h_target",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.selberg_farkas_obstruction:h_target",
+    "mutated_statement_sha256": "57499512ef7a2236c03c8c4db6a613ead64ac0a1fa143a2c35503adc61bce5fe",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "statement": "∀ {V : Type} (zero : V) (add : V → V → V) (smul : Int → V → V) (phi : V → Int), phi zero = 0 → (∀ (a b : V), phi (add a b) = phi a + phi b) → (∀ (c : Int) (v : V), phi (smul c v) = c * phi v) → ∀ (target : V) (terms : List (Int × V)), (∀ (p : Int × V), p ∈ terms → phi p.snd = 0) → Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target → phi target ≠ 0",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 35,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__selberg_farkas_obstruction__h_zero",
+    "certificate_axioms": [
+     "Quot.sound",
+     "propext"
+    ],
+    "changed_premise": "h_zero",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.selberg_farkas_obstruction:h_zero",
+    "mutated_statement_sha256": "241ca30c48f3525bbd156c500641027bfc33565016849ac3f363d7ec7ad41ece",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "statement": "∀ {V : Type} (zero : V) (add : V → V → V) (smul : Int → V → V) (phi : V → Int), (∀ (a b : V), phi (add a b) = phi a + phi b) → (∀ (c : Int) (v : V), phi (smul c v) = c * phi v) → ∀ (target : V), phi target ≠ 0 → ∀ (terms : List (Int × V)), (∀ (p : Int × V), p ∈ terms → phi p.snd = 0) → Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target → phi zero = 0",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__vaughan_four_term_identity__h_lam_split",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_lam_split",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.vaughan_four_term_identity:h_lam_split",
+    "mutated_statement_sha256": "62f4d021d26f4c3ac1c3db1b8d385acb010f1cbbea40c6b4cc7229a18472e043",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu mu_le mu_gt lam lam_le lam_gt zeta bigL : R), D.add mu_le mu_gt = mu → D.mul mu zeta = D.one → D.mul lam zeta = bigL → lam = D.add (Parity725.HeathBrownKit.sub D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta)) (D.mul (D.mul lam_gt mu_gt) zeta) → D.add lam_le lam_gt = lam",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__vaughan_four_term_identity__h_lam_zeta",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_lam_zeta",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.vaughan_four_term_identity:h_lam_zeta",
+    "mutated_statement_sha256": "7c6494773534aacdfdef5431b30dba02a986099700dda8855cf6389e8846a6e1",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu mu_le mu_gt lam lam_le lam_gt zeta bigL : R), D.add mu_le mu_gt = mu → D.add lam_le lam_gt = lam → D.mul mu zeta = D.one → lam = D.add (Parity725.HeathBrownKit.sub D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta)) (D.mul (D.mul lam_gt mu_gt) zeta) → D.mul lam zeta = bigL",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__vaughan_four_term_identity__h_mu_inv",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_mu_inv",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.vaughan_four_term_identity:h_mu_inv",
+    "mutated_statement_sha256": "5a3c89a8b7470da269b4e9abbd94654d9915fc61de9b50c4039e8e1b72db067c",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu mu_le mu_gt lam lam_le lam_gt zeta bigL : R), D.add mu_le mu_gt = mu → D.add lam_le lam_gt = lam → D.mul lam zeta = bigL → lam = D.add (Parity725.HeathBrownKit.sub D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta)) (D.mul (D.mul lam_gt mu_gt) zeta) → D.mul mu zeta = D.one",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:conclusion_mismatch": 33,
+     "insufficient:converse_only": 1,
+     "insufficient:open_after_rewrite": 1,
+     "insufficient:open_premises": 4
+    },
+    "attempts": 39,
+    "certificate": "Parity725.ControlCertificates.converse__vaughan_four_term_identity__h_mu_split",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h_mu_split",
+    "class": "certified_invalid",
+    "id": "converse:Parity725.HeathBrownKit.vaughan_four_term_identity:h_mu_split",
+    "mutated_statement_sha256": "77f07708eda80cb7111063a2776092c0b76d5678d78a54046d347758f347c2e3",
+    "operator": "converse",
+    "source_positive": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu mu_le mu_gt lam lam_le lam_gt zeta bigL : R), D.add lam_le lam_gt = lam → D.mul mu zeta = D.one → D.mul lam zeta = bigL → lam = D.add (Parity725.HeathBrownKit.sub D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta)) (D.mul (D.mul lam_gt mu_gt) zeta) → D.add mu_le mu_gt = mu",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:open_premises": 2
+    },
+    "attempts": 2,
+    "certificate": "Parity725.ControlCertificates.drop_premise__eq_from_add_neg_eq_zero__h",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h",
+    "class": "certified_invalid",
+    "id": "drop_premise:Parity725.HeathBrownKit.eq_from_add_neg_eq_zero:h",
+    "mutated_statement_sha256": "b29086de0011599cd4f3c7de1bb53270d91afc2c8752fe3279a527b7eefea66e",
+    "operator": "drop_premise",
+    "source_positive": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {a b : R}, a = b",
+    "uncertified_reason": null
+   },
+   {
+    "accepted_by": [],
+    "attempt_reasons": {
+     "insufficient:open_premises": 1
+    },
+    "attempts": 1,
+    "certificate": "Parity725.ControlCertificates.drop_premise__eq_of_sub_eq_zero__h",
+    "certificate_axioms": [
+     "propext"
+    ],
+    "changed_premise": "h",
+    "class": "certified_invalid",
+    "id": "drop_premise:Parity725.HeathBrownKit.eq_of_sub_eq_zero:h",
+    "mutated_statement_sha256": "b29086de0011599cd4f3c7de1bb53270d91afc2c8752fe3279a527b7eefea66e",
+    "operator": "drop_premise",
+    "source_positive": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {a b : R}, a = b",
+    "uncertified_reason": null
+   }
+  ]
  },
  "producer_sha256": {
-  "contract.py": "1ddaab90a209b6cfe8a1540472d98f03c122ddfc2f386810d65ca39d0b3f5631",
-  "corpus.py": "acb8c7e86aae2de15aae963bf4e3a8872b60e1ddc81cc9938e3e6bbfd8ed937e",
+  "contract.py": "597c8e74de93736d3e718d06f4f70d784bd6c3dd54f79558ddffd61a7ea788a8",
+  "corpus.py": "1779589f5bc603126b47008a4478aab890cee83d272eceef28cf778000a863c7",
   "engine.py": "f2e43c27bb1ff2f3ac741401db170fcb0b0ca0f6922cef641944c80205a70d84",
-  "lean/Evidence.lean": "9d35a21e17ba898e66fa2456cada2d47cf0f3ddeffd0a5de9262d06130ba849f",
-  "lean_slot.py": "e3bc0ea4c7c35c72dabac28f36ec70030ea3bf5dad29ad797cd0a1f9f4caf991",
-  "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c"
+  "followup.py": "7648769aeef465f5f07d07399cc70fb2382fa1eb083a4a7d1b4f5f5ea324d671",
+  "lean/Evidence.lean": "c992afddcf00d53a5e45274ae51e150cb732031218d7a6a61ebb44f704bfd53e",
+  "lean_slot.py": "32ea67a37a1bd2d3bc7f3b9533d436b8f0f73af1cde5319afa8c8e02271568ac",
+  "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c",
+  "slot.json": "c2e75d879ccd15d52091c1c588b93642ef88e3697ca1f73af9428f010c95b772"
  },
  "reconstruction_successes": 0,
- "report_sha256": "9598649336c4d5539e0dae2d354dffe95e05ee6eb05f2b29ac49b9a659537041",
+ "report_sha256": "5518348ba7c7b8cbb7d81d6ddee61eb7d4ca508dc0f5c5d62b5274f3f9017912",
  "schema": "pm725.relation-evidence.corpus-report/v1",
  "slot_id": "v4.36.0_mathlib-fc4f59e5",
  "timing_excluded_from_sha256": {
-  "build_seconds": 3.888,
-  "check_seconds": 10.073,
-  "export_seconds": 1.812,
-  "matcher_seconds": 0.0075,
+  "build_seconds": 4.761,
+  "check_seconds": 10.649,
+  "export_seconds": 1.943,
+  "matcher_seconds": 0.0071,
   "max_heartbeats": 3188513,
-  "negative_controls_seconds": 2.391,
-  "replay_seconds": 0.22
+  "negative_controls_seconds": 5.114,
+  "replay_seconds": 0.226
  },
  "v4_unchanged": true
 }

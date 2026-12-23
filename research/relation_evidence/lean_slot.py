@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 from .contract import load_slot
@@ -39,8 +39,14 @@ class LeanTimeout(LeanFailure):
 
 def producer() -> dict[str, str]:
     """产生结果的代码摘要。核验器或规则变了，旧产物就不再有效。"""
-    files = [CHECKER, *(HERE / f"{n}.py" for n in ("contract", "corpus", "engine", "lean_slot", "matcher"))]
-    return {str(f.relative_to(HERE)): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+    names = ("contract", "corpus", "engine", "followup", "lean_slot", "matcher")
+    files = [CHECKER, DEFAULT_SLOT, *(HERE / f"{n}.py" for n in names)]
+    return {digest_key(f, HERE): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+
+
+def digest_key(path: PurePath, base: PurePath) -> str:
+    """参与摘要的路径一律用 `/`，否则 Windows 与 Linux 会得到不同的产物。"""
+    return path.relative_to(base).as_posix()
 
 
 def _env(lean_path: Path | None = None) -> dict[str, str]:
@@ -59,13 +65,13 @@ def lean_command(slot: dict[str, Any]) -> list[str]:
         elan = shutil.which("elan")
         if elan is None:
             raise LeanUnavailable("elan not found; install the slot toolchain or set PM_LEAN_BIN")
-        listed = subprocess.run([elan, "toolchain", "list"], capture_output=True, text=True, timeout=30, env=_env())
+        listed = subprocess.run([elan, "toolchain", "list"], capture_output=True, encoding="utf-8", timeout=30, env=_env())
         installed = {line.split()[0] for line in listed.stdout.splitlines() if line.strip()}
         if slot["lean_toolchain"] not in installed:
             raise LeanUnavailable(f"toolchain {slot['lean_toolchain']} is not installed (elan toolchain install)")
         cmd = [elan, "run", slot["lean_toolchain"], "lean"]
     try:
-        out = subprocess.run([*cmd, "--version"], capture_output=True, text=True, timeout=60, env=_env()).stdout
+        out = subprocess.run([*cmd, "--version"], capture_output=True, encoding="utf-8", timeout=60, env=_env()).stdout
     except (OSError, subprocess.SubprocessError) as exc:
         raise LeanUnavailable(f"cannot run Lean: {exc}") from exc
     if f"version {slot['lean_version']}," not in out or slot["lean_githash"] not in out:
@@ -171,6 +177,11 @@ class LeanSlot:
             raise LeanFailure("checker returned an incomplete result set")
         self.timing["check_seconds"] = round(self.timing.get("check_seconds", 0) + time.monotonic() - start, 3)
         return results
+
+    def certify(self, variants: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """判定每个变异陈述已被证明、已被证伪，还是没有证书。"""
+        res = self._checker({"modules": self.modules, "certify": variants}, "certify")
+        return {r["id"]: r for r in res["certified"]}
 
     def replay(self, supported: list[tuple[str, dict[str, Any], dict[str, Any]]]) -> tuple[dict[str, dict[str, Any]], str]:
         """把证明项写成普通 Lean 源码，由一次全新的 `lean` 编译独立复核。

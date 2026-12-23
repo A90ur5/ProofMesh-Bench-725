@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .contract import ContractError, load_json, validate_request
+from .contract import ContractError, load_json, utf8_console, validate_request
 from .corpus import DEFAULT_CANDIDATES, load_candidates, run
 from .engine import evaluate
 from .contract import digest
@@ -17,7 +17,7 @@ from .lean_slot import DEFAULT_SLOT, LeanFailure, LeanSlot, LeanUnavailable
 
 
 def _write(path: Path, obj: Any) -> None:
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
 def _check(args: argparse.Namespace) -> dict[str, Any]:
@@ -31,9 +31,9 @@ def _check(args: argparse.Namespace) -> dict[str, Any]:
         body = {"result_sha256": result["result_sha256"], "checks": check(args.amplifier_root.resolve(), result["results"])}
         _write(args.out_dir / "amplifier-check.json", body | {"check_sha256": digest(body)})
     _write(args.out_dir / "result.json", result)
-    (args.out_dir / "Replay.lean").write_text(source, encoding="utf-8")
+    (args.out_dir / "Replay.lean").write_text(source, encoding="utf-8", newline="\n")
     followups = drafts(request, result)
-    (args.out_dir / "followups.md").write_text(document(followups), encoding="utf-8")
+    (args.out_dir / "followups.md").write_text(document(followups), encoding="utf-8", newline="\n")
     return {"counts": result["counts"], "result_sha256": result["result_sha256"], "followups": len(followups)}
 
 
@@ -43,15 +43,16 @@ def _corpus(args: argparse.Namespace) -> dict[str, Any]:
         report, source, edges_request, edges_result = run(slot, data)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     _write(args.out_dir / "corpus-report.json", report)
-    (args.out_dir / "CorpusReplay.lean").write_text(source, encoding="utf-8")
+    (args.out_dir / "CorpusReplay.lean").write_text(source, encoding="utf-8", newline="\n")
     _write(args.out_dir / "original-edges.request.json", edges_request)
-    (args.out_dir / "followups.md").write_text(document(drafts(edges_request, edges_result)), encoding="utf-8")
+    (args.out_dir / "followups.md").write_text(document(drafts(edges_request, edges_result)), encoding="utf-8", newline="\n")
     keep = ("before", "after", "method_comparison", "report_sha256", "timing_excluded_from_sha256")
-    controls = {k: report["negative_controls"][k] for k in ("positives", "total", "false_accepts")}
+    controls = {k: report["negative_controls"][k] for k in ("mathematical", "policy")}
     return {k: report[k] for k in keep} | {"negative_controls": controls}
 
 
 def main(argv: list[str] | None = None) -> int:
+    utf8_console()
     ap = argparse.ArgumentParser(prog="python3 -m research.relation_evidence.cli", description=__doc__)
     sub = ap.add_subparsers(dest="command", required=True)
     c = sub.add_parser("check", help="核验一份请求，写出结果、可编译的 Lean 源码和后续问题草稿")

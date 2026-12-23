@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .contract import digest
+from .contract import digest, utf8_console
 
 CANDIDATES_SCHEMA = "pm725.relation-evidence.candidates/v1"
 SEED, MAX_CASES, MAX_DEPTH, MAX_BRIDGES = 20261221, 24, 8, 5
@@ -35,8 +35,8 @@ def _reference_counts(reference: dict[str, Any]) -> tuple[int, list[tuple[str, s
 
 def export(amplifier_root: Path, atlas_path: Path, commit: str) -> dict[str, Any]:
     git = ["git", "-C", str(amplifier_root)]
-    head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    dirty = subprocess.run([*git, "status", "--porcelain", "--", "research"], capture_output=True, text=True, check=True).stdout
+    head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, encoding="utf-8", check=True).stdout.strip()
+    dirty = subprocess.run([*git, "status", "--porcelain", "--", "research"], capture_output=True, encoding="utf-8", check=True).stdout
     if head != commit or dirty.strip():
         raise SystemExit(f"checkout is at {head}{' with local changes' if dirty.strip() else ''}, not a clean {commit}")
     sys.path.insert(0, str(amplifier_root))
@@ -101,6 +101,7 @@ def export(amplifier_root: Path, atlas_path: Path, commit: str) -> dict[str, Any
 
 
 def main(argv: list[str] | None = None) -> int:
+    utf8_console()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--amplifier-root", type=Path, required=True, help="#34 检出目录")
     ap.add_argument("--amplifier-commit", required=True, help="该目录的完整 SHA，写入输出")
@@ -108,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
     data = export(args.amplifier_root.resolve(), args.atlas, args.amplifier_commit)
-    args.out.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    args.out.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps(data["totals"]))
     return 0
 

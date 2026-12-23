@@ -4,7 +4,7 @@
 
 - 范围：E0 离线原型。一个工具链（Lean 4.36.0，不加载 Mathlib），一类定理：结论可直接匹配目标，或是可改写目标一次的等式。
 - 联调基线：#34 的 `be00a461a78129bf973b30afb8efd5709fd7529f`（#42 所用快照）。#34 后续版本 `5837cbaa43dc18c7b819a19dcf6af6d7fe1d5f23` 给出的 115 个候选逐条相同。
-- 从 `dev@aeafb5d` 建分支，不依赖 #34 未合入的代码。
+- 分支已合入 `dev@59823a7`，其中包含 #34；该版本给出的 115 个候选也逐条相同。
 - V4/V5 未改动。本模块不写回 `relation=implication`，不计重建成功，也不声称降难。
 
 ## 结论
@@ -36,7 +36,7 @@
 需要 Python 3.11+ 和 elan 工具链 `leanprover/lean4:v4.36.0`（或用 `PM_LEAN_BIN` 指向该版本的 `lean`）。离线运行，无需密钥。
 
 ```sh
-# 公开语料前后对照与负对照
+# 公开语料前后对照、负对照与证书
 python3 -m research.relation_evidence.cli corpus --out-dir /tmp/re-corpus
 
 # 人工用例：正例、九类对照和补证前后
@@ -48,6 +48,8 @@ python3 -m unittest discover -s tests -p "test_relation_evidence.py" -v
 ```
 
 两条命令都会写出结果 JSON、供 Lean 独立编译的复核源码，以及证据不足案例的问题草稿 `followups.md`。`check` 加 `--amplifier-root .` 会调用 `research/amplifier` 的原检查器复验，结果写入 `amplifier-check.json`。
+
+摘要在 Windows 与 Linux 上一致：参与摘要的路径统一用 `/`，输出统一用 LF。
 
 找不到匹配的 Lean 时，命令返回 3 并打印 `NOT RUN`，测试会打印跳过原因。仓库 CI 目前没有 Lean，所以 CI 只覆盖契约、匹配器和已提交产物的自洽检查。
 
@@ -118,25 +120,56 @@ python3 -m unittest discover -s tests -p "test_relation_evidence.py" -v
 
 ## 负对照与人工介入
 
-共 44 条，误收 0：
+**本节修正了首版的错误口径。** 首版把 29 条反转都当成错误命题，报告“44 条误收 0”。其中有些反转后仍是真命题，接受它们并不算错。现在分两组计分。
 
-| 对照 | 条数 | 结果 |
-|---|---|---|
-| 对 5 个正例删去一条前提 | 3 | 证据不足 |
-| 对 5 个正例删去一条补证 | 2 | 证据不足 |
-| 对 5 个正例隐藏其一条依赖 | 5 | 冲突 |
-| 对 5 个正例错配 slot | 5 | 冲突 |
-| 把语料中带前提的定理逐条反转 | 29 | 证据不足 |
+**数学对照**改动陈述本身。核验器机械生成改动后的陈述 S，再与 `lean/ControlCertificates.lean` 中的定理比对，由内核判定类别：证明了 S 记 `certified_true`，证明了 ¬S 记 `certified_invalid`，否则记 `uncertified`。只有 `certified_invalid` 进入误收分母。
 
-5 个正例中 4 个来自诊断组，1 个来自遮蔽检索。
+| 改动 | 已证伪 | 其中误收 | 已证为真 | 其中正确接受 | 无证书 |
+|---|---|---|---|---|---|
+| 前提与结论对调 | 21 | 0 | 8 | 2 | 0 |
+| 删去必要前提 | 2 | 0 | 0 | 0 | 0 |
+
+- 条数按（原定理、被改前提）计。删前提的 2 条改动后陈述相同，去重后已证伪的陈述共 22 条。
+- 对调组用语料的全部 39 条命题逐一尝试，不只试原定理。
+- 2 条正确接受都来自 `sub_eq_zero_iff`，用于 `eq_of_sub_eq_zero` 与 `eq_from_add_neg_eq_zero` 的反方向。
+- `certified_true` 只表示 S 可证，不声称它与原命题等价。
+- 没有已证伪样本的改动方式记 `not_measured`，不记 0 误收。
+- 误收为 0 主要由内核保证，且样本少，不能外推为误收率上界。
+
+**规则对照**不改陈述，只破坏来源条件。目标可能仍为真，接受属于违规，不是数学误收。删去补证后若另有合规来源，那是合法的替代证明，不算违规。
+
+| 对照 | 条数 | 违规接受 | 结果 |
+|---|---|---|---|
+| 删去一条补证 | 2 | 0 | 证据不足 |
+| 隐藏其一条依赖 | 5 | 0 | 冲突 |
+| 错配 slot | 5 | 0 | 冲突 |
+
+正例共 5 个，4 个来自诊断组，1 个来自遮蔽检索。逐条陈述、摘要、证书和公理见 `corpus-report.json` 的 `negative_controls.variants`。
 
 对抗审查另外找出的问题（猜测代换造成的假冲突、借全局实例或 `where` 引理夹带隐藏内容、漏报真正缺失的前提等）已修复，并固定为 `AdversarialTests` 回归用例。审查没有发现未经证明却判为 `supported` 的情况。
 
-语料结果没有人工标注。人工用例单列在 `examples/`，不计入上表。
+语料判定没有人工标注；对照组的证书为人工编写，由内核检查。人工用例单列在 `examples/`，不计入上表。
+
+## 合成 E1 的 Top-1 复现
+
+`replay_bench` 用隐藏引理给每条候选打分后取最好的一条，得到的是预言机命中。下列脚本用同一批用例、同一搜索和同一判据，只改取法：
+
+```sh
+python3 -m research.relation_evidence.e1_top1_probe --seeds 200 --out /tmp/e1-top1-probe.json
+```
+
+| 取法 | 命中 |
+|---|---|
+| Top-1（系统自己的首选） | 0 / 3 |
+| 固定 Top-2 | 1 / 3 |
+| 固定 Top-3 至 Top-5 | 2 / 3 |
+| 按答案择优，仅作诊断 | 2 / 3 |
+
+换 200 个去标识化种子，每个用例的名次都不变：Vaughan 第 3，Harman 第 2，Lichtman 因需要两个前提而从未命中。种子只改匿名编号，不是独立样本。数据为合成用例，2/3 不是自主重建率。数字对应 `data/e1-top1-probe.json` 中 `code_sha256` 记录的代码；搜索代码更新后需重跑。
 
 ## 与 #35、#34 的接口
 
-- **#35**：目前类型直接读自已编译的 Lean 环境。#34 的 atlas 文本不够用：`heath_brown_k3_identity` 的 `exact_signature` 在 `: let t1` 处截断，`explicit_assumptions` 为空。#35 样例就绪后替换 `LeanSlot.export()` 的来源，所需字段为 `binders[]`（名称、类型、绑定方式、是否前提）、`conclusion`、`line`、`module_closure`。
+- **#35**：PR #58 给出的 `heath_brown_k3_identity` 样例与本模块从已编译环境读到的声明人工比对一致：变量与绑定方式、两条前提及顺序、行号 222 都相同；结论只差 `let t1/t2/t3` 是否展开。#58 仍在修订，本 PR 暂不接入，类型仍直接读自已编译的 Lean 环境。接入时替换 `LeanSlot.export()` 的来源，所需字段为 `binders[]`（名称、类型、绑定方式、是否前提）、`conclusion`、`line`、`module_closure`。
 - **#34**：`amplifier_check.py` 把正例转成 `verify_derivation` 的输入。k3 正例通过，抽掉任一已知事实即失败。去掉补证后得到 5 条桥接，V4 全部拦截；作为对照，若把关系改标为 `implication`，会放行 2 条，说明拦截确实来自关系未标注。
 
 ## 局限
@@ -144,7 +177,6 @@ python3 -m unittest discover -s tests -p "test_relation_evidence.py" -v
 - 语料是仓内 3 个自建 Lean 文件的 39 条命题（含 `DirichletRing` 的 8 条公理字段），不代表 Mathlib。`PrimitiveBridgeSample.lean` 需要 Mathlib，未覆盖。
 - 重述检查只看一步可互推的陈述。需要展开定义才相同的陈述、严格更一般的独立定理不会被拦下。
 - `slot.json` 中的源码会被编译执行，只应加入已审查的文件。
-- 负对照数量少，零误收只对这组样本成立。
 
 ## 继续投入的建议
 

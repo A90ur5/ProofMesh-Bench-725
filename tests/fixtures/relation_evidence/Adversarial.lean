@@ -50,6 +50,11 @@ def LetGoal : Prop := ∀ (n : Nat), let m := n; ∀ (_h : Q m) (_k : QQ), (True
 theorem doubleZero (n : Nat) (h : n = 0) : n + n = 0 := by rw [h]
 def AnonymousGoal : Prop := ∀ (n k : Nat), k = 1 → n = 0 → n + n = 0
 
+-- 9b. 变异体证书：陈述正确，但一条依赖自定义公理，不得采信。
+axiom assumedZero (n : Nat) (h : n + n = 0) : n = 0
+theorem converseByAxiom (n : Nat) (h : n + n = 0) : n = 0 := assumedZero n h
+theorem converseProved (n : Nat) (h : n + n = 0) : n = 0 := Nat.eq_zero_of_add_eq_zero_left h
+
 -- 10. 补证直接就是目标时，候选没有贡献。
 theorem strong (n m : Nat) (h : n = 0) : n * m = 0 * (m + n) := by rw [h, Nat.zero_mul, Nat.zero_mul]
 theorem eqTrans (a b c : Nat) (h1 : a = b) (h2 : b = c) : a = c := h1.trans h2

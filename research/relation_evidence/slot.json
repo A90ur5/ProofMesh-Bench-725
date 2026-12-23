@@ -29,6 +29,12 @@
       "path": "research/relation_evidence/lean/EvidenceCases.lean",
       "sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
       "role": "manual_cases"
+    },
+    {
+      "module": "ControlCertificates",
+      "path": "research/relation_evidence/lean/ControlCertificates.lean",
+      "sha256": "78424b3ec77e69ab27bc4786cd1c67bd8c57bb62fedf9dc887b1f85b4f972a96",
+      "role": "control_certificates"
     }
   ],
   "not_covered": [

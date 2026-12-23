@@ -12,15 +12,16 @@ import json
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 from research.relation_evidence import contract, corpus, followup  # noqa: E402
 from research.relation_evidence.amplifier_check import check, to_derivation  # noqa: E402
-from research.relation_evidence.engine import evaluate  # noqa: E402
+from research.relation_evidence.e1_top1_probe import code_digests, probe  # noqa: E402
+from research.relation_evidence.engine import ALLOWED_AXIOMS, evaluate  # noqa: E402
 from research.relation_evidence.lean_slot import (  # noqa: E402
-    DEFAULT_SLOT, LeanFailure, LeanSlot, LeanUnavailable, lean_command, producer,
+    DEFAULT_SLOT, LeanFailure, LeanSlot, LeanUnavailable, digest_key, lean_command, producer,
 )
 from research.relation_evidence.matcher import match, structural_match  # noqa: E402
 
@@ -28,6 +29,7 @@ PKG = REPO_ROOT / "research" / "relation_evidence"
 REQUEST = PKG / "examples" / "heath-brown-k3.request.json"
 RESULT = PKG / "examples" / "heath-brown-k3.result.json"
 REPORT = PKG / "data" / "corpus-report.json"
+PROBE = PKG / "data" / "e1-top1-probe.json"
 TIMING = "timing_excluded_from_sha256"
 
 try:
@@ -133,6 +135,24 @@ class CommittedArtifactTests(unittest.TestCase):
         for m in contract.load_slot(DEFAULT_SLOT)["modules"]:
             self.assertEqual(hashlib.sha256((REPO_ROOT / m["path"]).read_bytes()).hexdigest(), m["sha256"], m["path"])
 
+    def test_digest_paths_do_not_depend_on_platform(self) -> None:
+        self.assertEqual(digest_key(PureWindowsPath(r"C:\r\lean\Evidence.lean"), PureWindowsPath(r"C:\r")), "lean/Evidence.lean")
+        self.assertEqual(digest_key(PurePosixPath("/r/lean/Evidence.lean"), PurePosixPath("/r")), "lean/Evidence.lean")
+
+        def strings(x):
+            if isinstance(x, dict):
+                yield from x
+                x = list(x.values())
+            if isinstance(x, list):
+                for y in x:
+                    yield from strings(y)
+            elif isinstance(x, str):
+                yield x
+
+        for path in (RESULT, REPORT, corpus.DEFAULT_CANDIDATES, PROBE):
+            bad = [s for s in strings(contract.load_json(path)) if "\\" in s]
+            self.assertEqual(bad, [], path.name)
+
     def test_artifacts_were_produced_by_current_code(self) -> None:
         for path in (RESULT, REPORT):
             self.assertEqual(contract.load_json(path)["producer_sha256"], producer(), f"{path.name} 需要用现有代码重新生成")
@@ -168,7 +188,48 @@ class CommittedArtifactTests(unittest.TestCase):
             self.assertEqual(sum(after[key]["candidate_verdicts"].values()), 115)
         self.assertEqual(after["original_blind"]["candidate_verdicts"]["supported"], 0)
         self.assertEqual(report["reconstruction_successes"], 0)
-        self.assertEqual(report["negative_controls"]["false_accepts"], 0)
+
+    def test_control_classes_come_with_certificates(self) -> None:
+        controls = contract.load_json(REPORT)["negative_controls"]
+        self.assertEqual(controls["mathematical"], corpus.score(controls["variants"]))
+        for v in controls["variants"]:
+            self.assertEqual(v["mutated_statement_sha256"], hashlib.sha256(v["statement"].encode("utf-8")).hexdigest())
+            self.assertIn(v["class"], ("certified_invalid", "certified_true"), v["id"])
+            self.assertTrue(v["certificate"])
+            self.assertLessEqual(set(v["certificate_axioms"]), ALLOWED_AXIOMS)
+        for op in controls["mathematical"].values():
+            self.assertEqual((op["measurement_status"], op["false_accepts"]), ("measured", 0))
+        for kind in controls["policy"].values():
+            self.assertEqual(kind["wrongly_accepted"], 0)
+
+    def test_iff_probes_are_correct_accepts(self) -> None:
+        rows = {v["id"].rsplit(".", 1)[-1]: v for v in contract.load_json(REPORT)["negative_controls"]["variants"]
+                if v["operator"] == "converse"}
+        for key in ("eq_of_sub_eq_zero:h", "eq_from_add_neg_eq_zero:h"):
+            self.assertEqual(rows[key]["class"], "certified_true")
+            self.assertEqual(rows[key]["accepted_by"], ["Parity725.HeathBrownKit.sub_eq_zero_iff"])
+
+    def test_score_separates_accept_all_checker(self) -> None:
+        variants = contract.load_json(REPORT)["negative_controls"]["variants"]
+        for op in corpus.score([v | {"accepted_by": ["accept-all"]} for v in variants]).values():
+            self.assertEqual(op["false_accepts"], op["certified_invalid"])
+        unknown = corpus.score([v | {"class": "uncertified"} for v in variants])
+        self.assertTrue(all(op["measurement_status"] == "not_measured" and op["false_accepts"] is None
+                            for op in unknown.values()))
+
+    def test_top1_probe_keeps_answer_selection_apart(self) -> None:
+        committed = contract.load_json(PROBE)
+        self.assertEqual(committed["probe_sha256"], contract.digest(without(committed, "probe_sha256")))
+        # 被测代码与产物相符时逐字复现；代码已变则产物只是历史记录。
+        if committed["code_sha256"] == code_digests():
+            self.assertEqual(probe(committed["seeds"]), committed)
+        # 搜索算法以后可能改进，所以只检查口径之间必须成立的关系，不锁定命中数。
+        for r in (committed, probe(3)):
+            hits = [r["top_k_hits"][str(k)] for k in range(1, 6)]
+            self.assertEqual(hits, sorted(hits))
+            self.assertEqual(r["top_1_hits"], hits[0])
+            self.assertEqual(r["answer_selected_hits"], hits[-1])
+            self.assertEqual(sum(sum(c["first_correct_rank"].values()) for c in r["per_case"]), r["trials"])
 
     def test_tampered_candidates_are_rejected(self) -> None:
         for fix_digest in (False, True):  # 重算摘要也不能掩盖分母变化
@@ -240,6 +301,18 @@ class LeanTests(unittest.TestCase):
         self.assertEqual(report["report_sha256"], contract.load_json(REPORT)["report_sha256"])
         self.assertEqual(source, (PKG / "data" / "corpus-replay.lean").read_text(encoding="utf-8"))
 
+    def test_certificate_must_prove_the_generated_statement(self) -> None:
+        kit, cert = "Parity725.HeathBrownKit.", "Parity725.ControlCertificates."
+        base = {"goal_kind": "converse_control", "goal": kit + "eq_of_sub_eq_zero", "omit_hypotheses": ["h"]}
+        out = self.slot.certify([
+            base | {"id": "right", "candidate": cert + "converse__eq_of_sub_eq_zero__h"},
+            base | {"id": "other-statement", "candidate": cert + "converse__add_cancel_left__h"},
+            base | {"id": "absent", "candidate": cert + "nothing"},
+        ])
+        self.assertEqual(out["right"]["class"], "certified_true")
+        self.assertEqual({k: (v["class"], v["reason"]) for k, v in out.items() if k != "right"},
+                         {"other-statement": ("uncertified", "statement_mismatch"), "absent": ("uncertified", "no_certificate")})
+
     def test_source_digest_mismatch_refuses_to_build(self) -> None:
         slot = contract.load_json(DEFAULT_SLOT)
         slot["modules"][0]["sha256"] = "0" * 64
@@ -309,6 +382,9 @@ class AdversarialTests(unittest.TestCase):
             path.write_text(json.dumps(slot), encoding="utf-8")
             with LeanSlot(path) as lean:
                 doc, _ = evaluate(lean, {"schema": contract.REQUEST_SCHEMA, "slot_id": sid, "queries": [*queries, pinned]})
+                variant = {"goal_kind": "converse_control", "goal": "Adv.doubleZero", "omit_hypotheses": ["h"]}
+                cls.certified = lean.certify([
+                    variant | {"id": n, "candidate": f"Adv.{n}"} for n in ("converseProved", "converseByAxiom")])
         cls.results = {r["id"]: r for r in doc["results"]}
 
     def outcome(self, key: str, verdict: str, reason: str) -> dict:
@@ -363,6 +439,11 @@ class AdversarialTests(unittest.TestCase):
         r = self.outcome("copy-candidate", "conflict", "hidden_statement_restated")
         self.assertNotIn("type", r["candidate"])
         self.assertIsNone(r["structural_match"])
+
+    def test_certificate_with_custom_axiom_is_rejected(self) -> None:
+        self.assertEqual(self.certified["converseProved"]["class"], "certified_true")
+        r = self.certified["converseByAxiom"]
+        self.assertEqual((r["class"], r["reason"]), ("uncertified", "disallowed_axiom"))
 
     def test_unverifiable_version_pin_is_not_ignored(self) -> None:
         self.outcome("core-pin", "insufficient", "source_version_unverifiable")

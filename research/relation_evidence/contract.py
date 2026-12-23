@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,13 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}")
 
 class ContractError(ValueError):
     """输入不符合契约。"""
+
+
+def utf8_console() -> None:
+    """Windows 控制台或重定向的默认编码写不出中文；保留各流原有的错误处理方式。"""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
 
 
 def canonical(obj: Any) -> bytes:

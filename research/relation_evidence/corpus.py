@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections import Counter
 from pathlib import Path
@@ -138,7 +139,7 @@ def run(slot: LeanSlot, data: dict[str, Any]) -> tuple[dict[str, Any], str, dict
         structural_match(decls[r["candidate"]["name"]], decls[r["goal"]["name"]])
     matcher_seconds = time.perf_counter() - start
     searched = [r for r in result["results"] if r["id"].startswith("search:")]
-    controls, control_seconds = _controls(slot, decls, corpus, cases, result["results"])
+    controls, control_seconds = _controls(slot, decls, corpus, result["results"])
     body = {
         "schema": REPORT_SCHEMA, "producer_sha256": producer(), "slot_id": slot_id, "lean_version": slot.slot["lean_version"],
         "amplifier_commit": data["amplifier_commit"], "candidates_sha256": data["candidates_sha256"],
@@ -156,7 +157,10 @@ def run(slot: LeanSlot, data: dict[str, Any]) -> tuple[dict[str, Any], str, dict
         },
         "reconstruction_successes": 0,
         "v4_unchanged": True,
-        "manual_inputs": {"annotations": 0, "lemmas": 0},
+        "manual_inputs": {
+            "corpus_annotations": 0, "corpus_evidence_lemmas": 0,
+            "control_certificates": len({v["certificate"] for v in controls["variants"]} - {None}),
+        },
         "method_comparison": {
             "goal_directed_blind": _matrix(searched),
             "original_unblinded_diagnostic_only": _matrix(list(opened.values())),
@@ -172,57 +176,120 @@ def run(slot: LeanSlot, data: dict[str, Any]) -> tuple[dict[str, Any], str, dict
     return report, source, edges, result | {"request_sha256": digest(edges), "results": list(opened.values())}
 
 
-def _controls(slot: LeanSlot, decls: dict, corpus: set[str], cases: list[dict], results: list[dict]) -> tuple[dict, float]:
-    """两类对照，任何一条仍为 `supported` 都是误收。
+CERTIFICATES = "Parity725.ControlCertificates"
 
-    一类对每个真实正例逐一破坏一个必要条件；另一类把语料中带前提的定理逐条反转，检验方向。
+
+def score(variants: list[dict[str, Any]]) -> dict[str, Any]:
+    """按算子计分。只有陈述已被证伪的变异体才进入数学误收的分母。
+
+    接受 `certified_true` 是正确的；`uncertified` 不能支持任何一边，单列。
+    没有已证伪样本的算子记 `not_measured`，而不是 0 误收。
+    """
+    out = {}
+    for op in sorted({v["operator"] for v in variants}):
+        by = {c: [v for v in variants if v["operator"] == op and v["class"] == c]
+              for c in ("certified_invalid", "certified_true", "uncertified")}
+        accepted = {c: sum(bool(v["accepted_by"]) for v in vs) for c, vs in by.items()}
+        out[op] = {
+            **{c: len(vs) for c, vs in by.items()},
+            "distinct_certified_invalid": len({v["mutated_statement_sha256"] for v in by["certified_invalid"]}),
+            "false_accepts": accepted["certified_invalid"] if by["certified_invalid"] else None,
+            "measurement_status": "measured" if by["certified_invalid"] else "not_measured",
+            "correct_accepts_on_certified_true": accepted["certified_true"],
+            "accepts_on_uncertified": accepted["uncertified"],
+        }
+    return out
+
+
+def _controls(slot: LeanSlot, decls: dict, corpus: set[str], results: list[dict]) -> tuple[dict, float]:
+    """两组对照，分开计分。
+
+    数学对照改动陈述本身：对每个改动后的陈述先看证书，再看是否被接受。
+    规则对照不改陈述，只破坏来源条件：目标可能仍为真，接受它是违规，不是数学误收。
     """
     start = time.monotonic()
     slot_id = slot.slot["slot_id"]
     positives = [r for r in results if r["verdict"] == "supported"]
-    raw, contract, kind = [], [], {}
+    raw, wrong_slot = [], []
+    removed: dict[str, str] = {}
+    variants: dict[str, dict[str, Any]] = {}
+
+    def variant(op: str, kind: str, source: str, premise: str) -> str:
+        key = f"{op}:{source}:{premise}"
+        certificate = f"{CERTIFICATES}.{op}__{source.rsplit('.', 1)[-1]}__{premise}"
+        variants.setdefault(key, {
+            "query": {"id": key, "goal_kind": kind, "goal": source, "candidate": certificate, "omit_hypotheses": [premise]},
+            "operator": op, "source": source, "premise": premise, "attempts": {},
+        })
+        return key
+
+    def attempt(key: str, candidate: str, evidence: list[str], hidden: list[str]) -> None:
+        qid = f"{key}|{len(variants[key]['attempts'])}"
+        variants[key]["attempts"][qid] = candidate
+        raw.append(variants[key]["query"] | {
+            "id": qid, "candidate": candidate, "evidence": evidence, "hidden": hidden, **BUDGET})
+
+    # 反转 `P → C` 得到 `C → P`，用语料中的每一条命题去试，而不只是原定理。
+    for n in sorted(corpus):
+        for b in decls[n]["binders"]:
+            if b["role"] == "premise":
+                key = variant("converse", "converse_control", n, b["name"])
+                for candidate in sorted(corpus):
+                    attempt(key, candidate, [], [])
     for k, r in enumerate(positives):
-        goal, cand = r["goal"]["name"], r["candidate"]["name"]
-        base = {
-            "goal_kind": "decl_type", "goal": goal, "candidate": cand,
-            "evidence": r["evidence_allowed"], "hidden": r["hidden"], **BUDGET,
-        }
-        for p in {p["name"] for p in r["premises"] if p["source"] == "local_hypothesis"}:
-            raw.append(base | {"id": f"drop_premise:{k}:{p}", "omit_hypotheses": [p]})
-        for p in {p["name"] for p in r["premises"] if p["source"] == "visible_declaration"}:
+        goal, cand, evidence, hidden = r["goal"]["name"], r["candidate"]["name"], r["evidence_allowed"], r["hidden"]
+        base = {"goal_kind": "decl_type", "goal": goal, "candidate": cand, "evidence": evidence, "hidden": hidden, **BUDGET}
+        for p in sorted({p["name"] for p in r["premises"] if p["source"] == "local_hypothesis"}):
+            attempt(variant("drop_premise", "decl_type", goal, p), cand, evidence, hidden)
+        for p in sorted({p["name"] for p in r["premises"] if p["source"] == "visible_declaration"}):
             # 连同传递依赖它的声明一起移除，模拟补证缺失。
-            rest = [e for e in base["evidence"] if e != p and p not in decls[e]["module_closure"]]
+            rest = [e for e in evidence if e != p and p not in decls[e]["module_closure"]]
             raw.append(base | {"id": f"drop_evidence:{k}:{p}", "evidence": rest})
+            removed[f"drop_evidence:{k}:{p}"] = p
         inner = sorted(set(decls[cand]["module_closure"]) & corpus)
         if inner:
             raw.append(base | {"id": f"hidden_dependency:{k}", "hidden": [inner[0]], "evidence": []})
-        q = _query(slot_id, f"wrong_slot:{k}", goal, cand, r["evidence_allowed"], r["hidden"])
+        q = _query(slot_id, f"wrong_slot:{k}", goal, cand, evidence, hidden)
         q["candidate"]["slot_id"] = "v4.34.1_mathlib-d13f23b7"
-        contract.append(q)
-    # 反转 `P → C` 得到目标 `C → P`，再试图用原定理去证。目标名就是候选名，因此不走目标依赖检查。
-    for n in sorted(corpus):
-        for p in [b["name"] for b in decls[n].get("binders", []) if b["role"] == "premise"]:
-            raw.append({
-                "id": f"converse:{n}:{p}", "goal_kind": "converse_control", "goal": n, "candidate": n,
-                "omit_hypotheses": [p], "evidence": [], "hidden": [], **BUDGET,
-            })
+        wrong_slot.append(q)
     checked = slot.check(raw) if raw else {}
-    if contract:
-        doc, _ = evaluate(slot, {"schema": REQUEST_SCHEMA, "slot_id": slot_id, "queries": contract}, decls)
+    if wrong_slot:
+        doc, _ = evaluate(slot, {"schema": REQUEST_SCHEMA, "slot_id": slot_id, "queries": wrong_slot}, decls)
         checked |= {r["id"]: r for r in doc["results"]}
-    for qid, r in checked.items():
-        kind.setdefault(qid.split(":")[0], []).append((qid, r))
     broken = sorted(q for q, r in checked.items() if r["reason"] in ("checker_error", "process_timeout", "budget_exhausted"))
     if broken:
         raise RuntimeError(f"controls did not reach a verdict and prove nothing: {broken[:5]}")
-    out = {
-        name: {
-            "total": len(rs), "false_accepts": sum(r["verdict"] == "supported" for _, r in rs),
-            "reasons": dict(sorted(Counter(f"{r['verdict']}:{r['reason']}" for _, r in rs).items())),
-            "accepted_ids": sorted(q for q, r in rs if r["verdict"] == "supported"),
-        }
-        for name, rs in sorted(kind.items())
-    }
-    total = {"total": len(checked), "false_accepts": sum(v["false_accepts"] for v in out.values())}
+
+    certified = slot.certify([v["query"] for v in variants.values()]) if variants else {}
+    rows = []
+    for key, v in sorted(variants.items()):
+        c = certified[key]
+        rows.append({
+            "id": key, "operator": v["operator"], "source_positive": v["source"], "changed_premise": v["premise"],
+            "statement": c["statement"],
+            "mutated_statement_sha256": hashlib.sha256(c["statement"].encode("utf-8")).hexdigest(),
+            "class": c["class"], "certificate": c.get("certificate"), "certificate_axioms": c.get("axioms"),
+            "uncertified_reason": c.get("reason"), "attempts": len(v["attempts"]),
+            "accepted_by": sorted({cand for q, cand in v["attempts"].items() if checked[q]["verdict"] == "supported"}),
+            "attempt_reasons": dict(sorted(Counter(
+                f"{checked[q]['verdict']}:{checked[q]['reason']}" for q in v["attempts"]).items())),
+        })
+    policy: dict[str, list[tuple[bool, dict]]] = {}
+    for qid, r in checked.items():
+        if "|" not in qid:
+            # 删去补证后若另有合规来源，那是合法的替代证明；只有证明项仍用到被删声明才算违规。
+            # 间接依赖它的补证已一并移除，候选自己证明里的依赖不算，因此只看直接引用。
+            allowed = qid in removed and removed[qid] not in r.get("direct_constants", [])
+            policy.setdefault(qid.split(":")[0], []).append((r["verdict"] == "supported" and not allowed, r))
     by_group = Counter("diagnostic" if r["id"].startswith("open:") else "blind" for r in positives)
-    return {"positives": len(positives), "positives_by_group": dict(sorted(by_group.items())), **total, "by_kind": out}, time.monotonic() - start
+    return {
+        "positives": len(positives), "positives_by_group": dict(sorted(by_group.items())),
+        "mathematical": score(rows),
+        "policy": {
+            name: {"total": len(rs), "wrongly_accepted": sum(bad for bad, _ in rs),
+                   "reasons": dict(sorted(Counter(f"{r['verdict']}:{r['reason']}" for _, r in rs).items()))}
+            for name, rs in sorted(policy.items())
+        },
+        "note": "certified_true 只表示改动后的陈述可证，不声称它与原命题等价。",
+        "variants": rows,
+    }, time.monotonic() - start

@@ -2,6 +2,7 @@ import HeathBrownAlgebraicKit
 import CircleMethodSieveKit
 import VaughanConsumer
 import EvidenceCases
+import ControlCertificates
 
 theorem evidence_0 : type_of% @Parity725.HeathBrownKit.eq_of_sub_eq_zero :=
   fun {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {a b : R} (h : @Eq R (@Parity725.HeathBrownKit.sub R D a b) (@Parity725.HeathBrownKit.DirichletRing.zero R D)) => @Iff.mp (@Eq R (@Parity725.HeathBrownKit.sub R D a b) (@Parity725.HeathBrownKit.DirichletRing.zero R D)) (@Eq R a b) (@Parity725.HeathBrownKit.sub_eq_zero_iff R D a b) h

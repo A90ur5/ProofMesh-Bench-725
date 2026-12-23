@@ -18,15 +18,17 @@
   "total": 11
  },
  "producer_sha256": {
-  "contract.py": "1ddaab90a209b6cfe8a1540472d98f03c122ddfc2f386810d65ca39d0b3f5631",
-  "corpus.py": "acb8c7e86aae2de15aae963bf4e3a8872b60e1ddc81cc9938e3e6bbfd8ed937e",
+  "contract.py": "597c8e74de93736d3e718d06f4f70d784bd6c3dd54f79558ddffd61a7ea788a8",
+  "corpus.py": "1779589f5bc603126b47008a4478aab890cee83d272eceef28cf778000a863c7",
   "engine.py": "f2e43c27bb1ff2f3ac741401db170fcb0b0ca0f6922cef641944c80205a70d84",
-  "lean/Evidence.lean": "9d35a21e17ba898e66fa2456cada2d47cf0f3ddeffd0a5de9262d06130ba849f",
-  "lean_slot.py": "e3bc0ea4c7c35c72dabac28f36ec70030ea3bf5dad29ad797cd0a1f9f4caf991",
-  "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c"
+  "followup.py": "7648769aeef465f5f07d07399cc70fb2382fa1eb083a4a7d1b4f5f5ea324d671",
+  "lean/Evidence.lean": "c992afddcf00d53a5e45274ae51e150cb732031218d7a6a61ebb44f704bfd53e",
+  "lean_slot.py": "32ea67a37a1bd2d3bc7f3b9533d436b8f0f73af1cde5319afa8c8e02271568ac",
+  "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c",
+  "slot.json": "c2e75d879ccd15d52091c1c588b93642ef88e3697ca1f73af9428f010c95b772"
  },
  "request_sha256": "473520a92138b62e4923e6114c88fac3d65165b175510c6d1151f811d5636d57",
- "result_sha256": "d6f4a0c5156400327e8bb9c36bee700c387baa768a4b102940bd70188a6aadf0",
+ "result_sha256": "1ebb8fc1c634cb2786754756901efc2e83676aa9f78dd16f2dd7cadf16118d20",
  "results": [
   {
    "candidate": {
@@ -872,15 +874,21 @@
     "path": "research/relation_evidence/lean/EvidenceCases.lean",
     "role": "manual_cases",
     "sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890"
+   },
+   {
+    "module": "ControlCertificates",
+    "path": "research/relation_evidence/lean/ControlCertificates.lean",
+    "role": "control_certificates",
+    "sha256": "78424b3ec77e69ab27bc4786cd1c67bd8c57bb62fedf9dc887b1f85b4f972a96"
    }
   ],
   "slot_id": "v4.36.0_mathlib-fc4f59e5"
  },
  "timing_excluded_from_sha256": {
-  "build_seconds": 3.755,
-  "check_seconds": 1.432,
-  "export_seconds": 1.715,
+  "build_seconds": 4.671,
+  "check_seconds": 2.07,
+  "export_seconds": 1.967,
   "max_heartbeats": 190241,
-  "replay_seconds": 0.211
+  "replay_seconds": 0.228
  }
 }

@@ -670,6 +670,29 @@ def runQuery (cache : Caches) (q : Query) (modules : Array Name) : MetaM Outcome
     return ⟨"insufficient", if converse then "converse_only" else "conclusion_mismatch", [
       ("goal_conclusion", toJson (← ppStr body)), ("candidate_conclusion", toJson shape)]⟩
 
+/-! ## 变异体证书 -/
+
+/-- 机械生成变异后的陈述 S，再看 `q.candidate` 这条定理证明的是 S 还是 ¬S。
+类别由内核检查得出，不采信证书的命名或任何自报标签。 -/
+def certify (q : Query) : MetaM Json := do
+  let env ← getEnv
+  let goal ← normalizeStatement (← controlGoal q (← normalizeStatement (← goalExpr q.goalKind q.goal)))
+  let out (cls : String) (extra : List (String × Json)) : MetaM Json := do
+    return Json.mkObj <| [("id", Json.str q.id), ("class", Json.str cls), ("statement", toJson (← ppStr goal))] ++ extra
+  let some (.thmInfo cert) := env.find? q.candidate | return ← out "uncertified" [("reason", "no_certificate")]
+  let axioms := (closure env #[q.candidate]).toList.toArray.filter fun d =>
+    (env.find? d).any (· matches .axiomInfo _)
+  unless axioms.all allowedAxioms.contains do return ← out "uncertified" [("reason", "disallowed_axiom")]
+  let levels := (env.find? q.goal).get!.levelParams
+  unless cert.levelParams.length == levels.length do return ← out "uncertified" [("reason", "statement_mismatch")]
+  let proof := mkConst q.candidate (levels.map Level.param)
+  for (cls, type) in [("certified_true", goal), ("certified_invalid", mkNot goal)] do
+    let decl := Declaration.thmDecl
+      { name := `RelationEvidence.Certified ++ q.candidate, levelParams := levels, type, value := proof }
+    if (env.addDeclCore 0 0 decl none) matches .ok _ then
+      return ← out cls [("certificate", toJson q.candidate.toString), ("axioms", toJson (sortedStrings axioms))]
+  out "uncertified" [("reason", "statement_mismatch")]
+
 /-! ## 输入输出 -/
 
 def getStr (j : Json) (k : String) : Except String String := j.getObjValAs? String k
@@ -723,7 +746,12 @@ def process (req : Json) (modules : Array Name) : CoreM Json := do
     match Query.parse q with
     | .error e => throwError "invalid query: {e}"
     | .ok q => results := results.push (← runBudgeted cache modules q)
-  return Json.mkObj [("lean_version", toJson Lean.versionString), ("lean_githash", toJson Lean.githash),
+  let mut certified := #[]
+  for q in ((req.getObjVal? "certify").toOption.bind (·.getArr?.toOption)).getD #[] do
+    match Query.parse q with
+    | .error e => throwError "invalid certificate query: {e}"
+    | .ok q => certified := certified.push (← (certify q).run')
+  return Json.mkObj [("certified", toJson certified), ("lean_version", toJson Lean.versionString), ("lean_githash", toJson Lean.githash),
     ("declarations", toJson decls), ("results", toJson results)]
 
 unsafe def run (args : List String) : IO UInt32 := do
