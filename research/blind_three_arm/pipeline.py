@@ -1,0 +1,551 @@
+"""分阶段流程：发布 → 三组作答 → 冻结 → 评分 → 保管端复算。每个阶段只读自己这个角色该有的目录。
+
+| 阶段 | 角色 | 读 | 写 |
+| --- | --- | --- | --- |
+| `publish_phase` | 保管端 | 母版、运行配置 | `custodian/`、`public/`、`arms/<组>/input/` |
+| （三组作答） | 各组 | 仅 `arms/<组>/input/` | `arms/<组>/output/` |
+| `freeze_phase` | 评测方 | `public/`、`arms/` | `frozen/`，并把回执交存 `custodian/freeze_receipt.json` |
+| `score_phase` | 保管端 | `custodian/`、`frozen/` | `custodian/blind/`、`custodian/custodian_report.json`、`report/` |
+| `verify_phase` | 保管端 | `custodian/`、`frozen/`（另核对 `public/`、`arms/`、`report/`） | 两份复算报告 |
+
+单机上这些目录在同一棵树里，角色隔离靠“各阶段不读别人的目录”来体现；真实运行时它们在不同机器上。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+from benchmarks.blind.blindlib import leakcheck
+from benchmarks.blind.blindlib import seal as blind_seal
+from benchmarks.blind.blindlib.verify import verify_run
+
+from . import arm_io
+from .billing import arm_billing
+from .common import (
+    ARMS,
+    TOOL_VERSION,
+    BlindError,
+    Int3Error,
+    digest_obj,
+    digest_ok,
+    dump_json,
+    issue_code,
+    json_bytes,
+    read_bytes,
+    read_json,
+    require_iso_utc,
+    tree_files,
+    utc_now,
+    write_bytes,
+)
+from .custody import (
+    PUBLIC_FILES,
+    demo_anon_key,
+    derive_publication,
+    describe_arm_pack_difference,
+    new_anon_key,
+    release_policy,
+    seal_master,
+)
+from .freeze import build_arm_freeze, build_receipt, receipt_self_issues
+from .runconfig import run_config_digest, validate_run_config
+from .scoring import blind_run_id, derive_scores
+
+
+# ---------------------------------------------------------------- 发布（保管端）
+
+
+def publish_phase(
+    out_dir: str | Path,
+    *,
+    master: dict[str, Any],
+    run_config: dict[str, Any],
+    include_unqualified: bool,
+    now: str | None = None,
+    order_seed: str | None = None,
+    demo: bool = False,
+) -> dict[str, Any]:
+    """封存 + 承诺 + 按显式发布策略发布 + 生成三份隔离输入。`demo=True` 只允许合成题集。"""
+    out = Path(out_dir)
+    if out.exists() and any(out.iterdir()):
+        raise Int3Error("out_dir_not_empty", "publish needs a new or empty run directory")
+    split = master.get("split") if isinstance(master, dict) else None
+    if split != "synthetic":
+        if demo:
+            raise Int3Error("demo_key_forbidden", "demo salts and the demo anon key are only allowed for split='synthetic'")
+        # 非合成题集的保管端目录里有答案、盐和匿名密钥，不得落在任何 Git 工作树内。
+        try:
+            blind_seal.assert_not_in_git(out)
+        except BlindError as exc:
+            raise Int3Error("custodian_dir_in_git", str(exc)) from exc
+    validate_run_config(run_config)
+    if split == "synthetic" and run_config["status"] != "synthetic_offline_only":
+        raise Int3Error("status_label_mismatch", "a synthetic run must be labelled synthetic_offline_only in the run config")
+    if now is not None:
+        require_iso_utc(now, "now")
+    bundle, commitment = seal_master(master, now=now, order_seed=order_seed, deterministic_salts=demo)
+    key = demo_anon_key(bundle["set_id"]) if demo else new_anon_key()
+    key_kind = "demo_deterministic" if demo else "random"
+    policy = release_policy(include_unqualified)
+    pub = derive_publication(bundle, commitment, policy=policy, run_config=run_config, anon_key=key, key_kind=key_kind)
+
+    custodian = out / "custodian"
+    dump_json(custodian / "sealed_bundle.json", bundle)
+    dump_json(custodian / "commitment.json", commitment)
+    dump_json(custodian / "public_pack.json", pub["pack"])
+    dump_json(
+        custodian / "anon_key.json",
+        {
+            "schema": "pm-int3/anon-key/v1",
+            "key_kind": key_kind,
+            "anon_key": key,
+            "note": "保管端专用。demo_deterministic 是合成样例的公开演示值；random 是真密钥，不得离开保管端。",
+        },
+    )
+    dump_json(custodian / "anon_map.json", pub["anon_map"])
+    dump_json(custodian / "release_policy.json", policy)
+    dump_json(custodian / "run_config.json", run_config)
+    dump_json(custodian / "custody_record.json", pub["custody_record"])
+    for name, data in pub["public_bytes"].items():
+        write_bytes(out / "public" / name, data)
+        for arm in ARMS:
+            write_bytes(out / "arms" / arm / "input" / name, data)
+    for arm in ARMS:
+        (out / "arms" / arm / "output").mkdir(parents=True, exist_ok=True)
+
+    leaks = input_leak_report(out, bundle, commitment, pub, key)
+    dump_json(custodian / "leak_report.json", leaks)
+    if not leaks["ok"]:
+        raise Int3Error("leak_detected", f"arm inputs failed the leak check: {leaks['counts_by_category']}")
+    return {
+        "release_sha256": pub["release"]["release_sha256"],
+        "arm_input_sha256": pub["custody_record"]["arm_input_sha256"],
+        "arm_pack_sha256": pub["arm_pack"]["arm_pack_sha256"],
+        "run_config_sha256": pub["release"]["run_config_sha256"],
+        "question_count": pub["release"]["question_count"],
+        "leak_ok": leaks["ok"],
+    }
+
+
+def input_leak_report(
+    out: Path, bundle: dict[str, Any], commitment: dict[str, Any], pub: dict[str, Any], anon_key: str
+) -> dict[str, Any]:
+    """对三份输入目录逐一跑 pm-blind 的 `leak_report`，再加本层的禁止词与保管端键检查。"""
+    include_unqualified = pub["release"]["release_policy"]["include_unqualified"]
+    arms: dict[str, Any] = {}
+    counts: dict[str, int] = {}
+    for arm in ARMS:
+        directory = out / "arms" / arm / "input"
+        blind = leakcheck.leak_report(
+            pub["pack"], bundle, commitment, directory=directory, include_unqualified=include_unqualified
+        )
+        extra = arm_io.adapter_findings(directory, pub["anon_map"], anon_key, side="input")
+        for finding in [*blind["findings"], *extra]:
+            counts[finding["category"]] = counts.get(finding["category"], 0) + 1
+        arms[arm] = {
+            "blind_leak_report_ok": blind["ok"],
+            "files_scanned": blind["files_scanned"],
+            "blind_findings": blind["findings"],
+            "adapter_findings": extra,
+        }
+    return {
+        "schema": "pm-int3/leak-report/v1",
+        "tool_version": TOOL_VERSION,
+        "blind_tool_version": leakcheck.TOOL_VERSION,
+        "ok": not counts,
+        "counts_by_category": dict(sorted(counts.items())),
+        "arm_inputs": arms,
+    }
+
+
+# ---------------------------------------------------------------- 导入三组输出
+
+
+def import_outputs(out_dir: str | Path, source_dir: str | Path) -> dict[str, list[str]]:
+    """把 `source_dir/<组>/` 下的文件逐字节放进 `arms/<组>/output/`（样例里这一步代替“三组各自运行”）。"""
+    out, source = Path(out_dir), Path(source_dir)
+    copied: dict[str, list[str]] = {}
+    for arm in ARMS:
+        files = tree_files(source / arm)
+        for rel in files:
+            write_bytes(out / "arms" / arm / "output" / rel, read_bytes(source / arm / rel))
+        copied[arm] = sorted(files)
+    return copied
+
+
+# ---------------------------------------------------------------- 冻结（评测方）
+
+
+def _load_public(out: Path) -> dict[str, Any]:
+    public = out / "public"
+    files = tree_files(public)
+    extra = sorted(set(files) - set(PUBLIC_FILES))
+    missing = sorted(set(PUBLIC_FILES) - set(files))
+    if extra:
+        raise Int3Error("public_unexpected_file", str(extra))
+    if missing:
+        raise Int3Error("public_missing_file", str(missing))
+    raw = {name: read_bytes(public / name) for name in PUBLIC_FILES}
+    release = read_json(public / "release.json")
+    arm_pack = read_json(public / "arm_pack.json")
+    run_config = validate_run_config(read_json(public / "run_config.json"))
+    if not digest_ok(release, "release_sha256"):
+        raise Int3Error("release_digest_mismatch", "release.json does not match its own release_sha256")
+    if not digest_ok(arm_pack, "arm_pack_sha256") or arm_pack.get("arm_pack_sha256") != release.get("arm_pack_sha256"):
+        raise Int3Error("arm_pack_digest_mismatch", "arm_pack.json is not the pack named by release.json")
+    if release.get("run_config_sha256") != run_config_digest(run_config):
+        raise Int3Error("run_config_mismatch", "run_config.json is not the config named by release.json")
+    return {"raw": raw, "release": release, "arm_pack": arm_pack, "run_config": run_config}
+
+
+def freeze_phase(
+    out_dir: str | Path, *, now: str | None = None, expected_release_sha256: str | None = None
+) -> dict[str, Any]:
+    """评分前冻结。不读 `custodian/` 里的任何内容；最后把回执交存到 `custodian/freeze_receipt.json`。
+
+    `expected_release_sha256` 是保管端在发布时另行告知的发布摘要。不给它时，评测方只能确认
+    `public/` 自洽、三组输入与 `public/` 相同；连 `public/` 一起被换掉的情况要到保管端评分时才会暴露。
+    """
+    out = Path(out_dir)
+    if (out / "frozen").exists() and any((out / "frozen").iterdir()):
+        raise Int3Error("already_frozen", "frozen/ is not empty; a run is frozen exactly once")
+    pub = _load_public(out)
+    release, run_config = pub["release"], pub["run_config"]
+    if expected_release_sha256 is not None and release["release_sha256"] != expected_release_sha256:
+        raise Int3Error("expected_release_digest_mismatch", "public/ is not the release the custodian announced")
+    arm_input_sha256 = arm_io.check_arm_inputs(out / "arms", pub["raw"])
+    roots = {arm: out / "arms" / arm / "output" for arm in ARMS}
+    manifests = arm_io.check_output_trees(roots, run_config)
+    outputs = {}
+    for arm in ARMS:
+        doc = read_json(roots[arm] / arm_io.OUTPUT_FILE, "arm_output_unreadable")
+        outputs[arm] = arm_io.validate_arm_output(
+            doc, arm, run_config=run_config, release=release, arm_pack=pub["arm_pack"], arm_input_sha256=arm_input_sha256
+        )
+    arm_io.check_no_replay(outputs)
+    freezes, int2_results = {}, {}
+    for arm in ARMS:
+        arm_billing(arm, outputs[arm], run_config)  # 只为上限校验；超限在这里拒收，不进入冻结
+        freezes[arm], int2_results[arm] = build_arm_freeze(
+            outputs[arm], run_config=run_config, release=release, output_files=manifests[arm]
+        )
+    frozen_at = require_iso_utc(now, "now") if now is not None else utc_now()
+    receipt = build_receipt(freezes, frozen_at=frozen_at, release=release)
+    receipt_bytes = json_bytes(receipt)
+    held_path = out / "custodian" / "freeze_receipt.json"
+    if held_path.exists() and read_bytes(held_path) != receipt_bytes:
+        raise Int3Error("freeze_already_deposited", "the custodian already holds a different freeze receipt for this run")
+    for arm in ARMS:
+        for rel in manifests[arm]:
+            write_bytes(out / "frozen" / "arms" / arm / rel, read_bytes(roots[arm] / rel))
+        dump_json(out / "frozen" / "int2" / f"{arm}.json", int2_results[arm])
+    write_bytes(out / "frozen" / "freeze_receipt.json", receipt_bytes)
+    write_bytes(held_path, receipt_bytes)
+    return {
+        "freeze_receipt_sha256": receipt["freeze_receipt_sha256"],
+        "arm_freeze_sha256": receipt["arm_freeze_sha256"],
+        "frozen_at": frozen_at,
+    }
+
+
+# ---------------------------------------------------------------- 评分与复算（保管端）
+
+
+def load_custody(out: Path) -> dict[str, Any]:
+    """读保管端持有的材料，并由它们重建全部发布产物。"""
+    custodian = out / "custodian"
+    bundle = read_json(custodian / "sealed_bundle.json", "custody_file_unreadable")
+    commitment = read_json(custodian / "commitment.json", "custody_file_unreadable")
+    key_doc = read_json(custodian / "anon_key.json", "custody_file_unreadable")
+    policy = read_json(custodian / "release_policy.json", "custody_file_unreadable")
+    run_config = read_json(custodian / "run_config.json", "custody_file_unreadable")
+    stored_pack = read_json(custodian / "public_pack.json", "custody_file_unreadable")
+    if not isinstance(key_doc, dict) or "anon_key" not in key_doc or "key_kind" not in key_doc:
+        raise Int3Error("anon_key_invalid", "custodian/anon_key.json is not a pm-int3 anon key document")
+    try:
+        publication = derive_publication(
+            bundle, commitment, policy=policy, run_config=run_config, anon_key=key_doc["anon_key"], key_kind=key_doc["key_kind"]
+        )
+    except BlindError as exc:
+        raise Int3Error("sealed_bundle_mismatch", str(exc)) from exc
+    return {
+        "bundle": bundle,
+        "commitment": commitment,
+        "anon_key": key_doc["anon_key"],
+        "policy": policy,
+        "run_config": run_config,
+        "stored_pack": stored_pack,
+        "publication": publication,
+    }
+
+
+def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """读冻结目录里的三组输出，并对每组做输出侧泄漏扫描。读不了的组带上错误代码，由评分记为 tampered。"""
+    frozen: dict[str, dict[str, Any]] = {}
+    for arm in ARMS:
+        root = out / "frozen" / "arms" / arm
+        entry: dict[str, Any] = {"doc": None, "files": {}, "load_error": None, "leaks": []}
+        try:
+            entry["files"] = tree_files(root)
+            entry["doc"] = read_json(root / arm_io.OUTPUT_FILE, "frozen_output_unreadable")
+            entry["leaks"] = arm_io.output_leak_findings(
+                root, custody["bundle"], custody["publication"]["anon_map"], custody["anon_key"]
+            )
+        except (Int3Error, BlindError) as exc:
+            code = exc.code if isinstance(exc, Int3Error) else "frozen_output_unreadable"
+            entry["load_error"] = f"{code}: {arm}: frozen output cannot be read"
+        frozen[arm] = entry
+    return frozen
+
+
+def _load_held(out: Path) -> dict[str, Any]:
+    return read_json(out / "custodian" / "freeze_receipt.json", "held_freeze_receipt_missing")
+
+
+def score_phase(out_dir: str | Path) -> dict[str, Any]:
+    """保管端评分。只读 `custodian/` 与 `frozen/`；判分全部由 pm-blind 完成。"""
+    out = Path(out_dir)
+    custody = load_custody(out)
+    held = _load_held(out)
+    derived = derive_scores(custody, held, load_frozen(out, custody))
+    for rel, doc in derived["files"].items():
+        dump_json(out / rel, doc)
+    report = derived["report"]
+    return {
+        "integrity_ok": report["integrity_ok"],
+        "integrity_issues": report["integrity_issues"],
+        "report_sha256": report["report_sha256"],
+        "freeze_receipt_sha256": held["freeze_receipt_sha256"],
+        "files_written": len(derived["files"]),
+    }
+
+
+def _compare_tree(base: Path, expected: dict[str, bytes], code: str, label: str) -> list[str]:
+    issues = []
+    try:
+        actual = tree_files(base)
+    except Int3Error as exc:
+        return [f"{exc.code}: {label}"]
+    for rel in sorted(set(actual) - set(expected)):
+        issues.append(f"{code}_unexpected_file: {label}/{rel}")
+    for rel, data in sorted(expected.items()):
+        if rel not in actual:
+            issues.append(f"{code}_missing_file: {label}/{rel}")
+        elif actual[rel] != hashlib.sha256(data).hexdigest():
+            issues.append(f"{code}_mismatch: {label}/{rel}")
+    return issues
+
+
+def verify_phase(
+    out_dir: str | Path,
+    *,
+    expected_freeze_sha256: str | None = None,
+    expected_release_sha256: str | None = None,
+    custody_only: bool = False,
+    write: bool = True,
+) -> dict[str, Any]:
+    """保管端独立复算：只用 `custodian/` 与 `frozen/` 重建每一个摘要和每一份评分，再与现存文件逐字节比对。
+
+    `custody_only=True` 时不看 `public/` 与 `arms/`（它们可以已经不在了）；默认还会核对这两处与重建结果一致。
+    """
+    out = Path(out_dir)
+    issues: list[str] = []
+    checks: dict[str, bool] = {}
+
+    def record(name: str, found: list[str]) -> None:
+        checks[name] = not found
+        issues.extend(found)
+
+    custody = load_custody(out)
+    pub = custody["publication"]
+    commitment_issues = blind_seal.check_bundle_against_commitment(custody["bundle"], custody["commitment"])
+    record("sealed_bundle_ok", [f"sealed_bundle_mismatch: {i['issue']}" for i in commitment_issues])
+
+    found = []
+    custodian = out / "custodian"
+    if read_json(custodian / "anon_map.json", "custody_file_unreadable") != pub["anon_map"]:
+        found.append("anon_map_mismatch: custodian/anon_map.json is not what the key and the bundle give")
+    if read_json(custodian / "custody_record.json", "custody_file_unreadable") != pub["custody_record"]:
+        found.append("custody_record_mismatch: custodian/custody_record.json differs from the recomputed record")
+    if custody["stored_pack"] != pub["pack"]:
+        found.append("blind_pack_mismatch: custodian/public_pack.json is not the sealed bundle's published projection")
+    if expected_release_sha256 is not None and pub["release"]["release_sha256"] != expected_release_sha256:
+        found.append("expected_release_digest_mismatch: recomputed release differs from the digest given out of band")
+    record("publication_recompute_ok", found)
+
+    if not custody_only:
+        found = _compare_tree(out / "public", pub["public_bytes"], "public_release", "public")
+        if any("arm_pack.json" in f for f in found):
+            try:
+                found.extend(describe_arm_pack_difference(pub["arm_pack"], read_json(out / "public" / "arm_pack.json")))
+            except Int3Error as exc:
+                found.append(str(exc))
+        record("public_release_ok", found)
+        found = []
+        digests = {}
+        for arm in ARMS:
+            arm_found = _compare_tree(out / "arms" / arm / "input", pub["public_bytes"], "arm_input", arm)
+            if any("arm_pack.json" in f and "_mismatch" in f for f in arm_found):
+                try:
+                    actual_pack = read_json(out / "arms" / arm / "input" / "arm_pack.json")
+                    arm_found.extend(f"{d} ({arm})" for d in describe_arm_pack_difference(pub["arm_pack"], actual_pack))
+                except Int3Error as exc:
+                    arm_found.append(str(exc))
+            found.extend(arm_found)
+            try:
+                digests[arm] = digest_obj(tree_files(out / "arms" / arm / "input"))
+            except Int3Error:
+                digests[arm] = None
+        if len(set(digests.values())) != 1:
+            found.append("arm_inputs_differ: the three arm input directories do not have the same digest")
+        record("arm_inputs_identical_ok", found)
+        found = []
+        try:
+            leaks = input_leak_report(out, custody["bundle"], custody["commitment"], pub, custody["anon_key"])
+            for category, count in leaks["counts_by_category"].items():
+                found.append(f"leak_in_arm_input: {category} x{count}")
+        except (BlindError, Int3Error, OSError) as exc:
+            found.append(f"arm_input_unscannable: {exc.__class__.__name__}")
+        record("arm_input_leak_ok", found)
+        found = []
+        for arm in ARMS:
+            try:
+                if tree_files(out / "arms" / arm / "output") != tree_files(out / "frozen" / "arms" / arm):
+                    found.append(f"arm_output_changed_after_freeze: {arm}")
+            except Int3Error as exc:
+                found.append(f"{exc.code}: {arm}")
+        record("arm_outputs_match_frozen_ok", found)
+
+    held = _load_held(out)
+    self_issues = receipt_self_issues(held)
+    if self_issues:
+        # 保管端自己留存的回执不自洽：没有可比对的基准，复算到此为止。
+        raise Int3Error("held_freeze_receipt_invalid", "; ".join(self_issues))
+    found = []
+    frozen_copy = out / "frozen" / "freeze_receipt.json"
+    if not frozen_copy.is_file() or read_bytes(frozen_copy) != read_bytes(custodian / "freeze_receipt.json"):
+        found.append("freeze_receipt_copy_mismatch: frozen/freeze_receipt.json differs from the custodian-held receipt")
+    if expected_freeze_sha256 is not None and held["freeze_receipt_sha256"] != expected_freeze_sha256:
+        found.append("expected_freeze_digest_mismatch: custodian-held receipt differs from the digest given out of band")
+    record("freeze_receipt_ok", found)
+
+    frozen = load_frozen(out, custody)
+    derived = derive_scores(custody, held, frozen)
+    record("frozen_outputs_untampered_ok", list(derived["issues"]))
+
+    found = []
+    for rel, doc in sorted(derived["files"].items()):
+        path = out / rel
+        if not path.is_file():
+            found.append(f"recompute_missing: {rel}")
+        elif read_bytes(path) != json_bytes(doc):
+            found.append(f"recompute_mismatch: {rel}")
+    blind_root = custodian / "blind"
+    if blind_root.is_dir():
+        for rel in tree_files(blind_root):
+            if f"custodian/blind/{rel}" not in derived["files"]:
+                found.append(f"recompute_unexpected_file: custodian/blind/{rel}")
+    record("score_recompute_ok", found)
+
+    # INT-2 结果（替身）只按摘要绑定：现存文件必须自洽，且摘要等于留存回执里 int2_binding 记下的那个。
+    found = []
+    for arm in ARMS:
+        rel = f"frozen/int2/{arm}.json"
+        try:
+            stored = read_json(out / rel, "int2_result_mismatch")
+        except Int3Error:
+            stored = None
+        bound = held["arms"][arm]["int2_binding"]["result_sha256"]
+        if not isinstance(stored, dict) or not digest_ok(stored, "result_sha256") or stored["result_sha256"] != bound:
+            found.append(f"int2_result_mismatch: {rel}")
+    record("int2_binding_ok", found)
+
+    # 再用 pm-blind 自带的 verify_run 核一遍“盘上现存”的逐名次文档（上面比的是重算结果，这里验的是现存文件本身）。
+    found = []
+    stored_report = None
+    try:
+        stored_report = read_json(out / "report" / "deidentified_report.json", "report_unreadable")
+    except Int3Error as exc:
+        found.append(str(exc))
+    if isinstance(stored_report, dict) and stored_report.get("bindings", {}).get("freeze_receipt_sha256") != held["freeze_receipt_sha256"]:
+        found.append("report_freeze_binding_mismatch: the report does not embed the custodian-held freeze receipt digest")
+    study_id = custody["run_config"]["study_id"]
+    for arm in ARMS:
+        arm_root = blind_root / arm
+        if not arm_root.is_dir():
+            continue
+        for rank_dir in sorted(p for p in arm_root.iterdir() if p.is_dir()):
+            where = f"{arm}/{rank_dir.name}"
+            try:
+                docs = {n: read_json(rank_dir / f"{n}.json") for n in ("responses", "frozen", "score_report")}
+                result = verify_run(
+                    custody["bundle"], custody["commitment"], custody["stored_pack"], docs["frozen"], docs["responses"], docs["score_report"]
+                )
+            except (Int3Error, BlindError, KeyError, TypeError) as exc:
+                found.append(f"blind_verify_failed: {where}: {exc.__class__.__name__}")
+                continue
+            if not result["ok"]:
+                found.append(f"blind_verify_failed: {where}: {'; '.join(result['issues'][:3])}")
+            rank = rank_dir.name[4:]
+            if not rank.isdigit() or docs["frozen"].get("run_id") != blind_run_id(study_id, arm, int(rank), held["freeze_receipt_sha256"]):
+                found.append(f"score_not_bound_to_freeze: {where}: run_id does not embed the held freeze receipt digest")
+    record("stored_blind_documents_ok", found)
+
+    issues = sorted(set(issues))
+    report = {
+        "schema": "pm-int3/verify-report/v1",
+        "tool_version": TOOL_VERSION,
+        "scope": "custodian_and_frozen_only" if custody_only else "custodian_frozen_public_arms",
+        "ok": not issues,
+        "checks": checks,
+        "issues": issues,
+        "recomputed": {
+            "release_sha256": pub["release"]["release_sha256"],
+            "arm_input_sha256": pub["custody_record"]["arm_input_sha256"],
+            "freeze_receipt_sha256": held["freeze_receipt_sha256"],
+            "report_sha256": derived["report"]["report_sha256"],
+            "files_recomputed": len(derived["files"]),
+        },
+    }
+    summary = {
+        "schema": "pm-int3/verify-summary/v1",
+        "tool_version": TOOL_VERSION,
+        "scope": report["scope"],
+        "ok": report["ok"],
+        "checks": checks,
+        # 脱敏：只留检测代码，不带可能含原题号的细节。
+        "issue_codes": sorted({issue_code(i) for i in issues}),
+        "recomputed": report["recomputed"],
+    }
+    if write:
+        dump_json(out / "custodian" / "verify_report.json", report)
+        dump_json(out / "report" / "verify_summary.json", summary)
+    return report
+
+
+# ---------------------------------------------------------------- 一条命令跑完（仅合成样例）
+
+
+def run_all(
+    out_dir: str | Path,
+    *,
+    master: dict[str, Any],
+    run_config: dict[str, Any],
+    arm_outputs_dir: str | Path,
+    include_unqualified: bool,
+    now: str,
+    order_seed: str,
+) -> dict[str, Any]:
+    """发布 → 导入冻结的模拟输出 → 冻结 → 评分 → 复算。只接受合成题集。"""
+    if not isinstance(master, dict) or master.get("split") != "synthetic":
+        raise Int3Error("run_requires_synthetic", "the one-command run only accepts split='synthetic' masters")
+    published = publish_phase(
+        out_dir, master=master, run_config=run_config, include_unqualified=include_unqualified, now=now, order_seed=order_seed, demo=True
+    )
+    import_outputs(out_dir, arm_outputs_dir)
+    frozen = freeze_phase(out_dir, now=now, expected_release_sha256=published["release_sha256"])
+    scored = score_phase(out_dir)
+    verified = verify_phase(out_dir, expected_freeze_sha256=frozen["freeze_receipt_sha256"], expected_release_sha256=published["release_sha256"])
+    return {"published": published, "frozen": frozen, "scored": scored, "verify_ok": verified["ok"], "verify_issues": verified["issues"]}

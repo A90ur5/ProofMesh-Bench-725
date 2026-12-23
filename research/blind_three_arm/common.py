@@ -1,0 +1,121 @@
+"""公共常量、错误类型与文件读写（规范化与摘要沿用 pm-blind 的 `canonical`）。"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+from benchmarks.blind.blindlib.canonical import (  # noqa: F401 - 统一从这里转出，避免各模块各写一套
+    BlindError,
+    canonical_bytes,
+    digest_obj,
+    dump_json,
+    load_json,
+    require_iso_utc,
+    sha256_hex,
+    utc_now,
+)
+
+TOOL_VERSION = "pm-int3-bridge/0.1.0"
+SIMULATION_STATUS = "synthetic_offline_only"
+ARMS = ("A", "B", "C")
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_INTEGRITY = 3
+HEX64 = frozenset("0123456789abcdef")
+
+
+class Int3Error(ValueError):
+    """适配层的拒收错误。`code` 是稳定的检测代码，测试与复算报告都按它断言。"""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        self.code = code
+        self.detail = detail
+        super().__init__(f"{code}: {detail}" if detail else code)
+
+
+def issue(code: str, detail: str = "") -> str:
+    return f"{code}: {detail}" if detail else code
+
+
+def issue_code(text: str) -> str:
+    return text.split(":", 1)[0].strip()
+
+
+def is_hex64(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and set(value) <= HEX64
+
+
+def is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def require_keys(obj: Any, required: set[str], optional: set[str], code: str, what: str) -> None:
+    """等价于 `additionalProperties: false`：多一个键或少一个键都拒收。"""
+    if not isinstance(obj, dict):
+        raise Int3Error(code, f"{what} must be an object")
+    keys = set(obj)
+    missing, extra = sorted(required - keys), sorted(keys - required - optional)
+    if missing or extra:
+        raise Int3Error(code, f"{what}: missing={missing} extra={extra}")
+
+
+def json_bytes(obj: Any) -> bytes:
+    """与 `dump_json` 写盘字节完全相同（键排序、缩进 2、LF、UTF-8），用于不落盘的逐字节比对。"""
+    import json
+
+    try:
+        text = json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    except (TypeError, ValueError) as exc:
+        raise Int3Error("not_serializable", str(exc)) from exc
+    return text.encode("utf-8")
+
+
+def write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def read_bytes(path: Path, code: str = "file_unreadable") -> bytes:
+    if path.is_symlink():
+        raise Int3Error("symlink_rejected", path.name)
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise Int3Error(code, f"{path.name}: {exc.__class__.__name__}") from exc
+
+
+def read_json(path: Path, code: str = "file_unreadable") -> Any:
+    """严格读取（拒绝重复键、NaN、符号链接）；读不到或不是合法 JSON 时给出本层的检测代码。"""
+    try:
+        return load_json(path)
+    except BlindError as exc:
+        raise Int3Error(code, f"{path.name}: {exc}") from exc
+
+
+def tree_files(root: Path) -> dict[str, str]:
+    """目录内全部文件的 `相对 POSIX 路径 -> 原始字节 SHA-256`；符号链接一律拒收。"""
+    if not root.is_dir():
+        raise Int3Error("directory_missing", root.name)
+    out: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise Int3Error("symlink_rejected", path.relative_to(root).as_posix())
+        if path.is_file():
+            out[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return out
+
+
+def files_digest(files: dict[str, str]) -> str:
+    return digest_obj(files)
+
+
+def with_digest(doc: dict[str, Any], field: str) -> dict[str, Any]:
+    out = {k: v for k, v in doc.items() if k != field}
+    out[field] = digest_obj(out)
+    return out
+
+
+def digest_ok(doc: dict[str, Any], field: str) -> bool:
+    return isinstance(doc, dict) and doc.get(field) == digest_obj({k: v for k, v in doc.items() if k != field})

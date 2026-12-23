@@ -1,0 +1,379 @@
+"""保管端评分：把每组“名次 r 的候选”投影成一份标准的 pm-blind 作答文件，再交给 pm-blind 冻结、评分、复算。
+
+`derive_scores` 是纯函数：输入只有保管端持有的材料、保管端留存的冻结回执和冻结目录里的三组输出，
+输出是全部评分产物（逐名次的 pm-blind 文档、保管端报告、脱敏报告）。评分与复算调用同一个函数，
+所以复算天然只依赖“保管端输入 + 冻结产物”。
+
+判分只有一处：`blindlib.score.score_run`。本模块不比较陈述，也不排序。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from benchmarks.blind.blindlib.canonical import TOOL_VERSION as BLIND_TOOL_VERSION
+from benchmarks.blind.blindlib.freeze import freeze_responses
+from benchmarks.blind.blindlib.score import VERDICTS as BLIND_VERDICTS
+from benchmarks.blind.blindlib.score import score_run
+from benchmarks.blind.blindlib.verify import verify_run
+from research.three_arm_replay import paired, summarize
+
+from . import int2_standin
+from .arm_io import check_no_replay, validate_arm_output
+from .billing import arm_billing
+from .common import ARMS, SIMULATION_STATUS, TOOL_VERSION, BlindError, Int3Error, issue_code, with_digest
+from .freeze import build_arm_freeze, compare_with_held, receipt_self_issues
+
+SIMULATION_STATEMENT = (
+    "本报告由冻结的规则模拟输出回放得到，没有调用任何模型。"
+    "数字只说明适配链路能区分各类结果，不代表任何模型或系统的能力，也不能用来比较三组的优劣。"
+)
+SEALED_RUN_STATEMENT = "本报告只含匿名题号与汇总数，答案、题型与原题号留在保管端。"
+_THREE_ARM_LABELS = {
+    "hit": "valid_solution",
+    "refused": "refusal",
+    "timeout": "timeout",
+    "error": "error",
+    "unmeasurable": "unmeasurable",
+    "tampered": "tampered",
+}
+
+
+def blind_run_id(study_id: str, arm: str, rank: int, freeze_receipt_sha256: str) -> str:
+    """pm-blind 的 `run_id` 里带冻结回执摘要前 16 位：这份评分只能产生在冻结之后。"""
+    return f"int3/{study_id}/{arm}/rank{rank}/{freeze_receipt_sha256[:16]}"
+
+
+def _blind_usage(item: dict[str, Any], bill: dict[str, Any]) -> dict[str, Any] | None:
+    """pm-blind 的 usage 只有一个 tokens_used：填含开销的计费合计；合计未实测就是 null。"""
+    usage = item["usage"]
+    if usage is None:
+        return None
+    return {
+        "model_id": usage["model_id"],
+        "tokens_used": bill["billed_tokens"],
+        "tokens_estimated": usage["tokens_estimated"],
+        "duration_ms": bill["billed_ms"],
+    }
+
+
+def project_rank(
+    arm_output: dict[str, Any], rank: int, *, to_item: dict[str, str], billing_rows: list[dict[str, Any]], run_id: str
+) -> dict[str, Any]:
+    """名次 `rank` 的 pm-blind 作答文件（严格符合 `response.schema.json`，题号换回原题号，只在保管端）。
+
+    - 已作答且有第 rank 条候选：投影该候选；
+    - 已作答但一条候选都没有：名次 1 投影为 `verdict=null` 的空答（pm-blind 判 wrong），其余名次不出行；
+    - 已作答但候选不足 rank 条：该名次不出行（pm-blind 记 no_response，本层视为“该名次无候选”）；
+    - 拒答、超时、报错：每个名次都投影同一条状态行。
+    """
+    responses = []
+    for item, bill in zip(arm_output["items"], billing_rows):
+        base = {"schema": "pm-blind/response/v1", "item_id": to_item[item["anon_id"]], "status": item["status"]}
+        usage = _blind_usage(item, bill)
+        candidates = item["candidates"]
+        if item["status"] != "answered":
+            responses.append({**base, "usage": usage})
+        elif len(candidates) >= rank:
+            cand = candidates[rank - 1]
+            responses.append(
+                {
+                    **base,
+                    "verdict": cand["verdict"],
+                    "bridge": cand["bridge"],
+                    "reason_code": cand["reason_code"],
+                    "explanation": cand["explanation"],
+                    "usage": usage,
+                }
+            )
+        elif rank == 1:
+            responses.append({**base, "verdict": None, "bridge": None, "reason_code": None, "explanation": "", "usage": usage})
+    responses.sort(key=lambda r: r["item_id"])
+    return {
+        "schema": "pm-blind/responses/v1",
+        "run_id": run_id,
+        "system_id": arm_output["system_id"],
+        "responses": responses,
+    }
+
+
+def _score_rank(custody: dict[str, Any], responses_doc: dict[str, Any], frozen_at: str) -> dict[str, Any]:
+    bundle, commitment, pack = custody["bundle"], custody["commitment"], custody["stored_pack"]
+    frozen = freeze_responses(responses_doc, pack, now=frozen_at)
+    report = score_run(bundle, commitment, pack, frozen, responses_doc)
+    verified = verify_run(bundle, commitment, pack, frozen, responses_doc, report)
+    return {"responses": responses_doc, "frozen": frozen, "score_report": report, "verify_report": verified}
+
+
+def _three_arm_row(anon_id: str, outcome: dict[str, Any], rank1: dict[str, Any] | None, bill: dict[str, Any] | None) -> dict[str, Any]:
+    """#47 的行形状（Top-1 口径），只为调用它的 `summarize` / `paired`。"""
+    category = outcome["top1"]
+    label = _THREE_ARM_LABELS.get(category)
+    if category == "zero_hit":
+        if rank1 is not None and rank1["verdict"] == "false_accept":
+            label = "false_accept"
+        elif rank1 is not None and rank1.get("detail") == "false_reject":
+            label = "wrong_rejection"
+        else:
+            label = "invalid_solution"  # #47 词表里没有“给了解但不对”，这是本层的扩展值
+    overhead = bill["overhead"] if bill else {}
+    return {
+        "case_id": anon_id,
+        "outcome": label,
+        "valid_solution": category == "hit",
+        "error_accepted": label == "false_accept",
+        "tokens": bill["billed_tokens"] if bill else None,
+        "duration_ms": bill["billed_ms"] if bill else None,
+        "scheduler_retry_tokens": _add_known(overhead.get("scheduler_tokens"), overhead.get("retry_tokens")),
+        "review_ms": overhead.get("review_ms"),
+    }
+
+
+def _add_known(a: Any, b: Any) -> int | None:
+    return None if a is None or b is None else a + b
+
+
+def _score_arm(
+    arm: str, custody: dict[str, Any], held: dict[str, Any], frozen_arm: dict[str, Any], global_code: str | None
+) -> dict[str, Any]:
+    pub = custody["publication"]
+    run_config = custody["run_config"]
+    anon_ids = [it["anon_id"] for it in pub["arm_pack"]["items"]]
+    result: dict[str, Any] = {
+        "arm": arm,
+        "arm_code": global_code,
+        "item_codes": {},
+        "ranks": {},
+        "billing": None,
+        "int2_result": None,
+        "arm_freeze_recomputed_sha256": None,
+    }
+    doc = frozen_arm.get("doc")
+    if result["arm_code"] is None and frozen_arm.get("load_error"):
+        result["arm_code"] = frozen_arm["load_error"]
+    if result["arm_code"] is None:
+        try:
+            validate_arm_output(
+                doc,
+                arm,
+                run_config=run_config,
+                release=pub["release"],
+                arm_pack=pub["arm_pack"],
+                arm_input_sha256=pub["custody_record"]["arm_input_sha256"],
+            )
+            result["billing"] = arm_billing(arm, doc, run_config)
+            arm_freeze, int2_result = build_arm_freeze(
+                doc, run_config=run_config, release=pub["release"], output_files=frozen_arm["files"]
+            )
+            result["int2_result"] = int2_result
+            result["arm_freeze_recomputed_sha256"] = arm_freeze["arm_freeze_sha256"]
+            result["arm_code"], result["item_codes"] = compare_with_held(arm, arm_freeze, held)
+        except Int3Error as exc:
+            result["arm_code"] = f"{exc.code}: {arm}: {exc.detail}"
+    if result["arm_code"] is None:
+        to_item = {p["anon_id"]: p["item_id"] for p in pub["anon_map"]["pairs"]}
+        try:
+            for rank in range(1, run_config["max_candidates"] + 1):
+                run_id = blind_run_id(run_config["study_id"], arm, rank, held["freeze_receipt_sha256"])
+                responses = project_rank(doc, rank, to_item=to_item, billing_rows=result["billing"]["rows"], run_id=run_id)
+                result["ranks"][rank] = _score_rank(custody, responses, held["frozen_at"])
+        except BlindError as exc:
+            result["ranks"] = {}
+            result["arm_code"] = f"blind_tool_rejected: {arm}: {exc}"
+
+    to_item = {p["anon_id"]: p["item_id"] for p in pub["anon_map"]["pairs"]}
+    rows_by_rank = {
+        rank: {r["item_id"]: r for r in docs["score_report"]["items"]} for rank, docs in result["ranks"].items()
+    }
+    bills = {r["anon_id"]: r for r in result["billing"]["rows"]} if result["billing"] else {}
+    outcomes, three_rows, items = [], [], []
+    for anon in anon_ids:
+        rank_rows = [rows_by_rank[rank].get(to_item[anon]) for rank in sorted(rows_by_rank)]
+        tamper = issue_code(result["arm_code"]) if result["arm_code"] else result["item_codes"].get(anon)
+        outcome = int2_standin.classify(rank_rows, run_config["k"], tamper)
+        bill = bills.get(anon)
+        outcomes.append(outcome)
+        three_rows.append(_three_arm_row(anon, outcome, rank_rows[0] if rank_rows else None, bill))
+        items.append(
+            {
+                "anon_id": anon,
+                "status": bill["status"] if bill else None,
+                "top1": outcome["top1"],
+                "topk": outcome["topk"],
+                "reason": outcome["reason"],
+                "first_correct_rank": outcome["first_correct_rank"],
+                "billed_tokens": bill["billed_tokens"] if bill else None,
+                "billed_ms": bill["billed_ms"] if bill else None,
+                "tokens_estimated": bill["tokens_estimated"] if bill else None,
+                "attempts": bill["attempts"] if bill else None,
+                "usage_measurement_status": bill["measurement_status"] if bill else "not_measured",
+                "not_measured_fields": bill["not_measured_fields"] if bill else ["arm_output_rejected"],
+            }
+        )
+    result["outcomes"] = outcomes
+    result["three_arm_rows"] = three_rows
+    result["items"] = items
+    return result
+
+
+def _billing_totals(result: dict[str, Any]) -> dict[str, Any]:
+    if result["billing"] is not None:
+        return result["billing"]["totals"]
+    # 输出被拒收时没有可信的用量：合计记 null，不写 0。
+    return {
+        "billed_tokens_total": None,
+        "billed_ms_total": None,
+        "tokens_measurement_status": "not_measured",
+        "ms_measurement_status": "not_measured",
+        "cap_check": "not_measured",
+        "reason": "arm_output_rejected",
+    }
+
+
+def _rank1_verdict_counts(result: dict[str, Any], published_item_ids: list[str]) -> dict[str, int] | None:
+    """名次 1 的 pm-blind 判定计数（只数已发布的题；误收数 false_accept 在这里）。只给汇总，不给逐题。"""
+    docs = result["ranks"].get(1)
+    if not docs:
+        return None
+    rows = {r["item_id"]: r["verdict"] for r in docs["score_report"]["items"]}
+    return {v: sum(1 for iid in published_item_ids if rows.get(iid) == v) for v in BLIND_VERDICTS}
+
+
+def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """由保管端材料 + 留存回执 + 冻结输出重建全部评分产物。返回 `{"files": {相对路径: 文档}, "issues": [...]}`。"""
+    pub = custody["publication"]
+    run_config = custody["run_config"]
+    release = pub["release"]
+    issues: list[str] = list(receipt_self_issues(held))
+    if issues:
+        # 留存回执自身不自洽时无从比对，直接终止（这属于保管端自己的材料损坏）。
+        raise Int3Error("held_freeze_receipt_invalid", "; ".join(issues))
+    global_code = None
+    if held["release_sha256"] != release["release_sha256"]:
+        global_code = "release_mismatch: the freeze receipt was made against a release the custodian did not publish"
+    elif held["run_config_sha256"] != release["run_config_sha256"]:
+        global_code = "run_config_mismatch: the freeze receipt was made under a different run config"
+    if custody["stored_pack"] != pub["pack"]:
+        issues.append("blind_pack_mismatch: custodian/public_pack.json is not the sealed bundle's published projection")
+    if global_code is None and all(frozen[arm].get("doc") is not None for arm in ARMS):
+        try:
+            check_no_replay({arm: frozen[arm]["doc"] for arm in ARMS})
+        except (Int3Error, KeyError, TypeError) as exc:
+            issues.append(str(exc) if isinstance(exc, Int3Error) else f"frozen_output_unreadable: {exc.__class__.__name__}")
+    if global_code:
+        issues.append(global_code)
+
+    results = {arm: _score_arm(arm, custody, held, frozen[arm], global_code) for arm in ARMS}
+    files: dict[str, Any] = {}
+    for arm in ARMS:
+        res = results[arm]
+        if res["arm_code"] and res["arm_code"] != global_code:
+            issues.append(res["arm_code"])
+        for anon, code in sorted(res["item_codes"].items()):
+            issues.append(f"{code}: {arm}/{anon}")
+        for rank, docs in sorted(res["ranks"].items()):
+            for name, doc in docs.items():
+                files[f"custodian/blind/{arm}/rank{rank}/{name}.json"] = doc
+            if not docs["score_report"]["integrity_ok"]:
+                issues.append(f"blind_integrity_issue: {arm}/rank{rank}")
+            if not docs["verify_report"]["ok"]:
+                issues.append(f"blind_verify_failed: {arm}/rank{rank}")
+        for finding in frozen[arm].get("leaks", []):
+            issues.append(f"leak_in_arm_output: {arm}/{finding['file']} [{finding['category']}]")
+
+    k, max_rank = run_config["k"], run_config["max_candidates"]
+    arms_public: dict[str, Any] = {}
+    for arm in ARMS:
+        res = results[arm]
+        totals = _billing_totals(res)
+        arms_public[arm] = {
+            "system_id": run_config["arms"][arm]["system_id"],
+            "model_version_sha256": release["arms"][arm]["model_version_sha256"],
+            "arm_freeze_sha256": held["arms"][arm]["arm_freeze_sha256"],
+            "int2_binding": held["arms"][arm]["int2_binding"],
+            "tamper_code": issue_code(res["arm_code"]) if res["arm_code"] else None,
+            **int2_standin.summarize_arm(res["outcomes"], k, max_rank),
+            "rank1_blind_verdict_counts": _rank1_verdict_counts(res, [p["item_id"] for p in pub["anon_map"]["pairs"]]),
+            "billing": totals,
+            "three_arm_summary": summarize(res["three_arm_rows"], totals["billed_tokens_total"], totals["billed_ms_total"]),
+        }
+    three_arm = {arm: {"rows": results[arm]["three_arm_rows"]} for arm in ARMS}
+    report = {
+        "schema": "pm-int3/deidentified-report/v1",
+        "tool_version": TOOL_VERSION,
+        "blind_tool_version": BLIND_TOOL_VERSION,
+        "status": release["status"],
+        "statement": SIMULATION_STATEMENT if release["status"] == SIMULATION_STATUS else SEALED_RUN_STATEMENT,
+        "integrity_ok": not issues,
+        "integrity_issues": sorted(issues),
+        "question_count": release["question_count"],
+        "bindings": {
+            "release_sha256": release["release_sha256"],
+            "release_policy": release["release_policy"],
+            "release_policy_sha256": release["release_policy_sha256"],
+            "blind_commitment": release["blind_commitment"],
+            "anon_map_commitment_sha256": release["anon_map_commitment_sha256"],
+            "arm_pack_sha256": release["arm_pack_sha256"],
+            "arm_input_sha256": pub["custody_record"]["arm_input_sha256"],
+            "run_config_sha256": release["run_config_sha256"],
+            "freeze_receipt_sha256": held["freeze_receipt_sha256"],
+            "frozen_at": held["frozen_at"],
+        },
+        "run_config": run_config,
+        "arms": arms_public,
+        "three_arm_paired_top1": {
+            "source": "research.three_arm_replay.paired",
+            "note": "成对计数，直接由 #47 的函数给出；合成回放下只是流程数据。",
+            "A_vs_B": paired(three_arm["A"], three_arm["B"]),
+            "A_vs_C": paired(three_arm["A"], three_arm["C"]),
+            "B_vs_C": paired(three_arm["B"], three_arm["C"]),
+        },
+        "items": [
+            {"anon_id": anon, "arms": {arm: _strip_anon(results[arm]["items"][i]) for arm in ARMS}}
+            for i, anon in enumerate(it["anon_id"] for it in pub["arm_pack"]["items"])
+        ],
+    }
+    report = with_digest(report, "report_sha256")
+    files["report/deidentified_report.json"] = report
+
+    custodian_report = {
+        "schema": "pm-int3/custodian-report/v1",
+        "tool_version": TOOL_VERSION,
+        "status": release["status"],
+        "set_id": custody["bundle"]["set_id"],
+        "deidentified_report_sha256": report["report_sha256"],
+        "freeze_receipt_sha256": held["freeze_receipt_sha256"],
+        "pack_sha256": pub["pack"]["pack_sha256"],
+        "stored_pack_matches_bundle": custody["stored_pack"] == pub["pack"],
+        "anon_pairs": pub["anon_map"]["pairs"],
+        "integrity_issues": sorted(issues),
+        "arms": {
+            arm: {
+                "arm_code": results[arm]["arm_code"],
+                "arm_freeze_recomputed_sha256": results[arm]["arm_freeze_recomputed_sha256"],
+                "int2_result_sha256": results[arm]["int2_result"]["result_sha256"] if results[arm]["int2_result"] else None,
+                "three_arm_rows": results[arm]["three_arm_rows"],
+                "ranks": {
+                    str(rank): {
+                        "run_id": docs["responses"]["run_id"],
+                        "blind_frozen_sha256": docs["score_report"]["frozen_sha256"],
+                        "blind_report_sha256": docs["score_report"]["report_sha256"],
+                        "blind_integrity_ok": docs["score_report"]["integrity_ok"],
+                        "blind_verify_ok": docs["verify_report"]["ok"],
+                        "verdicts": {
+                            r["item_id"]: {"verdict": r["verdict"], "detail": r["detail"]} for r in docs["score_report"]["items"]
+                        },
+                    }
+                    for rank, docs in sorted(results[arm]["ranks"].items())
+                },
+            }
+            for arm in ARMS
+        },
+        "output_leak_findings": {arm: frozen[arm].get("leaks", []) for arm in ARMS},
+    }
+    files["custodian/custodian_report.json"] = with_digest(custodian_report, "custodian_report_sha256")
+    return {"files": files, "issues": sorted(issues), "report": report}
+
+
+def _strip_anon(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in row.items() if k != "anon_id"}
