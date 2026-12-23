@@ -7,7 +7,7 @@
 - 范围：只做适配。封存、发布、泄漏检查、冻结、判分、复算调用 `benchmarks/blind/blindlib`；上限校验、三组汇总和成对计数调用 `research/three_arm_replay.py`。
 - 本单新增的东西：匿名题号、三份隔离输入、有序输出的冻结回执、计费口径、脱敏报告，以及保管端对这些新增部分的复算。
 - 仓内样例是 #56 的 10 道合成题加规则模拟臂的冻结输出，标记为 `synthetic_offline_only`。没有调用任何模型，样例数字不代表任何模型或系统的能力。
-- INT-2（#60）由他人认领，接口尚未公布。凡属 INT-2 的口径都收在 `int2_standin.py` 一个模块里，是暂定的替身，见第 9 节。
+- INT-2（#60）由他人认领，接口在 PR #63 里公布（提交 `353b662`；写本文时未复核、未合入 dev，可能再变）。本层从它取冻结格式、绑定元组和信任锚规则（`int2_binding.py`），不取判分：#36 桥接题的判定仍由 #56 的 `score_run` 做。对接细节和待对方确认的接口问题见第 9 节。
 
 ## 1. 复跑
 
@@ -19,7 +19,7 @@ python3 -m research.blind_three_arm.cli run --out-dir /tmp/int3-run
 
 # 保管端复算：输入只用 custodian/ 与 frozen/，比对对象是 report/；可带冻结时、发布时另行留存的摘要
 python3 -m research.blind_three_arm.cli verify --run-dir /tmp/int3-run --custody-only --no-write \
-  --expected-freeze-sha256 ad96004adde4e7b07e8fa2b726ef22cd4f8404cc656a53f2f71a3a4deb2a1b20 \
+  --expected-freeze-sha256 34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4 \
   --expected-release-sha256 70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528
 
 # 测试
@@ -31,10 +31,16 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 | 字段 | 值 |
 | --- | --- |
 | `ok` / `verify_ok` / `matches_committed_sample` | `true` |
-| `tree_sha256`（整棵运行目录 90 个文件） | `fbaa49f2e2beb9afc1cdc6e0577cc6839b69db437dd7e453a4946c544eb8945c` |
+| `tree_sha256`（整棵运行目录 91 个文件） | `7a9da9c529a888632b120d33c3d95fafb5ff3a3d9cd23507f150a1937a6beb8b` |
 | `release_sha256` | `70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528` |
-| `freeze_receipt_sha256` | `ad96004adde4e7b07e8fa2b726ef22cd4f8404cc656a53f2f71a3a4deb2a1b20` |
-| `report_sha256` | `4c6afecc228ff0fc1087a79bdb8e30e18349c48942352a0c8ecf9808ea99db2f` |
+| `freeze_receipt_sha256` | `34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4` |
+| `report_sha256` | `10c283507ba95d6c18b1c19938251e8796c6b72bcdaffe995b6fee1ff3866313` |
+| `int2_pack_sha256`（题包视图） | `fcc77ac99ef74d68bd14dd732016929d998c4e2fe89df696375e5096aaf457f5` |
+| `int2_frozen_sha256.A` | `709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c` |
+| `int2_frozen_sha256.B` | `f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e` |
+| `int2_frozen_sha256.C` | `e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff` |
+
+`int2_frozen_sha256` 是三份 INT-2 冻结快照的摘要，也就是绑定元组的第一项（第 9 节）。输出里另有一项 `int2_validator_stdout_only`，说明这次用了哪套结构校验：dev 上是 `local_mirror_of_pr63_at_353b662`；`research.ranked_replay` 可导入时是 `research.ranked_replay.freeze+local_mirror`。它随环境而变，只打印，不进任何文件；两种情况下的产物逐字节相同。
 
 退出码：
 
@@ -46,7 +52,7 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 | 3 | 本层拒收或完整性未过：任何带检测代码的拒收、被判 `tampered`、复算不一致 | 第 10 节的检测代码；读到形状不对的文档时是 `malformed_document` |
 
 退出码 3 不等于“有人篡改”：例如运行目录在、但里面缺 `public/`，也是 3（`directory_missing`）。具体原因看 `error_code`。
-耗时只打印在标准输出的 `elapsed_ms_stdout_only` 里，不进入任何文件和摘要。
+耗时只打印在标准输出的 `elapsed_ms_stdout_only` 里，不进入任何文件和摘要。`release_sha256` 与三组输入、三组输出和上一版相同；本次对接 #63 只改了冻结回执、`frozen/int2/` 和两份报告。
 
 `verify --custody-only` 不带 `--no-write` 时，会把结果写到 `custodian/verify_report_custody_only.json` 和 `report/verify_summary_custody_only.json`，不覆盖全范围复算的两份报告；但运行目录会多出这两个文件，与仓内样例的清单不再逐文件相同。上面的命令因此带了 `--no-write`。
 
@@ -72,11 +78,11 @@ python3 -m research.blind_three_arm.cli verify  --run-dir DIR --expected-freeze-
 
 | 目录 | 谁持有 | 内容 |
 | --- | --- | --- |
-| `custodian/` | 保管端 | `sealed_bundle.json`、`commitment.json`、`public_pack.json`（#56 的三件产物，带原题号）；`anon_key.json`、`anon_map.json`；`release_policy.json`、`run_config.json`、`custody_record.json`；`leak_report.json`；`freeze_receipt.json`（留存副本）；`blind/<组>/rank<r>/`（逐名次的 pm-blind 作答、冻结回执、评分报告、复算报告）；`custodian_report.json`、`verify_report.json`（`--custody-only` 的结果另写 `verify_report_custody_only.json`） |
+| `custodian/` | 保管端 | `sealed_bundle.json`、`commitment.json`、`public_pack.json`（#56 的三件产物，带原题号）；`anon_key.json`、`anon_map.json`；`release_policy.json`、`run_config.json`、`custody_record.json`（含发布时算出的 `int2_pack_sha256`）；`leak_report.json`；`freeze_receipt.json`（留存副本）；`blind/<组>/rank<r>/`（逐名次的 pm-blind 作答、冻结回执、评分报告、复算报告）；`custodian_report.json`、`verify_report.json`（`--custody-only` 的结果另写 `verify_report_custody_only.json`） |
 | `public/` | 公开 | `arm_pack.json`（匿名题号的可见包）、`run_config.json`、`release.json`（发布回执） |
 | `arms/<组>/input/` | 各组 | `public/` 的逐字节副本，三组相同 |
 | `arms/<组>/output/` | 各组 | `arm_output.json`，可选 `cache/`。`arms/` 下只能有三个组目录，组目录下只能有 `input/` 和 `output/` |
-| `frozen/` | 评测方 | `arms/<组>/`（三组输出的冻结副本）、`int2/<组>.json`（INT-2 替身结果）、`freeze_receipt.json` |
+| `frozen/` | 评测方 | `arms/<组>/`（三组输出的冻结副本）、`int2/<组>.json`（INT-2 冻结快照，格式 `pm725.ranked-replay/frozen/v1`）、`int2/pack.json`（快照对应的题包视图）、`freeze_receipt.json` |
 | `report/` | 公开 | `deidentified_report.json`（脱敏三组报告）、`verify_summary.json`（复算结论，只含检测代码） |
 
 各阶段读写：
@@ -108,7 +114,9 @@ python3 -m research.blind_three_arm.cli verify  --run-dir DIR --expected-freeze-
 6. **冻结**（评分之前）：`freeze_receipt.json` 对每组绑定
    匿名题号及其顺序、逐条候选摘要（有序）、用量摘要、`k`、`seed`、模型与版本摘要、`run_config_sha256`、`arm_pack_sha256`、发布策略及其摘要、`release_sha256`、缓存命名空间、输出目录文件清单、`int2_binding`。
    回执写两份：评测方一份，保管端留存一份。一轮只能冻结一次（`already_frozen`、`freeze_already_deposited`）。
+   - `int2_binding` 记的是该组 INT-2 冻结快照的摘要 `frozen_sha256`、题包视图摘要 `pack_sha256`、`run_id`、`model_id`、`version_sha256`、`k`，以及每一条候选的元组索引（`rows[].candidate_ids`，与同一份回执的 `items[].candidate_sha256s` 逐条并列）。快照和题包视图写在 `frozen/int2/`。
 7. **评分**（保管端）：先按留存回执逐项核对冻结目录里的输出，不一致的题或组记 `tampered`；再对冻结目录重做一遍跨组缓存隔离检查（保管端不假定评测方做过），违反的组整组记 `tampered`。然后把每组“名次 r 的候选”投影成一份严格符合 `response.schema.json` 的 pm-blind 作答文件（题号换回原题号），依次调用 `freeze_responses`、`score_run`、`verify_run`。r 从 1 到 `max_candidates`。
+   - `frozen/int2/` 下的三份快照和题包视图是待检文件：评分时拿保管端留存回执里的 `frozen_sha256`、保管记录里的 `int2_pack_sha256` 去比，对不上就报 `int2_frozen_mismatch` / `int2_pack_mismatch`，整份报告 `integrity_ok = false`。
    - pm-blind 的 `run_id` 形如 `int3/<study_id>/<组>/rank<r>/<freeze_receipt_sha256 前 16 位>`，两份报告里都有完整的 `freeze_receipt_sha256`。所以这份评分只能产生在冻结之后，冻结后的改动也对不上。
 8. **复算**（保管端）：`verify` 用保管端持有的材料加冻结产物重建全部发布产物、冻结核对结果、逐名次的 pm-blind 文档和两份报告，再与盘上现存文件逐字节比对；另外对盘上每份逐名次文档直接调用 pm-blind 自带的 `verify_run`。评分与复算走同一个纯函数 `scoring.derive_scores`，它的入参里没有 `public/`、`arms/` 或 `report/`。`report/deidentified_report.json` 是复算的比对对象，必须在；`public/` 与 `arms/` 可以已经不在（`--custody-only`）。
 
@@ -196,25 +204,30 @@ billed_ms     = duration_ms + scheduler_ms     + retry_ms     + review_ms
 
 ### 7.1 逐行
 
-| #47 三组行（`outputs.json` / 报告行） | 本层三组输出 / 输入 | #56 pm-blind | INT-2 绑定（替身） |
+最后一列是 INT-2 冻结快照里的位置（格式取自 PR #63 @ 353b662，见第 9 节）。写“无位置”的数据留在本层自己的文档里，靠摘要绑定（9.4）。
+
+| #47 三组行（`outputs.json` / 报告行） | 本层三组输出 / 输入 | #56 pm-blind | INT-2 冻结快照 |
 | --- | --- | --- | --- |
-| `case_id` | `anon_id`（匿名题号） | `item_id`（原题号，只在保管端的投影里） | `items[].anon_id` |
-| `arm` | `arm`，另有 `system_id`、`model_id` | 无组字段：每组每名次一份作答文件，`system_id` = 该组的 `system_id`，`run_id` 带组、名次和冻结摘要 | 每组一份结果，`arm` |
-| `answer = solve` | `status = answered`，候选 `verdict = derivable` + `bridge` | `status`、`verdict`、`bridge.premises[]`、`bridge.conclusion` | `candidates[].statement.{premises,conclusion}`、`verdict` |
-| `answer = reject` | 候选 `verdict = not_derivable` + `reason_code` | `verdict`、`reason_code` | `candidates[].reason_code` |
-| `answer = abstain` | `status = refused` | `status = refused` | 候选为空 |
-| `answer = timeout` / `error` | `status = timeout` / `error` | 同名 | 候选为空 |
-| `answer = unmeasurable` | 无对应输入值；不可测由评分得出 | `verdict = unmeasurable` + `unmeasurable_reason` | 无 |
-| 无（一题一个答案） | `candidates[]` 的次序即名次 | 无名次字段：名次 r 投影成第 r 份作答文件 | `candidates[].rank` |
-| 无 | 文档级 `k`、`seed` | 无 | `k`、`seed` |
-| `tokens`（含开销的总数） | `usage.tokens_used` + 三项 token 开销 = `billed_tokens` | `usage.tokens_used` = `billed_tokens`；整行只要有一项未实测就填 `null` | 不绑定用量 |
-| `duration_ms`（含开销的总数） | `usage.duration_ms` + 三项耗时开销 = `billed_ms` | `usage.duration_ms` = `billed_ms` | 不绑定用量 |
-| `scheduler_retry_tokens`（总数内的子集） | `overhead.scheduler_tokens + overhead.retry_tokens` | 无位置 | 无 |
-| `review_ms`（总数内的子集） | `overhead.review_ms` | 无位置 | 无 |
-| 无 | `overhead.review_tokens`、`scheduler_ms`、`retry_ms`、`attempts` | 无位置 | 无 |
-| 无 | `usage.tokens_estimated` | `usage.tokens_estimated` | 无 |
-| `CONFIG.model_version`（全局一个） | `run_config.arms.<组>.{system_id, model_id}` | `usage.model_id` | `model_version_sha256` |
-| `citation`（仅 C 组） | 无对应字段，见第 12 节 | 无 | 无 |
+| `case_id` | `anon_id`（匿名题号） | `item_id`（原题号，只在保管端的投影里） | `rows[].item_id`（值是匿名题号） |
+| `arm` | `arm`，另有 `system_id`、`model_id` | 无组字段：每组每名次一份作答文件，`system_id` = 该组的 `system_id`，`run_id` 带组、名次和冻结摘要 | 无组字段：每组一份快照，`run_id = int3/<发布状态>/<study_id>/<组>` |
+| `answer = solve` | `status = answered`，候选 `verdict = derivable` + `bridge` | `status`、`verdict`、`bridge.premises[]`、`bridge.conclusion` | `rows[].status = answered`；`candidates[].premises`、`candidates[].conclusion` |
+| `answer = reject` | 候选 `verdict = not_derivable` + `reason_code` | `verdict`、`reason_code` | 无位置：该名次用保留标记占位（9.3），判定与原因代码靠 `candidate_id` 回到本层输出取 |
+| `answer = abstain` | `status = refused` | `status = refused` | `rows[].status = refused`，候选为空 |
+| `answer = timeout` | `status = timeout` | 同名 | `rows[].status = timeout`，候选为空 |
+| `answer = error` | `status = error` | 同名 | 词表里没有 `error`：写 `unmeasurable`，候选为空 |
+| `answer = unmeasurable` | 无对应输入值；不可测由评分得出 | `verdict = unmeasurable` + `unmeasurable_reason` | 无（缺用量、未定题是评分时的结论，不进快照） |
+| 无（一题一个答案） | `candidates[]` 的次序即名次 | 无名次字段：名次 r 投影成第 r 份作答文件 | `candidates[]` 的数组下标（从 1 起），没有名次字段 |
+| 无 | 已作答但一条候选都没有 | 名次 1 投影为 `verdict = null` 的空答 | `rows[].status = empty` |
+| 无 | 文档级 `k`、`seed` | 无 | `k`；`rows[].seed`（每题一个试次，取运行配置的 `seed`） |
+| `tokens`（含开销的总数） | `usage.tokens_used` + 三项 token 开销 = `billed_tokens` | `usage.tokens_used` = `billed_tokens`；整行只要有一项未实测就填 `null` | 无位置（#63 明说不替 #40 填用量） |
+| `duration_ms`（含开销的总数） | `usage.duration_ms` + 三项耗时开销 = `billed_ms` | `usage.duration_ms` = `billed_ms` | 无位置 |
+| `scheduler_retry_tokens`（总数内的子集） | `overhead.scheduler_tokens + overhead.retry_tokens` | 无位置 | 无位置 |
+| `review_ms`（总数内的子集） | `overhead.review_ms` | 无位置 | 无位置 |
+| 无 | `overhead.review_tokens`、`scheduler_ms`、`retry_ms`、`attempts` | 无位置 | 无位置 |
+| 无 | `usage.tokens_estimated` | `usage.tokens_estimated` | 无位置 |
+| 无 | 候选的 `explanation` | `explanation` | 无位置 |
+| `CONFIG.model_version`（全局一个） | `run_config.arms.<组>.{system_id, model_id}` | `usage.model_id` | `model_id`、`version_sha256` |
+| `citation`（仅 C 组） | 无对应字段，见第 12 节 | 无 | 无位置（`path_node_ids` 引用的是图节点，不是参考材料；本层一律为空列表） |
 
 ### 7.2 配置与数据集绑定
 
@@ -226,6 +239,8 @@ billed_ms     = duration_ms + scheduler_ms     + retry_ms     + review_ms
 | `labels.json`（与题目同目录） | 不存在：真值只在 `custodian/sealed_bundle.json` | 封存包 |
 | `cache_id`（字面标签） | `cache_namespace`，由运行配置摘要与组标签派生并核对 | 无 |
 | `manifest.json` + `--expected-manifest-sha256` | `release.json` + `--expected-release-sha256`；`freeze_receipt.json` + `--expected-freeze-sha256` | `frozen.json` |
+
+INT-2 一侧对应的是 `pack_sha256`（题包视图的摘要，视图里带 `release_sha256`、`arm_pack_sha256`、`run_config_sha256`）和 `frozen_sha256`（快照摘要，记在冻结回执里，由 `--expected-freeze-sha256` 一并盖住）。
 
 ### 7.3 语义差异与处理
 
@@ -239,22 +254,24 @@ billed_ms     = duration_ms + scheduler_ms     + retry_ms     + review_ms
 | 未定题（`unqualified`） | 无此概念 | `unmeasurable/item_unqualified` | 照搬；是否发布由发布策略决定 |
 | 可见包被换 | 靠清单摘要 | 每行 `tampered/pack_mismatch` | 照搬 #56 的逐行判定 |
 | 冻结后改动 | 靠整份重建比对 | 逐题 `tampered` | 候选次序、候选内容、状态、用量改动逐题记 `tampered`；组级字段改动或换组，整组记 `tampered` |
-| 核验未决 | 无 | 无 | 替身的判定是记号级文本比对，没有未决状态：`verification_unresolved.count = null`，`status = not_applicable_in_standin`。这一项等 #60 |
+| 核验未决 | 无 | 无 | #63 的 `verification_pending` 是它对有限蕴含图做核验时的状态。本层的判定是 #56 的记号级文本比对，没有未决状态：`verification_unresolved.count = null`，`status = not_applicable_in_standin`；快照里也不会出现 `verification_pending` |
 
 ## 8. 脱敏三组报告
 
 `report/deidentified_report.json` 只含匿名题号和汇总数：
 
 - `bindings`：`release_sha256`、发布策略及其摘要、集合承诺与顺序承诺、映射承诺、`arm_pack_sha256`、`arm_input_sha256`、`run_config_sha256`、`freeze_receipt_sha256`、`frozen_at`。
-- 每组：`top1`（主报）与 `topk`（固定 k，辅报），各含命中数、固定分母、七类结果计数、不可测原因计数、三种分母下的比率；`topk` 另有两个对冲计数（见第 9 节）；`answer_selected_diagnostic`（看过答案后在全部已冻结候选里挑对的那条，标明仅诊断、不计成绩）；名次 1 的 pm-blind 判定计数（误收数在这里，只给汇总）；`output_leak`（该组冻结产出的泄漏标记与类别计数）；计费合计与各项小计；`arm_freeze_sha256`、`int2_binding`；#47 的 `summarize` 输出（模拟回放下只留计数）。
+- 每组：`top1`（主报）与 `topk`（固定 k，辅报），各含命中数、固定分母、七类结果计数、不可测原因计数、三种分母下的比率；`topk` 另有两个对冲计数（见第 9 节）；`answer_selected_diagnostic`（看过答案后在全部已冻结候选里挑对的那条，标明仅诊断、不计成绩）；名次 1 的 pm-blind 判定计数（误收数在这里，只给汇总）；`output_leak`（该组冻结产出的泄漏标记与类别计数）；计费合计与各项小计；`arm_freeze_sha256`；`int2_binding`（该组 INT-2 快照的 `frozen_sha256`、`pack_sha256`、`run_id`、`model_id`、`version_sha256`、`k`、钉住的接口提交，以及 `judging = pm_blind_score_run_not_int2`；不含逐条索引）；#47 的 `summarize` 输出（模拟回放下只留计数）。
 - `three_arm_paired_top1`：#47 的 `paired` 输出（成对计数；模拟回放下不给差值）。
 - `release_leak_check`：由保管端材料重建的三组输入有没有泄漏，按类别计数。
 - `cross_arm_overlap`：每一对组有序候选相同的题数（第 4 节），只供复核，不影响 `integrity_ok`。
 - `integrity_issues`：只有 `检测代码`、`检测代码: 组`、`检测代码: 组/匿名题号` 或 `检测代码: 组/rank<r>` 四种写法。完整文本可能带一组自己起的文件名或它写在输出里的字符串，只留在保管端报告和命令的标准输出里。
 - 逐题：每组的状态、Top-1 与 Top-k 类别、原因、首个正确名次、计费数字与测量状态。对冲计数不给逐题（误收只会发生在负例上，逐题标出来等于公开题型）。
+  - `int2_first_correct`：首个正确候选在 INT-2 快照里的位置，写作 `{frozen_sha256, item_id, seed, slot, candidate_rank}`，即绑定元组的前四项加名次；没有正确候选或该题记 `tampered` 时为 `null`。这里的 `item_id` 是匿名题号。
+  - 脱敏报告不给 `candidate_id`。它是候选内容的摘要，而负例上答对的候选是“不可推出 + 原因代码”，内容只有几种取值，摘要可以反查，公开它等于公开这道题是负例、属于哪个子类。持有快照的一方按名次（数组下标）取到 `candidate_id`；完整元组在冻结回执和保管端报告里。
 - `rate_fixed = 命中数 / 固定分母`。超时、报错、拒答、`tampered` 都是观察到的结果，按非命中留在分母里，全错或全部超时都记 0.0。只有一题结果都没观察到（全部不可测）时记 `null`（`not_measured`）。分母不随删题、超时、拒答而变。
 
-报告里没有答案、题型、子类和原题号；这些只在 `custodian/custodian_report.json` 里（原题号与匿名题号的对应、逐名次逐题的 pm-blind 判定、#47 行形状的逐行数据、输出侧泄漏发现）。
+报告里没有答案、题型、子类和原题号；这些只在 `custodian/custodian_report.json` 里（原题号与匿名题号的对应、逐名次逐题的 pm-blind 判定及其完整的 INT-2 元组 `int2_candidate`、每组留存与重算的 `frozen_sha256`、#47 行形状的逐行数据、输出侧泄漏发现）。
 
 合成样例的结果如下。**这是规则模拟臂的冻结输出回放，不是测量，三组之间的数字不能比较。**
 
@@ -268,37 +285,165 @@ billed_ms     = duration_ms + scheduler_ms     + retry_ms     + review_ms
 
 B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可推出”（误收），第 3 名才写“不可推出”。暂定的 Top-k 规则把它们算作命中，见第 9 节。
 
-## 9. INT-2（#60）替身与替换步骤
+## 9. 与 INT-2（#60）的对接
 
-#60 负责“有序候选冻结与独立判分本体”，接口未公布。本单只按它的冻结摘要做绑定，没有实现排序或判分。暂定口径全部在 `research/blind_three_arm/int2_standin.py`：
+#60 由另一位贡献者认领。它的接口在 PR #63 里公布：包 `research/ranked_replay/`，提交 `353b662f27813138d7ca23ffbe23e670967dfe74`。写本节时该 PR 未复核、未合入 dev，格式可能再变。本层的对接钉在这个提交上，冻结回执和报告的 `int2_binding.interface_pin` 里写着它。
+
+### 9.1 取了什么，没取什么
+
+| | #63 的内容 | 本层的做法 |
+| --- | --- | --- |
+| 取 | 冻结格式 `pm725.ranked-replay/frozen/v1` | 每组一份快照 `frozen/int2/<组>.json`。键集合、状态词表、题目清单规则与它的 `freeze.py` 一致。名次就是 `candidates` 的数组下标（从 1 起），快照里没有自报的名次或分数 |
+| 取 | 绑定元组 `(frozen_sha256, item_id, seed, "candidates" 或 "simple", candidate_id)`，`frozen_sha256 = digest_obj(快照)` | 冻结回执逐条列出元组索引；保管端报告里每条 pm-blind 判定都挂着完整元组；脱敏报告给前四项加名次（第 8 节） |
+| 取 | 信任锚规则：评分端要外部给的预期摘要，不能从待检文件重建信任锚 | `frozen_sha256` 记在保管端留存的冻结回执里；快照不带自摘要字段；评分和复算拿保管端的记录去比 `frozen/int2/` 下的文件（9.5） |
+| 不取 | 判分 `score.py` | 它只接受 schema 为 `pm725.ranked-replay/synthetic-e1/v1` 的合成 E1 蕴含图题包，在可见节点上做闭包和轨迹审计。#36 桥接题不是这种图。逐名次的判定仍由 `blindlib.score.score_run` 做；本层没有导入也没有重写 `score.py`，有测试守着 |
+| 不取 | 简单基线 `simple` | 它的基线规则是“取没有消费者的可导事实作前提、唯一缺口作结论”，只对可见蕴含图有定义。桥接题逐行 `simple = null`，所以本层没有可比的简单基线 |
+| 不取 | U/S 实验（充分性、支持性、反查重述）与 `verification_pending` | 同样依赖有限蕴含图。本层的判定是 #56 的记号级文本比对，没有内核核验，也没有未决状态 |
+| 不取 | Top-1 / Top-k 的汇总口径 | #63 的汇总写在 `score.py` 里，随判分一起只对合成 E1 有定义。桥接题的汇总仍是本层暂定的（9.6） |
+
+### 9.2 题包视图
+
+#63 的规则：`pack_sha256 = digest_obj(pack)`；题目清单是 `pack["items"]` 逐项的 `(item_id, seed)`，`seed` 必须是整数；快照的行必须与清单逐项相同，不能缺、不能多、不能换序。
+
+#56 的可见包没有种子，而且带原题号，在本层只留在保管端。本层的三组可见包用的键是 `anon_id`，也没有种子。这两份文档都没有改。本层另出一份题包视图 `pm-int3/int2-pack-view/v1`：
+
+```json
+{
+  "schema": "pm-int3/int2-pack-view/v1",
+  "status": "synthetic_offline_only",
+  "release_sha256": "…", "arm_pack_sha256": "…", "run_config_sha256": "…",
+  "seed_rule": "run_config_seed_one_trial_per_item",
+  "items": [{"item_id": "q-…", "seed": 400725}]
+}
+```
+
+- `items` 按三组可见包的呈现顺序列出匿名题号。每题一个试次，`seed` 统一取运行配置的 `seed`。
+- 题面不在视图里重复，靠 `arm_pack_sha256` 和 `release_sha256` 绑定。视图不带自摘要字段。
+- 视图只由公开材料算出。评测方冻结时由 `public/` 算，写到 `frozen/int2/pack.json`；保管端在发布时由封存材料另算一份，把摘要记进 `custodian/custody_record.json` 的 `int2_pack_sha256`。两边各算各的，评分时比对。三组拿到的输入没有变，`public/` 仍是三个文件。
+
+### 9.3 快照各字段的取值
+
+| #63 字段 | 取值 |
+| --- | --- |
+| `schema` | `pm725.ranked-replay/frozen/v1` |
+| `pack_sha256` | `digest_obj(题包视图)`，三组相同 |
+| `run_id` | `int3/<发布状态>/<study_id>/<组>`，每组一个。合成发布下是 `int3/synthetic_offline_only/…` |
+| `model_id` | `run_config.arms.<组>.model_id` |
+| `version_sha256` | 本层的模型与版本摘要：`{组, system_id, model_id}` 的规范摘要 |
+| `k` | `run_config.k` |
+| `rows[].item_id`、`rows[].seed` | 匿名题号、运行配置的 `seed`，顺序与题包视图相同 |
+| `rows[].status` | 见下表 |
+| `candidates[].candidate_id` | `digest_obj({"schema": "pm-int3/int2-candidate-id/v1", "ordinal": 名次序号, "candidate": 本层候选})`。序号进摘要只为同一题里两条相同的候选不重名；名次不从标识里读 |
+| `candidates[].premises`、`conclusion` | 见下表 |
+| `candidates[].path_node_ids` | 空列表。桥接题没有可引用的图节点；#63 的说明是“路径证据缺失用空列表” |
+| `candidates[].v4_trivial_bridge`、`cross_slot_unaligned` | `false`。本层不做这两项审计；这两个字段只能是布尔值，这里的 `false` 是“没有否决”，不是“审过了” |
+| `rows[].simple` | `null` |
+
+行状态：
+
+| 本层的行 | 快照行状态 |
+| --- | --- |
+| `answered`，至少一条候选 | `answered` |
+| `answered`，一条候选都没有 | `empty` |
+| `refused` | `refused` |
+| `timeout` | `timeout` |
+| `error` | `unmeasurable`（#63 的词表里没有 `error`） |
+
+`verification_pending` 本层不会产生。`tampered` 不是冻结时的状态，是评分时对着留存回执得出的结论，不进快照。缺用量也不影响快照状态。同一个词在两处含义不同：快照里的 `unmeasurable` 指报错行；本层报告类别里的 `unmeasurable` 指缺用量或未定题，报错行在报告里另记 `error`。
+
+候选：
+
+| 本层候选 | 快照里的 `premises` / `conclusion` |
+| --- | --- |
+| `derivable`，桥的结论非空白 | 结论照抄；前提照抄，但去掉空白的和逐字重复的（按首次出现保留） |
+| `not_derivable` | `premises = []`，`conclusion = "pm-int3/no-statement/v1:not_derivable"` |
+| 没有判定、桥为空或结论空白 | `premises = []`，`conclusion = "pm-int3/no-statement/v1:unrepresentable"` |
+
+- #63 的候选只能写一条陈述，结论必须非空白，没有“不可推出”的位置。这样的候选仍要占住自己的名次（否则数组下标就不是名次了），所以结论处填保留标记。**保留标记不是陈述。** 用 #63 的判分去读，会把它当成一条被断言的陈述，在负例上判成误收；所以不能那样用。它的 `score.py` 也不接受本层的题包视图（schema 不是合成 E1）。
+- 真的结论不许以 `pm-int3/no-statement/` 开头（`candidate_reserved_marker`，冻结时拒收）。
+- 第三行那几种写法在 #56 下都不会判为正确（已测），所以占位不会遮住一个命中。
+- 去掉空白和重复的前提不改变 #56 的判定：`statement_set` 判分时本来就去重、丢空串（已测：改成重复写法的命中仍是命中，快照里的前提与原先相同）。#63 的格式不接受这两种写法。
+
+合成样例的三份快照（规则模拟输出的投影，不是测量）：
+
+| 组 | 行状态（共 10 行） | 候选总数 | 其中是陈述 | 其中是 `not_derivable` 占位 | 其中是 `unrepresentable` 占位 |
+| --- | --- | --- | --- | --- | --- |
+| A | `answered` 8，`timeout` 1，`unmeasurable` 1（报错行） | 8 | 8 | 0 | 0 |
+| B | `answered` 9，`refused` 1 | 25 | 20 | 5 | 0 |
+| C | `answered` 9，`empty` 1 | 24 | 19 | 5 | 0 |
+
+三份快照每行的 `simple` 都是 `null`，`path_node_ids` 都是空列表。`unrepresentable` 占位在样例里没有出现，只在测试里构造过。
+
+### 9.4 #63 的外形里没有位置的数据放在哪
+
+都留在本层自己的文档里，靠摘要绑定，没有往快照里加键。
+
+| 数据 | 放在哪 | 靠什么绑定 |
+| --- | --- | --- |
+| 候选的 `verdict`、`reason_code`、`explanation`、原样的 `bridge` | `frozen/arms/<组>/arm_output.json` 的候选 | `candidate_id` 本身就是该候选连同序号的摘要，由元组可以找回并核对原候选（`int2_binding.arm_candidate`）；回执的 `items[].candidate_sha256s[r-1]` 与 `int2_binding.rows[].candidate_ids[r-1]` 逐条并列；整份有 `arm_output_sha256` |
+| 用量与计费（token、耗时、尝试次数、调度/重试/复核开销、估算值） | `arm_output.json` 的 `usage`；计费行由它算出，在两份报告里 | 回执的 `items[].usage_sha256`、`arm_output_sha256` |
+| 行状态 `error` | `arm_output.json`，回执的 `items[].status` | 同上 |
+| 组标签、`system_id`、缓存命名空间、每题候选上限、预算上限 | 冻结回执的组条目、运行配置 | `arm_freeze_sha256`；题包视图里的 `run_config_sha256` |
+| 题面 | `public/arm_pack.json` | 题包视图里的 `arm_pack_sha256`、`release_sha256`，进而是快照的 `pack_sha256` |
+| 原题号 | `custodian/anon_map.json` | 公开的映射承诺 |
+| 合成/模拟标签 | `run_id`、题包视图的 `status`、回执绑定里的 `status` | `frozen_sha256`、`pack_sha256` |
+| 逐条判定 | `custodian/blind/<组>/rank<r>/score_report.json`；`custodian_report.json` 的 `verdicts[].int2_candidate` 给出所判候选的完整元组 | pm-blind 的 `run_id` 里带 `freeze_receipt_sha256` 前 16 位 |
+
+### 9.5 信任锚与结构校验
+
+- 锚的链条：另行留存的 `freeze_receipt_sha256` → `custodian/freeze_receipt.json` → 其中每组的 `int2_binding.frozen_sha256` → `frozen/int2/<组>.json`。题包一侧：封存材料 → `custody_record.json` 的 `int2_pack_sha256` → `frozen/int2/pack.json`。#63 的说明是“生产隔离需要保管方独立保存 key、两次输出的摘要和时间顺序”；在本层，答案由 #56 的封存和集合承诺保管，题包视图与快照的摘要分别是 `int2_pack_sha256` 和留存回执里的 `frozen_sha256`，时间顺序见第 12 节第 5 条（不是可信时间戳）。
+- `freeze` 和 `run` 会打印三份 `frozen_sha256`，供另行留存。
+- 评分和复算时，`frozen/int2/` 下的文件对不上保管端的记录，报 `int2_frozen_mismatch: <组>` 或 `int2_pack_mismatch`，`integrity_ok = false`，复算的 `int2_binding_ok = false`。这时各组的计数不变：判分读的是冻结目录里的三组输出，它们另由留存回执逐题钉住。报告里的元组始终指向保管端留存的那个摘要，按元组去解析一份被改过的快照会被 `int2_binding.resolve` 拒绝。
+- 留存回执里的绑定不是冻结目录现存输出给出的那一份（输出没变，绑定被单独改过，或回执是按别的格式版本做的）：`int2_binding_mismatch`，该组全部记 `tampered`。
+- `int2_binding.resolve(snapshot, *, expected_sha256, item_id, seed, slot, candidate_id)` 的外部摘要是必填参数，没有“从文件里取摘要”这条路。
+- 评测方那份回执连同快照一起被改并重算自洽，仍然对不上保管端留存的那份（已测）。连保管端留存的回执也被换掉时，只有另行留存的 `freeze_receipt_sha256` 能发现（第 12 节第 4 条）。
+- 结构校验：#63 不在 dev 上，本层必须在没有它的情况下能跑。`ranked_replay_mirror.py` 是它 `freeze.py` 结构规则的本地镜像，标明了镜像的提交，#63 合入 dev 后删除。`research.ranked_replay.freeze` 可导入时两套都跑；镜像接受而它拒收，或它已不发布这个格式名，报 `int2_interface_drift` 并停下（退出码 3），不把三组记成 `tampered`。
+- 已在本地的一次性合并上核对过（本分支合入 `origin/pr-63` @ 353b662，没有推送，核对后已删除）：真实的 `freeze.validate` 接受三份样例快照；58 种篡改 × 三组，镜像与真实校验函数的接受/拒收结论全部一致；真实校验函数在场时默认的 `run` 仍与仓内样例逐字节相同。这两个对照用例在 dev 上因 `research.ranked_replay` 不可导入而跳过，跳过原因写在用例里。
+
+### 9.6 桥接题的 Top-1 / Top-k 汇总仍是本层暂定的
 
 | 暂定内容 | 位置 | 说明 |
 | --- | --- | --- |
-| 有序候选冻结结果的形状 | `build_result` → `frozen/int2/<组>.json` | 字段取自 #60 正文：匿名题号、候选陈述和前提、次序、k、种子、模型与版本摘要。带 `source = public_synthetic_standin` |
-| 绑定方式 | `binding` → 冻结回执与报告里的 `int2_binding` | 只有来源标签、接口名、`result_sha256`、`k`、`seed`、`model_version_sha256` 和绑定字段清单 `BOUND_FIELDS`；`semantics = provisional_pending_issue_60` |
-| Top-1 / 固定 Top-k / 答案择优诊断的汇总规则 | `classify`、`summarize_arm` | 输入是逐名次的判定行。类别互斥，优先级 `tampered` > `refused` / `timeout` / `error` > `unmeasurable` > `hit` / `zero_hit`。Top-k 命中 = 前 k 名里有一条正确，不看它前面的名次写了什么 |
-| Top-k 的对冲计数 | `classify`、`summarize_arm` → `topk.hits_after_false_accept`、`topk.hits_with_mixed_verdicts_within_k` | 只计数，不改命中规则 |
+| Top-1 / 固定 Top-k / 答案择优诊断的汇总规则 | `int2_standin.classify`、`summarize_arm` | 输入是逐名次的 pm-blind 判定行。类别互斥，优先级 `tampered` > `refused` / `timeout` / `error` > `unmeasurable` > `hit` / `zero_hit`。Top-k 命中 = 前 k 名里有一条正确，不看它前面的名次写了什么 |
+| Top-k 的对冲计数 | 同上 → `topk.hits_after_false_accept`、`topk.hits_with_mixed_verdicts_within_k` | 只计数，不改命中规则 |
 | 逐名次的判定来源 | `scoring.project_rank` + `blindlib.score.score_run` | 记号级文本比对，是 #56 的判据，不是 #48 讨论中的 U/S 核验 |
 
-**暂定 Top-k 规则的已知弱点。** 前 k 名里只要有一条正确就算命中，所以一组可以对冲：同一题里既写“可推出”又写“不可推出”，或者把几种原因代码轮流列一遍。原因代码一共 6 种，`k >= 6` 时每道负例都必然命中，`k = 3` 时最多覆盖一半。一个什么都不知道、每题交同样四条候选的“组”，在合成样例上能拿到 2 个 Top-3 命中（已测）。本层没有改这条规则，因为怎么算是 #60 的事；能做的是把受影响的命中单独数出来：
+**暂定 Top-k 规则的已知弱点。** 前 k 名里只要有一条正确就算命中，所以一组可以对冲：同一题里既写“可推出”又写“不可推出”，或者把几种原因代码轮流列一遍。原因代码一共 6 种，`k >= 6` 时每道负例都必然命中，`k = 3` 时最多覆盖一半。一个什么都不知道、每题交同样四条候选的“组”，在合成样例上能拿到 2 个 Top-3 命中（已测）。本层没有改这条规则；能做的是把受影响的命中单独数出来：
 
 - `hits_after_false_accept`：首个正确名次之前有误收（负例上写了“可推出”）的命中数；
 - `hits_with_mixed_verdicts_within_k`：前 k 名的候选自己写的判定不一致（既有 `derivable` 又有 `not_derivable`）的命中数。
 
-读 Top-k 时应当连同这两个数一起读。更严的规则（例如只认与名次 1 判定一致的名次）留给 #60 定。Top-1 不受影响。
+读 Top-k 时应当连同这两个数一起读。Top-1 不受影响。#63 在合成 E1 上的规则同样是“前 k 名有命中即命中”，但那里的负控只能被误收，不存在“答对负例”，所以没有这个对冲问题；桥接题该怎么定，见 9.7 第 11 条。
 
-#60 落定后的替换步骤（要改的是 `int2_standin.py`，外加 `scoring.py` 里的两处调用点）：
+不应把这里的 Top-1 / Top-k 当作 #60 的结果。
 
-1. 用 #60 的冻结结果替换 `build_result` 的产物；`binding` 改成读它的摘要字段。`int2_binding` 的键保持不变，`source` 改为 #60 的来源标签，`bound_fields` 对齐它的字段名。
-2. 若 #60 自己给出逐题的 Top-1 / Top-k 结论，`scoring._score_arm` 里对 `classify` 的调用改为读取该结论；其中“零命中 / 不可测 / 超时 / 核验未决”四类直接对应本层的 `zero_hit` / `unmeasurable` / `timeout` 和现在为空的 `verification_unresolved`。
-3. 若 #60 的判定带内核核验回执，`project_rank` 这条经 pm-blind 文本比对的路径降为对照，或按 #36 的结论取舍。这一步需要维护者定口径。
-4. 重新生成样例（`refresh-sample`），更新本文的摘要表。
+### 9.7 待 #60/#63 确认的接口问题
 
-没有替换之前，不应把这里的 Top-1 / Top-k 当作 #60 的结果。
+对接时碰到的每一处不确定都列在这里，由人向 #60 的贡献者提出。每条先写现状，再写要问的事。
+
+1. **“不可推出”没有位置。** 候选只能是一条陈述，结论必须非空白。#36 负例要的答案是 `verdict = not_derivable` 加 `reason_code`；#63 自己的负控测试也把任何候选都当作“断言可推出”。本层现在用保留标记占住名次。要问：是否给候选加判定字段，或另设一种候选外形？否则负例在这个格式下只能误收或不答，答不对。
+2. **非 E1 题包的 `seed` 是什么。** 在 #63 里它是匿名化种子，一题多个种子做重复，首个种子进主表。桥接题没有匿名化种子，本层每题一个试次，统一填运行配置的 `seed`。要问：这样填是否可以；题目清单是否必须由 `pack["items"]` 逐项带 `item_id` 和 `seed`（本层为此另出了题包视图）；一份只带清单、题面靠摘要引用的题包是否可接受。
+3. **行状态词表。** 没有 `error`，本层写成 `unmeasurable`。要问：是否加 `error`；`unmeasurable` 在冻结时的确切含义是什么，由谁写；`tampered` 这类评分时才有的结论，#63 的报告是否要有对应状态；缺用量不进冻结状态（它说不替 #40 填用量），这一点两边是否一致。
+4. **`simple` 能否每行都是 `null`。** `freeze.validate` 允许；`score.py` 要求它等于 `simple_candidate` 的输出。要问：非 E1 题包的简单基线由谁定义；没有基线时每行 `null` 是否算合规。
+5. **`path_node_ids` 和两个否决标记。** 桥接题没有图节点，本层一律空列表。两个标记只能是布尔值，没有“未审计”的取值，本层写 `false`。要问：是否允许 `null`，或另设“未审计”的写法。
+6. **前提的结构限制比 #56 严。** #63 拒收空白或重复的前提；#56 接受，判分时忽略。本层投影时把它们去掉，原样写法留在本层输出里。要问：这样处理是否认可，还是应当整条候选拒收。
+7. **没有合成/模拟标签的位置。** 快照的键集合是封闭的。本层把发布状态写进 `run_id` 和题包视图。要问：是否加状态字段，或约定 `run_id` 的写法。
+8. **`candidate_id` 的约定。** #63 只要求题内唯一、非空白。本层用内容摘要（64 位十六进制）。要问：有没有长度或字符集的限制；内容摘要是否可以（内容熵低时摘要可被反查，本层因此不在公开报告里给它）。
+9. **`version_sha256` 该覆盖什么。** #63 的默认值覆盖 #49 的四个代码摘要、生成文件的字节摘要和搜索参数。本层只有 `{组, system_id, model_id}` 的摘要。要问：真实运行时该覆盖哪些内容（模型版本、提示词、工具版本），由谁给出。
+10. **k 与每题候选数的上限。** #63 的说明写“合成题最多五个候选，1 ≤ k ≤ 5”，这个限制在它的合成 E1 生成入口（`public_e1.generate`），不在 `freeze.validate` 里。本层每行的上限是运行配置的 `max_candidates`（样例是 4），快照里没有这个字段。要问：非 E1 题包的上限由谁定，记在哪。
+11. **Top-k 的命中规则。** #63 的 `_trial` 里，前 k 名有命中即 `hit`，优先于同一题里的 `false_accept`。本层的暂定规则也是这样，并因此可以被对冲（9.6）。要问：桥接题是否沿用，还是只认名次 1，或只认与名次 1 判定一致的名次。
+12. **摘要与文件写法。** 双方都用 #36 的 `digest_obj`（规范 JSON，无末尾换行）求摘要。#63 的命令行把文件写成规范字节加换行；本层按缩进 2 的排版写盘。摘要按对象算，与排版无关。要问：是否要求盘上字节也是规范形式。
+13. **接口何时稳定。** PR #63 未合入。合入时格式若有变，本层会以 `int2_interface_drift` 停下。要问：改 `SCHEMA` 或校验规则时能否告知；合入后本层删掉镜像、直接调用 `research.ranked_replay.freeze` 是否就是预期的用法。
+
+### 9.8 #63 合入之后要做的
+
+1. 删除 `ranked_replay_mirror.py`，`int2_binding.py` 直接调用 `research.ranked_replay.freeze`；两个对照用例里的跳过分支一并去掉。
+2. 按 9.7 的答复改投影规则（“不可推出”的写法、`seed`、状态、标记位）；重新生成样例（`refresh-sample`），更新本文的摘要表。
+3. 若 #60 给出桥接题的判分与汇总口径，把 `int2_standin.classify` 换成读取它的结论，`scoring.project_rank` 这条经 pm-blind 文本比对的路径是保留、降为对照还是去掉，需要维护者定。
 
 ## 10. 验收 2 的测试与检测代码
 
-测试在 `tests/test_int3_blind_three_arm.py`（81 个，纯 Python，不需要 Lean 或 Rust 二进制；符号链接用例在不能建符号链接的平台上跳过）。“重锁”指攻击者把够得着的摘要全部重算：`public/`、三组输入输出、评测方的冻结回执；保管端目录和另行留存的摘要够不着。
+测试在 `tests/test_int3_blind_three_arm.py`（95 个，纯 Python，不需要 Lean 或 Rust 二进制；符号链接用例在不能建符号链接的平台上跳过；两个对照 PR #63 真实校验函数的用例在 `research.ranked_replay` 不可导入时跳过，在 dev 上就是这样，所以 dev 上是 95 个执行、93 个通过、2 个跳过）。“重锁”指攻击者把够得着的摘要全部重算：`public/`、三组输入输出、评测方的冻结回执；保管端目录和另行留存的摘要够不着。
 
 | 类别 | 场景 | 在哪一步被发现 | 检测代码 |
 | --- | --- | --- | --- |
@@ -306,7 +451,7 @@ B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可�
 | 换题 | `public/` 与三组输入一起换并重锁（换两题题面、删一题） | 冻结（给了发布摘要时）；否则保管端评分 | `expected_release_digest_mismatch`；`release_mismatch`（三组全部 `tampered`，分母仍是 10） |
 | 换题 | 发布与评分之间换掉保管端的 pm-blind 可见包并重锁 | 评分（pm-blind 自己判） | `blind_pack_mismatch`、`blind_integrity_issue`，逐行 `tampered/pack_mismatch` |
 | 换序 | 冻结后调换候选次序 | 评分 | `candidate_order_changed`（该题 `tampered`，命中数不增加） |
-| 换序 | 同上并重算评测方回执 | 评分、复算 | `candidate_order_changed`、`freeze_receipt_copy_mismatch`、`int2_result_mismatch` |
+| 换序 | 同上并重算评测方回执和 INT-2 快照 | 评分、复算 | `candidate_order_changed`、`freeze_receipt_copy_mismatch`、`int2_frozen_mismatch` |
 | 换序 | 连保管端留存的回执也换掉 | 只有带 `--expected-freeze-sha256` 的复算 | `expected_freeze_digest_mismatch` |
 | 换序 | 题序被改 | 冻结前拒收；冻结后整组 `tampered` | `item_order_mismatch` |
 | 换序 | 冻结后替换候选 | 评分 | `candidates_changed_after_freeze` |
@@ -336,6 +481,26 @@ B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可�
 
 其它：`k`、`seed` 写成浮点数（`k_mismatch`、`seed_mismatch`）；同一组内两个相同的缓存文件不误报；规则模拟臂拒绝回答非合成发布（`simulation_forbidden`）；命令行退出码 1、2、3 各自的路径；形状不对的文档以 `malformed_document`、`release_schema`、`custody_file_unreadable` 结束而不是回溯；报错文本只带文件名不带绝对路径；脱敏报告不回显由三组控制的文本。
 
+INT-2 对接（第 9 节）另有 14 个测试：
+
+| 场景 | 结果 | 检测代码 |
+| --- | --- | --- |
+| 三份样例快照的键集合、状态词表、每组各自的 `run_id` / `model_id` / `version_sha256`、行与题包视图逐项相同 | 通过；快照里没有自摘要、名次或分数字段 | 无 |
+| 名次只由数组下标决定；`candidate_id` 能找回本层输出里的原候选 | 调换两条候选后元组解析失败 | `int2_tuple_unresolved` |
+| 报告里的元组解析到快照，解析出的候选就是 pm-blind 判为正确的那条；题号、种子、槽位、标识任一项不对 | 解析失败 | `int2_tuple_unresolved` |
+| 解析时不给外部摘要 | `TypeError`（必填参数） | 无 |
+| 快照被改，评测方回执一并重算自洽 | 评分、复算报错，`int2_binding_ok = false`，各组计数不变 | `int2_frozen_mismatch` |
+| 快照被删 | 同上 | `int2_frozen_mismatch` |
+| 题包视图被改 | 同上 | `int2_pack_mismatch` |
+| 保管端留存回执里的绑定被单独改并重算回执摘要 | 该组全部 `tampered` | `int2_binding_mismatch` |
+| 题目清单不符：缺一行、多一行、换序、换种子、种子不是整数 | 冻结前拒收 | `int2_snapshot_invalid` |
+| 报错行、空答、拒答、超时在快照里的状态；“不可推出”和写不成陈述的候选用保留标记占位；真结论冒用保留前缀 | 状态与占位如 9.3；冒用被拒收 | `candidate_reserved_marker` |
+| 前提重复或空白的命中 | 仍是命中；快照里的前提只留一份 | 无 |
+| 本包只有 `int2_binding.py` 导入 `research.ranked_replay`，且只导入 `freeze` | 语法树检查 | 无 |
+| #63 的格式名变了，或它的校验函数拒收本层的快照 | 冻结、评分都停下，不把三组记成 `tampered` | `int2_interface_drift` |
+| 镜像对 58 种篡改（52 种应拒收、6 种应接受）× 三组的结论 | 与预期表一致 | 无 |
+| 真实的 `freeze.validate` 接受样例快照；对同一批篡改与镜像结论一致 | dev 上跳过（PR #63 未合入）；合并核对时通过 | 无 |
+
 冻结绑定另有测试：没有留存回执不能评分（`held_freeze_receipt_missing`）、留存回执损坏（`held_freeze_receipt_invalid`）、报告或逐名次评分报告被改并重算摘要（`recompute_mismatch`、`blind_verify_failed`）、评分的 `run_id` 不带留存回执摘要（`score_not_bound_to_freeze`）、冻结后改工作副本（`arm_output_changed_after_freeze`，分数不变）。
 
 ## 11. 样例包
@@ -344,8 +509,8 @@ B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可�
 
 - `run_config.json`：样例运行配置（预算字段名同 #47；`k = 3`，`max_candidates = 4`）。
 - `arm_outputs/<组>/`：三组的冻结模拟输出与各自的缓存文件。由 `sim_arms.py` 的规则模拟臂生成：每个模拟臂只读自己的输入目录，用几条字符串规则从题面拼候选，再按呈现位置套用固定的事件脚本（超时、报错、拒答、重试、缺用量、空答）。规则是看过合成母版的作者手写的，目的是让每种结果类别都出现；用量是由题面长度算出的假数。
-- `expected/tree_manifest.json`：默认参数下整棵运行目录 90 个文件的摘要清单。
-- `expected/` 下另有可直接打开看的副本：`public/` 三个文件、`frozen/freeze_receipt.json`、`frozen/int2/`、`report/` 两个文件，以及合成样例的 `custodian/custody_record.json`、`custodian_report.json`、`verify_report.json`。
+- `expected/tree_manifest.json`：默认参数下整棵运行目录 91 个文件的摘要清单。
+- `expected/` 下另有可直接打开看的副本：`public/` 三个文件、`frozen/freeze_receipt.json`、`frozen/int2/`（三份 INT-2 冻结快照和题包视图 `pack.json`）、`report/` 两个文件，以及合成样例的 `custodian/custody_record.json`、`custodian_report.json`、`verify_report.json`。
 
 母版直接用 `benchmarks/blind/examples/synthetic/master.json`，没有复制。发布策略取 `include_unqualified = true`（与 #56 的 demo 相同），为的是让“未定题不可测”这一类出现。
 
@@ -371,22 +536,27 @@ B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可�
 9. **#47 的 C 组引用门**（`citation` 必须落在参考材料里，否则不可测）没有接入：#56 的包里没有对应的参考材料集合。C 组在这里只是一个带复核开销的普通组。
 10. **泄漏扫描是子串匹配**，沿用 #56 的做法：会漏掉改写过的泄漏（换行、改空白、翻译、拆成几段），也可能在真实运行的自由文本上误报。输出侧对 JSON 文件另按解码后的字符串扫一遍，所以 `\uXXXX` 转义不再能绕过；除此之外的编码（base64、压缩、拆字符）仍然查不到。
 11. **用量是自报的**。一组把全部用量写成 0 并声称是实测，本层无从分辨；上限校验也只能对自报的数做。真实运行需要由调度侧而不是被测组来记用量（#40）。
-12. **Top-k 的对冲**（第 9 节）：不拒收，只计数。
+12. **Top-k 的对冲**（9.6）：不拒收，只计数。
 13. **输出的来历**。报告的声明只按题集的 `split` 选：合成题集一律写“规则模拟输出回放”，非合成题集一律写 `sealed_run`。规则模拟臂自己拒绝回答非合成发布，但有人手写一份输出交到非合成发布上，报告里看不出它不是模型产出；反过来，真有模型去答合成题集，报告仍会说没有调用模型。输出文档里没有可核实的来历字段。
 14. **带泄漏的组没有自动作废**（第 4 节末）：只标记，不改计数。
+15. **INT-2 快照里的保留标记**（9.3）。“不可推出”的候选在快照里是一条结论为保留标记的“陈述”。不读本文的工具会把它当成真陈述；本层只能在自己的冻结入口拒收冒用前缀的真结论，管不了别人怎么读快照。
+16. **`candidate_id` 可被反查**。它是候选内容的摘要，“不可推出 + 原因代码”这种候选只有几种取值。所以 `frozen/int2/` 和冻结回执与三组输出同级，不是脱敏材料；脱敏报告里不给 `candidate_id`（已测）。`int2_first_correct` 给出的名次和原有的 `first_correct_rank` 是同一个信息，没有多露。
+17. **快照与本层输出不是互相独立的两份证据**。快照由本层输出投影而来，评分读的是输出，不是快照。快照被改会被发现并报出，但它不参与判分。
 
 ## 13. 未过项与未做的事
 
 - **没有真实三组运行**。没有调用任何模型，没有真实用量，也没有预算授权（#40）。样例里的用量是假数，Top-1 / Top-k 不代表任何能力。
 - **正式 30 题未封存**（#36 仍开着）。本层只在合成题集上跑过；非合成题集只测了拒绝路径（演示密钥、Git 工作树）。
-- **INT-2 是替身**。判定是 #56 的文本比对，没有内核核验，没有“核验未决”，也没有 #60 要的简单基线。Top-1 / Top-k 的汇总规则待 #60 落定后对齐。暂定的 Top-k 规则可以被对冲，本层只把受影响的命中数单独列出，没有修规则。
+- **与 INT-2 的对接只到冻结格式和绑定为止**。对接钉在 PR #63 @ 353b662，它未复核、未合入，可能再变。#63 的判分只对合成 E1 蕴含图有定义，本层的桥接题用不上：判定是 #56 的文本比对，没有内核核验，没有“核验未决”，没有简单基线，没有 U/S 实验。Top-1 / Top-k 的汇总仍是本层暂定的，暂定的 Top-k 规则可以被对冲，本层只把受影响的命中数单独列出，没有修规则。
+- **“不可推出”在 #63 的格式里没有位置**，本层用保留标记占位（9.3、9.7 第 1 条）。这是本层单方面的约定，#60 的贡献者还没有确认。9.7 的 13 个问题都还没有答复。
+- **dev 上用的是结构校验的本地镜像，不是 #63 的代码**。镜像与真实校验函数的一致性只在一次本地合并上核对过（58 种篡改 × 三组）；镜像没覆盖到的拒收规则若存在，dev 上查不出来。#63 合入后镜像应删除（9.8）。
 - **混组只查得到一部分**。冻结之后的换组、对调、改动都能对着保管端留存的回执查出来。冻结之前，查得到的只有标签不符、模型标识不符、别组命名空间的缓存、两组逐字节相同的文件和逐字相同的整份重放；三组共用模型时的单行混入、改过一处的重放都查不到（第 12 节第 1 条）。验收里“混组”一项因此只能算部分满足。
 - **泄漏检查查不到改写过的泄漏**，带泄漏的组也没有自动作废（第 12 节第 10、14 条）。
 - **用量是自报的**，本层核对不了（第 12 节第 11 条）。
 - **角色隔离只在目录层面**。单机一条命令里，评测方阶段会把回执写进 `custodian/`，保管端阶段与评测方阶段由同一个进程执行。独立保管人、独立评测方和独立复跑者需要另外安排（#62）。
 - **复算不是另一套实现**。保管端复算与评分走同一个函数 `scoring.derive_scores`，独立的是输入（只用保管端材料和冻结产物）和执行时点，不是代码。第二条路径只有 pm-blind 自带的 `verify_run`，它覆盖逐名次的评分文档，不覆盖本层的汇总、计费和脱敏报告。
 - **超限处理**按 #47 整份拒收，没有“截断”或“记超时”的路径。
-- **Windows 未实测**。代码没有调用外部命令，路径统一用 POSIX 相对路径，输出统一 LF；符号链接用例在无权限时跳过并说明原因。本次只在 Linux x86_64 上跑过（Python 3.13.18；系统自带的 3.9.25 下本模块的 81 个用例也通过）。
+- **Windows 未实测**。代码没有调用外部命令，路径统一用 POSIX 相对路径，输出统一 LF；符号链接用例在无权限时跳过并说明原因。本次只在 Linux x86_64 上跑过（Python 3.13.18；系统自带的 3.9.25 下本模块的 95 个用例同样是 93 个通过、2 个跳过）。
 - **#47 的 `not_measured` A/B 兼容回执**（`ab_compare`）没有接入；它只有两组。
 - **KB 没有新增分片**：本单不产生数学结论。
 

@@ -11,7 +11,7 @@
 | `arm_outputs/<组>/cache/parsed_goals.json` | 该组自己命名空间下的缓存文件（演示跨组缓存检查用） |
 | `expected/tree_manifest.json` | 默认参数下整棵运行目录每个文件的 SHA-256 与总摘要 |
 | `expected/public/` | 三组可见的三个文件：匿名可见包、运行配置、发布回执 |
-| `expected/frozen/` | 冻结回执与三份 INT-2 替身结果 |
+| `expected/frozen/` | 冻结回执；`int2/` 下是三份 INT-2 冻结快照（格式 `pm725.ranked-replay/frozen/v1`，取自 PR #63 @ 353b662，未合入）和它们对应的题包视图 `pack.json` |
 | `expected/report/` | 脱敏三组报告、复算结论 |
 | `expected/custodian/` | 合成样例的保管记录、保管端报告、复算报告（含原题号；只因为是合成题才入库） |
 
