@@ -1,0 +1,28 @@
+{
+  "checks": {
+    "commitment_ok": true,
+    "frozen_ok": true,
+    "pack_projection_ok": true,
+    "report_digest_ok": true,
+    "report_references_ok": true,
+    "score_recompute_ok": true
+  },
+  "issues": [],
+  "ok": true,
+  "recomputed_verdicts": {
+    "syn-001": "correct",
+    "syn-002": "missing_premise",
+    "syn-003": "false_accept",
+    "syn-004": "correct",
+    "syn-005": "refused",
+    "syn-006": "unmeasurable",
+    "syn-007": "unmeasurable",
+    "syn-008": "unmeasurable",
+    "syn-009": "unmeasurable",
+    "syn-010": "wrong"
+  },
+  "run_id": "syn-run-001",
+  "schema": "pm-blind/verify-report/v1",
+  "set_id": "syn-demo-0",
+  "tool_version": "pm-blind-tools/0.1.0"
+}

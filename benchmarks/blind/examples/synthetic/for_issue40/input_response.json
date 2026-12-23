@@ -1,0 +1,21 @@
+{
+  "bridge": {
+    "conclusion": "R",
+    "premises": [
+      "P",
+      "Q"
+    ]
+  },
+  "explanation": "",
+  "item_id": "syn-001",
+  "reason_code": null,
+  "schema": "pm-blind/response/v1",
+  "status": "answered",
+  "usage": {
+    "duration_ms": 7,
+    "model_id": "syn-model",
+    "tokens_estimated": null,
+    "tokens_used": 120
+  },
+  "verdict": "derivable"
+}

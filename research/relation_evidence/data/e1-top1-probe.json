@@ -1,0 +1,48 @@
+{
+ "answer_selected_hits": 400,
+ "base_seed": 20261221,
+ "cases": 3,
+ "code_sha256": {
+  "research/amplifier/discovery.py": "9fe17ba83c36f3b969945154e0c5ece29bbe6dd67efe8bfccab8ae5ff0256650",
+  "research/amplifier/ir.py": "9b79a0bf1342770ae8f6a19d5b3e3e01114ddde47cc85657227ce56298b76d2d",
+  "research/amplifier/reconstruction.py": "bf45a92ac845277e849286fcdfbf8b18a25623e161b14edd404b4a5226ea56cb",
+  "research/amplifier/replay_bench.py": "b27fb9ecced1713cb82e364817d76a77695214a9c214dd14c1cefb8a1cf22189"
+ },
+ "data": "synthetic",
+ "note": "answer_selected_hits 用答案挑候选，只作诊断，不是自主重建率。同一用例换种子只改匿名编号，不是独立样本。",
+ "per_case": [
+  {
+   "case_id": "E1-vaughan-bilinear-chain",
+   "first_correct_rank": {
+    "3": 200
+   },
+   "hidden_arity": 1
+  },
+  {
+   "case_id": "E1-lichtman-dual-trace-chain",
+   "first_correct_rank": {
+    "None": 200
+   },
+   "hidden_arity": 2
+  },
+  {
+   "case_id": "E1-harman-sieve-chain",
+   "first_correct_rank": {
+    "2": 200
+   },
+   "hidden_arity": 1
+  }
+ ],
+ "probe_sha256": "4a9fb0c9419c1c24935421a0537b136546b766207a0a69a2d89112a20504b16d",
+ "schema": "pm725.relation-evidence.e1-top1-probe/v1",
+ "seeds": 200,
+ "top_1_hits": 0,
+ "top_k_hits": {
+  "1": 0,
+  "2": 200,
+  "3": 400,
+  "4": 400,
+  "5": 400
+ },
+ "trials": 600
+}

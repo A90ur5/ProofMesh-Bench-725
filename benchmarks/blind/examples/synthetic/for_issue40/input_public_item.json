@@ -1,0 +1,15 @@
+{
+  "item_id": "syn-001",
+  "license": "MIT",
+  "schema": "pm-blind/public-item/v1",
+  "source_version": "synthetic-fixture-0",
+  "task": {
+    "context": [
+      "theorem syn_fact_P : P",
+      "theorem syn_fact_Q : Q"
+    ],
+    "goal": "theorem syn_goal_1 (hP : P) (hQ : Q) : R",
+    "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+    "question_id": "bridge-v1"
+  }
+}

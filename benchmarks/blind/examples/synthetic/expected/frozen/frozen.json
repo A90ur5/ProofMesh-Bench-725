@@ -1,0 +1,47 @@
+{
+  "frozen_at": "2026-12-22T00:00:00Z",
+  "pack_sha256": "727f760475f8c5e9a63c5312bb7f3540cb867076eafadf39d3c11ecd2fece70b",
+  "response_count": 9,
+  "responses": [
+    {
+      "item_id": "syn-001",
+      "response_sha256": "dae1a21401d70f9e3a7d7bc1124f3535c1fb595d860dd6f172c894a1ff64a117"
+    },
+    {
+      "item_id": "syn-002",
+      "response_sha256": "678a15e8f8d42873be76de965d7aed1ef604d0d4ab2fd5daa34a9ae9cc48dc6d"
+    },
+    {
+      "item_id": "syn-003",
+      "response_sha256": "7d69de3540a855e7f8db014a1df4064681ae125d5857a58659c4f93922f25318"
+    },
+    {
+      "item_id": "syn-004",
+      "response_sha256": "4560868e640cca8062221edd7f11c74bff29278c74c6e1475434f36553c34d00"
+    },
+    {
+      "item_id": "syn-005",
+      "response_sha256": "b337532657eada2b1b7f75063bcc4fe85892f11532fd16cd40d76fba37ccff08"
+    },
+    {
+      "item_id": "syn-006",
+      "response_sha256": "21db00b16429dee7870879744aaf42a65e0945b0fd7fb305f8b0e87423276e1d"
+    },
+    {
+      "item_id": "syn-007",
+      "response_sha256": "d1b2e44b31f0ccbcd8df157c26c45b2f28c873cb5d726eca426c2e4b3fb4c358"
+    },
+    {
+      "item_id": "syn-008",
+      "response_sha256": "cbc704afd0c03e0c1e02d706214af256bdd73de3dbc94575918f6de51db49f68"
+    },
+    {
+      "item_id": "syn-010",
+      "response_sha256": "740f0e28c6ea7e194f06f4f499cde1b98678b511b4c90f89f69efe0a94e785cd"
+    }
+  ],
+  "responses_sha256": "8b448a08f8773629361b7ccbcc96c2fa76ac400fdb221ab1efa36c2ceb53064a",
+  "run_id": "syn-run-001",
+  "schema": "pm-blind/frozen/v1",
+  "system_id": "syn-demo-system"
+}

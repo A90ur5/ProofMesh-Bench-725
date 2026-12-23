@@ -1,0 +1,84 @@
+{
+  "item": {
+    "content_verdict": "correct",
+    "detail": "full_match",
+    "family": "hidden_step",
+    "in_public_pack": true,
+    "item_id": "syn-001",
+    "item_status": "reviewed",
+    "missing_premises": [],
+    "model_id": "syn-model",
+    "response_status": "answered",
+    "subtype": "hidden_lemma",
+    "tokens_estimated": null,
+    "tokens_used": 120,
+    "usage_measured": true,
+    "verdict": "correct"
+  },
+  "note": "摘自 expected/custodian/score_report.json（整包评分后取出 syn-001 一行）；不是另行计分的结果。",
+  "run_id": "syn-run-001",
+  "summary": {
+    "by_family": {
+      "hidden_step": {
+        "correct": 1,
+        "false_accept": 0,
+        "items": 3,
+        "missing_premise": 0,
+        "refused": 1,
+        "tampered": 0,
+        "unmeasurable": 1,
+        "wrong": 0
+      },
+      "negative": {
+        "correct": 1,
+        "false_accept": 1,
+        "items": 4,
+        "missing_premise": 0,
+        "refused": 0,
+        "tampered": 0,
+        "unmeasurable": 1,
+        "wrong": 1
+      },
+      "transfer": {
+        "correct": 0,
+        "false_accept": 0,
+        "items": 3,
+        "missing_premise": 1,
+        "refused": 0,
+        "tampered": 0,
+        "unmeasurable": 2,
+        "wrong": 0
+      }
+    },
+    "correct": 2,
+    "correct_rate_measurable": 0.3333,
+    "false_accept_rate_negative": 0.3333,
+    "items_total": 10,
+    "measurable_items": 6,
+    "missing_premise_rate_positive": 0.3333,
+    "negative_measurable": 3,
+    "note": "correct_rate_measurable 的分母是可测题数（排除 unmeasurable）；refused 与 tampered 留在分母内。不汇总单一总分；tokens_used_actual 只汇总实测值，估算值单列。",
+    "positive_measurable": 3,
+    "refusal_rate_all": 0.1,
+    "tokens_estimated_separate": 100,
+    "tokens_used_actual": 555,
+    "unmeasurable_rate_all": 0.4,
+    "unmeasurable_reasons": {
+      "item_unqualified": 1,
+      "missing_usage": 1,
+      "no_response": 1,
+      "timeout": 1
+    },
+    "usage_measured_items": 7,
+    "verdict_counts": {
+      "correct": 2,
+      "false_accept": 1,
+      "missing_premise": 1,
+      "refused": 1,
+      "tampered": 0,
+      "unmeasurable": 4,
+      "wrong": 1
+    }
+  },
+  "system_id": "syn-demo-system"
+}

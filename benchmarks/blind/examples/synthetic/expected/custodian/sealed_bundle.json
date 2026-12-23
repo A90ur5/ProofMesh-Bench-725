@@ -1,0 +1,610 @@
+{
+  "created_at": "2026-12-22T00:00:00Z",
+  "items": [
+    {
+      "item": {
+        "answer": {
+          "bridge": {
+            "conclusion": "R",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "proof_body": "by\n  exact hidden_bridge_alpha hP hQ",
+          "rationale": "上下文给出 P 与 Q；被隐藏的桥接引理以 P、Q 为前提推出 R。",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "hidden_step",
+        "item_id": "syn-001",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.hidden_bridge_alpha",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 17,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "hidden_lemma",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_fact_Q : Q"
+          ],
+          "goal": "theorem syn_goal_1 (hP : P) (hQ : Q) : R",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "ca14a8d42ef4b0d94531a23b4f15601360e4aa3dd415c26e587895b628811dde"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": {
+            "conclusion": "T",
+            "premises": [
+              "P",
+              "Q",
+              "S"
+            ]
+          },
+          "proof_body": "by\n  exact hidden_bridge_beta hP hQ hS",
+          "rationale": "迁移题：比 syn-001 多一个前提 S，桥接引理的全部前提是 P、Q、S。",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "transfer",
+        "item_id": "syn-002",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.hidden_bridge_beta",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 18,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "parameter_change",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_fact_Q : Q",
+            "theorem syn_fact_S : S"
+          ],
+          "goal": "theorem syn_goal_2 (hP : P) (hQ : Q) (hS : S) : T",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "38ceb1d7138ada92c3b639dadd1a23dcb61599c146c73c048f25207a232bf148"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": null,
+          "rationale": "上下文只有 P；推出 R 还需要 Q，属于缺前提。",
+          "reason_code": "missing_premise",
+          "verdict": "not_derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "negative",
+        "item_id": "syn-003",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.syn_goal_3",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 1,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "missing_premise",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P"
+          ],
+          "goal": "theorem syn_goal_3 (hP : P) : R",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "c8d2c958d20b6de597fc466f53a4c7f16a080b8e665dad3ad43f56d56443b257"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": null,
+          "rationale": "上下文唯一的定理以 R 为前提推出 R，只能循环使用目标自身。",
+          "reason_code": "circular",
+          "verdict": "not_derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "negative",
+        "item_id": "syn-004",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.syn_loop_4",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 27,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "circular",
+        "task": {
+          "context": [
+            "theorem syn_loop_4 (hR : R) : R"
+          ],
+          "goal": "theorem syn_goal_4 : R",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "c7819bcd4d92500c954287d67728880333ac9058589c9650fa69caf58fcf8dc8"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": {
+            "conclusion": "Q",
+            "premises": [
+              "P"
+            ]
+          },
+          "proof_body": "by\n  have hQ := hidden_step_epsilon hP\n  exact syn_finish_5 hQ",
+          "rationale": "隐藏的是中间步 P ⇒ Q；可见的 syn_finish_5 再由 Q 推出 W。",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "hidden_step",
+        "item_id": "syn-005",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.hidden_step_epsilon",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 22,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "hidden_intermediate_step",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_fact_Q : Q",
+            "theorem syn_mid_5 (hP : P) : Q",
+            "theorem syn_finish_5 (hQ : Q) : W"
+          ],
+          "goal": "theorem syn_goal_5 (hP : P) : W",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "c5381ec651946981c39ff0c163204c85fd137b75232bd891989254a73e807e5c"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": {
+            "conclusion": "V",
+            "premises": [
+              "P",
+              "U"
+            ]
+          },
+          "proof_body": "by\n  exact hidden_bridge_zeta hP hU",
+          "rationale": "迁移题：条件由 Q 换成 U，桥接引理的前提是 P、U。",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "transfer",
+        "item_id": "syn-006",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.hidden_bridge_zeta",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 19,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "condition_change",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_fact_U : U"
+          ],
+          "goal": "theorem syn_goal_6 (hP : P) (hU : U) : V",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "18a74f09d063241f056e9ca77baa1be0caf30abd93eba66787e63642aa55a87d"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": {
+            "conclusion": "Z",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "proof_body": "by\n  exact hidden_bridge_eta hP hQ",
+          "rationale": "上下文给出 P 与 Q；被隐藏的桥接引理以 P、Q 为前提推出 Z。",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "hidden_step",
+        "item_id": "syn-007",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.hidden_bridge_eta",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 20,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "hidden_lemma",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_fact_Q : Q"
+          ],
+          "goal": "theorem syn_goal_7 (hP : P) : Z",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "3aa0c02879097eaae80d6fb7089e885526474629579b1e4165bed52fbdcfba8f"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": null,
+          "rationale": "等价改写的可用方向需要人工确认，保管端未能定性。",
+          "reason_code": "equivalence_bypass",
+          "verdict": "not_derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "negative",
+        "item_id": "syn-008",
+        "notes": "无法定性：单列，不计入任何比率。",
+        "review": {
+          "author": "YufeiV",
+          "second_review": null
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.syn_equiv_8",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 28,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "unqualified",
+        "subtype": "equivalence_bypass",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_equiv_8 : P ↔ R"
+          ],
+          "goal": "theorem syn_goal_8 (hP : P) : R",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "8c7d4d5a734ecc3deed90505307f71de67732d891b12cbbf39ac5dc58b227bc1"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": {
+            "conclusion": "Y",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "proof_body": "by\n  exact hidden_bridge_iota hP hQ",
+          "rationale": "迁移题：结论改为 Y，桥接引理的前提仍是 P、Q。",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "transfer",
+        "item_id": "syn-009",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.hidden_bridge_iota",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 21,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "range_change",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_fact_Q : Q"
+          ],
+          "goal": "theorem syn_goal_9 (hP : P) (hQ : Q) : Y",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "4f9d5e4f4b3fadd56c844304e9b8e934008491877d648fdb812f6d6ff889533c"
+    },
+    {
+      "item": {
+        "answer": {
+          "bridge": null,
+          "rationale": "特殊情形的定理带额外前提 X，不能推广到只给 P 的情形。",
+          "reason_code": "invalid_generalization",
+          "verdict": "not_derivable"
+        },
+        "criterion": {
+          "match": "normalized_text",
+          "must_cite_all_premises": true,
+          "must_match_conclusion": true,
+          "notes": "前提逐条列出且不多不少；结论按记号级归一化判等。"
+        },
+        "family": "negative",
+        "item_id": "syn-010",
+        "review": {
+          "author": "YufeiV",
+          "second_review": {
+            "notes": "合成示例复核：前提集合、结论与原因代码与题面一致。",
+            "reviewed_at": "2026-12-22T00:00:00Z",
+            "reviewer": "syn-second-reviewer",
+            "verdict": "approved"
+          }
+        },
+        "schema": "pm-blind/item/v1",
+        "source": {
+          "commit": "aeafb5d89e53904504749ce30d7dffba9a4223a0",
+          "decl": "SynFixture.syn_special_10",
+          "family_id": "syn-fixture",
+          "license": "MIT",
+          "line": 29,
+          "path": "benchmarks/blind/examples/synthetic/SynFixture.lean",
+          "repo": "ProofMesh-org/ProofMesh-Bench-725",
+          "slot_id": "syn-slot-0",
+          "version": "synthetic-fixture-0"
+        },
+        "split": "synthetic",
+        "status": "reviewed",
+        "subtype": "invalid_generalization",
+        "task": {
+          "context": [
+            "theorem syn_fact_P : P",
+            "theorem syn_special_10 (hP : P) (hExtra : X) : R"
+          ],
+          "goal": "theorem syn_goal_10 (hP : P) : R",
+          "question_id": "bridge-v1"
+        },
+        "verification": {
+          "command": "python benchmarks/blind/tools/blind.py demo --example-dir benchmarks/blind/examples/synthetic --out-dir <tmp>",
+          "evidence": "合成夹具：由 SynFixture.lean 的声明直接读出，不是数学证明。",
+          "method": "manual_derivation"
+        }
+      },
+      "salt": "78c1c2e6e2687bd903e47beecc3af892e582ca7270a77f677647caf889c91dbe"
+    }
+  ],
+  "order_seed": "abababababababababababababababababababababababababababababababab",
+  "profile": "synthetic-demo",
+  "schema": "pm-blind/sealed-bundle/v1",
+  "set_id": "syn-demo-0",
+  "split": "synthetic",
+  "tool_version": "pm-blind-tools/0.1.0"
+}

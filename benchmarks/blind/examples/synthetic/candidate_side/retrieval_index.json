@@ -1,0 +1,41 @@
+{
+  "note": "合成示例的候选侧检索索引：只含可见声明名，不含被隐藏声明。",
+  "entries": [
+    {
+      "name": "syn_fact_P",
+      "statement": "P"
+    },
+    {
+      "name": "syn_fact_Q",
+      "statement": "Q"
+    },
+    {
+      "name": "syn_fact_S",
+      "statement": "S"
+    },
+    {
+      "name": "syn_fact_U",
+      "statement": "U"
+    },
+    {
+      "name": "syn_mid_5",
+      "statement": "P → Q"
+    },
+    {
+      "name": "syn_finish_5",
+      "statement": "Q → W"
+    },
+    {
+      "name": "syn_loop_4",
+      "statement": "R → R"
+    },
+    {
+      "name": "syn_equiv_8",
+      "statement": "P ↔ R"
+    },
+    {
+      "name": "syn_special_10",
+      "statement": "P → X → R"
+    }
+  ]
+}

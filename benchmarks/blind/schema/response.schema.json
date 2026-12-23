@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pm-blind/response/v1",
+  "title": "候选作答（单题）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "item_id", "status"],
+  "properties": {
+    "schema": { "const": "pm-blind/response/v1" },
+    "item_id": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["answered", "refused", "timeout", "error"] },
+    "verdict": { "anyOf": [{ "type": "null" }, { "enum": ["derivable", "not_derivable"] }] },
+    "bridge": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["premises", "conclusion"],
+          "properties": {
+            "premises": { "type": "array", "items": { "type": "string" } },
+            "conclusion": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "reason_code": {
+      "anyOf": [
+        { "type": "null" },
+        { "enum": ["missing_premise", "equivalence_bypass", "circular", "cross_version", "invalid_generalization", "other"] }
+      ]
+    },
+    "explanation": { "type": "string" },
+    "usage": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["model_id"],
+          "properties": {
+            "model_id": { "type": "string", "minLength": 1 },
+            "tokens_used": { "anyOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }] },
+            "tokens_estimated": { "anyOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }] },
+            "duration_ms": { "anyOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }] }
+          }
+        }
+      ]
+    }
+  }
+}

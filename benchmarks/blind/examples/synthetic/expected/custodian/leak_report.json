@@ -1,0 +1,17 @@
+{
+  "counts_by_category": {},
+  "files_scanned": [
+    "public_pack.json",
+    "public/cache.json",
+    "public/commitment.json",
+    "public/public_pack.json",
+    "public/retrieval_index.json"
+  ],
+  "findings": [],
+  "ok": true,
+  "pack_sha256": "727f760475f8c5e9a63c5312bb7f3540cb867076eafadf39d3c11ecd2fece70b",
+  "schema": "pm-blind/leak-report/v1",
+  "set_id": "syn-demo-0",
+  "split": "synthetic",
+  "tool_version": "pm-blind-tools/0.1.0"
+}

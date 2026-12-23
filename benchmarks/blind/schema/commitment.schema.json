@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pm-blind/commitment/v1",
+  "title": "封存承诺（公开；只含摘要，不含答案、盐或可反推答案的内容）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "set_id",
+    "split",
+    "profile",
+    "created_at",
+    "tool_version",
+    "item_count",
+    "qualified_count",
+    "unqualified_count",
+    "family_counts",
+    "subtype_counts",
+    "set_commitment_sha256",
+    "order_commitment_sha256",
+    "item_commitments"
+  ],
+  "properties": {
+    "schema": { "const": "pm-blind/commitment/v1" },
+    "set_id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "split": { "enum": ["synthetic", "calibration", "formal"] },
+    "profile": { "type": "string", "minLength": 2 },
+    "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "tool_version": { "type": "string", "minLength": 1 },
+    "item_count": { "type": "integer", "minimum": 1 },
+    "qualified_count": { "type": "integer", "minimum": 0 },
+    "unqualified_count": { "type": "integer", "minimum": 0 },
+    "family_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hidden_step", "transfer", "negative"],
+      "properties": {
+        "hidden_step": { "type": "integer", "minimum": 0 },
+        "transfer": { "type": "integer", "minimum": 0 },
+        "negative": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "subtype_counts": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "set_commitment_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "order_commitment_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "item_commitments": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "status", "salt_sha256", "commitment_sha256"],
+        "properties": {
+          "item_id": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["draft_unreviewed", "reviewed", "unqualified"] },
+          "salt_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "commitment_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}
