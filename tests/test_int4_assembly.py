@@ -37,7 +37,10 @@ from research.assembly.common import (  # noqa: E402
 PKG = REPO_ROOT / "research" / "assembly"
 HEAD = "a" * 40
 K, F, R = "b" * 64, "c" * 64, "d" * 64
-INT_TEST_MODULES = ("test_int1_multi_premise", "test_ranked_replay", "test_int3_blind_three_arm")
+INT_TEST_MODULES = {"test_int1_multi_premise": catalog.INT1, "test_ranked_replay": catalog.INT2, "test_int3_blind_three_arm": catalog.INT3}
+INT3_MIRROR_ONLY = "local_mirror_of_pr63_at_353b662"  # INT-2 不在本 SHA 上时 INT-3 报的结构校验标签
+INT3_SKIPPED = [{"check": "public_release_ok", "reason": "custody_only_scope_does_not_read_public_or_arms"},
+                {"check": "arms_layout_ok", "reason": "custody_only_scope_does_not_read_public_or_arms"}]
 INT1_ROWS = {
     "hb-full": ("positive", "accepted", "e1_full_reconstruction"),
     "hb-omit-a": ("omit_premise", "rejected", "e1_partial_premise_match"),
@@ -65,7 +68,7 @@ class FakeWorld:
 
     def __init__(self, tmp: Path, *, binaries: bool = True, lean: bool = True, modules: bool = True, dirty: bool = False,
                  symlinks: bool = True, python: tuple = (3, 13), tweak: dict | None = None) -> None:
-        self.tmp, self.lean, self.modules, self.dirty = tmp, lean, modules, dirty
+        self.tmp, self.lean, self.modules, self.dirty = tmp, lean, modules, dirty  # modules：真假，或在本 SHA 上的模块名集合
         self.symlinks, self.python = symlinks, python
         self.tweak = tweak or {}
         self.calls: list[list[str]] = []
@@ -81,12 +84,15 @@ class FakeWorld:
                 self.env[name] = str(path)
         self.gates = {t["id"]: t["gate"] for t in load_json(PKG / "gated_tests.json")["tests"]}
 
+    def has(self, module: str) -> bool:
+        return self.modules if isinstance(self.modules, bool) else module in self.modules
+
     def context(self, out_dir: Path, *, only: list[str] | None = None, nested: bool = False) -> steps.Context:
         env = dict(self.env)
         if nested:
             env[NESTED_ENV] = "1"
         return steps.Context(repo_root=REPO_ROOT, out_dir=out_dir, env=env, only=only, runner=self.run,
-                             module_available=lambda name: self.modules,
+                             module_available=self.has,
                              lean_probe=lambda: (self.lean, "" if self.lean else f"elan not found under {self.tmp}"),
                              symlink_probe=lambda directory: self.symlinks, python_version=self.python)
 
@@ -193,7 +199,7 @@ class FakeWorld:
         module, gate = test_id.split(".")[0], self.gates.get(test_id, "")
         if test_id in self.tweak.get("test_outcomes", {}):
             return {"requested": test_id, "id": test_id, **self.tweak["test_outcomes"][test_id]}
-        if module in INT_TEST_MODULES and not self.modules:
+        if module in INT_TEST_MODULES and not self.has(INT_TEST_MODULES[module]):
             return {"requested": test_id, "id": test_id, "outcome": "not_found", "message": f"no test module {module}"}
         if module in catalog.MODERN_PYTHON_TEST_MODULES and self.python < (3, 10):  # INT-2 的实现在 3.9 上一导入就报错
             return {"requested": test_id, "id": test_id, "outcome": "error", "message": "TypeError: zip() takes no keyword arguments"}
@@ -235,7 +241,12 @@ class FakeWorld:
             sha = catalog.ATLAS_ENTRIES_SHA256
             return 0, json.dumps({"expected_atlas_entries_sha256": sha, "reindexed_atlas_entries_sha256": sha, "error": None, "status": "passed"}), ""
         if sub == "recheck":
-            receipt = {"receipt_sha256": RECEIPTS["source_recheck_sha256"], "record_sha256": RECEIPTS["semantic_record_sha256"], "status": "passed"}
+            receipt = {"receipt_sha256": RECEIPTS["source_recheck_sha256"], "record_sha256": RECEIPTS["semantic_record_sha256"], "status": "passed",
+                       "checks": [{"id": "slot_binding", "status": "passed", "detail": "slot ok"},
+                                  {"id": "kernel_declaration", "status": "passed", "detail": "kernel ok"}],
+                       "atlas_entries_binding": {"status": "not_run", "detail": "pm-atlas re-index not supplied"},
+                       "upstream_recheck_from_source": {"status": "not_available", "reason": "PR #58 未合入 dev"},
+                       "kernel_independence": "independent_of_record"}
             write_json(opt("--out"), receipt)
             return (0 if self.lean else 3), json.dumps({"kernel_card_source": mode, "receipt": receipt}), ""
         if sub == "export-inputs":
@@ -272,9 +283,19 @@ class FakeWorld:
             return 0, json.dumps({"ok": True, "status": "synthetic_offline_only", "verify_ok": True, "matches_committed_sample": True,
                                   "release_sha256": "1" * 64, "arm_input_sha256": "2" * 64, "freeze_receipt_sha256": "3" * 64,
                                   "report_sha256": "4" * 64, "tree_sha256": "5" * 64, "file_count": 91, "integrity_issues": [],
-                                  "verify_issues": [], "arms": {}, "elapsed_ms_stdout_only": self.clock}), ""
+                                  "verify_issues": [], "arms": {}, "elapsed_ms_stdout_only": self.clock,
+                                  "verify_anchored": True, "verify_conclusion": "consistent_with_supplied_freeze_digest",
+                                  "verify_anchor_origin": "same_process_one_command_run", "int2_pack_sha256": "6" * 64,
+                                  "int2_frozen_sha256": {"A": "7" * 64, "B": "8" * 64, "C": "9" * 64},
+                                  "int2_validator_stdout_only": (catalog.INT3_VALIDATOR_WITH_INT2 if self.has(catalog.INT2)
+                                                                 else INT3_MIRROR_ONLY)}), ""
         ok = a[a.index("--expected-freeze-sha256") + 1] == "3" * 64 and a[a.index("--expected-release-sha256") + 1] == "1" * 64
-        return (0 if ok else 3), json.dumps({"ok": ok, "scope": "custodian_and_frozen_only", "checks": {}, "issues": [], "recomputed": {}}), ""
+        state = "matched" if ok else "mismatch"
+        return (0 if ok else 3), json.dumps({
+            "ok": ok, "scope": "custodian_and_frozen_only", "checks": {}, "issues": [], "recomputed": {}, "anchored": ok,
+            "conclusion": "consistent_with_supplied_freeze_digest" if ok else "inconsistent",
+            "anchors": {"freeze_receipt_sha256": {"expected": "3" * 64, "state": state}, "release_sha256": {"expected": "1" * 64, "state": state}},
+            "checks_executed": 11, "checks_skipped": INT3_SKIPPED}), ""
 
 
 _BINARY_ENVS = ("PM_ATLAS_BIN", "PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN")
@@ -777,6 +798,52 @@ class StatusSemanticsTests(Base):
         self.assertEqual(self.step(rep, "int3.run")["outputs"]["status"], "synthetic_offline_only")
         self.assertNotIn("elapsed_ms_stdout_only", self.step(rep, "int3.run")["outputs"])
 
+    def test_int3_anchor_state_and_skipped_custody_checks_are_recorded_next_to_executed_ones(self) -> None:
+        rep = self.world().report("run")
+        run, custody = self.step(rep, "int3.run")["outputs"], self.assert_step(rep, "int3.verify_custody", "passed")["outputs"]
+        self.assertEqual((run["verify_anchored"], run["verify_anchor_origin"], run["int2_validator"], run["int2_on_this_sha"]),
+                         (True, "same_process_one_command_run", catalog.INT3_VALIDATOR_WITH_INT2, True))
+        self.assertEqual((custody["anchored"], custody["checks_executed"], custody["checks_skipped"]), (True, 11, INT3_SKIPPED))
+        self.assertEqual({k: v["state"] for k, v in custody["anchors"].items()}, {"freeze_receipt_sha256": "matched", "release_sha256": "matched"})
+        text = report.render_markdown(rep)
+        self.assertIn("执行检查 11 项，跳过 2 项", text)
+        self.assertIn("`custody_only_scope_does_not_read_public_or_arms`：`public_release_ok`、`arms_layout_ok`", text)
+        self.assertIn("same_process_one_command_run", text)
+        # 输出里没有执行数与跳过数时照实说，不写成 0 项跳过
+        bare = lambda doc: (doc.pop("checks_executed"), doc.pop("checks_skipped"))
+        rep = self.world("old", tweak={"after": {INT3_CLI + " verify": edits_stdout(bare)}}).report("run")
+        self.assert_step(rep, "int3.verify_custody", "passed")
+        text = report.render_markdown(rep)
+        self.assertIn("INT-3 的输出没有给出检查的执行数与跳过数", text)
+        self.assertNotIn("跳过 0 项", text)
+
+    def test_int3_without_int2_on_this_sha_is_recorded_as_mirror_only(self) -> None:
+        rep = self.world(modules={catalog.INT1, catalog.INT3}).report("run")
+        got = self.assert_step(rep, "int3.run", "passed")
+        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_on_this_sha"]), (INT3_MIRROR_ONLY, False))
+        self.assertNotIn("int2_validator", [e["field"] for e in got["expectations"]])
+        self.assert_step(rep, "int2.prepare", "not_available", "module_not_on_this_sha:" + catalog.INT2)
+        text = report.render_markdown(rep)
+        self.assertIn("INT-2 不在本 SHA 上，INT-3 只用了自带的镜像校验，没有调用 INT-2 的真实校验", text)
+        self.assertIn(f"`int2.prepare` not_available（`module_not_on_this_sha:{catalog.INT2}`）：K —", text)
+
+    def test_recheck_receipt_parts_that_did_not_run_are_listed_not_folded_into_passed(self) -> None:
+        rep = self.world().report("run")
+        got = self.assert_step(rep, "int1.recheck", "passed")["outputs"]["receipt_checks"]
+        self.assertEqual((got["listed"], got["passed"]), (2, 2))
+        self.assertEqual(got["not_passed"], [
+            {"check": "atlas_entries_binding", "status": "not_run", "reason": "pm-atlas re-index not supplied"},
+            {"check": "upstream_recheck_from_source", "status": "not_available", "reason": "PR #58 未合入 dev"}])
+        text = report.render_markdown(rep)
+        self.assertIn("列出的检查 2 项，通过 2 项；回执自己标为没有通过或没有执行的子项 2 个", text)
+        self.assertIn("`upstream_recheck_from_source` = `not_available`（PR #58 未合入 dev）", text)
+        # 逐项检查里有没过的：同样列出来，整步的结论仍只跟回执自己的 status 走
+        failing = edits_stdout(put("receipt.checks.1.status", "failed"))
+        rep = self.world("f", tweak={"after": {INT1_CLI + " recheck": failing}}).report("run")
+        got = self.step(rep, "int1.recheck")["outputs"]["receipt_checks"]
+        self.assertEqual((got["listed"], got["passed"], got["not_passed"][0]), (2, 1, {"check": "kernel_declaration", "status": "failed", "reason": "kernel ok"}))
+        self.assertEqual(steps.receipt_sub_checks({"status": "passed"}), {"listed": 0, "passed": 0, "not_passed": []})
+
     def test_every_reason_code_has_a_fixed_human_text(self) -> None:
         rep = self.world(binaries=False, lean=False, modules=False).report("run", only=["atlas.index", "relation_evidence.k3", "int1.run"])
         for step in rep["deterministic"]["steps"]:
@@ -928,8 +995,14 @@ class FailureDirectionTests(Base):
         ("int3.run", INT3_CLI + " run", edits_stdout(put("matches_committed_sample", False)), "failed", "expectation_mismatch:matches_committed_sample"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("status", "real_run")), "failed", "expectation_mismatch:status"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("release_sha256", None)), "failed", "digest_missing:release_sha256"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("verify_anchored", False)), "failed", "expectation_mismatch:verify_anchored"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("int2_validator_stdout_only", INT3_MIRROR_ONLY)), "failed",
+         "expectation_mismatch:int2_validator"),  # INT-2 在本 SHA 上，INT-3 却只用了自带的镜像
         ("int3.verify_custody", INT3_CLI + " verify", exits(3), "failed", "nonzero_exit:3"),
+        ("int3.verify_custody", INT3_CLI + " verify", exits(4), "failed", "nonzero_exit:4"),  # INT-3 的“没有给外部摘要”
         ("int3.verify_custody", INT3_CLI + " verify", edits_stdout(put("ok", False)), "failed", "expectation_mismatch:ok"),
+        ("int3.verify_custody", INT3_CLI + " verify", edits_stdout(put("anchored", False)), "failed", "expectation_mismatch:anchored"),
+        ("int3.verify_custody", INT3_CLI + " verify", edits_stdout(lambda doc: doc.pop("anchored")), "failed", "expectation_mismatch:anchored"),
         ("int3.verify_custody", INT3_CLI + " verify", prints(0, "not json"), "failed", "output_unparseable"),
     ]
 
@@ -2035,6 +2108,10 @@ class RealStepTests(Base):
             self.assert_step(rep, step_id, "passed")
         chain = self.step(rep, "chain.candidate")["outputs"]
         self.assertEqual((chain["candidate_id"], len(chain["hops"]), all(h["ok"] for h in chain["hops"])), ("hb-full", 6, True))
+        receipt = self.step(rep, "int1.recheck")["outputs"]["receipt_checks"]
+        self.assertGreater(receipt["listed"], 0)  # 真实回执有逐项检查；没执行的子项各带状态
+        self.assertEqual(receipt["passed"], receipt["listed"])
+        self.assertTrue(all(x["check"] and x["status"] != "passed" for x in receipt["not_passed"]))
         rows = {r["row"]: r["outcome"] for r in self.step(rep, "matrix.public_cases")["outputs"]["rows"] if r["row"].startswith("int1:")}
         self.assertEqual(set(rows.values()), {"as_expected"})
         self.assertEqual(len(rows), 7)
@@ -2054,8 +2131,21 @@ class RealStepTests(Base):
         self.need(module=catalog.INT3)
         rep = self.run_steps("int3.run", "int3.verify_custody")
         self.assert_step(rep, "int3.run", "passed")
-        self.assert_step(rep, "int3.verify_custody", "passed")
-        self.assertEqual(self.step(rep, "int3.run")["outputs"]["status"], "synthetic_offline_only")
+        custody = self.assert_step(rep, "int3.verify_custody", "passed")["outputs"]
+        run = self.step(rep, "int3.run")["outputs"]
+        self.assertEqual(run["status"], "synthetic_offline_only")
+        # 真实输出里这些字段都在：锚、执行数、带原因的跳过项、用了哪套结构校验
+        self.assertIs(run["verify_anchored"], True)
+        self.assertIs(custody["anchored"], True)
+        self.assertEqual({v["state"] for v in custody["anchors"].values()}, {"matched"})
+        self.assertGreater(custody["checks_executed"], 0)
+        self.assertTrue(all(item["check"] and item["reason"] for item in custody["checks_skipped"]))
+        self.assertEqual(run["int2_on_this_sha"], steps.default_module_available(catalog.INT2))
+        if run["int2_on_this_sha"]:
+            self.assertEqual(run["int2_validator"], catalog.INT3_VALIDATOR_WITH_INT2)
+        else:
+            self.assertNotEqual(run["int2_validator"], catalog.INT3_VALIDATOR_WITH_INT2)
+            self.assertTrue(run["int2_validator"])
 
 
 if __name__ == "__main__":

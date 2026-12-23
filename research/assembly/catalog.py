@@ -50,6 +50,9 @@ ENTRY_FILES = {INT1: "cli.py", INT2: "__main__.py", INT3: "cli.py"}
 # INT-2 在冻结摘要或保管方答案摘要对不上时的拒绝方式（PR #63 @ 353b662：未捕获的 ValueError，退出码 1）。
 # 合入版本若改了退出码或文字，先以单独提交改这里，再执行总装。
 INT2_REFUSAL = {"exit_code": 1, "stderr_contains": "changed freeze or custodian key"}
+# INT-2 在本 SHA 上时，INT-3 的 `run` 报出的结构校验标签（INT-3 @ d3fd510 的 `int2_binding.REAL_LABEL`）。
+# INT-2 不在时 INT-3 只用自带的镜像，标签不同；那种情况下工具只记录，不比较。
+INT3_VALIDATOR_WITH_INT2 = "research.ranked_replay.freeze+local_mirror"
 # 这些测试文件导入的实现用到 Python 3.10 才有的写法（INT-2 @ 353b662：zip(strict=True)）。
 # 旧解释器上它们报错是解释器的原因：对应用例记 not_available（python_too_old），不记失败，也不退回模块。
 MODERN_PYTHON_TEST_MODULES = ("test_ranked_replay",)

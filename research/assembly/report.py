@@ -201,10 +201,76 @@ def _short(value: Any) -> str:
     return f"`{value[:12]}…`" if isinstance(value, str) and len(value) == 64 else f"`{value}`"
 
 
+def _digest_or_dash(value: Any) -> str:
+    return _short(value) if value else "—"
+
+
 def _on_base_text(git: dict[str, Any]) -> str:
     if git.get("head_is_base"):
         return "就是这个提交"
     return {True: "是它的祖先提交", False: "**不在这条基线上**"}.get(git.get("head_on_base"), "**与基线的关系无法判断**")
+
+
+def _receipt_lines(recheck: dict[str, Any]) -> list[str]:
+    """固定源复核回执里逐项检查的执行数与没有执行的子项。回执整体 passed 不等于每个子项都执行了。"""
+    got = recheck["outputs"].get("receipt_checks")
+    if not got:
+        return []
+    line = (f"固定源复核回执（`int1.recheck`，{recheck['status']}）：列出的检查 {got['listed']} 项，通过 {got['passed']} 项；"
+            f"回执自己标为没有通过或没有执行的子项 {len(got['not_passed'])} 个")
+    if got["not_passed"]:
+        line += "：" + "；".join(f"`{x['check']}` = `{x['status']}`（{x['reason'] or '回执没有给原因'}）" for x in got["not_passed"])
+    line += "。这些子项原样转录，总装不改判。"
+    if any(x["check"] == "atlas_entries_binding" for x in got["not_passed"]):
+        line += "`atlas_entries_binding` 对应的核对由 `int1.atlas_check` 一步另行执行。"
+    return [line, ""]
+
+
+def _freeze_lines(steps: dict[str, dict[str, Any]]) -> list[str]:
+    """“排名先冻结”一节：INT-2 的 K、F 与拒绝，INT-3 的锚、结构校验与保管端复算的执行数和跳过数。"""
+    def state(step_id: str) -> str:
+        step = steps[step_id]
+        return step["status"] + (f"（`{step['reason_code']}`）" if step["reason_code"] else "")
+
+    lines = ["## 排名先冻结（INT-2）与三臂旁路（INT-3）", ""]
+    prep, frz, neg, scr, ver = (steps[i] for i in ("int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score", "int2.verify"))
+    lines.append(f"- `int2.prepare` {state('int2.prepare')}：K {_digest_or_dash(prep['outputs'].get('printed_sha256'))}；"
+                 f"`int2.freeze` {state('int2.freeze')}：F {_digest_or_dash(frz['outputs'].get('printed_sha256'))}")
+    refused = neg["outputs"].get("refused")
+    lines.append(f"- `int2.score_without_freeze_pin` {state('int2.score_without_freeze_pin')}："
+                 + ("没有执行" if refused is None else "被 INT-2 以既定方式拒绝，没有写出报告" if refused else "**没有按既定方式被拒绝**"))
+    primary = scr["outputs"].get("primary") or {}
+    lines.append(f"- `int2.score` {state('int2.score')}：" + ("没有执行" if not primary else
+                 f"首轮固定分母 {primary.get('denominator')}，Top-1 命中 {primary.get('top_1_hits')}，Top-k 命中 {primary.get('top_k_hits')}，"
+                 f"假接受 {primary.get('false_accepts')}（公开合成题）")
+                 + f"；`int2.verify` {state('int2.verify')}：报告摘要 {_digest_or_dash(ver['outputs'].get('report_sha256'))}")
+    run, cust = steps["int3.run"], steps["int3.verify_custody"]
+    o = run["outputs"]
+    if o:
+        where = "INT-2 在本 SHA 上" if o.get("int2_on_this_sha") else "**INT-2 不在本 SHA 上，INT-3 只用了自带的镜像校验，没有调用 INT-2 的真实校验**"
+        lines.append(f"- `int3.run` {state('int3.run')}：`status = {o.get('status')}`；发布 {_digest_or_dash(o.get('release_sha256'))}，"
+                     f"冻结回执 {_digest_or_dash(o.get('freeze_receipt_sha256'))}，报告 {_digest_or_dash(o.get('report_sha256'))}，目录树 {_digest_or_dash(o.get('tree_sha256'))}"
+                     f"（{o.get('file_count')} 个文件）；与已提交样例{'一致' if o.get('matches_committed_sample') else '**不一致**'}")
+        lines.append(f"  - INT-2 结构校验：`{o.get('int2_validator')}`（{where}）")
+        lines.append(f"  - `run` 内部复算的锚：`verify_anchored = {o.get('verify_anchored')}`，来源 `{o.get('verify_anchor_origin')}`"
+                     f"（同一进程刚算出的值，只说明核对这条线是通的），结论 `{o.get('verify_conclusion')}`")
+    else:
+        lines.append(f"- `int3.run` {state('int3.run')}：没有执行")
+    c = cust["outputs"]
+    if c:
+        skipped = c.get("checks_skipped")
+        reasons: dict[str, list[str]] = {}
+        for item in skipped or []:
+            reasons.setdefault(str(item.get("reason")), []).append(str(item.get("check")))
+        text = "；".join(f"`{reason}`：" + "、".join(f"`{n}`" for n in names) for reason, names in sorted(reasons.items()))
+        counts = ("INT-3 的输出没有给出检查的执行数与跳过数" if skipped is None or c.get("checks_executed") is None else
+                  f"执行检查 {c.get('checks_executed')} 项，跳过 {len(skipped)} 项" + (f"（{text}）" if text else ""))
+        lines.append(f"- `int3.verify_custody` {state('int3.verify_custody')}：范围 `{c.get('scope')}`，`ok = {c.get('ok')}`，"
+                     f"`anchored = {c.get('anchored')}`，结论 `{c.get('conclusion')}`；{counts}")
+        lines.append("  - 两个外部摘要取自第 23 步的输出，由总装工具保存后传入；单机上这只证明摘要绑定，不证明冻结当时另有人留存。")
+    else:
+        lines.append(f"- `int3.verify_custody` {state('int3.verify_custody')}：没有执行")
+    return lines + [""]
 
 
 def render_markdown(report: dict[str, Any]) -> str:
@@ -322,6 +388,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                                              "；".join(f"{k} {_short(v)}" for k, v in h["digests"].items())] for h in chain["outputs"]["hops"]])
     else:
         lines += [f"未完成：{chain['status']}，{chain['reason']}", ""]
+    lines += _receipt_lines(steps["int1.recheck"]) + _freeze_lines(steps)
 
     rows = steps["matrix.public_cases"]["outputs"].get("rows", [])
     lines += ["## 公开样例矩阵", ""]

@@ -649,13 +649,30 @@ def h_int1_atlas_check(ctx: Context, proc: Completed) -> dict[str, Any]:
     return broken(proc) and outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks) or settle(outputs, checks)
 
 
+def receipt_sub_checks(receipt: dict[str, Any]) -> dict[str, Any]:
+    """回执里逐项检查的执行数，以及回执自己标成没有执行的子项（原样转录，不改判）。
+
+    回执整体 `status = passed` 时，里面仍可能有 `not_run`、`not_available` 的子项；
+    只记整体状态会把“没有执行”读成“通过”，所以执行数与未执行的子项并列记下。
+    """
+    listed = [c for c in receipt.get("checks") or [] if isinstance(c, dict)]
+    not_executed = [{"check": str(c.get("id")), "status": str(c.get("status")), "reason": c.get("detail") or c.get("reason")}
+                    for c in listed if c.get("status") != "passed"]
+    for name in sorted(receipt):
+        part = receipt[name]
+        if name != "checks" and isinstance(part, dict) and isinstance(part.get("status"), str) and part["status"] != "passed":
+            not_executed.append({"check": name, "status": part["status"], "reason": part.get("detail") or part.get("reason")})
+    return {"listed": len(listed), "passed": sum(c.get("status") == "passed" for c in listed), "not_passed": not_executed}
+
+
 def h_int1_recheck(ctx: Context, proc: Completed) -> dict[str, Any]:
     if proc.problem:
         return outcome("failed", proc.problem)
     doc = json_from_stdout(proc.stdout)
     receipt = doc["receipt"]
     outputs = {"kernel_card_source": doc["kernel_card_source"], "receipt_sha256": receipt["receipt_sha256"],
-               "record_sha256": receipt["record_sha256"], "receipt_status": receipt["status"]}
+               "record_sha256": receipt["record_sha256"], "receipt_status": receipt["status"],
+               "receipt_checks": receipt_sub_checks(receipt)}
     checks = [expect("receipt_status", "passed", receipt["status"]), expect("kernel_card_source", "live_kernel", doc["kernel_card_source"])]
     if proc.exit_code == 3:
         return outcome("not_available", "lean_unavailable", outputs, checks)
@@ -760,10 +777,17 @@ def h_int3_run(ctx: Context, proc: Completed) -> dict[str, Any]:
         return outcome("failed", proc.problem)
     doc = json_from_stdout(proc.stdout)
     keys = ("ok", "status", "verify_ok", "matches_committed_sample", "release_sha256", "arm_input_sha256", "freeze_receipt_sha256",
-            "report_sha256", "tree_sha256", "file_count", "integrity_issues", "verify_issues", "arms", "error_code")
+            "report_sha256", "tree_sha256", "file_count", "integrity_issues", "verify_issues", "arms", "error_code",
+            "verify_anchored", "verify_conclusion", "verify_anchor_origin", "int2_pack_sha256", "int2_frozen_sha256")
     outputs = {k: doc[k] for k in keys if k in doc}
+    # INT-3 自己把这一项标成“只打印”，因为它随 INT-2 在不在而变；对同一个 SHA 它是定值，所以这里记下来。
+    outputs["int2_validator"] = doc.get("int2_validator_stdout_only")
+    outputs["int2_on_this_sha"] = ctx.module_available(catalog.INT2)
     checks = [expect(k, True, doc.get(k)) for k in ("ok", "verify_ok", "matches_committed_sample")]
     checks.append(expect("status", "synthetic_offline_only", doc.get("status")))
+    checks.append(expect("verify_anchored", True, doc.get("verify_anchored")))
+    if outputs["int2_on_this_sha"]:  # INT-2 在本 SHA 上时，INT-3 必须真的调用了它的结构校验，不能只用自带的镜像
+        checks.append(expect("int2_validator", catalog.INT3_VALIDATOR_WITH_INT2, outputs["int2_validator"]))
     if proc.exit_code != 0:
         return outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks)
     for field in ("freeze_receipt_sha256", "release_sha256", "report_sha256"):
@@ -777,8 +801,11 @@ def h_int3_verify(ctx: Context, proc: Completed) -> dict[str, Any]:
     if proc.problem:
         return outcome("failed", proc.problem)
     doc = json_from_stdout(proc.stdout)
-    outputs = {k: doc[k] for k in ("ok", "scope", "checks", "issues", "recomputed", "error_code") if k in doc}
-    checks = [expect("ok", True, doc.get("ok"))]
+    keys = ("ok", "scope", "anchored", "conclusion", "anchors", "checks_executed", "checks_skipped", "checks", "issues", "recomputed",
+            "error_code")
+    outputs = {k: doc[k] for k in keys if k in doc}
+    # ok 只说目录内自洽；anchored 才说明两个外部摘要都给了并且对上。两项都要为真。
+    checks = [expect("ok", True, doc.get("ok")), expect("anchored", True, doc.get("anchored"))]
     return broken(proc) and outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks) or settle(outputs, checks)
 
 
