@@ -1,0 +1,538 @@
+"""校准矩阵、#49 支持配对的追踪、遮蔽正例两张表，以及报告的拼装。
+
+报告只是 `(已提交的输入, 内核证据包)` 的纯函数：不含时间、路径、主机信息，也不含取证方式。
+取证方式（现场内核 / 已提交证据包）由命令行写进 `run-status.json` 并体现在退出码上。
+
+全部候选都经 `scoring.score_candidate` 这一个入口计分。预期只写在校准对照上；
+语料与搜索两类是测量，不预设结果，原始分母原样保留。
+"""
+
+from __future__ import annotations
+
+import copy
+from collections import Counter
+from typing import Any
+
+from research.amplifier import replay_bench
+from research.amplifier.discovery import TheoremNode, derive_closure, discover_routes
+from research.amplifier.reconstruction import check_full_reconstruction
+from research.relation_evidence import corpus
+from research.relation_evidence.contract import load_slot
+
+from . import candidate as cand
+from .common import REPORT_SCHEMA, digest, seal
+from .evidence import (
+    K3, K3_GOAL, RETRIEVAL_SET, SLOT, SQUARE_TO_CUBE, corpus_row_evidence, evidence_item, load_corpus_report,
+)
+from .export_intake import record_from_declaration_card
+from .recheck import recheck_fixed_source
+from .scoring import score_candidate
+from .semantic_intake import fixture_provenance, load_pr58_sample
+
+SEED = 20261221
+WRONG_SLOT = "v4.34.1_mathlib-d13f23b7"
+A, B = "h_lam_zeta", "h_trunc"
+
+BLOCKERS = [
+    {
+        "code": "generator_single_premise",
+        "summary": "现有候选生成器只产出单前提桥接 `F ⇒ B`，两前提隐藏引理不在其输出空间内。",
+        "refs": ["research/amplifier/discovery.py:853-857", "research/amplifier/replay_bench.py:194",
+                 "research/amplifier/atlas_to_graph.py:751"],
+    },
+    {
+        "code": "v4_missing_trusted_relation",
+        "summary": "#42 真实语料 23 例 115 个候选全部被 V4 以缺可信关系拦截，无可评分母。",
+        "refs": ["research/relation_evidence/data/e1-candidates-be00a46.json", "research/amplifier/atlas_to_graph.py:731-748"],
+    },
+    {
+        "code": "candidate_names_hidden_declaration",
+        "summary": "#34 的真实语料候选把被隐藏声明的名字当作桥接终点，遮蔽后没有可核对的陈述。",
+        "refs": ["research/relation_evidence/corpus.py:112", "research/relation_evidence/lean/Evidence.lean:522-523"],
+    },
+    {
+        "code": "retrieval_only_proposes_existing_declarations",
+        "summary": "遮蔽目标检索只能把已有可见声明当候选；与隐藏引理同陈述的可见声明按规则属于泄漏"
+                   "（hidden_statement_restated），所以它给不出合规的完整重建。",
+        "refs": ["research/relation_evidence/corpus.py:114-115", "research/relation_evidence/lean/Evidence.lean:536-543"],
+    },
+    {
+        "code": "no_kernel_check_for_free_statements",
+        "summary": "`relation_evidence` 的候选必须是已编译声明；对自由陈述 S 核验 `U, S ⊢ D` 的入口尚不存在。",
+        "refs": ["research/relation_evidence/contract.py:116", "research/relation_evidence/lean/Evidence.lean:515-520"],
+    },
+]
+
+
+def _tamper(record: dict[str, Any], **source: Any) -> dict[str, Any]:
+    """对照用：改动记录的来源字段并重算自摘要（模拟“摘要也被一并改掉”的篡改）。"""
+    body = {k: copy.deepcopy(v) for k, v in record.items() if k != "record_sha256"}
+    body["source"] |= source
+    return seal(body, "record_sha256")
+
+
+def _compact(score: dict[str, Any]) -> dict[str, Any]:
+    """逐候选的精简行：结论、原因码、缺项、正式判据状态、证据去向与摘要。完整结果另存。"""
+    rec, ev = score["reconstruction"], score["evidence"]
+    return {
+        "final_class": score["final_class"],
+        "reason_codes": score["reason_codes"],
+        "missing_items": [{"name": m["name"], "kind": m["kind"]} for m in score["missing_items"]],
+        "reconstruction_status": rec["status"] if rec else "not_called",
+        "hidden_arity": rec["hidden_arity"] if rec else None,
+        "candidate_arity": rec["candidate_arity"] if rec else None,
+        "evidence": None if ev is None else {k: ev.get(k) for k in ("query_id", "verdict", "reason", "side", "relation_hint")},
+        "recheck_status": score["recheck"]["status"],
+        "counts_as_search_success": score["counts_as_search_success"],
+        "math_false_accept_sample": score["math_false_accept_sample"],
+        "score_sha256": score["score_sha256"],
+        "candidate_sha256": score["receipts"]["candidate_sha256"],
+    }
+
+
+def _tally(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """按结论与首个原因码计数。分母是全部行，不剔除任何一行。"""
+    by_class = Counter(r["actual"]["final_class"] for r in rows)
+    by_code = Counter(f"{r['actual']['final_class']}:{(r['actual']['reason_codes'] or ['none'])[0]}" for r in rows)
+    return {"total": len(rows), "accepted": by_class.get("accepted", 0), "rejected": by_class.get("rejected", 0),
+            "unknown": by_class.get("unknown", 0), "by_first_reason": dict(sorted(by_code.items()))}
+
+
+class Context:
+    """一次评分用到的固定输入。全部来自已提交文件与证据包。"""
+
+    def __init__(self, bundle: dict[str, Any]) -> None:
+        self.bundle = bundle
+        self.slot = load_slot(SLOT)
+        self.cards = bundle["declarations"]
+        self.report = load_corpus_report()
+        self.scores: dict[str, dict[str, Any]] = {}
+        self.record = load_pr58_sample()
+        self.receipt = recheck_fixed_source(self.record, kernel_card=self.cards[K3])
+        self.hidden = cand.hidden_from_record(self.record, hidden_id="hidden:k3:static", goal=K3_GOAL, recheck=self.receipt)
+        self.base = cand.candidate_from_record(
+            self.record, candidate_id="hb-full", origin="calibration_control", slot=self.slot, recheck=self.receipt)
+
+    def evidence(self, query_id: str) -> dict[str, Any]:
+        return evidence_item(self.bundle, query_id)
+
+    def kernel_record(self, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """取自内核导出的记录及其复核回执（同源，回执里已注明）。"""
+        record = record_from_declaration_card({k: v for k, v in self.cards[name].items()}, self.slot)
+        return record, recheck_fixed_source(record, kernel_card=self.cards[name])
+
+    def score(self, hidden: dict[str, Any], candidate: dict[str, Any], evidence: dict[str, Any] | None,
+              recheck: dict[str, Any] | None, **kw: Any) -> dict[str, Any]:
+        result = score_candidate(hidden, candidate, evidence, recheck, **kw)
+        if candidate["candidate_id"] in self.scores:
+            raise ValueError(f"duplicate candidate id {candidate['candidate_id']}")
+        self.scores[candidate["candidate_id"]] = result
+        return result
+
+
+# ---------------------------------------------------------------------------
+# 一、Heath-Brown 两前提应用的校准矩阵
+# ---------------------------------------------------------------------------
+
+def heath_brown_matrix(ctx: Context) -> dict[str, Any]:
+    base, hidden, receipt = ctx.base, ctx.hidden, ctx.receipt
+    certs = {c["id"]: c for c in ctx.bundle["certificates"]}
+    variant = f"converse:{K3}:"
+    rows: list[dict[str, Any]] = []
+
+    def row(group: str, what: str, candidate: dict[str, Any], query: str | None, recheck: dict[str, Any] | None,
+            expect: tuple[str, str], missing: list[tuple[str, str]] = (), **kw: Any) -> None:
+        score = ctx.score(hidden, candidate, ctx.evidence(query) if query else None, recheck, **kw)
+        actual_missing = [(m["name"], m["kind"]) for m in score["missing_items"]]
+        expected = {"final_class": expect[0], "reason_code": expect[1], "missing_items": [list(m) for m in missing]}
+        ok = (score["final_class"] == expect[0] and expect[1] in score["reason_codes"]
+              and actual_missing == [tuple(m) for m in missing])
+        rows.append({"candidate_id": candidate["candidate_id"], "group": group, "control": what, "query_id": query,
+                     "variant": candidate["variant"], "expected": expected, "actual": _compact(score),
+                     "matches_expectation": ok})
+
+    def renamed(candidate_id: str) -> dict[str, Any]:
+        return cand.relabel(base, candidate_id)
+
+    row("positive", "完整 A+B，结论 C，两条前提都有来源", base, "k3-after-evidence", receipt,
+        ("accepted", "e1_full_reconstruction"))
+    row("positive", "h_trunc 的原来源不提供，但有独立的替代来源", renamed("hb-source-b-alternative"),
+        "int1-source-b-alternative", receipt, ("accepted", "e1_full_reconstruction"))
+
+    row("omit_premise", "候选陈述删去 A，结论不变", cand.omit_premise(base, A, "hb-omit-a"), "k3-after-evidence", receipt,
+        ("rejected", "e1_partial_premise_match"), [(A, "omitted_by_candidate")])
+    row("omit_premise", "候选陈述删去 B，结论不变", cand.omit_premise(base, B, "hb-omit-b"), "k3-after-evidence", receipt,
+        ("rejected", "e1_partial_premise_match"), [(B, "omitted_by_candidate")])
+    row("omit_premise", "回归：只取第一个前提且不声明变体", cand.first_premises_only(base, 1, "hb-first-premise-only"),
+        "k3-after-evidence", receipt, ("rejected", "e1_partial_premise_match"), [(B, "omitted_by_candidate")])
+
+    row("source_removed", "陈述完整，A 的来源被去掉且无替代", renamed("hb-source-a-removed"), "k3-premise-deleted", receipt,
+        ("rejected", "e1_unsupported_premise_source"), [(A, "source_absent")])
+    row("source_removed", "陈述完整，B 的来源被去掉且无替代", renamed("hb-source-b-removed"), "k3-before-evidence", receipt,
+        ("rejected", "e1_unsupported_premise_source"), [(B, "source_absent")])
+    row("source_removed", "陈述完整，上下文否定 A", renamed("hb-source-a-refuted"), "k3-premise-refuted", receipt,
+        ("rejected", "evidence_premise_refuted"), [(A, "source_refuted"), (B, "source_not_evaluated")])
+
+    row("inverted", "A 与结论对调；证书：已证伪", cand.converse(base, A, "hb-inverted-a"), "k3-reversed", receipt,
+        ("rejected", "inversion_certified_invalid"), certificate=certs[variant + A])
+    row("inverted", "B 与结论对调；证书：可证（不等于与原命题等价）", cand.converse(base, B, "hb-inverted-b"),
+        "int1-reversed-trunc", receipt, ("rejected", "inversion_certified_true_not_equivalent"), certificate=certs[variant + B])
+    row("inverted", "A 与结论对调；故意不提供证书", cand.converse(base, A, "hb-inverted-a-no-certificate"), "k3-reversed",
+        receipt, ("unknown", "inversion_uncertified"), certificate=certs[variant + A + "#certificate-withheld"])
+
+    row("hidden_source", "B 的来源换名转引被隐藏的声明", renamed("hb-hidden-source"), "k3-hidden-answer", receipt,
+        ("rejected", "policy_hidden_dependency"))
+    row("cycle", "把换名后的目标当作 B 的来源", renamed("hb-cycle-goal-restated"), "int1-cycle-goal-restated", receipt,
+        ("rejected", "policy_goal_restated_as_evidence"))
+    row("cycle", "B 的补证在证明里引用了目标定理", renamed("hb-cycle-source-uses-goal"), "int1-cycle-source-uses-goal",
+        receipt, ("rejected", "policy_goal_used_as_evidence"))
+    row("cycle", "B 的两条补证互为前提", renamed("hb-cycle-mutual"), "int1-cycle-mutual", receipt,
+        ("rejected", "e1_unsupported_premise_source"), [(B, "source_absent")])
+    row("wrong_slot", "候选自称来自另一工具链槽位", cand.with_slot(base, WRONG_SLOT, "hb-wrong-slot"), "k3-wrong-slot", receipt,
+        ("rejected", "policy_slot_mismatch"))
+    row("other_policy", "B 的来源是自定义公理", renamed("hb-custom-axiom"), "k3-custom-axiom", receipt,
+        ("rejected", "policy_disallowed_axiom"))
+
+    row("evidence_gap", "核验预算不足，没有结论", renamed("hb-budget"), "k3-budget", receipt,
+        ("unknown", "evidence_inconclusive:budget_exhausted"))
+    row("evidence_gap", "没有补证结果", renamed("hb-no-evidence"), None, receipt, ("unknown", "evidence_missing"))
+    row("evidence_gap", "补证结果属于另一条声明", renamed("hb-evidence-of-other-declaration"), "int1-retrieval:0", receipt,
+        ("unknown", "evidence_not_bound"))
+
+    no_receipt = cand.candidate_from_record(ctx.record, candidate_id="hb-recheck-missing", origin="calibration_control", slot=ctx.slot)
+    row("recheck", "没有固定源复核回执", no_receipt, "k3-after-evidence", None, ("unknown", "fixed_source_recheck_missing"))
+
+    def rechecked(candidate_id: str, record: dict[str, Any], *, kernel: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
+        r = recheck_fixed_source(record, kernel_card=ctx.cards[K3] if kernel else None)
+        c = cand.candidate_from_record(record, candidate_id=candidate_id, origin="calibration_control", slot=ctx.slot, recheck=r)
+        return c, r
+
+    c, r = rechecked("hb-recheck-failed-line", _tamper(ctx.record, line_no=ctx.record["source"]["line_no"] + 1))
+    row("recheck", "记录的行号与源码不符", c, "k3-after-evidence", r, ("unknown", "fixed_source_recheck_failed"))
+    c, r = rechecked("hb-recheck-failed-sha", _tamper(ctx.record, file_sha256="0" * 64))
+    row("recheck", "记录的源码摘要与文件不符", c, "k3-after-evidence", r, ("unknown", "fixed_source_recheck_failed"))
+    c, r = rechecked("hb-recheck-not-run", ctx.record, kernel=False)
+    row("recheck", "内核对照未运行（没有 Lean 导出）", c, "k3-after-evidence", r, ("unknown", "fixed_source_recheck_not_run"))
+    row("recheck", "回执属于另一条记录", renamed("hb-recheck-unbound"), "k3-after-evidence", r,
+        ("unknown", "fixed_source_recheck_unbound"))
+
+    invalid = [x for x in rows if x["actual"]["math_false_accept_sample"] is True]
+    return {
+        "hidden": {"hidden_id": hidden["hidden_id"], "declaration": hidden["declaration"], "goal": hidden["goal"],
+                   "slot_id": hidden["slot_id"],
+                   "text_form": hidden["text_form"], "premise_names": cand.premise_names(hidden),
+                   "hidden_sha256": hidden["hidden_sha256"]},
+        "note": "校准对照。候选由保管方记录派生，全部不算搜索成功。",
+        "rows": rows,
+        "totals": _tally(rows) | {"expectations_met": sum(x["matches_expectation"] for x in rows)},
+        "mathematical_false_accept": {
+            "denominator_certified_invalid": len(invalid),
+            "false_accepts": sum(x["actual"]["final_class"] == "accepted" for x in invalid) if invalid else None,
+            "measurement_status": "measured" if invalid else "not_measured",
+            "certified_true_listed_separately": [x["candidate_id"] for x in rows if x["actual"]["math_false_accept_sample"] is False],
+            "uncertified_unknown": [x["candidate_id"] for x in rows if "inversion_uncertified" in x["actual"]["reason_codes"]],
+            "note": "只有证书证伪的倒置陈述进入数学误收分母；缺来源、循环、错槽属于规则对照，另行计数。",
+        },
+        "policy_controls": {
+            "total": sum(x["group"] in ("hidden_source", "cycle", "wrong_slot", "other_policy") for x in rows),
+            "wrongly_accepted": sum(x["group"] in ("hidden_source", "cycle", "wrong_slot", "other_policy")
+                                    and x["actual"]["final_class"] == "accepted" for x in rows),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# 二、#49 遮蔽目标检索支持配对的追踪
+# ---------------------------------------------------------------------------
+
+def _pair_evidence(ctx: Context, pair: dict[str, Any]) -> dict[str, Any]:
+    case = ctx.report["goal_directed_cases"][pair["case_index"]]
+    row = next(r for r in case["supported"] if r["candidate"] == pair["candidate"])
+    return corpus_row_evidence(ctx.report, pair["query_id"], pair["goal"], pair["candidate"], [pair["withheld"]], row,
+                               ctx.cards[pair["goal"]]["conclusion"])
+
+
+def pair_trace(ctx: Context) -> dict[str, Any]:
+    pairs = ctx.bundle["corpus_supported_pairs"]
+    if len(pairs) != 1:
+        raise ValueError(f"expected the single supporting pair of #49, found {len(pairs)}")
+    pair = pairs[0]
+    hidden_record, hidden_receipt = ctx.kernel_record(pair["withheld"])
+    hidden = cand.hidden_from_record(hidden_record, hidden_id=f"hidden:case{pair['case_index']}:kernel", goal=pair["goal"],
+                                    recheck=hidden_receipt)
+    record, receipt = ctx.kernel_record(pair["candidate"])
+    evidence = _pair_evidence(ctx, pair)
+    generator = "relation_evidence.corpus goal_directed_blind (#49)"
+    declared = cand.candidate_from_record(record, candidate_id="pair-as-declared", origin="autonomous_search",
+                                          slot=ctx.slot, recheck=receipt, generator=generator)
+    direction = evidence["item"]["direction"]
+    readings = [
+        ("as_declared", "候选声明自己的陈述", declared),
+        ("as_applied_in_trace", "按内核轨迹实际匹配到的形态", cand.as_applied_in_trace(declared, evidence["item"], "pair-as-applied-in-trace")),
+        ("iff_direction", f"把 iff 按 {direction} 方向读成蕴含", cand.iff_direction(declared, direction, "pair-iff-direction")),
+    ]
+    rows = []
+    for reading, what, c in readings:
+        score = ctx.score(hidden, c, evidence, receipt)
+        rows.append({"candidate_id": c["candidate_id"], "reading": reading, "description": what,
+                     "premises": [{"name": p["name"], "text": p["text"]} for p in c["premises"]],
+                     "conclusion": c["conclusion"], "actual": _compact(score)})
+    # 仅作诊断：同一输入若不设 V4 标志，正式判据会给什么。不是计分结果。
+    split = readings[2][2]
+    counterfactual = check_full_reconstruction(
+        {"premises": cand.premise_texts(hidden), "conclusion": hidden["conclusion"]},
+        {"premises": cand.premise_texts(split), "conclusion": split["conclusion"]},
+        cand.premise_texts(split), trajectory_ok=True, v4_trivial_bridge=False, cross_slot_unaligned=False,
+    )["status"]
+    return {
+        "pair": pair,
+        "hidden": {"hidden_id": hidden["hidden_id"], "premises": [{"name": p["name"], "text": p["text"]} for p in hidden["premises"]],
+                   "conclusion": hidden["conclusion"], "text_form": hidden["text_form"]},
+        "evidence": {k: evidence["item"][k] for k in ("verdict", "reason", "method", "direction", "requires_unfolding", "relation_hint", "premises")}
+        | {"corpus_report_sha256": ctx.report["report_sha256"]},
+        "rows": rows,
+        "closes": any(r["actual"]["final_class"] == "accepted" for r in rows),
+        "diagnostic_only": {
+            "iff_direction_status_if_v4_flag_were_off": counterfactual,
+            "goal_closed_by_visible_material_without_hidden_lemma": True,
+            "note": "该配对用可见的 iff 定理直接证明了目标，没有用到被隐藏的引理；被隐藏引理本身就是这条 iff 的 mp 方向。",
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# 三、遮蔽正例：预置阳性与自主搜索分表
+# ---------------------------------------------------------------------------
+
+def _generator_candidates(ctx: Context, hidden: dict[str, Any]) -> list[dict[str, Any]]:
+    """把 k3 应用的可见部分搭成三点小图，交给未改动的 `discover_routes`，逐条收下它给出的桥接候选。
+
+    图里的事实文本全部取自内核导出：目标的假设是已知事实，人工补证引理是唯一可见节点，k3 恒等式被拿掉。
+    """
+    goal, lemma = ctx.cards[K3_GOAL], ctx.cards[SQUARE_TO_CUBE]
+    nodes = [TheoremNode("visible-1", ctx.slot["slot_id"], lemma["name"], tuple(p["type"] for p in lemma["premises"]),
+                         lemma["conclusion"], relation="implication")]
+    anon = replay_bench.anonymize_proof_graph(
+        available_facts=[p["type"] for p in goal["premises"]], goal=goal["conclusion"], nodes=nodes, seed=SEED)
+    found = discover_routes(available_facts=anon["available_facts"], goal=anon["goal"], nodes=anon["nodes"],
+                            max_depth=3, max_bridges=5)
+    back = anon["reverse_fact_map"]
+    derivable = {back.get(v["fact"], v["fact"]) for v in derive_closure(anon["available_facts"], anon["nodes"]).values()}
+    out = []
+    for route in found["routes"]:
+        lemma_ = route.get("bridge_lemma")
+        if not lemma_:
+            continue
+        audit = replay_bench.audit_reasoning_trajectory(route, allowed_node_ids=set(anon["allowed_node_ids"]))
+        premise, conclusion = back.get(lemma_["premise"], lemma_["premise"]), back.get(lemma_["conclusion"], lemma_["conclusion"])
+        out.append({"premise": premise, "conclusion": conclusion, "premise_in_visible_closure": premise in derivable,
+                    "generator_v4_trivial_bridge": bool(route.get("v4_trivial_bridge")),
+                    "generator_v4_reason_codes": sorted(route.get("v4_reason_codes", [])),
+                    "trajectory_audit_valid": bool(audit["valid"])})
+    out.sort(key=lambda r: (r["premise"], r["conclusion"]))  # 次序与 Top-k 属于 #60，这里只按文本排出稳定编号
+    rows = []
+    for k, r in enumerate(out):
+        c = cand.free_statement(
+            candidate_id=f"generator-k3:{k}", origin="autonomous_search", slot=ctx.slot, text_form="kernel_pp",
+            generator="research.amplifier.discovery.discover_routes (bridge_lemma)",
+            premises=[("bridge_premise", r["premise"])], conclusion=r["conclusion"])
+        rows.append({"candidate_id": c["candidate_id"], "premise_count": len(c["premises"]), **r,
+                     "actual": _compact(ctx.score(hidden, c, None, None))})
+    return rows
+
+
+def masked_positive(ctx: Context) -> dict[str, Any]:
+    slot, report = ctx.slot, ctx.report
+    # ---- 目标 T2：遮蔽 k3 恒等式（真实语料里的两前提定理），目标为 #45 的人工目标 ----
+    planted = cand.candidate_from_record(ctx.record, candidate_id="planted-k3", origin="planted", slot=slot,
+                                         recheck=ctx.receipt, generator="custodian_copy_of_hidden_statement")
+    planted_score = ctx.score(ctx.hidden, planted, ctx.evidence("k3-after-evidence"), ctx.receipt)
+    solver = ctx.bundle["items"]["int1-masked-solver"]
+    planted_k3 = {
+        "candidate_id": "planted-k3", "hidden_declaration": K3, "goal": K3_GOAL, "hidden_arity": len(ctx.hidden["premises"]),
+        "material_origin": {
+            "hidden_lemma": "real_corpus（kb/entries/lean_kits.d 的 HeathBrownAlgebraicKit，#58 公开样例）",
+            "goal": "manual（#45 的 EvidenceCases.K3FromSquareTruncation，不是 #42 的真实边）",
+            "premise_source": "manual（#45 的 EvidenceCases.cube_truncation_of_square）",
+        },
+        "actual": _compact(planted_score),
+        "kernel_evidence_side": "custodian",
+        "kernel_evidence_note": "内核证据由保管方一侧提供：保管方持有 k3 恒等式，用安全可见材料核验它对目标的应用"
+                                "（查询 k3-after-evidence）。求解侧在遮蔽下读不到该陈述，见 solver_side_masked_query。",
+        "solver_side_masked_query": {k: solver[k] for k in ("id", "verdict", "reason", "hidden")},
+        "premise_sources": [{"name": p["name"], "status": p["source"]["status"], "source": p["source"].get("source"),
+                             "source_name": p["source"].get("source_name")} for p in planted_score["premise_trace"]],
+    }
+
+    # ---- 真实语料 23 例：把隐藏引理的陈述原样预置，看正式计分路径上有没有可达的正例 ----
+    data = corpus.load_candidates()
+    corpus_rows = []
+    for case in report["cases"]:
+        i, name, goal = case["case_index"], case["hidden"], case["goal"]
+        record, receipt = ctx.kernel_record(name)
+        hidden = cand.hidden_from_record(record, hidden_id=f"hidden:corpus{i}:kernel", goal=goal, recheck=receipt)
+        c = cand.candidate_from_record(record, candidate_id=f"planted-corpus:{i}", origin="planted", slot=slot,
+                                       recheck=receipt, generator="custodian_copy_of_hidden_statement")
+        evidence = corpus_row_evidence(report, f"open:{i}", goal, name, [], case["unblinded"], ctx.cards[goal]["conclusion"])
+        corpus_rows.append({"candidate_id": c["candidate_id"], "case_index": i, "hidden_declaration": name, "goal": goal,
+                            "actual": _compact(ctx.score(hidden, c, evidence, receipt))})
+
+    # ---- 自主搜索 ----
+    k3_record, k3_receipt = ctx.kernel_record(K3)
+    k3_hidden = cand.hidden_from_record(k3_record, hidden_id="hidden:k3:kernel", goal=K3_GOAL, recheck=k3_receipt)
+    retrieval = []
+    for k, name in enumerate(ctx.bundle["plan"]["evidence_sets"][RETRIEVAL_SET]):
+        record, receipt = ctx.kernel_record(name)
+        c = cand.candidate_from_record(record, candidate_id=f"retrieval-k3:{k}", origin="autonomous_search", slot=slot,
+                                       recheck=receipt, generator="relation_evidence masked target retrieval (#49 goal_directed_blind 同法)")
+        retrieval.append({"candidate_id": c["candidate_id"], "declaration": name, "premise_count": len(c["premises"]),
+                          "actual": _compact(ctx.score(k3_hidden, c, ctx.evidence(f"int1-retrieval:{k}"), receipt))})
+    generated = _generator_candidates(ctx, k3_hidden)
+
+    pair = ctx.bundle["corpus_supported_pairs"][0]
+    case = next(c for c in data["cases"] if c["case_index"] == pair["case_index"])
+    blind_row = report["cases"][pair["case_index"]]["blind"]
+    pair_hidden_record, pair_hidden_receipt = ctx.kernel_record(pair["withheld"])
+    pair_hidden = cand.hidden_from_record(pair_hidden_record, hidden_id=f"hidden:case{pair['case_index']}:kernel:e1",
+                                          goal=case["goal"], recheck=pair_hidden_receipt)
+    discovery = []
+    for x in case["candidates"]:
+        c = cand.withheld_statement(candidate_id=x["candidate_id"], origin="autonomous_search", slot=slot, declaration=x["to"],
+                                    generator="#34 discover_routes 真实语料候选（e1-candidates-be00a46.json）")
+        evidence = corpus_row_evidence(report, f"blind:{pair['case_index']}", case["goal"], x["to"], [case["hidden"]],
+                                       blind_row, None)
+        discovery.append({"candidate_id": c["candidate_id"], "from": x["from"], "to": x["to"], "v4_blocked": x["v4_blocked"],
+                          "v4_reason_codes": x["v4_reason_codes"], "actual": _compact(ctx.score(pair_hidden, c, evidence, None))})
+
+    def table(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        return {"rows": rows, "totals": _tally(rows) | {
+            "search_successes": sum(r["actual"]["counts_as_search_success"] for r in rows)}}
+
+    after = report["after"]
+    autonomous_rows = retrieval + generated + discovery
+    return {
+        "planted_positive": {
+            "note": "预置阳性：候选陈述由保管方照抄隐藏引理，不是搜索找到的，不计入任何搜索成功或增益。",
+            "heath_brown_k3": planted_k3,
+            "corpus_23_cases": table(corpus_rows) | {
+                "note": "对 #42 的 23 条真实边逐条预置隐藏引理自己的陈述。保管方证据取 #49 语料报告的解遮蔽诊断行"
+                        "（open:i），只在保管方一侧使用；其可用补证集合未排除依赖隐藏引理的声明。",
+            },
+            "reachable_positive_found": planted_score["final_class"] == "accepted",
+            "reachable_positive_in_corpus_23": sum(r["actual"]["final_class"] == "accepted" for r in corpus_rows),
+        },
+        "autonomous_search": {
+            "note": "自主搜索：现有检索与生成器在遮蔽下实际给出的候选，逐条经同一入口计分。没有任何一条通过。",
+            "k3_masked_retrieval": table(retrieval) | {
+                "kernel_verdicts": dict(sorted(Counter(f"{r['actual']['evidence']['verdict']}:{r['actual']['evidence']['reason']}" for r in retrieval).items()))},
+            "k3_bridge_generator": table(generated) | {
+                "max_premises_per_candidate": max((r["premise_count"] for r in generated), default=0),
+                "graph": "人工搭的三点小图（目标的两条假设、补证引理一个节点、k3 恒等式被拿掉），事实文本取自内核导出；不是真实图谱回放。"},
+            "case_pair_e1_candidates": table(discovery) | {"case_index": pair["case_index"]},
+            "case_pair_masked_retrieval": "见 pair_trace：#49 的 1 个支持配对。第一种读法是检索实际给出的候选，"
+                                          "后两种是对同一候选的改写，只作诊断；三种都不计入本表合计。",
+            "corpus_wide_reference": {
+                "source": "research/relation_evidence/data/corpus-report.json（#49 已提交，未重新计分）",
+                "corpus_report_sha256": report["report_sha256"],
+                "original_candidates": data["totals"],
+                "masked_original_supported": after["original_blind"]["candidate_verdicts"]["supported"],
+                "masked_retrieval_pairs": after["goal_directed_blind"]["pairs"]["total"],
+                "masked_retrieval_supported": after["goal_directed_blind"]["pairs"]["supported"],
+                "reconstruction_successes": report["reconstruction_successes"],
+            },
+            "totals": _tally(autonomous_rows) | {
+                "search_successes": sum(r["actual"]["counts_as_search_success"] for r in autonomous_rows)},
+            "autonomous_positive_found": any(r["actual"]["counts_as_search_success"] for r in autonomous_rows),
+            "blockers": BLOCKERS,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# 报告
+# ---------------------------------------------------------------------------
+
+def build(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """返回 `(报告, 逐候选完整计分结果)`。两者都不含运行环境信息。"""
+    ctx = Context(bundle)
+    matrix = heath_brown_matrix(ctx)
+    trace = pair_trace(ctx)
+    masked = masked_positive(ctx)
+    by_id = {r["candidate_id"]: r for r in matrix["rows"]}
+
+    def is_(cid: str, final: str) -> bool:
+        return by_id[cid]["actual"]["final_class"] == final and by_id[cid]["matches_expectation"]
+
+    def names_missing(cid: str, name: str) -> bool:
+        return is_(cid, "rejected") and name in [m["name"] for m in by_id[cid]["actual"]["missing_items"]]
+
+    not_accepted = [r for r in matrix["rows"] if r["group"] in ("hidden_source", "cycle", "wrong_slot")]
+    recheck_rows = [r for r in matrix["rows"] if r["group"] == "recheck"]
+    acceptance = {
+        "full_a_plus_b_accepted": is_("hb-full", "accepted"),
+        "candidate_without_a_rejected_and_named": names_missing("hb-omit-a", A),
+        "candidate_without_b_rejected_and_named": names_missing("hb-omit-b", B),
+        "source_of_a_removed_rejected_and_named": names_missing("hb-source-a-removed", A),
+        "source_of_b_removed_rejected_and_named": names_missing("hb-source-b-removed", B),
+        "inverted_classified_by_certificate": (
+            is_("hb-inverted-a", "rejected") and is_("hb-inverted-b", "rejected") and is_("hb-inverted-a-no-certificate", "unknown")
+            and matrix["mathematical_false_accept"]["false_accepts"] == 0),
+        "hidden_source_cycle_wrong_slot_not_accepted": all(
+            r["actual"]["final_class"] in ("rejected", "unknown") and r["matches_expectation"] for r in not_accepted),
+        "missing_recheck_not_promoted": all(
+            r["actual"]["final_class"] == "unknown" and r["matches_expectation"] for r in recheck_rows),
+        "all_calibration_expectations_met": matrix["totals"]["expectations_met"] == matrix["totals"]["total"],
+        "pair_49_traced": len(trace["rows"]) == 3,
+        "planted_masked_positive_reaches_accepted": masked["planted_positive"]["reachable_positive_found"],
+        "planted_never_counts_as_search_success": not any(
+            s["counts_as_search_success"] for s in ctx.scores.values() if s["candidate_id"].startswith("planted")),
+    }
+    findings = {
+        "pair_49_closes": trace["closes"],
+        "autonomous_search_positive_found": masked["autonomous_search"]["autonomous_positive_found"],
+        "corpus_23_planted_reachable": masked["planted_positive"]["reachable_positive_in_corpus_23"],
+    }
+    scores = {"schema": "pm725.multi-premise.int1-scores/v1", "bundle_sha256": bundle["bundle_sha256"],
+              "scores": dict(sorted(ctx.scores.items()))}
+    scores = seal(scores, "scores_sha256")
+    body = {
+        "schema": REPORT_SCHEMA,
+        "issue": 59,
+        "scoring_entry": "research.multi_premise.scoring.score_candidate",
+        "formal_criterion": "research.amplifier.reconstruction.check_full_reconstruction",
+        "inputs": {
+            "semantic_record": {"origin": ctx.record["origin"], "record_sha256": ctx.record["record_sha256"],
+                                "upstream_sha256": ctx.record["upstream_sha256"], "provenance": fixture_provenance()},
+            "source_recheck": {"status": ctx.receipt["status"], "receipt_sha256": ctx.receipt["receipt_sha256"],
+                               "checks": [{"id": c["id"], "status": c["status"]} for c in ctx.receipt["checks"]],
+                               "atlas_entries_binding": ctx.receipt["atlas_entries_binding"]["status"],
+                               "upstream_recheck_from_source": ctx.receipt["upstream_recheck_from_source"]["status"]},
+            "kernel_evidence": {k: bundle[k] for k in ("bundle_sha256", "request_sha256", "result_sha256", "replay_sha256",
+                                                       "relation_evidence_producer_sha256", "counts")}
+            | {"slot": bundle["slot"]},
+            "corpus_report_sha256": ctx.report["report_sha256"],
+            "e1_candidates_sha256": ctx.report["candidates_sha256"],
+        },
+        "calibration": matrix,
+        "pair_trace": trace,
+        "masked_positive": masked,
+        "acceptance": acceptance,
+        "acceptance_met": all(acceptance.values()),
+        "findings": findings,
+        "scores_sha256": scores["scores_sha256"],
+        "candidates_scored": len(ctx.scores),
+        "limits": [
+            "全部结果只说明计分路径的行为，不是盲测成绩，也不构成任何真实增益或已证定理的结论。",
+            "accepted 仅出现在保管方预置的候选上；自主搜索给出的候选没有一条通过。",
+            "预置阳性 planted-k3 的隐藏引理来自真实语料，但目标与 h_trunc 的来源是 #45 的人工用例；"
+            "#42 的 23 条真实边逐条预置后没有一条到达 accepted。",
+            "V4 取的是保守代理量：除“一步直接应用 + 显式蕴含”外一律视为平凡桥接；没有对预置候选运行 #34 的 V4 审计。",
+            "关系标签 explicit_implication 来自 #58 的静态抽取，尚无独立复核人签字。",
+            "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入。",
+        ],
+    }
+    return seal(body, "report_sha256"), scores
+
+
+def digest_of(report: dict[str, Any]) -> str:
+    return digest({k: v for k, v in report.items() if k != "report_sha256"})

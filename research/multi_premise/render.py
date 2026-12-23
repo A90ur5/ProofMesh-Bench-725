@@ -1,0 +1,92 @@
+"""把报告渲染成简短的 Markdown 摘要。内容只取自报告本身，重跑即整体替换。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def _codes(actual: dict[str, Any]) -> str:
+    return "、".join(f"`{c}`" for c in actual["reason_codes"]) or "—"
+
+
+def _missing(actual: dict[str, Any]) -> str:
+    return "、".join(f"`{m['name']}`（{m['kind']}）" for m in actual["missing_items"]) or "—"
+
+
+def _totals(t: dict[str, Any]) -> str:
+    return f"共 {t['total']} 条：通过 {t['accepted']}，拒绝 {t['rejected']}，未知 {t['unknown']}"
+
+
+def _reasons(t: dict[str, Any]) -> list[str]:
+    return [f"- `{k}`：{v}" for k, v in t["by_first_reason"].items()]
+
+
+def markdown(report: dict[str, Any]) -> str:
+    cal, trace, masked = report["calibration"], report["pair_trace"], report["masked_positive"]
+    planted, auto = masked["planted_positive"], masked["autonomous_search"]
+    out = [
+        "# INT-1（#59）多前提 E1 计分：结果摘要", "",
+        f"报告摘要 `{report['report_sha256']}`，内核证据包 `{report['inputs']['kernel_evidence']['bundle_sha256']}`。",
+        "本文件由 `python3 -m research.multi_premise.cli run` 生成，不记录运行方式；现场内核重跑还是读取已提交证据，",
+        "见同目录输出的 `run-status.json` 与命令退出码。", "",
+        "全部数字只描述计分路径的行为，不是盲测成绩，也不是任何真实增益。", "",
+        "## 一、Heath-Brown 两前提应用的校准", "",
+        f"隐藏记录 `{cal['hidden']['declaration']}`，前提 {cal['hidden']['premise_names']}。"
+        f"{_totals(cal['totals'])}；与预期一致 {cal['totals']['expectations_met']}/{cal['totals']['total']}。", "",
+        "| 候选 | 对照 | 预期 | 实际 | 正式判据状态 | 原因码 | 缺项 |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for r in cal["rows"]:
+        a = r["actual"]
+        out.append(f"| `{r['candidate_id']}` | {r['control']} | {r['expected']['final_class']} | {a['final_class']}"
+                   f"{'' if r['matches_expectation'] else '（与预期不符）'} | `{a['reconstruction_status']}` | {_codes(a)} | {_missing(a)} |")
+    fa, pol = cal["mathematical_false_accept"], cal["policy_controls"]
+    out += [
+        "",
+        f"数学误收：分母（证书证伪的倒置陈述）{fa['denominator_certified_invalid']}，误收 {fa['false_accepts']}"
+        f"（{fa['measurement_status']}）。证书可证的倒置陈述单列：{fa['certified_true_listed_separately']}；"
+        f"无证书记未知：{fa['uncertified_unknown']}。",
+        f"规则对照（隐藏来源、循环、错槽、自定义公理）{pol['total']} 条，被错误通过 {pol['wrongly_accepted']} 条。", "",
+        "## 二、#49 遮蔽目标检索的 1 个支持配对", "",
+        f"查询 `{trace['pair']['query_id']}`：目标 `{trace['pair']['goal']}`，被隐藏 `{trace['pair']['withheld']}`，"
+        f"候选 `{trace['pair']['candidate']}`。是否闭合：**{'是' if trace['closes'] else '否'}**。", "",
+        "| 读法 | 候选前提 | 候选结论 | 实际 | 正式判据状态 | 原因码 |", "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for r in trace["rows"]:
+        a = r["actual"]
+        premises = "；".join(f"`{p['text']}`" for p in r["premises"]) or "（无）"
+        out.append(f"| {r['description']} | {premises} | `{r['conclusion']}` | {a['final_class']} | `{a['reconstruction_status']}` | {_codes(a)} |")
+    diag = trace["diagnostic_only"]
+    out += [
+        "",
+        f"诊断（不计分）：第三种读法若不设 V4 标志，正式判据状态为 `{diag['iff_direction_status_if_v4_flag_were_off']}`。{diag['note']}", "",
+        "## 三、遮蔽正例", "", "### 表 1 预置阳性（保管方照抄隐藏引理的陈述，不算搜索成功）", "",
+    ]
+    k3 = planted["heath_brown_k3"]
+    out += [
+        f"- `{k3['candidate_id']}`：遮蔽 `{k3['hidden_declaration']}`（{k3['hidden_arity']} 条前提），"
+        f"结果 **{k3['actual']['final_class']}**（`{k3['actual']['reconstruction_status']}`），"
+        f"计入搜索成功：{'是' if k3['actual']['counts_as_search_success'] else '否'}。",
+        f"  内核证据在保管方一侧；求解侧遮蔽查询 `{k3['solver_side_masked_query']['id']}` 为 "
+        f"`{k3['solver_side_masked_query']['verdict']}:{k3['solver_side_masked_query']['reason']}`。",
+        f"  材料来源：隐藏引理 {k3['material_origin']['hidden_lemma']}；目标 {k3['material_origin']['goal']}；"
+        f"h_trunc 的来源 {k3['material_origin']['premise_source']}。",
+        f"- #42 真实语料 23 条边逐条预置：{_totals(planted['corpus_23_cases']['totals'])}。",
+        *["  " + line for line in _reasons(planted["corpus_23_cases"]["totals"])], "",
+        "### 表 2 自主搜索（现有检索与生成器在遮蔽下实际给出的候选）", "",
+        "| 来源 | 候选数 | 通过 | 拒绝 | 未知 | 搜索成功 |", "| :--- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for label, key in (("k3 遮蔽目标检索（#49 同法）", "k3_masked_retrieval"), ("k3 桥接生成器 `discover_routes`", "k3_bridge_generator"),
+                       ("支持配对所在用例的 #34 原始候选", "case_pair_e1_candidates")):
+        t = auto[key]["totals"]
+        out.append(f"| {label} | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} |")
+    t = auto["totals"]
+    out += [
+        f"| 合计 | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} |", "",
+        f"#49 的支持配对：{auto['case_pair_masked_retrieval']}", "",
+        f"自主搜索是否找到正例：**{'是' if auto['autonomous_positive_found'] else '否'}**。阻塞：", "",
+        *[f"- `{b['code']}`：{b['summary']}（{'；'.join(b['refs'])}）" for b in auto["blockers"]], "",
+        "## 四、验收项", "",
+        *[f"- [{'x' if v else ' '}] `{k}`" for k, v in report["acceptance"].items()], "",
+        "## 五、限制", "", *[f"- {x}" for x in report["limits"]], "",
+    ]
+    return "\n".join(out)
