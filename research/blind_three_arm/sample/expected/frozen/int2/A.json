@@ -1,0 +1,160 @@
+{
+  "arm": "A",
+  "items": [
+    {
+      "anon_id": "q-277c277b5311202c00e6",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": []
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "c5bf83db51b8bf54505a0bf7920943d8c30f8cb6735d78e2713fec59a1b912fa"
+    },
+    {
+      "anon_id": "q-3948e58da70a7950d019",
+      "candidates": [],
+      "candidates_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "anon_id": "q-3f57bb783db4dd58efa5",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "V",
+            "premises": [
+              "P",
+              "U"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "8c2009cc2e0b7e7974b4fa6dce5cbd9024373129029e2033b0fc7112e09c3501"
+    },
+    {
+      "anon_id": "q-4d354683bc00fc717bea",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "d64fd81c0d0a15ef703b01a41d7ddcf990013f54b173389a42220119fa0f7fef"
+    },
+    {
+      "anon_id": "q-50f7556cf00a3d82ffe4",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "Z",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "7193ff9790f1c633473645bda7aaa794df1fa6706629bc9662babaa4e24e139e"
+    },
+    {
+      "anon_id": "q-7797a7d56219078a95d9",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "T",
+            "premises": [
+              "P",
+              "Q",
+              "S"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "c28b4c9382f6eb8dffee9a99eaba41cb6d5ca95521c8d6eee4bf85a8051daf31"
+    },
+    {
+      "anon_id": "q-9e857d38982918255568",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "1f86c0bcb2dde9b9b95c583b8ece861d898b2f4551d05fd7b7e04878df4a66c8"
+    },
+    {
+      "anon_id": "q-c096617423d86a0b23ad",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "1f86c0bcb2dde9b9b95c583b8ece861d898b2f4551d05fd7b7e04878df4a66c8"
+    },
+    {
+      "anon_id": "q-e38f76f22a985b3d2677",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "W",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "5c58d08db74443b9c92c634bcbe70f93f2e877fb1abaae06bf60f5c5dab7d74b"
+    },
+    {
+      "anon_id": "q-f9ec2ce55234c8487d2a",
+      "candidates": [],
+      "candidates_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  ],
+  "k": 3,
+  "model_version_sha256": "4f62c03f4d67c2aeb678e0f29a9b42126759e7ccd6fbcbfeaaacb004db3f2d49",
+  "result_sha256": "c8c19bb6aa2701bf45e1301077f58609c7e178a88c2e134adf4b893c0bb3828f",
+  "schema": "pm-int3/int2-standin/v1",
+  "seed": 400725,
+  "source": "public_synthetic_standin",
+  "status": "synthetic_offline_only"
+}

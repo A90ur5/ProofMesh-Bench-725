@@ -1,0 +1,199 @@
+"""命令行入口（在仓库根目录运行）。全程离线，不调用任何模型，不需要密钥。
+
+    python3 -m research.blind_three_arm.cli run --out-dir <新目录>
+
+`run` 用仓内合成样例一次跑完 发布 → 三组隔离输入 → 导入三组有序输出 → 冻结 → 评分 → 保管端复算。
+真实运行时三组作答发生在 `publish` 与 `freeze` 之间，所以各阶段另有单独的子命令。
+
+退出码：0 通过；1 输入或用法错误；3 完整性检查未过（被拒收、被判 tampered 或复算不一致）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from . import pipeline, sample, sim_arms
+from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
+
+
+def _emit(obj: dict[str, Any]) -> None:
+    # 只输出 ASCII，避免 Windows 控制台编码问题；中文内容都在产物文件里。
+    print(json.dumps(obj, ensure_ascii=True, indent=2, sort_keys=True))
+
+
+def _arm_lines(run_dir: Path) -> dict[str, Any]:
+    report = read_json(run_dir / "report" / "deidentified_report.json")
+    lines = {}
+    for arm in ARMS:
+        entry = report["arms"][arm]
+        lines[arm] = {
+            "top1_hits": entry["top1"]["hits"],
+            "topk_hits": entry["topk"]["hits"],
+            "denominator_fixed": entry["top1"]["denominator_fixed"],
+            "top1_outcomes": entry["top1"]["outcomes"],
+            "billed_tokens_total": entry["billing"]["billed_tokens_total"],
+            "tokens_measurement_status": entry["billing"]["tokens_measurement_status"],
+        }
+    return lines
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    started = time.monotonic()
+    defaults = not (args.simulate or args.exclude_unqualified or args.run_config or args.arm_outputs or args.now or args.order_seed)
+    result = sample.run_sample(
+        args.out_dir,
+        simulate=args.simulate,
+        include_unqualified=False if args.exclude_unqualified else None,
+        run_config=read_json(Path(args.run_config)) if args.run_config else None,
+        arm_outputs_dir=args.arm_outputs,
+        now=args.now or sample.SAMPLE_NOW,
+        order_seed=args.order_seed or sample.SAMPLE_ORDER_SEED,
+    )
+    run_dir = Path(args.out_dir)
+    manifest = sample.tree_manifest(run_dir)
+    ok = result["verify_ok"] and result["scored"]["integrity_ok"]
+    _emit(
+        {
+            "ok": ok,
+            "status": SIMULATION_STATUS,
+            "note": "frozen rule-simulated outputs; no model was called; numbers are not a capability measurement",
+            "release_sha256": result["published"]["release_sha256"],
+            "arm_input_sha256": result["published"]["arm_input_sha256"],
+            "freeze_receipt_sha256": result["frozen"]["freeze_receipt_sha256"],
+            "report_sha256": result["scored"]["report_sha256"],
+            "integrity_issues": result["scored"]["integrity_issues"],
+            "verify_ok": result["verify_ok"],
+            "verify_issues": result["verify_issues"],
+            "arms": _arm_lines(run_dir),
+            "tree_sha256": manifest["tree_sha256"],
+            "file_count": manifest["file_count"],
+            # 只有全默认参数的运行才与仓内样例比对；改了参数就不比（null）。
+            "matches_committed_sample": (not sample.compare_with_expected(run_dir)) if defaults else None,
+            "elapsed_ms_stdout_only": int((time.monotonic() - started) * 1000),
+        }
+    )
+    return EXIT_OK if ok else EXIT_INTEGRITY
+
+
+def _cmd_publish(args: argparse.Namespace) -> int:
+    result = pipeline.publish_phase(
+        args.run_dir,
+        master=read_json(Path(args.master)),
+        run_config=read_json(Path(args.run_config)),
+        include_unqualified=args.include_unqualified,
+        now=args.now,
+        order_seed=args.order_seed,
+        demo=args.demo,
+    )
+    _emit(result)
+    return EXIT_OK
+
+
+def _cmd_simulate(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    release = read_json(run_dir / "public" / "release.json")
+    if release.get("status") != SIMULATION_STATUS:
+        raise Int3Error("simulation_forbidden", "rule-simulated arms may only answer a synthetic release")
+    for arm in ARMS:
+        sim_arms.simulate_arm(run_dir / "arms" / arm / "input", arm, run_dir / "arms" / arm / "output")
+    _emit({"status": SIMULATION_STATUS, "arms": list(ARMS)})
+    return EXIT_OK
+
+
+def _cmd_freeze(args: argparse.Namespace) -> int:
+    _emit(pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256))
+    return EXIT_OK
+
+
+def _cmd_score(args: argparse.Namespace) -> int:
+    result = pipeline.score_phase(args.run_dir)
+    _emit(result)
+    return EXIT_OK if result["integrity_ok"] else EXIT_INTEGRITY
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    report = pipeline.verify_phase(
+        args.run_dir,
+        expected_freeze_sha256=args.expected_freeze_sha256,
+        expected_release_sha256=args.expected_release_sha256,
+        custody_only=args.custody_only,
+        write=not args.no_write,
+    )
+    _emit({k: report[k] for k in ("ok", "scope", "checks", "issues", "recomputed")})
+    return EXIT_OK if report["ok"] else EXIT_INTEGRITY
+
+
+def _cmd_refresh_sample(args: argparse.Namespace) -> int:
+    _emit(sample.refresh_sample())
+    return EXIT_OK
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python3 -m research.blind_three_arm.cli", description="INT-3：#56 盲测包与 #47 三组运行回执的适配")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("run", help="合成样例一条命令跑完全流程（发布→隔离输入→导入→冻结→评分→复算）")
+    s.add_argument("--out-dir", required=True, help="新的或空的运行目录")
+    s.add_argument("--simulate", action="store_true", help="不导入仓内冻结输出，改由规则模拟臂读各自输入现场生成")
+    s.add_argument("--exclude-unqualified", action="store_true", help="发布策略改为不含未定题（需配合 --simulate）")
+    s.add_argument("--run-config", default=None, help="另一份运行配置（需配合 --simulate）")
+    s.add_argument("--arm-outputs", default=None, help="三组输出目录 <dir>/<组>/arm_output.json（默认用仓内样例）")
+    s.add_argument("--now", default=None, help="时间标签 ISO UTC；默认用样例的固定值")
+    s.add_argument("--order-seed", default=None, help="64 位十六进制顺序种子；默认用样例的固定值")
+    s.set_defaults(func=_cmd_run)
+
+    s = sub.add_parser("publish", help="保管端：封存、承诺、按发布策略发布并生成三份隔离输入")
+    s.add_argument("--run-dir", required=True)
+    s.add_argument("--master", required=True)
+    s.add_argument("--run-config", required=True)
+    s.add_argument("--include-unqualified", action="store_true", help="发布策略：是否含未定题（pm-blind 的同名开关）")
+    s.add_argument("--now", default=None)
+    s.add_argument("--order-seed", default=None)
+    s.add_argument("--demo", action="store_true", help="仅合成题集：用演示盐与演示匿名密钥（可复现、不保密）")
+    s.set_defaults(func=_cmd_publish)
+
+    s = sub.add_parser("simulate", help="仅合成发布：让规则模拟臂读 arms/<组>/input 写 arms/<组>/output")
+    s.add_argument("--run-dir", required=True)
+    s.set_defaults(func=_cmd_simulate)
+
+    s = sub.add_parser("freeze", help="评测方：检查隔离、校验三组输出与预算，冻结并把回执交存保管端")
+    s.add_argument("--run-dir", required=True)
+    s.add_argument("--now", default=None)
+    s.add_argument("--expected-release-sha256", default=None, help="保管端另行告知的发布摘要")
+    s.set_defaults(func=_cmd_freeze)
+
+    s = sub.add_parser("score", help="保管端：按留存的冻结回执核对后，用 pm-blind 逐名次评分并出两份报告")
+    s.add_argument("--run-dir", required=True)
+    s.set_defaults(func=_cmd_score)
+
+    s = sub.add_parser("verify", help="保管端独立复算：只用 custodian/ 与 frozen/ 重建全部摘要与评分并比对")
+    s.add_argument("--run-dir", required=True)
+    s.add_argument("--expected-freeze-sha256", default=None, help="冻结时另行留存的回执摘要")
+    s.add_argument("--expected-release-sha256", default=None, help="发布时另行留存的发布摘要")
+    s.add_argument("--custody-only", action="store_true", help="不核对 public/ 与 arms/（它们可以已不存在）")
+    s.add_argument("--no-write", action="store_true", help="只输出结果，不写复算报告文件")
+    s.set_defaults(func=_cmd_verify)
+
+    s = sub.add_parser("refresh-sample", help="维护用：重新生成仓内样例的冻结输出与预期产物")
+    s.set_defaults(func=_cmd_refresh_sample)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except Int3Error as exc:
+        _emit({"ok": False, "error_code": exc.code, "error": str(exc)})
+        return EXIT_INTEGRITY
+    except BlindError as exc:
+        _emit({"ok": False, "error_code": "blind_error", "error": str(exc)})
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

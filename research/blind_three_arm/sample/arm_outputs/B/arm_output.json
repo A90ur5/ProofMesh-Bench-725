@@ -1,0 +1,481 @@
+{
+  "arm": "B",
+  "arm_input_sha256": "3ba0b7547d2a8bc06da826e55010a3ab385440fd06253dd487e61dd7a2874a69",
+  "cache_namespace": "int3-cache-bfbb941401493abc",
+  "items": [
+    {
+      "anon_id": "q-277c277b5311202c00e6",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": []
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": []
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": null,
+          "explanation": "rule:reject-pattern",
+          "reason_code": "circular",
+          "verdict": "not_derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 30,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 48
+      }
+    },
+    {
+      "anon_id": "q-3948e58da70a7950d019",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "Y",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "Y",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 28,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 44
+      }
+    },
+    {
+      "anon_id": "q-3f57bb783db4dd58efa5",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "V",
+            "premises": [
+              "P",
+              "U"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "V",
+            "premises": [
+              "P",
+              "U"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 28,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 44
+      }
+    },
+    {
+      "anon_id": "q-4d354683bc00fc717bea",
+      "candidates": [],
+      "status": "refused",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 18,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 28
+      }
+    },
+    {
+      "anon_id": "q-50f7556cf00a3d82ffe4",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "Z",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "Z",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": null,
+          "explanation": "rule:reject-pattern",
+          "reason_code": "missing_premise",
+          "verdict": "not_derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 33,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 52
+      }
+    },
+    {
+      "anon_id": "q-7797a7d56219078a95d9",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "T",
+            "premises": [
+              "P",
+              "Q",
+              "S"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "T",
+            "premises": [
+              "P",
+              "Q",
+              "S"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 2,
+        "duration_ms": 31,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 12,
+          "retry_tokens": 20,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 48
+      }
+    },
+    {
+      "anon_id": "q-9e857d38982918255568",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": [
+              "P",
+              "P ↔ R"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": null,
+          "explanation": "rule:reject-pattern",
+          "reason_code": "equivalence_bypass",
+          "verdict": "not_derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 33,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 52
+      }
+    },
+    {
+      "anon_id": "q-c096617423d86a0b23ad",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": null,
+          "explanation": "rule:reject-pattern",
+          "reason_code": "missing_premise",
+          "verdict": "not_derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 30,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 48
+      }
+    },
+    {
+      "anon_id": "q-e38f76f22a985b3d2677",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "W",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "W",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "Q",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:chain-through-context",
+          "reason_code": null,
+          "verdict": "derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 39,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 60
+      }
+    },
+    {
+      "anon_id": "q-f9ec2ce55234c8487d2a",
+      "candidates": [
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:goal-hypotheses",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:context-facts",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": {
+            "conclusion": "X",
+            "premises": [
+              "P"
+            ]
+          },
+          "explanation": "rule:chain-through-context",
+          "reason_code": null,
+          "verdict": "derivable"
+        },
+        {
+          "bridge": null,
+          "explanation": "rule:reject-pattern",
+          "reason_code": "invalid_generalization",
+          "verdict": "not_derivable"
+        }
+      ],
+      "status": "answered",
+      "usage": {
+        "attempts": 1,
+        "duration_ms": 38,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "overhead": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 4,
+          "scheduler_tokens": 6
+        },
+        "tokens_estimated": null,
+        "tokens_used": 60
+      }
+    }
+  ],
+  "k": 3,
+  "model_id": "synthetic-rule-sim-b-v1",
+  "release_sha256": "70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528",
+  "run_config_sha256": "81ad212dd7752385d3f3eb4479aeb69845410ab9fb526c25b0df0058e921c9fc",
+  "schema": "pm-int3/arm-output/v1",
+  "seed": 400725,
+  "status": "synthetic_offline_only",
+  "system_id": "syn-sim-arm-b"
+}

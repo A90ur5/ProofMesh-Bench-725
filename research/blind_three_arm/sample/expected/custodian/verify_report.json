@@ -1,0 +1,27 @@
+{
+  "checks": {
+    "arm_input_leak_ok": true,
+    "arm_inputs_identical_ok": true,
+    "arm_outputs_match_frozen_ok": true,
+    "freeze_receipt_ok": true,
+    "frozen_outputs_untampered_ok": true,
+    "int2_binding_ok": true,
+    "public_release_ok": true,
+    "publication_recompute_ok": true,
+    "score_recompute_ok": true,
+    "sealed_bundle_ok": true,
+    "stored_blind_documents_ok": true
+  },
+  "issues": [],
+  "ok": true,
+  "recomputed": {
+    "arm_input_sha256": "3ba0b7547d2a8bc06da826e55010a3ab385440fd06253dd487e61dd7a2874a69",
+    "files_recomputed": 50,
+    "freeze_receipt_sha256": "ad96004adde4e7b07e8fa2b726ef22cd4f8404cc656a53f2f71a3a4deb2a1b20",
+    "release_sha256": "70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528",
+    "report_sha256": "e86a519f5bd61a42d468a8b42ddcf6006c373c67f833fce3786d210f06a38c7d"
+  },
+  "schema": "pm-int3/verify-report/v1",
+  "scope": "custodian_frozen_public_arms",
+  "tool_version": "pm-int3-bridge/0.1.0"
+}

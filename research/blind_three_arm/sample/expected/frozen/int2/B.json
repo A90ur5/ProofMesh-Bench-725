@@ -1,0 +1,328 @@
+{
+  "arm": "B",
+  "items": [
+    {
+      "anon_id": "q-277c277b5311202c00e6",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": []
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": []
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 3,
+          "reason_code": "circular",
+          "statement": null,
+          "verdict": "not_derivable"
+        }
+      ],
+      "candidates_sha256": "7e33a0782ec426206e10521abf2fb8d3ea20dc749a092a4470b4ebfbfddca59d"
+    },
+    {
+      "anon_id": "q-3948e58da70a7950d019",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "Y",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "Y",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "ca07ac7df4cbb6e7646a00a4dea8c76da1351112c77adb1925025b3c806d4831"
+    },
+    {
+      "anon_id": "q-3f57bb783db4dd58efa5",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "V",
+            "premises": [
+              "P",
+              "U"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "V",
+            "premises": [
+              "P",
+              "U"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "a04b78e924c34249dedc5e492fce54ee9c02f71d3fd04cd702c92c5b0b2674e3"
+    },
+    {
+      "anon_id": "q-4d354683bc00fc717bea",
+      "candidates": [],
+      "candidates_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "anon_id": "q-50f7556cf00a3d82ffe4",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "Z",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "Z",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 3,
+          "reason_code": "missing_premise",
+          "statement": null,
+          "verdict": "not_derivable"
+        }
+      ],
+      "candidates_sha256": "b4ced9d912e69ad1187eadfc25d4137a203ea7f7e3f85cb96889dba1601ae3df"
+    },
+    {
+      "anon_id": "q-7797a7d56219078a95d9",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "T",
+            "premises": [
+              "P",
+              "Q",
+              "S"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "T",
+            "premises": [
+              "P",
+              "Q",
+              "S"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "b687c42bdbf939964bd8fba968971c79058337e3bce85a21827810d3f5c8a0f0"
+    },
+    {
+      "anon_id": "q-9e857d38982918255568",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P",
+              "P ↔ R"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 3,
+          "reason_code": "equivalence_bypass",
+          "statement": null,
+          "verdict": "not_derivable"
+        }
+      ],
+      "candidates_sha256": "89e5e703a1f5347937a00ec3d7022ce5b8f00380a7bfe04c8bc15a9613a0ce6c"
+    },
+    {
+      "anon_id": "q-c096617423d86a0b23ad",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 3,
+          "reason_code": "missing_premise",
+          "statement": null,
+          "verdict": "not_derivable"
+        }
+      ],
+      "candidates_sha256": "4756dbb1adf817e4eb3692be6e9d20f3189f7a516924a0b50bd60b12a1b8420c"
+    },
+    {
+      "anon_id": "q-e38f76f22a985b3d2677",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "W",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "W",
+            "premises": [
+              "P",
+              "Q"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 3,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "Q",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        }
+      ],
+      "candidates_sha256": "19fb5cefd880eee6d3679088ef86292354ab20166291fd7b991dc7248a3ac09c"
+    },
+    {
+      "anon_id": "q-f9ec2ce55234c8487d2a",
+      "candidates": [
+        {
+          "rank": 1,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 2,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "R",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 3,
+          "reason_code": null,
+          "statement": {
+            "conclusion": "X",
+            "premises": [
+              "P"
+            ]
+          },
+          "verdict": "derivable"
+        },
+        {
+          "rank": 4,
+          "reason_code": "invalid_generalization",
+          "statement": null,
+          "verdict": "not_derivable"
+        }
+      ],
+      "candidates_sha256": "0edc99c8430077707feae773d9dc090f56ee123c14f808da778b9f40322f63ea"
+    }
+  ],
+  "k": 3,
+  "model_version_sha256": "d45813af4d4ff8ea4e5ae52b4b731d73dd2b3b460d674453ba438c190e3dcbaf",
+  "result_sha256": "d4ac1a0951e9e8644a01c226e2b2073ec910565c5732546bb4916c7ef0a7c8f9",
+  "schema": "pm-int3/int2-standin/v1",
+  "seed": 400725,
+  "source": "public_synthetic_standin",
+  "status": "synthetic_offline_only"
+}
