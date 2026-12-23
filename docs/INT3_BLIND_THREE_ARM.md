@@ -560,7 +560,7 @@ INT-2 对接（第 9 节）另有 17 个测试：
 | `out_dir_not_empty` | 发布：运行目录不是新的或空的（直接调用阶段函数时；命令行先由 `usage_out_dir_not_empty` 挡下） |
 | `run_requires_synthetic` | 一条命令的 `run`：母版不是合成题集 |
 | `paid_run_not_authorized`、`run_config_schema` | 发布、冻结、评分：运行配置的 `paid_model_calls` 不是 `false`；运行配置的键或取值不合规 |
-| `status_label_mismatch` | 发布：合成题集的运行配置没有标 `synthetic_offline_only`；冻结：一组输出的 `status` 不等于发布回执里的 |
+| `status_label_mismatch` | 发布：合成题集的运行配置没有标 `synthetic_offline_only`；冻结（拒收）、评分（该组 `tampered`）：一组输出的 `status` 不等于发布回执里的 |
 | `release_policy_schema` | 发布、评分、复算：发布策略不是本层产出的那种 |
 | `anon_key_invalid` | 评分、复算：`custodian/anon_key.json` 缺键、密钥不是 64 位十六进制、`key_kind` 写的是演示密钥但密钥不是 |
 | `anon_id_collision` | 发布：两道题得到同一个匿名题号（用例里把派生函数换成常数才走到） |
@@ -574,7 +574,7 @@ INT-2 对接（第 9 节）另有 17 个测试：
 | `freeze_receipt_schema`、`freeze_receipt_digest_mismatch` | 评分、复算：留存回执形状不对、自摘要对不上。它们出现在 `held_freeze_receipt_invalid` 的细节里 |
 | `frozen_output_unreadable` | 评分：冻结目录里一组的输出读不了，该组整组 `tampered` |
 | `item_order_changed`、`item_set_changed_after_freeze` | 评分：重算的冻结记录与留存回执的题序、题集不同。管线里前面的格式检查会先以 `item_order_mismatch`、`item_set_mismatch` 拦下，这两个只在直接调用比对函数的用例里出现 |
-| `arm_changed_after_freeze`、`system_id_changed_after_freeze`、`model_version_sha256_changed_after_freeze`、`status_changed_after_freeze`、`release_sha256_changed_after_freeze`、`arm_pack_sha256_changed_after_freeze`、`arm_input_sha256_changed_after_freeze`、`run_config_sha256_changed_after_freeze`、`release_policy_sha256_changed_after_freeze`、`cache_namespace_changed_after_freeze`、`k_changed_after_freeze`、`seed_changed_after_freeze` | 评分：重算的冻结记录有一个组级字段与留存回执不同，该组整组 `tampered`。`status_changed_after_freeze` 另作逐题代码（一题的状态在冻结后被改，候选没动）。其余十一个在管线里同样会被前面的格式检查先拦下，只在直接调用比对函数的用例里出现 |
+| `arm_changed_after_freeze`、`system_id_changed_after_freeze`、`model_version_sha256_changed_after_freeze`、`status_changed_after_freeze`、`release_sha256_changed_after_freeze`、`arm_pack_sha256_changed_after_freeze`、`arm_input_sha256_changed_after_freeze`、`run_config_sha256_changed_after_freeze`、`release_policy_sha256_changed_after_freeze`、`cache_namespace_changed_after_freeze`、`k_changed_after_freeze`、`seed_changed_after_freeze` | 评分：重算的冻结记录有一个组级字段与留存回执不同，该组整组 `tampered`。`status_changed_after_freeze` 另作逐题代码（一题的状态在冻结后被改，候选没动）。组级的这十二个在管线里到不了：取自输出的九个字段（`arm`、`system_id`、`status`、`release_sha256`、`arm_input_sha256`、`run_config_sha256`、`cache_namespace`、`k`、`seed`）冻结后被改时，前面的格式检查先以各自的代码拦下（例如 `k_mismatch`、`arm_label_mismatch`；九个手工逐个试过，没有写成用例）；另外三个不取自输出，由发布回执和运行配置算出。它们只在直接调用比对函数的用例里出现 |
 | `output_files_changed_after_freeze` | 评分：逐题内容没变，但该组冻结目录里的文件清单变了（例如往 `cache/` 里加了文件） |
 | `blind_tool_rejected` | 评分：pm-blind 的工具拒收了本层投影出的文档，该组整组 `tampered` |
 | `frozen_unexpected_file`、`int2_unexpected_file`、`int2_file_rewritten` | 评分、复算：冻结目录里多出来的东西、被重写过字节的快照（9.5） |
