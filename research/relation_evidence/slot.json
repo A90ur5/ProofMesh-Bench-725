@@ -1,0 +1,46 @@
+{
+  "schema": "pm725.relation-evidence.slot/v1",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "lean_version": "4.36.0",
+  "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "mathlib_loaded": false,
+  "modules": [
+    {
+      "module": "HeathBrownAlgebraicKit",
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+      "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+      "role": "corpus"
+    },
+    {
+      "module": "CircleMethodSieveKit",
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+      "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+      "role": "corpus"
+    },
+    {
+      "module": "VaughanConsumer",
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/VaughanConsumer.lean",
+      "sha256": "883b4d7d94970ff435ef59d282ac7a02f34b789a45b0ee8f9bc94b6ad8241770",
+      "role": "corpus"
+    },
+    {
+      "module": "EvidenceCases",
+      "path": "research/relation_evidence/lean/EvidenceCases.lean",
+      "sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+      "role": "manual_cases"
+    },
+    {
+      "module": "ControlCertificates",
+      "path": "research/relation_evidence/lean/ControlCertificates.lean",
+      "sha256": "78424b3ec77e69ab27bc4786cd1c67bd8c57bb62fedf9dc887b1f85b4f972a96",
+      "role": "control_certificates"
+    }
+  ],
+  "not_covered": [
+    {
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean",
+      "reason": "需要 Mathlib；仅存在于 #34，且 E1 语料默认排除"
+    }
+  ]
+}
