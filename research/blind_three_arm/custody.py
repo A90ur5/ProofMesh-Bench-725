@@ -22,7 +22,18 @@ from typing import Any
 from benchmarks.blind.blindlib import publish as blind_publish
 from benchmarks.blind.blindlib import seal as blind_seal
 
-from .common import ARMS, SIMULATION_STATUS, Int3Error, canonical_bytes, digest_obj, is_hex64, json_bytes, sha256_hex, with_digest
+from .common import (
+    ARMS,
+    SIMULATION_STATUS,
+    Int3Error,
+    canonical_bytes,
+    digest_obj,
+    is_hex64,
+    json_bytes,
+    require_keys,
+    sha256_hex,
+    with_digest,
+)
 from .runconfig import cache_namespace, model_version_digest, run_config_digest, validate_run_config
 
 ANON_ID_DOMAIN = "pm-int3/anon-id/v1"
@@ -140,6 +151,37 @@ def build_release(
         },
     }
     return with_digest(body, "release_sha256")
+
+
+_RELEASE_KEYS = {
+    "schema",
+    "split",
+    "status",
+    "release_policy",
+    "release_policy_sha256",
+    "blind_commitment",
+    "anon_map_commitment_sha256",
+    "arm_pack_sha256",
+    "question_count",
+    "run_config_sha256",
+    "arms",
+    "release_sha256",
+}
+
+
+def validate_release(release: Any) -> dict[str, Any]:
+    """发布回执的外形检查（评测方读 `public/release.json` 时用）：键是封闭的，三组条目齐全。"""
+    require_keys(release, _RELEASE_KEYS, set(), "release_schema", "release")
+    if release["schema"] != "pm-int3/release/v1":
+        raise Int3Error("release_schema", "schema must be pm-int3/release/v1")
+    if not isinstance(release["release_policy"], dict) or not isinstance(release["status"], str):
+        raise Int3Error("release_schema", "release_policy must be an object and status a string")
+    arms = release["arms"]
+    if not isinstance(arms, dict) or tuple(sorted(arms)) != ARMS:
+        raise Int3Error("release_schema", f"arms must be exactly {list(ARMS)}")
+    for arm in ARMS:
+        require_keys(arms[arm], {"cache_namespace", "model_version_sha256"}, set(), "release_schema", f"release.arms.{arm}")
+    return release
 
 
 def arm_input_digest(public_bytes: dict[str, bytes]) -> str:

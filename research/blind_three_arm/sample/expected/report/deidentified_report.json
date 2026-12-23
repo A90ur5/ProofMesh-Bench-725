@@ -10,7 +10,9 @@
       },
       "arm_freeze_sha256": "b2861d73f0eb4eef49612f27659e35feaffd08ef06751cf769fb95e0c3872852",
       "billing": {
-        "attempts_total": 9,
+        "attempts_measured_subtotal": 9,
+        "attempts_measurement_status": "not_measured",
+        "attempts_total": null,
         "billed_ms_measured_subtotal": 287,
         "billed_ms_total": null,
         "billed_tokens_measured_subtotal": 364,
@@ -43,8 +45,9 @@
           "scheduler_ms": 1,
           "scheduler_tokens": 1
         },
-        "retried_rows": 0,
+        "retried_rows_measured": 0,
         "rows": 10,
+        "rows_attempts_not_measured": 1,
         "rows_ms_measured": 9,
         "rows_ms_not_measured": 1,
         "rows_tokens_measured": 9,
@@ -75,6 +78,10 @@
         "source": "public_synthetic_standin"
       },
       "model_version_sha256": "4f62c03f4d67c2aeb678e0f29a9b42126759e7ccd6fbcbfeaaacb004db3f2d49",
+      "output_leak": {
+        "counts_by_category": {},
+        "flagged": false
+      },
       "rank1_blind_verdict_counts": {
         "correct": 3,
         "false_accept": 2,
@@ -88,18 +95,17 @@
       "tamper_code": null,
       "three_arm_summary": {
         "cost_tokens": null,
+        "denominator_rule": "three_arm_observed_excludes_unmeasurable",
         "duration_ms": null,
         "error": 1,
         "error_accepted": 2,
+        "rates_and_intervals": "omitted_for_synthetic_offline_only",
         "refusal": 0,
-        "success_rate": 0.3333333333333333,
+        "source": "research.three_arm_replay.summarize",
+        "status": "synthetic_offline_only",
         "timeout": 1,
         "unmeasurable": 1,
-        "valid_solution": 3,
-        "wilson95": [
-          0.120582,
-          0.645803
-        ]
+        "valid_solution": 3
       },
       "top1": {
         "denominator_blind_measurable": 7,
@@ -132,6 +138,8 @@
         "denominator_fixed": 10,
         "denominator_three_arm_observed": 9,
         "hits": 3,
+        "hits_after_false_accept": 0,
+        "hits_with_mixed_verdicts_within_k": 0,
         "k": 3,
         "outcomes": {
           "error": 1,
@@ -165,6 +173,8 @@
       },
       "arm_freeze_sha256": "2c4b5a35a8b330f6e4a858ec112f1574ad5708839d7cc235e98bb08491fc4f8b",
       "billing": {
+        "attempts_measured_subtotal": 11,
+        "attempts_measurement_status": "measured",
         "attempts_total": 11,
         "billed_ms_measured_subtotal": 360,
         "billed_ms_total": 360,
@@ -198,8 +208,9 @@
           "scheduler_ms": 0,
           "scheduler_tokens": 0
         },
-        "retried_rows": 1,
+        "retried_rows_measured": 1,
         "rows": 10,
+        "rows_attempts_not_measured": 0,
         "rows_ms_measured": 10,
         "rows_ms_not_measured": 0,
         "rows_tokens_measured": 10,
@@ -230,6 +241,10 @@
         "source": "public_synthetic_standin"
       },
       "model_version_sha256": "d45813af4d4ff8ea4e5ae52b4b731d73dd2b3b460d674453ba438c190e3dcbaf",
+      "output_leak": {
+        "counts_by_category": {},
+        "flagged": false
+      },
       "rank1_blind_verdict_counts": {
         "correct": 3,
         "false_accept": 3,
@@ -243,18 +258,17 @@
       "tamper_code": null,
       "three_arm_summary": {
         "cost_tokens": 564,
+        "denominator_rule": "three_arm_observed_excludes_unmeasurable",
         "duration_ms": 360,
         "error": 0,
         "error_accepted": 3,
+        "rates_and_intervals": "omitted_for_synthetic_offline_only",
         "refusal": 1,
-        "success_rate": 0.3333333333333333,
+        "source": "research.three_arm_replay.summarize",
+        "status": "synthetic_offline_only",
         "timeout": 0,
         "unmeasurable": 1,
-        "valid_solution": 3,
-        "wilson95": [
-          0.120582,
-          0.645803
-        ]
+        "valid_solution": 3
       },
       "top1": {
         "denominator_blind_measurable": 9,
@@ -287,6 +301,8 @@
         "denominator_fixed": 10,
         "denominator_three_arm_observed": 9,
         "hits": 7,
+        "hits_after_false_accept": 2,
+        "hits_with_mixed_verdicts_within_k": 3,
         "k": 3,
         "outcomes": {
           "error": 0,
@@ -320,6 +336,8 @@
       },
       "arm_freeze_sha256": "25ff1826d91ca086061fd65578d909829f46f4f2972c15e329d3e17177036b86",
       "billing": {
+        "attempts_measured_subtotal": 10,
+        "attempts_measurement_status": "measured",
         "attempts_total": 10,
         "billed_ms_measured_subtotal": 463,
         "billed_ms_total": 463,
@@ -353,8 +371,9 @@
           "scheduler_ms": 0,
           "scheduler_tokens": 0
         },
-        "retried_rows": 0,
+        "retried_rows_measured": 0,
         "rows": 10,
+        "rows_attempts_not_measured": 0,
         "rows_ms_measured": 10,
         "rows_ms_not_measured": 0,
         "rows_tokens_measured": 9,
@@ -385,6 +404,10 @@
         "source": "public_synthetic_standin"
       },
       "model_version_sha256": "7c335fcbb74fe73cf7ad3d909fd35e6a2570b4e9630ff1c7ff55e0d7cc2671c1",
+      "output_leak": {
+        "counts_by_category": {},
+        "flagged": false
+      },
       "rank1_blind_verdict_counts": {
         "correct": 6,
         "false_accept": 0,
@@ -398,18 +421,17 @@
       "tamper_code": null,
       "three_arm_summary": {
         "cost_tokens": null,
+        "denominator_rule": "three_arm_observed_excludes_unmeasurable",
         "duration_ms": 463,
         "error": 0,
         "error_accepted": 0,
+        "rates_and_intervals": "omitted_for_synthetic_offline_only",
         "refusal": 0,
-        "success_rate": 0.75,
+        "source": "research.three_arm_replay.summarize",
+        "status": "synthetic_offline_only",
         "timeout": 0,
         "unmeasurable": 2,
-        "valid_solution": 6,
-        "wilson95": [
-          0.40927,
-          0.928522
-        ]
+        "valid_solution": 6
       },
       "top1": {
         "denominator_blind_measurable": 8,
@@ -443,6 +465,8 @@
         "denominator_fixed": 10,
         "denominator_three_arm_observed": 8,
         "hits": 7,
+        "hits_after_false_accept": 0,
+        "hits_with_mixed_verdicts_within_k": 4,
         "k": 3,
         "outcomes": {
           "error": 0,
@@ -496,6 +520,30 @@
     "run_config_sha256": "81ad212dd7752385d3f3eb4479aeb69845410ab9fb526c25b0df0058e921c9fc"
   },
   "blind_tool_version": "pm-blind-tools/0.1.0",
+  "cross_arm_overlap": {
+    "note": "两组在同一题上的有序候选相同的题数。容易的题上诚实的两组也会相同，所以只供复核人参考，不影响完整性结论。",
+    "pairs": {
+      "A_vs_B": {
+        "all_answered_in_both_identical": false,
+        "identical_candidates_and_usage_numbers": 0,
+        "identical_ordered_candidates": 0,
+        "items_with_candidates_in_both": 7
+      },
+      "A_vs_C": {
+        "all_answered_in_both_identical": false,
+        "identical_candidates_and_usage_numbers": 0,
+        "identical_ordered_candidates": 0,
+        "items_with_candidates_in_both": 7
+      },
+      "B_vs_C": {
+        "all_answered_in_both_identical": false,
+        "identical_candidates_and_usage_numbers": 0,
+        "identical_ordered_candidates": 3,
+        "items_with_candidates_in_both": 8
+      }
+    },
+    "role": "review_signal_not_a_rejection"
+  },
   "integrity_issues": [],
   "integrity_ok": true,
   "items": [
@@ -945,7 +993,12 @@
     }
   ],
   "question_count": 10,
-  "report_sha256": "e86a519f5bd61a42d468a8b42ddcf6006c373c67f833fce3786d210f06a38c7d",
+  "release_leak_check": {
+    "counts_by_category": {},
+    "ok": true,
+    "scope": "arm_inputs_rebuilt_from_custody"
+  },
+  "report_sha256": "4c6afecc228ff0fc1087a79bdb8e30e18349c48942352a0c8ecf9808ea99db2f",
   "run_config": {
     "arms": {
       "A": {
@@ -986,22 +1039,28 @@
     "A_vs_B": {
       "a_only_valid": 1,
       "b_only_valid": 1,
-      "difference": 0.0,
-      "paired_n": 9
+      "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+      "paired_n": 9,
+      "rates_and_intervals": "omitted_for_synthetic_offline_only",
+      "status": "synthetic_offline_only"
     },
     "A_vs_C": {
       "a_only_valid": 0,
       "b_only_valid": 4,
-      "difference": -0.5,
-      "paired_n": 8
+      "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+      "paired_n": 8,
+      "rates_and_intervals": "omitted_for_synthetic_offline_only",
+      "status": "synthetic_offline_only"
     },
     "B_vs_C": {
       "a_only_valid": 0,
       "b_only_valid": 4,
-      "difference": -0.5,
-      "paired_n": 8
+      "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+      "paired_n": 8,
+      "rates_and_intervals": "omitted_for_synthetic_offline_only",
+      "status": "synthetic_offline_only"
     },
-    "note": "成对计数，直接由 #47 的函数给出；合成回放下只是流程数据。",
+    "note": "成对计数，直接由 #47 的函数给出；合成回放下只是流程数据，不给差值。",
     "source": "research.three_arm_replay.paired"
   },
   "tool_version": "pm-int3-bridge/0.1.0"

@@ -2,11 +2,11 @@
 
 | 阶段 | 角色 | 读 | 写 |
 | --- | --- | --- | --- |
-| `publish_phase` | 保管端 | 母版、运行配置 | `custodian/`、`public/`、`arms/<组>/input/` |
+| `publish_phase` | 保管端 | 母版、运行配置 | `custodian/`、`public/`、`arms/<组>/input/`（泄漏检查先过，才写后两处） |
 | （三组作答） | 各组 | 仅 `arms/<组>/input/` | `arms/<组>/output/` |
 | `freeze_phase` | 评测方 | `public/`、`arms/` | `frozen/`，并把回执交存 `custodian/freeze_receipt.json` |
 | `score_phase` | 保管端 | `custodian/`、`frozen/` | `custodian/blind/`、`custodian/custodian_report.json`、`report/` |
-| `verify_phase` | 保管端 | `custodian/`、`frozen/`（另核对 `public/`、`arms/`、`report/`） | 两份复算报告 |
+| `verify_phase` | 保管端 | `custodian/`、`frozen/` 作输入，`report/` 作比对对象（默认另核对 `public/`、`arms/`） | 两份复算报告 |
 
 单机上这些目录在同一棵树里，角色隔离靠“各阶段不读别人的目录”来体现；真实运行时它们在不同机器上。
 """
@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import hashlib
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from .common import (
     TOOL_VERSION,
     BlindError,
     Int3Error,
+    coded,
     digest_obj,
     digest_ok,
     dump_json,
@@ -48,6 +50,7 @@ from .custody import (
     new_anon_key,
     release_policy,
     seal_master,
+    validate_release,
 )
 from .freeze import build_arm_freeze, build_receipt, receipt_self_issues
 from .runconfig import run_config_digest, validate_run_config
@@ -57,6 +60,7 @@ from .scoring import blind_run_id, derive_scores
 # ---------------------------------------------------------------- 发布（保管端）
 
 
+@coded
 def publish_phase(
     out_dir: str | Path,
     *,
@@ -67,7 +71,11 @@ def publish_phase(
     order_seed: str | None = None,
     demo: bool = False,
 ) -> dict[str, Any]:
-    """封存 + 承诺 + 按显式发布策略发布 + 生成三份隔离输入。`demo=True` 只允许合成题集。"""
+    """封存 + 承诺 + 按显式发布策略发布 + 生成三份隔离输入。`demo=True` 只允许合成题集。
+
+    泄漏检查在写出任何三组可见文件之前做：先把待发布的三个文件放进临时目录扫描，
+    有发现就只留下 `custodian/leak_report.json` 并拒绝发布，`public/` 与 `arms/` 不会出现。
+    """
     out = Path(out_dir)
     if out.exists() and any(out.iterdir()):
         raise Int3Error("out_dir_not_empty", "publish needs a new or empty run directory")
@@ -92,6 +100,10 @@ def publish_phase(
     pub = derive_publication(bundle, commitment, policy=policy, run_config=run_config, anon_key=key, key_kind=key_kind)
 
     custodian = out / "custodian"
+    staged = staged_input_leak_report(bundle, commitment, pub, key)
+    if not staged["ok"]:
+        dump_json(custodian / "leak_report.json", staged)
+        raise Int3Error("leak_detected", f"the release failed the leak check; nothing was published: {staged['counts_by_category']}")
     dump_json(custodian / "sealed_bundle.json", bundle)
     dump_json(custodian / "commitment.json", commitment)
     dump_json(custodian / "public_pack.json", pub["pack"])
@@ -115,9 +127,10 @@ def publish_phase(
     for arm in ARMS:
         (out / "arms" / arm / "output").mkdir(parents=True, exist_ok=True)
 
+    # 写出后再对三份真实的输入目录各扫一遍（与上面扫的是同样的字节，这里确认的是落盘后的目录）。
     leaks = input_leak_report(out, bundle, commitment, pub, key)
     dump_json(custodian / "leak_report.json", leaks)
-    if not leaks["ok"]:
+    if not leaks["ok"]:  # pragma: no cover - 预检已过，落盘字节相同，正常到不了这里
         raise Int3Error("leak_detected", f"arm inputs failed the leak check: {leaks['counts_by_category']}")
     return {
         "release_sha256": pub["release"]["release_sha256"],
@@ -129,22 +142,21 @@ def publish_phase(
     }
 
 
-def input_leak_report(
-    out: Path, bundle: dict[str, Any], commitment: dict[str, Any], pub: dict[str, Any], anon_key: str
+def _leak_report(
+    directories: dict[str, Path], scope: str, bundle: dict[str, Any], commitment: dict[str, Any], pub: dict[str, Any], anon_key: str
 ) -> dict[str, Any]:
-    """对三份输入目录逐一跑 pm-blind 的 `leak_report`，再加本层的禁止词与保管端键检查。"""
+    """对每个目录跑 pm-blind 的 `leak_report`，再加本层的禁止词与保管端键检查。"""
     include_unqualified = pub["release"]["release_policy"]["include_unqualified"]
-    arms: dict[str, Any] = {}
+    entries: dict[str, Any] = {}
     counts: dict[str, int] = {}
-    for arm in ARMS:
-        directory = out / "arms" / arm / "input"
+    for label, directory in directories.items():
         blind = leakcheck.leak_report(
             pub["pack"], bundle, commitment, directory=directory, include_unqualified=include_unqualified
         )
         extra = arm_io.adapter_findings(directory, pub["anon_map"], anon_key, side="input")
         for finding in [*blind["findings"], *extra]:
             counts[finding["category"]] = counts.get(finding["category"], 0) + 1
-        arms[arm] = {
+        entries[label] = {
             "blind_leak_report_ok": blind["ok"],
             "files_scanned": blind["files_scanned"],
             "blind_findings": blind["findings"],
@@ -154,10 +166,34 @@ def input_leak_report(
         "schema": "pm-int3/leak-report/v1",
         "tool_version": TOOL_VERSION,
         "blind_tool_version": leakcheck.TOOL_VERSION,
+        "scope": scope,
         "ok": not counts,
         "counts_by_category": dict(sorted(counts.items())),
-        "arm_inputs": arms,
+        "arm_inputs": entries,
     }
+
+
+def input_leak_report(
+    out: Path, bundle: dict[str, Any], commitment: dict[str, Any], pub: dict[str, Any], anon_key: str
+) -> dict[str, Any]:
+    """三份真实输入目录 `arms/<组>/input/` 的泄漏检查。"""
+    directories = {arm: out / "arms" / arm / "input" for arm in ARMS}
+    return _leak_report(directories, "arm_input_directories", bundle, commitment, pub, anon_key)
+
+
+def staged_input_leak_report(
+    bundle: dict[str, Any], commitment: dict[str, Any], pub: dict[str, Any], anon_key: str
+) -> dict[str, Any]:
+    """发布内容本身的泄漏检查：把由保管端材料得到的三个可见文件放进临时目录，用同一套检查扫描。
+
+    发布前用它把关；评分与复算时再用它确认一遍，所以结论不依赖 `public/`、`arms/` 是否还在，
+    也不依赖发布当时留下的 `custodian/leak_report.json`。临时目录里只有本来就要公开的字节。
+    """
+    with tempfile.TemporaryDirectory(prefix="pm-int3-staged-") as tmp:
+        staged = Path(tmp) / "input"
+        for name, data in pub["public_bytes"].items():
+            write_bytes(staged / name, data)
+        return _leak_report({"staged": staged}, "release_staged_from_custody", bundle, commitment, pub, anon_key)
 
 
 # ---------------------------------------------------------------- 导入三组输出
@@ -188,7 +224,7 @@ def _load_public(out: Path) -> dict[str, Any]:
     if missing:
         raise Int3Error("public_missing_file", str(missing))
     raw = {name: read_bytes(public / name) for name in PUBLIC_FILES}
-    release = read_json(public / "release.json")
+    release = validate_release(read_json(public / "release.json"))
     arm_pack = read_json(public / "arm_pack.json")
     run_config = validate_run_config(read_json(public / "run_config.json"))
     if not digest_ok(release, "release_sha256"):
@@ -200,6 +236,7 @@ def _load_public(out: Path) -> dict[str, Any]:
     return {"raw": raw, "release": release, "arm_pack": arm_pack, "run_config": run_config}
 
 
+@coded
 def freeze_phase(
     out_dir: str | Path, *, now: str | None = None, expected_release_sha256: str | None = None
 ) -> dict[str, Any]:
@@ -215,6 +252,7 @@ def freeze_phase(
     release, run_config = pub["release"], pub["run_config"]
     if expected_release_sha256 is not None and release["release_sha256"] != expected_release_sha256:
         raise Int3Error("expected_release_digest_mismatch", "public/ is not the release the custodian announced")
+    arm_io.check_arms_layout(out / "arms")
     arm_input_sha256 = arm_io.check_arm_inputs(out / "arms", pub["raw"])
     roots = {arm: out / "arms" / arm / "output" for arm in ARMS}
     manifests = arm_io.check_output_trees(roots, run_config)
@@ -264,10 +302,14 @@ def load_custody(out: Path) -> dict[str, Any]:
     stored_pack = read_json(custodian / "public_pack.json", "custody_file_unreadable")
     if not isinstance(key_doc, dict) or "anon_key" not in key_doc or "key_kind" not in key_doc:
         raise Int3Error("anon_key_invalid", "custodian/anon_key.json is not a pm-int3 anon key document")
+    for name, doc in (("sealed_bundle.json", bundle), ("commitment.json", commitment), ("public_pack.json", stored_pack)):
+        if not isinstance(doc, dict):
+            raise Int3Error("custody_file_unreadable", f"{name}: not a JSON object")
     try:
         publication = derive_publication(
             bundle, commitment, policy=policy, run_config=run_config, anon_key=key_doc["anon_key"], key_kind=key_doc["key_kind"]
         )
+        staged = staged_input_leak_report(bundle, commitment, publication, key_doc["anon_key"])
     except BlindError as exc:
         raise Int3Error("sealed_bundle_mismatch", str(exc)) from exc
     return {
@@ -278,15 +320,20 @@ def load_custody(out: Path) -> dict[str, Any]:
         "run_config": run_config,
         "stored_pack": stored_pack,
         "publication": publication,
+        "release_leak_counts": staged["counts_by_category"],
     }
 
 
 def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """读冻结目录里的三组输出，并对每组做输出侧泄漏扫描。读不了的组带上错误代码，由评分记为 tampered。"""
+    """读冻结目录里的三组输出，对每组做输出侧泄漏扫描，并重做跨组缓存隔离检查。
+
+    读不了的组带上错误代码，由评分记为 tampered。隔离检查与评测方冻结时做的是同一套
+    （`arm_io.check_arm_output_tree`、`shared_artifacts`）：保管端不假定评测方做过。
+    """
     frozen: dict[str, dict[str, Any]] = {}
     for arm in ARMS:
         root = out / "frozen" / "arms" / arm
-        entry: dict[str, Any] = {"doc": None, "files": {}, "load_error": None, "leaks": []}
+        entry: dict[str, Any] = {"doc": None, "files": {}, "load_error": None, "isolation_error": None, "leaks": []}
         try:
             entry["files"] = tree_files(root)
             entry["doc"] = read_json(root / arm_io.OUTPUT_FILE, "frozen_output_unreadable")
@@ -296,7 +343,20 @@ def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, dict[str, Any]]
         except (Int3Error, BlindError) as exc:
             code = exc.code if isinstance(exc, Int3Error) else "frozen_output_unreadable"
             entry["load_error"] = f"{code}: {arm}: frozen output cannot be read"
+        if entry["load_error"] is None:
+            try:
+                arm_io.check_arm_output_tree(root, arm, custody["run_config"])
+            except Int3Error as exc:
+                entry["isolation_error"] = f"{exc.code}: {exc.detail}"
         frozen[arm] = entry
+    # 同一份字节出现在两组的冻结目录里。若其中一组已经因为自己目录里的东西（别组命名空间的缓存等）
+    # 被点名，这份字节就算在它头上；两组各自的目录都挑不出毛病时，无从判断是谁拿了谁的，两组都记。
+    for other_arm, other_rel, arm, rel in arm_io.shared_artifacts({arm: frozen[arm]["files"] for arm in ARMS}):
+        if frozen[other_arm]["isolation_error"] is None and frozen[arm]["isolation_error"] is None:
+            for owner in (other_arm, arm):
+                frozen[owner]["isolation_error"] = (
+                    f"cross_arm_shared_artifact: {owner}: {other_arm}/{other_rel} and {arm}/{rel} are the same bytes"
+                )
     return frozen
 
 
@@ -304,6 +364,7 @@ def _load_held(out: Path) -> dict[str, Any]:
     return read_json(out / "custodian" / "freeze_receipt.json", "held_freeze_receipt_missing")
 
 
+@coded
 def score_phase(out_dir: str | Path) -> dict[str, Any]:
     """保管端评分。只读 `custodian/` 与 `frozen/`；判分全部由 pm-blind 完成。"""
     out = Path(out_dir)
@@ -315,7 +376,8 @@ def score_phase(out_dir: str | Path) -> dict[str, Any]:
     report = derived["report"]
     return {
         "integrity_ok": report["integrity_ok"],
-        "integrity_issues": report["integrity_issues"],
+        # 完整文本（保管端用）；脱敏报告里只有代码与组/匿名题号。
+        "integrity_issues": derived["issues"],
         "report_sha256": report["report_sha256"],
         "freeze_receipt_sha256": held["freeze_receipt_sha256"],
         "files_written": len(derived["files"]),
@@ -338,6 +400,13 @@ def _compare_tree(base: Path, expected: dict[str, bytes], code: str, label: str)
     return issues
 
 
+# 属于“跨组缓存隔离”的检测代码：复算时单独成一项检查。
+ISOLATION_CODES = frozenset(
+    {"cross_arm_cache_namespace", "cross_arm_shared_artifact", "cross_arm_replayed_output", "arm_output_unexpected_file", "cache_unreadable", "symlink_rejected"}
+)
+
+
+@coded
 def verify_phase(
     out_dir: str | Path,
     *,
@@ -348,7 +417,9 @@ def verify_phase(
 ) -> dict[str, Any]:
     """保管端独立复算：只用 `custodian/` 与 `frozen/` 重建每一个摘要和每一份评分，再与现存文件逐字节比对。
 
+    输入是 `custodian/` 与 `frozen/`；`report/deidentified_report.json` 是比对对象，必须在。
     `custody_only=True` 时不看 `public/` 与 `arms/`（它们可以已经不在了）；默认还会核对这两处与重建结果一致。
+    两种范围的复算报告写在不同的文件里，窄范围的结果不会盖掉全范围的。
     """
     out = Path(out_dir)
     issues: list[str] = []
@@ -374,6 +445,11 @@ def verify_phase(
     if expected_release_sha256 is not None and pub["release"]["release_sha256"] != expected_release_sha256:
         found.append("expected_release_digest_mismatch: recomputed release differs from the digest given out of band")
     record("publication_recompute_ok", found)
+    # 发布内容本身有没有泄漏：由保管端材料重建后重扫，不看 public/、arms/，也不信发布时留下的报告。
+    record(
+        "release_leak_ok",
+        [f"leak_in_arm_input: release as rebuilt from custody: {c} x{n}" for c, n in sorted(custody["release_leak_counts"].items())],
+    )
 
     if not custody_only:
         found = _compare_tree(out / "public", pub["public_bytes"], "public_release", "public")
@@ -383,6 +459,12 @@ def verify_phase(
             except Int3Error as exc:
                 found.append(str(exc))
         record("public_release_ok", found)
+        found = []
+        try:
+            arm_io.check_arms_layout(out / "arms")
+        except Int3Error as exc:
+            found.append(str(exc))
+        record("arms_layout_ok", found)
         found = []
         digests = {}
         for arm in ARMS:
@@ -433,7 +515,9 @@ def verify_phase(
 
     frozen = load_frozen(out, custody)
     derived = derive_scores(custody, held, frozen)
-    record("frozen_outputs_untampered_ok", list(derived["issues"]))
+    isolation = [i for i in derived["issues"] if issue_code(i) in ISOLATION_CODES]
+    record("frozen_outputs_isolated_ok", isolation)
+    record("frozen_outputs_untampered_ok", [i for i in derived["issues"] if i not in isolation])
 
     found = []
     for rel, doc in sorted(derived["files"].items()):
@@ -520,8 +604,9 @@ def verify_phase(
         "recomputed": report["recomputed"],
     }
     if write:
-        dump_json(out / "custodian" / "verify_report.json", report)
-        dump_json(out / "report" / "verify_summary.json", summary)
+        suffix = "_custody_only" if custody_only else ""
+        dump_json(out / "custodian" / f"verify_report{suffix}.json", report)
+        dump_json(out / "report" / f"verify_summary{suffix}.json", summary)
     return report
 
 

@@ -1,4 +1,7 @@
-"""INT-2（#60）结果的公开合成替身。#60 由他人认领、接口尚未公布，本模块是唯一需要替换的地方。
+"""INT-2（#60）结果的公开合成替身。#60 由他人认领、接口尚未公布；属于 INT-2 的暂定口径都收在本模块。
+
+#60 落定后要换的是本模块，外加 `scoring.py` 里两处调用点（`_score_arm` 对 `classify` 的调用、`project_rank`），
+步骤见 `docs/INT3_BLIND_THREE_ARM.md` 第 9 节。
 
 本模块只做两件事，都是暂定口径：
 
@@ -7,7 +10,11 @@
 2. `classify` / `summarize_arm`：把逐名次的判定汇总成 Top-1（主报）、固定 Top-k（辅报）和答案择优（仅诊断）。
 
 逐名次的判定本身不在这里：它来自 pm-blind 的 `score_run`。本模块不做排序，不做判分。
-#60 落定后的替换步骤见 `docs/INT3_BLIND_THREE_ARM.md` 第 9 节。
+
+暂定的 Top-k 规则有一个已知的弱点：只要前 k 名里有一条正确就算命中，不管它前面的名次写了什么。
+一组可以在同一题里既写“可推出”又写“不可推出”，或把几种原因代码轮流列一遍来对冲。
+本模块不改这条规则（那是 #60 的事），只把受影响的命中数单独数出来：`hits_after_false_accept`、
+`hits_with_mixed_verdicts_within_k`。
 """
 
 from __future__ import annotations
@@ -99,11 +106,17 @@ def _rank_category(row: dict[str, Any] | None) -> tuple[str, str | None]:
     return "unmeasurable", reason
 
 
-def classify(rank_rows: list[dict[str, Any] | None], k: int, tamper_code: str | None) -> dict[str, Any]:
+def classify(
+    rank_rows: list[dict[str, Any] | None],
+    k: int,
+    tamper_code: str | None,
+    submitted_verdicts: list[Any] | None = None,
+) -> dict[str, Any]:
     """一题在一组内的结果。`rank_rows[r-1]` 是名次 r 的 pm-blind 判定行（没有候选时为 `None`）。
 
     类别互斥：tampered > refused / timeout / error > unmeasurable > hit / zero_hit。
     拒答、超时、报错和不可测是整题状态，与名次无关；只有“已作答且可测”的题才区分命中与零命中。
+    `submitted_verdicts[r-1]` 是名次 r 的候选自己写的判定（`derivable` / `not_derivable`），只用来数对冲。
     """
     first_category, first_reason = _rank_category(rank_rows[0] if rank_rows else None)
     if tamper_code is not None or first_category == "tampered":
@@ -115,7 +128,13 @@ def classify(rank_rows: list[dict[str, Any] | None], k: int, tamper_code: str | 
     first_correct = correct_ranks[0] if correct_ranks else None
     top1 = "hit" if first_correct == 1 else "zero_hit"
     topk = "hit" if first_correct is not None and first_correct <= k else "zero_hit"
-    return _outcome(top1, topk, None, first_correct, None)
+    outcome = _outcome(top1, topk, None, first_correct, None)
+    if topk == "hit":
+        earlier = rank_rows[: first_correct - 1]
+        outcome["topk_hit_after_false_accept"] = any(row is not None and row["verdict"] == "false_accept" for row in earlier)
+        within_k = {v for v in (submitted_verdicts or [])[:k] if v is not None}
+        outcome["topk_hit_with_mixed_verdicts"] = len(within_k) > 1
+    return outcome
 
 
 def _content_hit(rank_rows: list[dict[str, Any] | None]) -> bool | None:
@@ -133,12 +152,17 @@ def _outcome(top1: str, topk: str, reason: str | None, first_correct: int | None
         "reason": reason,
         "first_correct_rank": first_correct,
         "content_correct_at_rank1_but_unmeasured": content_hit,
+        "topk_hit_after_false_accept": False,
+        "topk_hit_with_mixed_verdicts": False,
     }
 
 
-def _rate(numerator: int, denominator: int, evaluable: int) -> float | None:
-    """可评题数为 0 时比率记 `None`（not_measured），不写 0；分母始终是固定题数。"""
-    if not denominator or not evaluable:
+def _rate(numerator: int, denominator: int, observed: int) -> float | None:
+    """固定分母下的比率。分母始终是固定题数；超时、报错、拒答、tampered 都是观察到的结果，按非命中留在分母里。
+
+    只有一题都没有观察到结果（全部不可测）时记 `None`（not_measured），不写 0。
+    """
+    if not denominator or not observed:
         return None
     return round(numerator / denominator, 4)
 
@@ -154,7 +178,7 @@ def _view(outcomes: list[dict[str, Any]], key: str, total: int) -> dict[str, Any
     return {
         "hits": counts["hit"],
         "denominator_fixed": total,
-        "rate_fixed": _rate(counts["hit"], total, blind_measurable),
+        "rate_fixed": _rate(counts["hit"], total, three_arm_observed),
         "outcomes": counts,
         "unmeasurable_reasons": dict(sorted(reasons.items())),
         "verification_unresolved": dict(VERIFICATION_UNRESOLVED),
@@ -171,7 +195,14 @@ def summarize_arm(outcomes: list[dict[str, Any]], k: int, max_rank: int) -> dict
     any_rank = sum(1 for o in outcomes if o["first_correct_rank"] is not None)
     return {
         "top1": {"role": "primary", **_view(outcomes, "top1", total)},
-        "topk": {"role": "secondary_fixed_k", "k": k, **_view(outcomes, "topk", total)},
+        "topk": {
+            "role": "secondary_fixed_k",
+            "k": k,
+            **_view(outcomes, "topk", total),
+            # 暂定的 Top-k 规则不看正确名次之前写了什么；下面两个数说明有多少命中带着对冲的痕迹。
+            "hits_after_false_accept": sum(1 for o in outcomes if o["topk_hit_after_false_accept"]),
+            "hits_with_mixed_verdicts_within_k": sum(1 for o in outcomes if o["topk_hit_with_mixed_verdicts"]),
+        },
         "answer_selected_diagnostic": {
             "role": "diagnostic_only_not_a_score",
             "max_rank": max_rank,

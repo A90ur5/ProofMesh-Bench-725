@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from benchmarks.blind.blindlib.canonical import TOOL_VERSION as BLIND_TOOL_VERSION
@@ -19,7 +20,7 @@ from benchmarks.blind.blindlib.verify import verify_run
 from research.three_arm_replay import paired, summarize
 
 from . import int2_standin
-from .arm_io import check_no_replay, validate_arm_output
+from .arm_io import check_no_replay, cross_arm_overlap, leak_counts, validate_arm_output
 from .billing import arm_billing
 from .common import ARMS, SIMULATION_STATUS, TOOL_VERSION, BlindError, Int3Error, issue_code, with_digest
 from .freeze import build_arm_freeze, compare_with_held, receipt_self_issues
@@ -45,13 +46,20 @@ def blind_run_id(study_id: str, arm: str, rank: int, freeze_receipt_sha256: str)
 
 
 def _blind_usage(item: dict[str, Any], bill: dict[str, Any]) -> dict[str, Any] | None:
-    """pm-blind 的 usage 只有一个 tokens_used：填含开销的计费合计；合计未实测就是 null。"""
+    """pm-blind 的 usage 只有一个 tokens_used：整行用量都实测时填含开销的计费合计，否则填 null。
+
+    pm-blind 只凭 `tokens_used` 判断“有没有实测用量”。本层的计费还包括耗时和各项开销，
+    而单题上限同时管 token 和耗时，所以任何一项未实测（哪怕只是 `duration_ms`）都算整行未实测：
+    交给 pm-blind 的 `tokens_used` 是 null，它据此判 `unmeasurable/missing_usage` 并保留内容判定。
+    已实测的那部分数字仍在计费行里（`billed_tokens` / `billed_ms`），不会丢。
+    """
     usage = item["usage"]
     if usage is None:
         return None
+    measured = bill["measurement_status"] == "measured"
     return {
         "model_id": usage["model_id"],
-        "tokens_used": bill["billed_tokens"],
+        "tokens_used": bill["billed_tokens"] if measured else None,
         "tokens_estimated": usage["tokens_estimated"],
         "duration_ms": bill["billed_ms"],
     }
@@ -147,6 +155,7 @@ def _score_arm(
         "billing": None,
         "int2_result": None,
         "arm_freeze_recomputed_sha256": None,
+        "extra_issues": [],
     }
     doc = frozen_arm.get("doc")
     if result["arm_code"] is None and frozen_arm.get("load_error"):
@@ -170,6 +179,16 @@ def _score_arm(
             result["arm_code"], result["item_codes"] = compare_with_held(arm, arm_freeze, held)
         except Int3Error as exc:
             result["arm_code"] = f"{exc.code}: {arm}: {exc.detail}"
+        except (KeyError, TypeError, AttributeError, IndexError) as exc:
+            result["arm_code"] = f"frozen_output_unreadable: {arm}: {exc.__class__.__name__}"
+    # 保管端对冻结目录重做隔离检查（别组的缓存命名空间、缓存以外的文件、两组共用的字节）：
+    # 回执自洽不代表评测方做过这项检查。违反时整组记 tampered。
+    isolation = frozen_arm.get("isolation_error")
+    if isolation:
+        if result["arm_code"] is None:
+            result["arm_code"], result["item_codes"], result["ranks"] = isolation, {}, {}
+        else:
+            result["extra_issues"].append(isolation)
     if result["arm_code"] is None:
         to_item = {p["anon_id"]: p["item_id"] for p in pub["anon_map"]["pairs"]}
         try:
@@ -186,11 +205,14 @@ def _score_arm(
         rank: {r["item_id"]: r for r in docs["score_report"]["items"]} for rank, docs in result["ranks"].items()
     }
     bills = {r["anon_id"]: r for r in result["billing"]["rows"]} if result["billing"] else {}
+    submitted = {}
+    if result["arm_code"] is None:
+        submitted = {it["anon_id"]: [c["verdict"] for c in it["candidates"]] for it in doc["items"]}
     outcomes, three_rows, items = [], [], []
     for anon in anon_ids:
         rank_rows = [rows_by_rank[rank].get(to_item[anon]) for rank in sorted(rows_by_rank)]
         tamper = issue_code(result["arm_code"]) if result["arm_code"] else result["item_codes"].get(anon)
-        outcome = int2_standin.classify(rank_rows, run_config["k"], tamper)
+        outcome = int2_standin.classify(rank_rows, run_config["k"], tamper, submitted.get(anon))
         bill = bills.get(anon)
         outcomes.append(outcome)
         three_rows.append(_three_arm_row(anon, outcome, rank_rows[0] if rank_rows else None, bill))
@@ -239,6 +261,39 @@ def _rank1_verdict_counts(result: dict[str, Any], published_item_ids: list[str])
     return {v: sum(1 for iid in published_item_ids if rows.get(iid) == v) for v in BLIND_VERDICTS}
 
 
+_RATE_KEYS = ("success_rate", "wilson95", "difference")
+_PUBLIC_SCOPE_RE = re.compile(r":\s*([ABC])(?:/(q-[0-9a-f]{20}|rank[0-9]+))?(?=:|$)")
+
+
+def three_arm_public(doc: dict[str, Any], status: str) -> dict[str, Any]:
+    """#47 的 `summarize` / `paired` 输出进脱敏报告之前的处理：标明来源和分母；模拟回放下去掉比率、差值和区间。
+
+    #47 的比率以“观察到的行”为分母（排除不可测），与本层主报的固定分母不同。
+    规则模拟输出上的差值和置信区间没有含义，还会引人去比较三组，所以 `synthetic_offline_only` 下只留计数。
+    """
+    out = {
+        "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+        "status": status,
+        **{k: v for k, v in doc.items() if status != SIMULATION_STATUS or k not in _RATE_KEYS},
+    }
+    if status == SIMULATION_STATUS:
+        out["rates_and_intervals"] = "omitted_for_synthetic_offline_only"
+    return out
+
+
+def public_issue(text: str) -> str:
+    """脱敏报告里的完整性问题只留 `代码`、`代码: 组`、`代码: 组/匿名题号` 或 `代码: 组/rank<r>`。
+
+    完整文本里可能带一组自己起的文件名、它写在输出里的字符串或 pm-blind 的报错原文，
+    这些留在保管端报告；公开侧不回显任何由三组控制的文本。
+    """
+    code = issue_code(text)
+    match = _PUBLIC_SCOPE_RE.match(text[len(code) :])
+    if not match:
+        return code
+    return f"{code}: {match.group(1)}" + (f"/{match.group(2)}" if match.group(2) else "")
+
+
 def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """由保管端材料 + 留存回执 + 冻结输出重建全部评分产物。返回 `{"files": {相对路径: 文档}, "issues": [...]}`。"""
     pub = custody["publication"]
@@ -255,6 +310,10 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
         global_code = "run_config_mismatch: the freeze receipt was made under a different run config"
     if custody["stored_pack"] != pub["pack"]:
         issues.append("blind_pack_mismatch: custodian/public_pack.json is not the sealed bundle's published projection")
+    # 发布内容本身（由保管端材料重建的三组输入）带泄漏：不依赖 public/ 或 arms/ 还在不在，评分与复算都要报。
+    release_leaks = dict(custody.get("release_leak_counts") or {})
+    for category, count in sorted(release_leaks.items()):
+        issues.append(f"leak_in_arm_input: release as rebuilt from custody: {category} x{count}")
     if global_code is None and all(frozen[arm].get("doc") is not None for arm in ARMS):
         try:
             check_no_replay({arm: frozen[arm]["doc"] for arm in ARMS})
@@ -269,6 +328,7 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
         res = results[arm]
         if res["arm_code"] and res["arm_code"] != global_code:
             issues.append(res["arm_code"])
+        issues.extend(res["extra_issues"])
         for anon, code in sorted(res["item_codes"].items()):
             issues.append(f"{code}: {arm}/{anon}")
         for rank, docs in sorted(res["ranks"].items()):
@@ -278,9 +338,12 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
                 issues.append(f"blind_integrity_issue: {arm}/rank{rank}")
             if not docs["verify_report"]["ok"]:
                 issues.append(f"blind_verify_failed: {arm}/rank{rank}")
-        for finding in frozen[arm].get("leaks", []):
-            issues.append(f"leak_in_arm_output: {arm}/{finding['file']} [{finding['category']}]")
+        counts = leak_counts(frozen[arm].get("leaks", []))
+        if counts:
+            # 每组一行、按类别计数；逐条发现（文件、词）只在保管端报告里。
+            issues.append(f"leak_in_arm_output: {arm}: " + ", ".join(f"{category} x{n}" for category, n in counts.items()))
 
+    issues = sorted(set(issues))
     k, max_rank = run_config["k"], run_config["max_candidates"]
     arms_public: dict[str, Any] = {}
     for arm in ARMS:
@@ -292,10 +355,21 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
             "arm_freeze_sha256": held["arms"][arm]["arm_freeze_sha256"],
             "int2_binding": held["arms"][arm]["int2_binding"],
             "tamper_code": issue_code(res["arm_code"]) if res["arm_code"] else None,
+            # 这一组的冻结产出（含缓存）里有没有扫到泄漏。有的话本层不改它的计数，只在这里标出来，
+            # 同时整份报告 integrity_ok = false；该组成绩作废与否由维护者决定。
+            "output_leak": {
+                "flagged": bool(frozen[arm].get("leaks")),
+                "counts_by_category": leak_counts(frozen[arm].get("leaks", [])),
+            },
             **int2_standin.summarize_arm(res["outcomes"], k, max_rank),
             "rank1_blind_verdict_counts": _rank1_verdict_counts(res, [p["item_id"] for p in pub["anon_map"]["pairs"]]),
             "billing": totals,
-            "three_arm_summary": summarize(res["three_arm_rows"], totals["billed_tokens_total"], totals["billed_ms_total"]),
+            "three_arm_summary": {
+                "source": "research.three_arm_replay.summarize",
+                **three_arm_public(
+                    summarize(res["three_arm_rows"], totals["billed_tokens_total"], totals["billed_ms_total"]), release["status"]
+                ),
+            },
         }
     three_arm = {arm: {"rows": results[arm]["three_arm_rows"]} for arm in ARMS}
     report = {
@@ -305,7 +379,13 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
         "status": release["status"],
         "statement": SIMULATION_STATEMENT if release["status"] == SIMULATION_STATUS else SEALED_RUN_STATEMENT,
         "integrity_ok": not issues,
-        "integrity_issues": sorted(issues),
+        "integrity_issues": sorted({public_issue(i) for i in issues}),
+        "release_leak_check": {
+            "scope": "arm_inputs_rebuilt_from_custody",
+            "ok": not release_leaks,
+            "counts_by_category": release_leaks,
+        },
+        "cross_arm_overlap": cross_arm_overlap({arm: frozen[arm].get("doc") if results[arm]["arm_code"] is None else None for arm in ARMS}),
         "question_count": release["question_count"],
         "bindings": {
             "release_sha256": release["release_sha256"],
@@ -323,10 +403,10 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
         "arms": arms_public,
         "three_arm_paired_top1": {
             "source": "research.three_arm_replay.paired",
-            "note": "成对计数，直接由 #47 的函数给出；合成回放下只是流程数据。",
-            "A_vs_B": paired(three_arm["A"], three_arm["B"]),
-            "A_vs_C": paired(three_arm["A"], three_arm["C"]),
-            "B_vs_C": paired(three_arm["B"], three_arm["C"]),
+            "note": "成对计数，直接由 #47 的函数给出；合成回放下只是流程数据，不给差值。",
+            "A_vs_B": three_arm_public(paired(three_arm["A"], three_arm["B"]), release["status"]),
+            "A_vs_C": three_arm_public(paired(three_arm["A"], three_arm["C"]), release["status"]),
+            "B_vs_C": three_arm_public(paired(three_arm["B"], three_arm["C"]), release["status"]),
         },
         "items": [
             {"anon_id": anon, "arms": {arm: _strip_anon(results[arm]["items"][i]) for arm in ARMS}}
@@ -346,7 +426,8 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
         "pack_sha256": pub["pack"]["pack_sha256"],
         "stored_pack_matches_bundle": custody["stored_pack"] == pub["pack"],
         "anon_pairs": pub["anon_map"]["pairs"],
-        "integrity_issues": sorted(issues),
+        "integrity_issues": issues,
+        "release_leak_counts": release_leaks,
         "arms": {
             arm: {
                 "arm_code": results[arm]["arm_code"],
@@ -372,7 +453,7 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
         "output_leak_findings": {arm: frozen[arm].get("leaks", []) for arm in ARMS},
     }
     files["custodian/custodian_report.json"] = with_digest(custodian_report, "custodian_report_sha256")
-    return {"files": files, "issues": sorted(issues), "report": report}
+    return {"files": files, "issues": issues, "report": report}
 
 
 def _strip_anon(row: dict[str, Any]) -> dict[str, Any]:

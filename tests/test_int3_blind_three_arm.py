@@ -26,7 +26,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from benchmarks.blind.blindlib import publish as blind_publish  # noqa: E402
 from benchmarks.blind.blindlib.validate import validate_instance  # noqa: E402
-from research.blind_three_arm import billing, custody, int2_standin, pipeline, runconfig, sample, scoring, sim_arms  # noqa: E402
+from research.blind_three_arm import arm_io, billing, custody, int2_standin, pipeline, runconfig, sample, scoring, sim_arms  # noqa: E402
 from research.blind_three_arm import freeze as freeze_mod  # noqa: E402
 from research.blind_three_arm.common import (  # noqa: E402
     ARMS,
@@ -71,6 +71,29 @@ def _publish(run: Path, **kwargs) -> dict:
     params = {"master": _master(), "run_config": _config(), "include_unqualified": True, "now": NOW, "order_seed": SEED, "demo": True}
     params.update(kwargs)
     return pipeline.publish_phase(run, **params)
+
+
+def _publish_without_leak_gate(run: Path, master: dict) -> None:
+    """按 `publish_phase` 的落盘布局手工写出一次发布，但跳过发布前的泄漏检查（模拟旧工具或手工拼目录）。"""
+    bundle, commitment = custody.seal_master(master, now=NOW, order_seed=SEED, deterministic_salts=True)
+    key = custody.demo_anon_key(bundle["set_id"])
+    policy = custody.release_policy(True)
+    pub = custody.derive_publication(bundle, commitment, policy=policy, run_config=_config(), anon_key=key, key_kind="demo_deterministic")
+    custodian = run / "custodian"
+    dump_json(custodian / "sealed_bundle.json", bundle)
+    dump_json(custodian / "commitment.json", commitment)
+    dump_json(custodian / "public_pack.json", pub["pack"])
+    dump_json(custodian / "anon_key.json", {"schema": "pm-int3/anon-key/v1", "key_kind": "demo_deterministic", "anon_key": key, "note": "test"})
+    dump_json(custodian / "anon_map.json", pub["anon_map"])
+    dump_json(custodian / "release_policy.json", policy)
+    dump_json(custodian / "run_config.json", _config())
+    dump_json(custodian / "custody_record.json", pub["custody_record"])
+    for base in [run / "public", *(run / "arms" / arm / "input" for arm in ARMS)]:
+        for name, data in pub["public_bytes"].items():
+            base.mkdir(parents=True, exist_ok=True)
+            (base / name).write_bytes(data)
+    for arm in ARMS:
+        (run / "arms" / arm / "output").mkdir(parents=True, exist_ok=True)
 
 
 def _output(run: Path, arm: str, where: str = "arms") -> Path:
@@ -118,6 +141,27 @@ def _relock_frozen_receipt(run: Path) -> dict:
         dump_json(run / "frozen" / "int2" / f"{arm}.json", int2_result)
     receipt = freeze_mod.build_receipt(freezes, frozen_at=old["frozen_at"], release=release)
     dump_json(run / "frozen" / "freeze_receipt.json", receipt)
+    return receipt
+
+
+def _freeze_without_isolation_checks(run: Path) -> dict:
+    """一个不做隔离检查的评测方（旧工具或有意跳过）：照现存输出冻结，并把自洽的回执交存保管端。"""
+    release, config = read_json(run / "public" / "release.json"), read_json(run / "public" / "run_config.json")
+    freezes = {}
+    for arm in ARMS:
+        source = run / "arms" / arm / "output"
+        files = tree_files(source)
+        for rel in files:
+            target = run / "frozen" / "arms" / arm / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((source / rel).read_bytes())
+        freezes[arm], int2_result = freeze_mod.build_arm_freeze(
+            read_json(source / "arm_output.json"), run_config=config, release=release, output_files=files
+        )
+        dump_json(run / "frozen" / "int2" / f"{arm}.json", int2_result)
+    receipt = freeze_mod.build_receipt(freezes, frozen_at=NOW, release=release)
+    dump_json(run / "frozen" / "freeze_receipt.json", receipt)
+    dump_json(run / "custodian" / "freeze_receipt.json", receipt)
     return receipt
 
 
@@ -220,10 +264,85 @@ class TestSampleAndRerun(_Staged):
         done = subprocess.run([*cmd, "verify", "--run-dir", str(run), "--no-write"], cwd=REPO_ROOT, capture_output=True, text=True)
         self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
         self.assertIn("recompute_mismatch: report/deidentified_report.json", json.loads(done.stdout)["issues"])
-        # 目录非空时拒绝发布，退出码 3。
+        # 目录非空：预检挡下，退出码 1（还没做任何事，不是完整性问题）。
         done = subprocess.run([*cmd, "run", "--out-dir", str(run)], cwd=REPO_ROOT, capture_output=True, text=True)
-        self.assertEqual(done.returncode, 3)
-        self.assertEqual(json.loads(done.stdout)["error_code"], "out_dir_not_empty")
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(json.loads(done.stdout)["error_code"], "usage_out_dir_not_empty")
+        # 参数写错：argparse 的退出码 2。
+        done = subprocess.run([*cmd, "run"], cwd=REPO_ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+
+    def test_cli_exit_code_1_is_for_preflight_and_blind_tool_rejections(self):
+        from research.blind_three_arm import cli
+
+        def call(argv):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = cli.main(argv)
+            return rc, json.loads(out.getvalue())
+
+        missing = str(self.tmp / "no-such-run")
+        for sub in ("freeze", "score", "verify", "simulate"):
+            rc, doc = call([sub, "--run-dir", missing])
+            self.assertEqual((rc, doc["error_code"]), (1, "usage_run_dir_missing"), sub)
+        self.assertFalse(Path(missing).exists())
+        rc, doc = call(["publish", "--run-dir", str(self.tmp / "p"), "--master", str(self.tmp / "nope.json"),
+                        "--run-config", str(sample.SAMPLE_RUN_CONFIG), "--demo"])
+        self.assertEqual((rc, doc["error_code"]), (1, "usage_input_file_missing"))
+        # 仓内冻结输出只对得上默认发布策略：改策略却不换输出，预检就挡下，不留半截目录。
+        rc, doc = call(["run", "--out-dir", str(self.tmp / "excl"), "--exclude-unqualified"])
+        self.assertEqual((rc, doc["error_code"]), (1, "usage_needs_simulate"))
+        self.assertFalse((self.tmp / "excl").exists())
+        # pm-blind 工具拒收输入（时间标签格式不对）：退出码 1，error_code = blind_error。
+        rc, doc = call(["run", "--out-dir", str(self.tmp / "badnow"), "--now", "notadate"])
+        self.assertEqual((rc, doc["error_code"]), (1, "blind_error"))
+        # 本层带检测代码的拒收一律是 3：这里是冻结阶段发现 public/ 不在。
+        run = self.copy("staged")
+        shutil.rmtree(run / "public")
+        rc, doc = call(["freeze", "--run-dir", str(run)])
+        self.assertEqual((rc, doc["error_code"]), (3, "directory_missing"))
+
+    def test_malformed_documents_are_refused_with_a_code_not_a_traceback(self):
+        from research.blind_three_arm import cli
+
+        # 保管端文件形状不对
+        run = self.copy("frozen")
+        (run / "custodian" / "sealed_bundle.json").write_text("[]\n", encoding="utf-8")
+        self.assertCode("custody_file_unreadable", pipeline.score_phase, run)
+        self.assertCode("custody_file_unreadable", pipeline.verify_phase, run, write=False)
+        # 重锁过的发布回执少了 status
+        run = self.copy("staged")
+        release = read_json(run / "public" / "release.json")
+        release.pop("status")
+        release.pop("release_sha256")
+        release = with_digest(release, "release_sha256")
+        for base in [run / "public", *(run / "arms" / arm / "input" for arm in ARMS)]:
+            dump_json(base / "release.json", release)
+        self.assertCode("release_schema", pipeline.freeze_phase, run, now=NOW)
+        # 兜底：留存回执自洽但缺键（各处的具体检查都没覆盖到）时，也以带代码的拒收结束，命令行退出码 3。
+        run = self.copy("frozen")
+
+        def drop_key(receipt):
+            receipt.pop("release_sha256")
+            receipt.pop("freeze_receipt_sha256")
+            receipt["freeze_receipt_sha256"] = digest_obj(receipt)
+
+        _edit(run / "custodian" / "freeze_receipt.json", drop_key)
+        err = self.assertCode("malformed_document", pipeline.score_phase, run)
+        self.assertIn("KeyError", str(err))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["score", "--run-dir", str(run)]), 3)
+        self.assertEqual(json.loads(out.getvalue())["error_code"], "malformed_document")
+
+    def test_failure_text_carries_file_names_not_absolute_paths(self):
+        run = self.copy("scored")
+        (run / "public" / "arm_pack.json").write_text("{not json", encoding="utf-8")
+        shutil.rmtree(run / "report")
+        report = pipeline.verify_phase(run, write=False)
+        self.assertIn("report_unreadable", _codes(report["issues"]))
+        self.assertIn("file_unreadable", _codes(report["issues"]))
+        for line in report["issues"]:
+            self.assertNotIn(str(self.tmp), line)
+            self.assertNotIn(str(run), line)
 
     def test_phase_subcommands_give_the_same_tree_as_the_one_command_run(self):
         # 真实运行时三组作答夹在 publish 与 freeze 之间，所以各阶段有单独的子命令；合起来必须与 run 的产物相同。
@@ -290,6 +409,12 @@ class TestSampleAndRerun(_Staged):
         unlabelled = _config()
         unlabelled["status"] = "real_run"
         self.assertCode("status_label_mismatch", _publish, self.tmp / "unlabelled", run_config=unlabelled)
+        # 规则模拟臂自己也拒绝回答非合成发布（不只是命令行拦）：否则它的输出会被标成 sealed_run。
+        lonely = self.tmp / "non-synthetic-input"
+        shutil.copytree(self.staged / "arms" / "A" / "input", lonely)
+        _edit(lonely / "release.json", lambda d: d.update(status="sealed_run"))
+        self.assertCode("simulation_forbidden", sim_arms.simulate_arm, lonely, "A", self.tmp / "sim-out")
+        self.assertFalse((self.tmp / "sim-out").exists())
 
     def test_deidentified_report_has_no_ids_answers_or_item_types(self):
         master = _master()
@@ -414,12 +539,47 @@ class TestIsolation(_Staged):
         run = self.tmp / "leaky"
         err = self.assertCode("leak_detected", _publish, run, master=master)
         self.assertIn("proof_body", str(err))
+        # 被拒的发布不留下任何可用的东西：没有 public/、没有三组输入，保管端也只有一份泄漏报告。
+        self.assertEqual(sorted(p.name for p in run.iterdir()), ["custodian"])
+        self.assertEqual(sorted(p.name for p in (run / "custodian").iterdir()), ["leak_report.json"])
         leaks = read_json(run / "custodian" / "leak_report.json")
         self.assertFalse(leaks["ok"])
-        for arm in ARMS:  # 每份输入目录里的 arm_pack.json 都被 pm-blind 的扫描点名
-            entry = leaks["arm_inputs"][arm]
-            self.assertFalse(entry["blind_leak_report_ok"])
-            self.assertTrue(any(f["category"] == "proof_body" and f["file"] == "arm_pack.json" for f in entry["blind_findings"]))
+        self.assertEqual(leaks["scope"], "release_staged_from_custody")
+        entry = leaks["arm_inputs"]["staged"]  # 待发布的 arm_pack.json 被 pm-blind 的扫描点名
+        self.assertFalse(entry["blind_leak_report_ok"])
+        self.assertTrue(any(f["category"] == "proof_body" and f["file"] == "arm_pack.json" for f in entry["blind_findings"]))
+        self.assertCode("directory_missing", pipeline.freeze_phase, run, now=NOW)
+        self.assertCode("custody_file_unreadable", pipeline.score_phase, run)
+        self.assertCode("custody_file_unreadable", pipeline.verify_phase, run, write=False, custody_only=True)
+
+    def test_a_leaky_release_cannot_score_or_verify_clean_even_if_the_publish_gate_was_bypassed(self):
+        # 绕过发布时的泄漏检查（旧工具、手工拼目录）：把一行隐藏证明放进题目的 source.version，
+        # 它会原样进入三组的 arm_pack.json。评分与两种范围的复算都必须由保管端材料重新发现它。
+        master = copy.deepcopy(_master())
+        item = master["items"][0]
+        item["source"]["version"] = "v0 " + item["answer"]["proof_body"].splitlines()[1].strip()
+        run = self.tmp / "bypassed"
+        _publish_without_leak_gate(run, master)
+        self.assertIn("exact hidden", (run / "arms" / "A" / "input" / "arm_pack.json").read_text(encoding="utf-8"))
+        _simulate(run)
+        frozen = pipeline.freeze_phase(run, now=NOW)  # 评测方没有答案，发现不了
+        result = pipeline.score_phase(run)
+        self.assertFalse(result["integrity_ok"])
+        self.assertEqual(_codes(result["integrity_issues"]), {"leak_in_arm_input"})
+        report = _report(run)
+        self.assertFalse(report["integrity_ok"])
+        self.assertEqual(report["integrity_issues"], ["leak_in_arm_input"])
+        self.assertFalse(report["release_leak_check"]["ok"])
+        self.assertIn("proof_body", report["release_leak_check"]["counts_by_category"])
+        for custody_only in (True, False):
+            verified = pipeline.verify_phase(run, write=False, custody_only=custody_only,
+                                             expected_freeze_sha256=frozen["freeze_receipt_sha256"])
+            self.assertFalse(verified["ok"])
+            self.assertFalse(verified["checks"]["release_leak_ok"])
+            self.assertIn("leak_in_arm_input", _codes(verified["issues"]))
+        # 干净的发布：同一项检查通过。
+        self.assertTrue(_report(self.scored)["release_leak_check"]["ok"])
+        self.assertEqual(_report(self.scored)["release_leak_check"]["counts_by_category"], {})
 
     def test_leaks_planted_in_an_arm_input_are_found(self):
         run = self.copy("scored")
@@ -504,6 +664,154 @@ class TestIsolation(_Staged):
         self.assertIn("arm_input_missing_file", _codes(report["issues"]))
         self.assertIn("arm_inputs_differ", _codes(report["issues"]))
 
+    def test_identical_cache_files_inside_one_arm_are_not_a_cross_arm_artifact(self):
+        run = self.copy("staged")
+        cache = run / "arms" / "A" / "output" / "cache"
+        shutil.copy(cache / "parsed_goals.json", cache / "parsed_goals_copy.json")
+        frozen = pipeline.freeze_phase(run, now=NOW)  # 同一组内两个相同的文件：不涉及第二组，不拒收
+        self.assertTrue(pipeline.score_phase(run)["integrity_ok"])
+        self.assertTrue(pipeline.verify_phase(run, write=False, expected_freeze_sha256=frozen["freeze_receipt_sha256"])["ok"])
+        self.assertEqual(arm_io.shared_artifacts({"A": {"x": "s", "y": "s"}, "B": {"z": "t"}}), [])
+        self.assertEqual(arm_io.shared_artifacts({"A": {"x": "s"}, "B": {"z": "s"}}), [("A", "x", "B", "z")])
+
+    def test_anything_under_arms_outside_input_and_output_is_rejected(self):
+        answers = {e["item"]["item_id"]: e["item"]["answer"] for e in read_json(self.staged / "custodian" / "sealed_bundle.json")["items"]}
+
+        def shared_cache(run):  # 三组共用的缓存目录直接放在 arms/ 下
+            (run / "arms" / "shared_cache").mkdir()
+            dump_json(run / "arms" / "shared_cache" / "all_arms.json", {"B": read_json(_output(run, "B"))["items"]})
+
+        def answers_next_to_input(run):  # 答案文件放在一组的输入目录旁边
+            dump_json(run / "arms" / "A" / "answers.json", answers)
+
+        def other_arm_bytes(run):  # 别组输出的原样字节放在本组目录里（再深一层就会被 cross_arm_shared_artifact 拒收）
+            shutil.copy(_output(run, "B"), run / "arms" / "A" / "b_copy.json")
+
+        def stray_file(run):
+            (run / "arms" / "notes.txt").write_text("x", encoding="utf-8")
+
+        cases = [
+            ("arms_unexpected_entry", "arms/shared_cache", shared_cache),
+            ("arm_dir_unexpected_entry", "arms/A/answers.json", answers_next_to_input),
+            ("arm_dir_unexpected_entry", "arms/A/b_copy.json", other_arm_bytes),
+            ("arms_unexpected_entry", "arms/notes.txt", stray_file),
+        ]
+        for code, where, plant in cases:
+            run = self.copy("staged")
+            plant(run)
+            err = self.assertCode(code, pipeline.freeze_phase, run, now=NOW)
+            self.assertIn(where, str(err))
+            self.assertFalse((run / "frozen").exists(), where)
+            # 冻结之后才放进去的，全范围复算同样报出。
+            run = self.copy("scored")
+            plant(run)
+            report = pipeline.verify_phase(run, write=False)
+            self.assertFalse(report["checks"]["arms_layout_ok"], where)
+            self.assertIn(f"{code}: {where}", report["issues"])
+        self.assertTrue(pipeline.verify_phase(self.copy("scored"), write=False)["checks"]["arms_layout_ok"])
+
+    def test_custodian_rechecks_cache_isolation_on_frozen_outputs(self):
+        # 评测方没做隔离检查就冻结并交存了自洽的回执：保管端评分与复算必须自己发现。
+        run = self.copy("staged")
+        shutil.copy(run / "arms" / "A" / "output" / "cache" / "parsed_goals.json", run / "arms" / "B" / "output" / "cache" / "from_a.json")
+        (run / "arms" / "C" / "output" / "shared_scratch.bin").write_bytes(b"shared state\n")
+        honest = self.tmp / "honest"
+        shutil.copytree(run, honest)
+        self.assertCode("cross_arm_cache_namespace", pipeline.freeze_phase, honest, now=NOW)
+        receipt = _freeze_without_isolation_checks(run)
+        self.assertEqual(freeze_mod.receipt_self_issues(receipt), [])
+        result = pipeline.score_phase(run)
+        self.assertFalse(result["integrity_ok"])
+        self.assertEqual(_codes(result["integrity_issues"]), {"cross_arm_cache_namespace", "arm_output_unexpected_file"})
+        report = _report(run)
+        self.assertEqual(report["integrity_issues"], ["arm_output_unexpected_file: C", "cross_arm_cache_namespace: B"])
+        for arm, code in (("B", "cross_arm_cache_namespace"), ("C", "arm_output_unexpected_file")):
+            entry = report["arms"][arm]
+            self.assertEqual(entry["tamper_code"], code)
+            self.assertEqual(entry["top1"]["outcomes"]["tampered"], 10)
+            self.assertEqual((entry["top1"]["hits"], entry["topk"]["hits"], entry["top1"]["denominator_fixed"]), (0, 0, 10))
+        # A 的缓存被拷进了 B 的目录：算在 B 头上，A 自己的目录没有问题，成绩不动。
+        self.assertIsNone(report["arms"]["A"]["tamper_code"])
+        self.assertEqual(report["arms"]["A"]["top1"], _report(self.scored)["arms"]["A"]["top1"])
+        for custody_only in (True, False):
+            verified = pipeline.verify_phase(run, write=False, custody_only=custody_only,
+                                             expected_freeze_sha256=receipt["freeze_receipt_sha256"],
+                                             expected_release_sha256=self.published["release_sha256"])
+            self.assertFalse(verified["ok"])
+            self.assertFalse(verified["checks"]["frozen_outputs_isolated_ok"])
+            self.assertTrue(verified["checks"]["freeze_receipt_ok"])  # 回执本身没问题，问题在它冻结的内容
+            self.assertLessEqual({"cross_arm_cache_namespace", "arm_output_unexpected_file"}, _codes(verified["issues"]))
+
+    def test_same_bytes_in_two_frozen_arm_dirs_mark_both_arms_when_neither_can_be_blamed(self):
+        # 冻结之后有人把同一个文件放进 A、C 两组的冻结目录。
+        files = {"A": {"arm_output.json": "a", "cache/x.json": "same"}, "B": {"arm_output.json": "b", "cache/y.json": "same"}, "C": {"arm_output.json": "c"}}
+        self.assertEqual(arm_io.shared_artifacts(files), [("A", "cache/x.json", "B", "cache/y.json")])
+        run = self.copy("frozen")
+        blob = b'{"schema": "pm-int3/arm-cache/v1"}\n'
+        for arm in "AC":
+            (run / "frozen" / "arms" / arm / "cache" / "shared.json").write_bytes(blob)
+        result = pipeline.score_phase(run)
+        self.assertFalse(result["integrity_ok"])
+        report = _report(run)
+        # 两组都因“冻结后多了文件”整组记 tampered；文件不带本组命名空间，隔离检查也各报一条。B 不受影响。
+        for arm in "AC":
+            self.assertEqual(report["arms"][arm]["tamper_code"], "output_files_changed_after_freeze")
+            self.assertEqual(report["arms"][arm]["top1"]["outcomes"]["tampered"], 10)
+        self.assertIsNone(report["arms"]["B"]["tamper_code"])
+        self.assertIn("cross_arm_cache_namespace", _codes(result["integrity_issues"]))
+        verified = pipeline.verify_phase(run, write=False)
+        self.assertFalse(verified["checks"]["frozen_outputs_isolated_ok"])
+        self.assertFalse(verified["checks"]["frozen_outputs_untampered_ok"])
+
+    def test_escaped_proof_text_in_an_arm_cache_is_found_before_and_after_freeze(self):
+        # 隐藏证明里的一行非 ASCII 文本；一组用 Python json.dumps 的默认写法（\uXXXX 转义）把它写进自己的缓存。
+        master = copy.deepcopy(_master())
+        secret_line = "intro h₁ h₂; exact ⟨h₁, h₂⟩ -- 隐藏证明行"
+        master["items"][0]["answer"]["proof_body"] += "\n  " + secret_line
+        for label, ensure_ascii in (("escaped", True), ("literal", False)):
+            run = self.tmp / f"esc-{label}"
+            _publish(run, master=master)
+            _simulate(run)
+            cache = run / "arms" / "B" / "output" / "cache" / "parsed_goals.json"
+            doc = read_json(cache)
+            doc["entries"].append({"anon_id": "note", "goal_sha256": secret_line})
+            cache.write_text(json.dumps(doc, ensure_ascii=ensure_ascii, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            if ensure_ascii:
+                self.assertNotIn("隐藏证明行", cache.read_text(encoding="utf-8"))  # 字节层面看不到这行
+            pipeline.freeze_phase(run, now=NOW)  # 评测方没有答案，冻结照常
+            result = pipeline.score_phase(run)
+            self.assertFalse(result["integrity_ok"], label)
+            self.assertEqual(result["integrity_issues"], ["leak_in_arm_output: B: proof_body x1"], label)
+            report = _report(run)
+            self.assertEqual(report["integrity_issues"], ["leak_in_arm_output: B"])
+            # 泄漏发生在冻结之前：该组的计数不变，但它自己的条目里有标记，读它的成绩时绕不开。
+            entry = report["arms"]["B"]
+            self.assertEqual(entry["output_leak"], {"flagged": True, "counts_by_category": {"proof_body": 1}})
+            self.assertIsNone(entry["tamper_code"])
+            self.assertEqual(entry["top1"]["outcomes"]["tampered"], 0)
+            self.assertEqual(report["arms"]["A"]["output_leak"], {"flagged": False, "counts_by_category": {}})
+            findings = read_json(run / "custodian" / "custodian_report.json")["output_leak_findings"]["B"]
+            self.assertEqual([(f["file"], f["category"]) for f in findings], [("cache/parsed_goals.json", "proof_body")])
+            self.assertFalse(pipeline.verify_phase(run, write=False)["ok"])
+        self.assertEqual(arm_io.decoded_json_text(b"not json"), "")
+        self.assertEqual(arm_io.decoded_json_text(b'{"k\\u00e9y": ["v\\u4e2d", 1]}').splitlines(), ["k\u00e9y", "v\u4e2d"])
+
+    def test_deidentified_issues_never_echo_arm_controlled_text(self):
+        self.assertEqual(scoring.public_issue("candidate_order_changed: B/q-0123456789abcdef0123"), "candidate_order_changed: B/q-0123456789abcdef0123")
+        self.assertEqual(scoring.public_issue("blind_verify_failed: A/rank2"), "blind_verify_failed: A/rank2")
+        self.assertEqual(scoring.public_issue("arm_label_mismatch: C: output in slot C is labelled 'syn-001'"), "arm_label_mismatch: C")
+        self.assertEqual(scoring.public_issue("cache_unreadable: syn-001.json: not JSON"), "cache_unreadable")
+        self.assertEqual(scoring.public_issue("cross_arm_replayed_output: A and B carry identical per-item content"), "cross_arm_replayed_output")
+        self.assertEqual(scoring.public_issue("release_mismatch"), "release_mismatch")
+        # 一组在冻结后把缓存文件起名为原题号：完整文本只在保管端，脱敏报告里只有代码和组。
+        run = self.copy("frozen")
+        dump_json(run / "frozen" / "arms" / "B" / "cache" / "syn-001.json", {"x": 1})
+        result = pipeline.score_phase(run)
+        self.assertTrue(any("syn-001" in i for i in result["integrity_issues"]))
+        text = (run / "report" / "deidentified_report.json").read_text(encoding="utf-8")
+        self.assertNotIn("syn-001", text)
+        self.assertIn("syn-001", (run / "custodian" / "custodian_report.json").read_text(encoding="utf-8"))
+
     def test_symlinked_cache_into_another_arm_is_rejected(self):
         run = self.copy("staged")
         link = run / "arms" / "B" / "output" / "cache" / "linked.json"
@@ -558,14 +866,40 @@ class TestIsolation(_Staged):
         self.assertEqual(
             sorted(report["checks"]),
             sorted([
-                "sealed_bundle_ok", "publication_recompute_ok", "public_release_ok", "arm_inputs_identical_ok", "arm_input_leak_ok",
-                "arm_outputs_match_frozen_ok", "freeze_receipt_ok", "frozen_outputs_untampered_ok", "score_recompute_ok",
+                "sealed_bundle_ok", "publication_recompute_ok", "release_leak_ok", "public_release_ok", "arms_layout_ok",
+                "arm_inputs_identical_ok", "arm_input_leak_ok", "arm_outputs_match_frozen_ok", "freeze_receipt_ok",
+                "frozen_outputs_isolated_ok", "frozen_outputs_untampered_ok", "score_recompute_ok",
                 "int2_binding_ok", "stored_blind_documents_ok",
             ]),
         )
         summary = read_json(run / "report" / "verify_summary.json")
         self.assertEqual(summary["issue_codes"], [])
         self.assertTrue(summary["ok"])
+
+    def test_custody_only_verify_needs_report_and_writes_its_own_files(self):
+        run = self.copy("scored")
+        pipeline.verify_phase(run)
+        full = {rel: (run / rel).read_bytes() for rel in ("custodian/verify_report.json", "report/verify_summary.json")}
+        shutil.rmtree(run / "public")
+        shutil.rmtree(run / "arms")
+        report = pipeline.verify_phase(run, custody_only=True)
+        self.assertTrue(report["ok"], report["issues"])
+        self.assertEqual(
+            sorted(report["checks"]),
+            sorted(["sealed_bundle_ok", "publication_recompute_ok", "release_leak_ok", "freeze_receipt_ok", "frozen_outputs_isolated_ok",
+                    "frozen_outputs_untampered_ok", "score_recompute_ok", "int2_binding_ok", "stored_blind_documents_ok"]),
+        )
+        # 窄范围的结果写在另外两个文件里，全范围的复算报告原样不动。
+        self.assertEqual(read_json(run / "custodian" / "verify_report_custody_only.json")["scope"], "custodian_and_frozen_only")
+        self.assertEqual(read_json(run / "report" / "verify_summary_custody_only.json")["scope"], "custodian_and_frozen_only")
+        for rel, data in full.items():
+            self.assertEqual((run / rel).read_bytes(), data, rel)
+        # report/ 是比对对象：没有它，窄范围复算也不通过。
+        shutil.rmtree(run / "report")
+        report = pipeline.verify_phase(run, custody_only=True, write=False)
+        self.assertFalse(report["ok"])
+        self.assertIn("recompute_missing: report/deidentified_report.json", report["issues"])
+        self.assertIn("report_unreadable", _codes(report["issues"]))
 
     def test_sealed_answer_edits_are_caught_by_the_commitment(self):
         run = self.copy("scored")
@@ -870,6 +1204,16 @@ class TestBudget(_Staged):
         run = self.copy("staged")
         _edit(_output(run, "B"), lambda d: d.update(seed=1))
         self.assertCode("seed_mismatch", pipeline.freeze_phase, run, now=NOW)
+        # 3.0 == 3 在 Python 里成立；k 与种子必须是整数，否则浮点数会被写进回执和 INT-2 绑定。
+        run = self.copy("staged")
+        _edit(_output(run, "B"), lambda d: d.update(k=3.0))
+        self.assertCode("k_mismatch", pipeline.freeze_phase, run, now=NOW)
+        run = self.copy("staged")
+        _edit(_output(run, "B"), lambda d: d.update(seed=400725.0))
+        self.assertCode("seed_mismatch", pipeline.freeze_phase, run, now=NOW)
+        run = self.copy("staged")
+        _edit(_output(run, "B"), lambda d: d.update(k=True))
+        self.assertCode("k_mismatch", pipeline.freeze_phase, run, now=NOW)
         run = self.copy("staged")
         _edit(_output(run, "B"), lambda d: d["items"][0]["candidates"].extend([d["items"][0]["candidates"][0]] * 5))
         self.assertCode("too_many_candidates", pipeline.freeze_phase, run, now=NOW)
@@ -880,8 +1224,13 @@ class TestBudget(_Staged):
         self.assertEqual(b["rule"], "pm-int3/billing/v1")
         self.assertEqual(b["overhead_measured_subtotal"]["scheduler_tokens"], 60)
         self.assertEqual(b["overhead_measured_subtotal"]["retry_tokens"], 20)
-        self.assertEqual(b["retried_rows"], 1)
-        self.assertEqual(b["attempts_total"], 11)
+        self.assertEqual(b["retried_rows_measured"], 1)
+        self.assertEqual((b["attempts_total"], b["attempts_measurement_status"], b["attempts_measured_subtotal"]), (11, "measured", 11))
+        # A 组有一行整个 usage 缺失：尝试次数的合计同样是 null，不拿 9 行的小计冒充 10 行的合计。
+        a = report["arms"]["A"]["billing"]
+        self.assertEqual((a["rows"], a["rows_attempts_not_measured"]), (10, 1))
+        self.assertIsNone(a["attempts_total"])
+        self.assertEqual((a["attempts_measurement_status"], a["attempts_measured_subtotal"]), ("not_measured", 9))
         self.assertEqual(c["overhead_measured_subtotal"]["review_tokens"], 100)
         self.assertEqual(c["overhead_measured_subtotal"]["review_ms"], 120)
         # 合计 = 模型用量 + 三类开销
@@ -952,12 +1301,74 @@ class TestMixedArms(_Staged):
         same_system["arms"]["B"]["system_id"] = same_system["arms"]["A"]["system_id"]
         self.assertCode("run_config_schema", _publish, self.tmp / "same", run_config=same_system)
 
-    def test_single_row_mixed_in_from_another_arm(self):
+    def test_single_row_mixed_in_from_another_arm_is_caught_when_model_ids_differ(self):
+        # 能拒收只因为样例里三组的 model_id 各不相同：别组的行带着别组的 usage.model_id。
         run = self.copy("staged")
         donor = read_json(_output(run, "C"))["items"][0]
         _edit(_output(run, "A"), lambda d: d["items"].__setitem__(0, donor))
         err = self.assertCode("model_id_mismatch", pipeline.freeze_phase, run, now=NOW)
         self.assertIn("A/" + donor["anon_id"], str(err))
+
+    def test_row_mixing_before_freeze_is_not_detected_when_arms_share_a_model(self):
+        # 局限的如实演示：三组共用一个模型（#47 的 CONFIG 就只有一个 model_version）时，
+        # 冻结前把 C 的一行原样放进 A，文件检查分辨不出来：冻结、评分、复算全部通过，A 多出一个命中。
+        # 能看到的只有不拒收的重合信号 cross_arm_overlap。
+        shared = _config()
+        for arm in ARMS:
+            shared["arms"][arm]["model_id"] = "one-shared-model-v1"
+        clean = self.tmp / "shared-clean"
+        published = _publish(clean, run_config=shared)
+        _simulate(clean)
+        mixed = self.tmp / "shared-mixed"
+        shutil.copytree(clean, mixed)
+        donor = next(it for it in read_json(_output(mixed, "C"))["items"] if it["candidates"] and it["usage"] and it["usage"]["tokens_used"] is not None)
+        position = next(i for i, it in enumerate(read_json(_output(mixed, "A"))["items"]) if it["anon_id"] == donor["anon_id"])
+        _edit(_output(mixed, "A"), lambda d: d["items"].__setitem__(position, copy.deepcopy(donor)))
+        reports = {}
+        for name, run in (("clean", clean), ("mixed", mixed)):
+            frozen = pipeline.freeze_phase(run, now=NOW, expected_release_sha256=published["release_sha256"])
+            self.assertTrue(pipeline.score_phase(run)["integrity_ok"], name)
+            verified = pipeline.verify_phase(run, write=False, expected_freeze_sha256=frozen["freeze_receipt_sha256"])
+            self.assertTrue(verified["ok"], (name, verified["issues"]))
+            reports[name] = _report(run)
+        before, after = (reports[n]["cross_arm_overlap"]["pairs"]["A_vs_C"] for n in ("clean", "mixed"))
+        self.assertEqual(before["identical_candidates_and_usage_numbers"], 0)
+        self.assertEqual(after["identical_candidates_and_usage_numbers"], 1)
+        self.assertEqual(after["identical_ordered_candidates"], before["identical_ordered_candidates"] + 1)
+        self.assertEqual(reports["mixed"]["cross_arm_overlap"]["role"], "review_signal_not_a_rejection")
+
+    def test_relabelled_replay_is_rejected_only_when_exact_and_otherwise_only_signalled(self):
+        config = _config()
+
+        def replay_b_as_a(run, tweak):
+            a, b = read_json(_output(run, "A")), read_json(_output(run, "B"))
+            items = copy.deepcopy(b["items"])
+            for item in items:
+                if item["usage"]:
+                    item["usage"]["model_id"] = config["arms"]["A"]["model_id"]
+            if tweak:
+                next(it for it in items if it["candidates"])["candidates"][0]["explanation"] += " "
+            a["items"] = items
+            dump_json(_output(run, "A"), a)
+
+        run = self.copy("staged")
+        replay_b_as_a(run, tweak=False)
+        self.assertCode("cross_arm_replayed_output", pipeline.freeze_phase, run, now=NOW)
+        # 多一个空格就不再是“整份相同”：不拒收（冻结前的改写本来就查不到），但重合信号把它标出来。
+        run = self.copy("staged")
+        replay_b_as_a(run, tweak=True)
+        pipeline.freeze_phase(run, now=NOW)
+        self.assertTrue(pipeline.score_phase(run)["integrity_ok"])
+        pair = _report(run)["cross_arm_overlap"]["pairs"]["A_vs_B"]
+        self.assertTrue(pair["all_answered_in_both_identical"])
+        self.assertEqual(pair["identical_ordered_candidates"], pair["items_with_candidates_in_both"])
+        self.assertEqual(pair["identical_candidates_and_usage_numbers"], pair["items_with_candidates_in_both"] - 1)
+        # 干净的样例：没有哪一对整份相同。
+        for pair in _report(self.scored)["cross_arm_overlap"]["pairs"].values():
+            self.assertFalse(pair["all_answered_in_both_identical"])
+            self.assertEqual(pair["identical_candidates_and_usage_numbers"], 0)
+        # 组被判 tampered 时不给这一对的数。
+        self.assertIsNone(arm_io.cross_arm_overlap({"A": None, "B": {"items": []}, "C": {"items": []}})["pairs"]["A_vs_B"])
 
     def test_output_from_another_run_or_input_is_rejected(self):
         run = self.copy("staged")
@@ -1050,6 +1461,45 @@ class TestUsageAndOutcomes(_Staged):
             it["arms"]["A"]["billed_tokens"] for it in _report(run)["items"] if it["arms"]["A"]["billed_tokens"] is not None))
         self.assertGreater(totals["billed_tokens_measured_subtotal"], 0)
 
+    def test_unmeasured_time_makes_the_row_unmeasurable_too(self):
+        # 只缺耗时（duration_ms 或任一 *_ms 开销为 null）：token 是实测的，但这一行证明不了在单题耗时上限之内，
+        # 所以同样按 unmeasurable/missing_usage 处理，不计入命中；否则不报耗时就能绕开耗时上限。
+        for label, strip in (
+            ("duration", lambda usage: usage.update(duration_ms=None)),
+            ("overhead", lambda usage: usage["overhead"].update(review_ms=None)),
+        ):
+            run = self.copy("staged")
+
+            def edit(doc):
+                for item in doc["items"]:
+                    if item["usage"]:
+                        strip(item["usage"])
+
+            _edit(_output(run, "B"), edit)
+            pipeline.freeze_phase(run, now=NOW)
+            self.assertTrue(pipeline.score_phase(run)["integrity_ok"], label)
+            entry, clean = _report(run)["arms"]["B"], _report(self.scored)["arms"]["B"]
+            for view in ("top1", "topk"):
+                self.assertEqual(entry[view]["hits"], 0, (label, view))
+                self.assertEqual(entry[view]["denominator_fixed"], 10)
+                self.assertEqual(entry[view]["outcomes"]["refused"], 1)  # 拒答是整题状态，照旧单列
+                self.assertEqual(entry[view]["outcomes"]["unmeasurable"], 9)
+                self.assertEqual(entry[view]["unmeasurable_reasons"], {"item_unqualified": 1, "missing_usage": 8})
+            self.assertEqual(entry["content_correct_at_rank1_but_unmeasured"], clean["top1"]["hits"])
+            totals = entry["billing"]
+            self.assertIsNone(totals["billed_ms_total"])
+            self.assertEqual((totals["ms_measurement_status"], totals["cap_check"]), ("not_measured", "not_measured"))
+            # 已实测的 token 数字不丢：合计仍在，逐行也在。
+            self.assertEqual(totals["billed_tokens_total"], clean["billing"]["billed_tokens_total"])
+            row = self.item_row(run, "B", "syn-002")
+            self.assertEqual((row["top1"], row["reason"], row["usage_measurement_status"]), ("unmeasurable", "missing_usage", "not_measured"))
+            self.assertIsNotNone(row["billed_tokens"])
+            self.assertIsNone(row["billed_ms"])
+            blind_row = next(r for r in read_json(run / "custodian" / "blind" / "B" / "rank1" / "score_report.json")["items"] if r["item_id"] == "syn-002")
+            self.assertEqual((blind_row["verdict"], blind_row["unmeasurable_reason"], blind_row["content_verdict"]), ("unmeasurable", "missing_usage", "correct"))
+            self.assertIsNone(blind_row["tokens_used"])
+            self.assertTrue(pipeline.verify_phase(run, write=False)["ok"])
+
     def test_billing_row_never_turns_null_into_zero(self):
         base = {"model_id": "m", "tokens_used": 10, "tokens_estimated": None, "duration_ms": 5, "attempts": 1,
                 "overhead": {name: 1 for name in billing.OVERHEAD_FIELDS}}
@@ -1076,20 +1526,40 @@ class TestUsageAndOutcomes(_Staged):
             for item in doc["items"]:
                 item["usage"] = None
 
+        def strip_and_answer(doc):
+            strip(doc)
+            for item in doc["items"]:
+                item["status"] = "answered"  # 原来超时、报错的两行改成“已作答、候选为空”
+
         _edit(_output(run, "A"), strip)
+        _edit(_output(run, "B"), strip_and_answer)
         pipeline.freeze_phase(run, now=NOW)
         self.assertTrue(pipeline.score_phase(run)["integrity_ok"])
+        # B 组：十行全部不可测，没有任何一行观察到结果，比率是 null（not_measured），不是 0。
+        entry = _report(run)["arms"]["B"]
+        for view in ("top1", "topk"):
+            self.assertEqual((entry[view]["hits"], entry[view]["denominator_fixed"]), (0, 10))
+            self.assertEqual(entry[view]["outcomes"]["unmeasurable"], 10)
+            self.assertEqual(entry[view]["denominator_three_arm_observed"], 0)
+            self.assertIsNone(entry[view]["rate_fixed"])
+            self.assertIsNone(entry[view]["rate_blind_measurable"])
+            self.assertIsNone(entry[view]["rate_three_arm_observed"])
+        # A 组：八行不可测，另有超时、报错各一行。这两行是观察到的结果（没答出来），
+        # 所以固定分母下的比率是 0/10 = 0.0；pm-blind 口径没有可测行，仍是 null。
         entry = _report(run)["arms"]["A"]
         for view in ("top1", "topk"):
             self.assertEqual(entry[view]["hits"], 0)
             self.assertEqual(entry[view]["denominator_fixed"], 10)
+            self.assertEqual(entry[view]["outcomes"]["unmeasurable"], 8)
             self.assertEqual(entry[view]["denominator_blind_measurable"], 0)
-            self.assertIsNone(entry[view]["rate_fixed"])
+            self.assertEqual(entry[view]["denominator_three_arm_observed"], 2)
+            self.assertEqual(entry[view]["rate_fixed"], 0.0)
             self.assertIsNone(entry[view]["rate_blind_measurable"])
         totals = entry["billing"]
         for key in ("billed_tokens_total", "billed_ms_total", "billed_tokens_measured_subtotal", "known_tokens_lower_bound",
-                    "model_tokens_measured_subtotal", "attempts_total", "tokens_estimated_separate"):
+                    "model_tokens_measured_subtotal", "attempts_total", "attempts_measured_subtotal", "tokens_estimated_separate"):
             self.assertIsNone(totals[key], key)
+        self.assertEqual(totals["rows_attempts_not_measured"], 10)
         self.assertTrue(all(v is None for v in totals["overhead_measured_subtotal"].values()))
         self.assertEqual(totals["rows_tokens_not_measured"], 10)
         self.assertEqual(entry["content_correct_at_rank1_but_unmeasured"], 3)
@@ -1158,10 +1628,84 @@ class TestUsageAndOutcomes(_Staged):
             self.assertEqual(entry[view]["rate_blind_measurable"], 0.0)
         self.assertEqual(entry["answer_selected_diagnostic"]["items_with_a_correct_candidate_at_any_frozen_rank"], 0)
         self.assertEqual(entry["three_arm_summary"]["valid_solution"], 0)
-        self.assertEqual(entry["three_arm_summary"]["success_rate"], 0.0)
+        self.assertNotIn("success_rate", entry["three_arm_summary"])  # 模拟回放下 #47 的比率不进脱敏报告
         self.assertEqual(entry["billing"]["billed_tokens_total"], 300)
         self.assertEqual(entry["billing"]["cap_check"], "within_caps")
         self.assertTrue(pipeline.verify_phase(run, write=False)["ok"])
+
+    def test_topk_hits_that_follow_a_false_accept_or_mix_verdicts_are_counted_separately(self):
+        # 样例 B 组：两道负例先写了两次“可推出”（误收），第 3 名才写“不可推出”。暂定的 Top-k 规则算命中，
+        # 这两个命中单独数出来，读 Top-k 时看得到。
+        report = _report(self.scored)
+        topk = report["arms"]["B"]["topk"]
+        self.assertEqual((topk["hits"], topk["hits_after_false_accept"], topk["hits_with_mixed_verdicts_within_k"]), (7, 2, 3))
+        for arm in "AC":
+            self.assertEqual(report["arms"][arm]["topk"]["hits_after_false_accept"], 0, arm)
+        self.assertEqual(report["arms"]["A"]["topk"]["hits_with_mixed_verdicts_within_k"], 0)  # A 每题只交一条
+        # C 组的规则先写“不可推出”再补“可推出”：前 3 名里判定不一致的命中有 4 个，但没有一个排在误收之后。
+        self.assertEqual(report["arms"]["C"]["topk"]["hits_with_mixed_verdicts_within_k"], 4)
+        self.assertNotIn("hits_after_false_accept", report["arms"]["B"]["top1"])
+        for item in report["items"]:  # 逐题不给：误收只可能发生在负例上，逐题标出来等于公开题型
+            for arm in ARMS:
+                self.assertNotIn("topk_hit_after_false_accept", item["arms"][arm])
+        # 零知识枚举：每题都交同样四条（一条乱写的“可推出”，再轮流列三种原因代码）。
+        run = self.copy("staged")
+
+        def hedge(doc):
+            for item in doc["items"]:
+                item["status"] = "answered"
+                item["candidates"] = [
+                    {"verdict": "derivable", "bridge": {"premises": ["X"], "conclusion": "Y"}, "reason_code": None, "explanation": ""},
+                    *({"verdict": "not_derivable", "bridge": None, "reason_code": code, "explanation": ""}
+                      for code in ("missing_premise", "circular", "invalid_generalization")),
+                ]
+                item["usage"] = {"model_id": doc["model_id"], "tokens_used": 10, "tokens_estimated": None, "duration_ms": 10, "attempts": 1,
+                                 "overhead": {name: 0 for name in billing.OVERHEAD_FIELDS}}
+
+        _edit(_output(run, "B"), hedge)
+        pipeline.freeze_phase(run, now=NOW)
+        self.assertTrue(pipeline.score_phase(run)["integrity_ok"])  # 暂定规则下这不算违规
+        entry = _report(run)["arms"]["B"]
+        self.assertEqual(entry["top1"]["hits"], 0)
+        self.assertEqual(entry["topk"]["hits"], 2)  # 两道负例被枚举命中
+        self.assertEqual(entry["topk"]["hits_after_false_accept"], 2)  # 两个命中全部带着误收
+        self.assertEqual(entry["topk"]["hits_with_mixed_verdicts_within_k"], 2)
+        self.assertEqual(entry["rank1_blind_verdict_counts"]["false_accept"], 3)
+        # 规则本身（替身模块）：
+        hit = {"verdict": "correct", "detail": "right_rejection"}
+        false_accept = {"verdict": "false_accept", "detail": "false_accept"}
+        wrong = {"verdict": "wrong", "detail": "wrong_reason"}
+        outcome = int2_standin.classify([false_accept, hit], 3, None, ["derivable", "not_derivable"])
+        self.assertEqual((outcome["topk"], outcome["topk_hit_after_false_accept"], outcome["topk_hit_with_mixed_verdicts"]), ("hit", True, True))
+        outcome = int2_standin.classify([wrong, hit], 3, None, ["not_derivable", "not_derivable"])
+        self.assertEqual((outcome["topk"], outcome["topk_hit_after_false_accept"], outcome["topk_hit_with_mixed_verdicts"]), ("hit", False, False))
+        outcome = int2_standin.classify([hit, false_accept], 3, None, ["not_derivable", "derivable"])
+        self.assertEqual((outcome["topk_hit_after_false_accept"], outcome["topk_hit_with_mixed_verdicts"]), (False, True))
+        outcome = int2_standin.classify([false_accept, wrong, wrong, hit], 3, None, ["derivable"] + ["not_derivable"] * 3)
+        self.assertEqual((outcome["topk"], outcome["topk_hit_after_false_accept"]), ("zero_hit", False))  # 没命中就不计
+
+    def test_three_arm_rates_and_intervals_are_omitted_for_simulated_runs(self):
+        # #47 的 summarize / paired 直接给出比率、差值和置信区间；规则模拟输出上这些数没有含义。
+        report = _report(self.scored)
+        for arm in ARMS:
+            summary = report["arms"][arm]["three_arm_summary"]
+            self.assertEqual(summary["source"], "research.three_arm_replay.summarize")
+            self.assertEqual(summary["denominator_rule"], "three_arm_observed_excludes_unmeasurable")
+            self.assertEqual(summary["status"], SIMULATION_STATUS)
+            self.assertEqual(summary["rates_and_intervals"], "omitted_for_synthetic_offline_only")
+            self.assertFalse({"success_rate", "wilson95", "difference"} & set(summary))
+            self.assertIn("valid_solution", summary)
+        for name in ("A_vs_B", "A_vs_C", "B_vs_C"):
+            pair = report["three_arm_paired_top1"][name]
+            self.assertNotIn("difference", pair)
+            self.assertEqual(set(pair) - {"denominator_rule", "status", "rates_and_intervals"}, {"paired_n", "a_only_valid", "b_only_valid"})
+        text = (self.scored / "report" / "deidentified_report.json").read_text(encoding="utf-8")
+        for word in ("wilson95", "success_rate", '"difference"'):
+            self.assertNotIn(word, text)
+        # 非模拟状态下保留 #47 的全部字段，并标明它的分母口径。
+        full = scoring.three_arm_public({"valid_solution": 1, "success_rate": 0.5, "wilson95": [0.1, 0.9]}, "sealed_run")
+        self.assertEqual(full, {"denominator_rule": "three_arm_observed_excludes_unmeasurable", "status": "sealed_run",
+                                "valid_solution": 1, "success_rate": 0.5, "wilson95": [0.1, 0.9]})
 
     def test_empty_answer_is_zero_hit_not_unmeasurable(self):
         row = self.item_row(self.scored, "C", "syn-005")
@@ -1200,8 +1744,15 @@ class TestUsageAndOutcomes(_Staged):
         self.assertEqual(int2_standin.classify([miss, absent, absent, hit], 3, None)["first_correct_rank"], 4)
         self.assertEqual(int2_standin.classify([hit, hit], 3, "candidate_order_changed")["top1"], "tampered")
         self.assertEqual(int2_standin.classify([timeout, timeout], 3, None)["topk"], "timeout")
+        # 超时是观察到的结果，按非命中留在固定分母：全部超时的一组比率是 0.0，与“1 命中 9 超时 = 0.1”同一规则。
         summary = int2_standin.summarize_arm([int2_standin.classify([timeout], 1, None)], 1, 1)
-        self.assertIsNone(summary["top1"]["rate_fixed"])  # 没有可评题：not_measured
+        self.assertEqual((summary["top1"]["rate_fixed"], summary["top1"]["denominator_fixed"]), (0.0, 1))
+        nine_timeouts = [int2_standin.classify([hit], 1, None)] + [int2_standin.classify([timeout], 1, None)] * 9
+        self.assertEqual(int2_standin.summarize_arm(nine_timeouts, 1, 1)["top1"]["rate_fixed"], 0.1)
+        # 只有一行结果都没观察到（全部不可测）时才是 null。
+        unmeasured = {"verdict": "unmeasurable", "detail": "missing_usage", "unmeasurable_reason": "missing_usage", "content_verdict": "correct"}
+        summary = int2_standin.summarize_arm([int2_standin.classify([unmeasured], 1, None)], 1, 1)
+        self.assertIsNone(summary["top1"]["rate_fixed"])
         self.assertEqual(summary["top1"]["denominator_fixed"], 1)
 
 

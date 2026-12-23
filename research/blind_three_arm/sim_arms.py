@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .arm_io import CACHE_SCHEMA, OUTPUT_FILE, OUTPUT_SCHEMA
-from .common import ARMS, Int3Error, digest_obj, dump_json, read_json, sha256_hex
+from .common import ARMS, SIMULATION_STATUS, Int3Error, digest_obj, dump_json, read_bytes, read_json, sha256_hex
 from .custody import PUBLIC_FILES
 from .runconfig import cache_namespace, run_config_digest
 
@@ -142,10 +142,13 @@ def simulate_arm(arm_input_dir: Path, arm: str, output_dir: Path) -> dict[str, A
     if arm not in ARMS:
         raise Int3Error("arm_label_mismatch", f"unknown arm {arm!r}")
     arm_input_dir, output_dir = Path(arm_input_dir), Path(output_dir)
-    raw = {name: (arm_input_dir / name).read_bytes() for name in PUBLIC_FILES}
+    raw = {name: read_bytes(arm_input_dir / name) for name in PUBLIC_FILES}
     arm_pack = read_json(arm_input_dir / "arm_pack.json")
     run_config = read_json(arm_input_dir / "run_config.json")
     release = read_json(arm_input_dir / "release.json")
+    if not isinstance(release, dict) or release.get("status") != SIMULATION_STATUS:
+        # 规则模拟臂只许回答合成发布：在非合成发布上它的输出会被标成 sealed_run，报告里就看不出是模拟的了。
+        raise Int3Error("simulation_forbidden", "rule-simulated arms may only answer a synthetic release")
     model_id = run_config["arms"][arm]["model_id"]
     config_sha = run_config_digest(run_config)
     namespace = cache_namespace(config_sha, arm)

@@ -3,19 +3,25 @@
 输入：`arms/<组>/input/` 是 `public/` 的逐字节副本，内容不含组标签，所以三份目录摘要相同。
 输出：`arms/<组>/output/arm_output.json`（每个匿名题号一行、候选有序）外加可选的 `cache/` 文件。
 
-跨组缓存的具体检查（`check_output_trees`）：
+目录布局（`check_arms_layout`）：`arms/` 下只能有三个组目录，每个组目录下只能有 `input/` 与 `output/`。
+
+跨组缓存的具体检查（冻结时由评测方做一次，评分与复算时保管端对冻结目录再做一次）：
 1. 输出目录里只允许 `arm_output.json` 和 `cache/` 下的文件，符号链接一律拒收；
 2. `cache/` 下每个文件必须是带 `cache_namespace` 的 JSON 对象，取值必须是本组的命名空间；
-3. 任何文件的字节摘要不得同时出现在两组的输出目录里；
+3. 任何文件的字节摘要不得同时出现在两组的输出目录里（同一组内两个相同的文件不算）；
 4. 两组的逐题内容（有序候选 + 用量数字）不得整份相同。
 
-查不到的情况：放在输出目录之外的缓存、进程内共享的状态、上游模型服务自己的缓存、
-把别组内容改写后（字节不同）再放进来的缓存。这些需要运行环境层面的隔离，不是文件检查能证明的。
+另有一项只计数、不拒收的信号（`cross_arm_overlap`）：两组在同一题上给出相同的有序候选。
+诚实的两组在容易的题上本来就可能写出相同的候选，所以它不能当作拒收依据，只交给复核人看。
+
+查不到的情况：放在 `arms/` 之外的缓存、进程内共享的状态、上游模型服务自己的缓存、
+把别组内容改写后（字节不同）再放进来的缓存或候选。这些需要运行环境层面的隔离，不是文件检查能证明的。
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -109,9 +115,10 @@ def validate_arm_output(
         raise Int3Error("arm_input_echo_mismatch", f"{arm}: output was produced from a different input directory")
     if doc["cache_namespace"] != cache_namespace(config_sha, arm):
         raise Int3Error("cross_arm_cache_namespace", f"{arm}: cache_namespace is not this arm's namespace")
-    if doc["k"] != run_config["k"]:
+    # 3.0 == 3 在 Python 里成立，但写进回执后摘要不同；k 与种子必须是整数。
+    if not is_int(doc["k"]) or doc["k"] != run_config["k"]:
         raise Int3Error("k_mismatch", f"{arm}: k differs from the run config")
-    if doc["seed"] != run_config["seed"]:
+    if not is_int(doc["seed"]) or doc["seed"] != run_config["seed"]:
         raise Int3Error("seed_mismatch", f"{arm}: seed differs from the run config")
     if not isinstance(doc["items"], list):
         raise Int3Error("arm_output_schema", f"{arm}: items must be a list")
@@ -185,32 +192,66 @@ def check_arm_inputs(arms_root: Path, expected_bytes: dict[str, bytes]) -> str:
     return digests[ARMS[0]]
 
 
+def check_arms_layout(arms_root: Path) -> None:
+    """`arms/` 下只能有三个组目录，每个组目录下只能有 `input/` 与 `output/`；符号链接一律拒收。
+
+    放在组目录里、但不在 `input/` 或 `output/` 下的文件，其余检查都不会去看，所以这里直接拒收。
+    """
+    if not arms_root.is_dir():
+        raise Int3Error("directory_missing", arms_root.name)
+    for entry in sorted(arms_root.iterdir(), key=lambda p: p.name):
+        if entry.is_symlink():
+            raise Int3Error("symlink_rejected", f"arms/{entry.name}")
+        if entry.name not in ARMS or not entry.is_dir():
+            raise Int3Error("arms_unexpected_entry", f"arms/{entry.name}")
+    for arm in ARMS:
+        arm_dir = arms_root / arm
+        if not arm_dir.is_dir():
+            raise Int3Error("directory_missing", f"arms/{arm}")
+        for entry in sorted(arm_dir.iterdir(), key=lambda p: p.name):
+            if entry.is_symlink():
+                raise Int3Error("symlink_rejected", f"arms/{arm}/{entry.name}")
+            if entry.name not in ("input", "output") or not entry.is_dir():
+                raise Int3Error("arm_dir_unexpected_entry", f"arms/{arm}/{entry.name}")
+
+
+def check_arm_output_tree(root: Path, arm: str, run_config: dict[str, Any]) -> dict[str, str]:
+    """一组输出目录（或它的冻结副本）的单组检查：文件种类与缓存命名空间；返回文件清单。"""
+    config_sha = run_config_digest(run_config)
+    files = tree_files(root)
+    if OUTPUT_FILE not in files:
+        raise Int3Error("arm_output_missing", f"{arm}: {OUTPUT_FILE} not found")
+    for rel in files:
+        if rel == OUTPUT_FILE:
+            continue
+        if not rel.startswith("cache/"):
+            raise Int3Error("arm_output_unexpected_file", f"{arm}: {rel}")
+        cache_doc = read_json(root / rel, "cache_unreadable")
+        if not isinstance(cache_doc, dict) or cache_doc.get("schema") != CACHE_SCHEMA:
+            raise Int3Error("cache_unreadable", f"{arm}: {rel} is not a {CACHE_SCHEMA} document")
+        if cache_doc.get("cache_namespace") != cache_namespace(config_sha, arm):
+            raise Int3Error("cross_arm_cache_namespace", f"{arm}: {rel} belongs to another cache namespace")
+    return files
+
+
+def shared_artifacts(manifests: dict[str, dict[str, str]]) -> list[tuple[str, str, str, str]]:
+    """字节摘要同时出现在两组里的文件：`(组, 路径, 另一组, 另一组的路径)`。同一组内的重复文件不算。"""
+    seen: dict[str, list[tuple[str, str]]] = {}
+    pairs = []
+    for arm in sorted(manifests):
+        for rel, sha in sorted(manifests[arm].items()):
+            for other_arm, other_rel in seen.get(sha, []):
+                if other_arm != arm:
+                    pairs.append((other_arm, other_rel, arm, rel))
+            seen.setdefault(sha, []).append((arm, rel))
+    return pairs
+
+
 def check_output_trees(roots: dict[str, Path], run_config: dict[str, Any]) -> dict[str, dict[str, str]]:
     """跨组缓存与共享产物检查（规则见模块说明）；返回每组输出目录的文件清单。"""
-    config_sha = run_config_digest(run_config)
-    manifests: dict[str, dict[str, str]] = {}
-    for arm in ARMS:
-        files = tree_files(roots[arm])
-        if OUTPUT_FILE not in files:
-            raise Int3Error("arm_output_missing", f"{arm}: {OUTPUT_FILE} not found")
-        for rel in files:
-            if rel == OUTPUT_FILE:
-                continue
-            if not rel.startswith("cache/"):
-                raise Int3Error("arm_output_unexpected_file", f"{arm}: {rel}")
-            cache_doc = read_json(roots[arm] / rel, "cache_unreadable")
-            if not isinstance(cache_doc, dict) or cache_doc.get("schema") != CACHE_SCHEMA:
-                raise Int3Error("cache_unreadable", f"{arm}: {rel} is not a {CACHE_SCHEMA} document")
-            if cache_doc.get("cache_namespace") != cache_namespace(config_sha, arm):
-                raise Int3Error("cross_arm_cache_namespace", f"{arm}: {rel} belongs to another cache namespace")
-        manifests[arm] = files
-    seen: dict[str, tuple[str, str]] = {}
-    for arm in ARMS:
-        for rel, sha in manifests[arm].items():
-            if sha in seen:
-                other_arm, other_rel = seen[sha]
-                raise Int3Error("cross_arm_shared_artifact", f"{other_arm}/{other_rel} and {arm}/{rel} are the same bytes")
-            seen[sha] = (arm, rel)
+    manifests = {arm: check_arm_output_tree(roots[arm], arm, run_config) for arm in ARMS}
+    for other_arm, other_rel, arm, rel in shared_artifacts(manifests):
+        raise Int3Error("cross_arm_shared_artifact", f"{other_arm}/{other_rel} and {arm}/{rel} are the same bytes")
     return manifests
 
 
@@ -231,6 +272,55 @@ def check_no_replay(outputs: dict[str, dict[str, Any]]) -> None:
         for b in ARMS[i + 1 :]:
             if digests[a] == digests[b]:
                 raise Int3Error("cross_arm_replayed_output", f"{a} and {b} carry identical per-item content")
+
+
+def _content_only(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """候选的内容部分（判定、陈述、原因代码），不含 `explanation`：改一个空格的说明不该让两条候选变成“不同”。"""
+    return [{"verdict": c["verdict"], "bridge": c["bridge"], "reason_code": c["reason_code"]} for c in candidates]
+
+
+def cross_arm_overlap(outputs: dict[str, dict[str, Any] | None]) -> dict[str, Any]:
+    """只计数、不拒收的信号：两组在同一题上给出相同的有序候选（候选为空的行不算）。
+
+    - `identical_ordered_candidates`：有序候选的内容（不含 `explanation`、不含用量）相同的题数；
+    - `identical_candidates_and_usage_numbers`：连 `explanation` 与用量数字（不含 `model_id`）都相同的题数，
+      这在两次独立运行之间很难碰巧出现；
+    - `all_answered_in_both_identical`：两组都给了候选的题，内容全部相同（至少一题）。
+    任一组的输出读不了或格式不对时，该对记 `None`。
+    """
+    pairs: dict[str, Any] = {}
+    for i, a in enumerate(ARMS):
+        for b in ARMS[i + 1 :]:
+            name = f"{a}_vs_{b}"
+            try:
+                rows_a = {it["anon_id"]: it for it in outputs[a]["items"]}
+                rows_b = {it["anon_id"]: it for it in outputs[b]["items"]}
+                both = same_content = same_all = 0
+                for anon in sorted(set(rows_a) & set(rows_b)):
+                    x, y = rows_a[anon], rows_b[anon]
+                    if not x["candidates"] or not y["candidates"]:
+                        continue
+                    both += 1
+                    if digest_obj(_content_only(x["candidates"])) != digest_obj(_content_only(y["candidates"])):
+                        continue
+                    same_content += 1
+                    numbers = [None if u is None else {k: v for k, v in u.items() if k != "model_id"} for u in (x["usage"], y["usage"])]
+                    if x["candidates"] == y["candidates"] and numbers[0] is not None and numbers[0] == numbers[1]:
+                        same_all += 1
+            except (KeyError, TypeError, AttributeError):
+                pairs[name] = None
+                continue
+            pairs[name] = {
+                "items_with_candidates_in_both": both,
+                "identical_ordered_candidates": same_content,
+                "identical_candidates_and_usage_numbers": same_all,
+                "all_answered_in_both_identical": bool(both) and same_content == both,
+            }
+    return {
+        "role": "review_signal_not_a_rejection",
+        "note": "两组在同一题上的有序候选相同的题数。容易的题上诚实的两组也会相同，所以只供复核人参考，不影响完整性结论。",
+        "pairs": pairs,
+    }
 
 
 def adapter_terms(anon_map: dict[str, Any], anon_key: str) -> dict[str, list[tuple[str, str]]]:
@@ -259,7 +349,10 @@ def adapter_findings(directory: Path, anon_map: dict[str, Any], anon_key: str, *
     findings: list[dict[str, Any]] = []
     for path in sorted(p for p in directory.rglob("*") if p.is_file()):
         rel = path.relative_to(directory).as_posix()
-        findings.extend(leakcheck.scan_text(path.read_bytes().decode("utf-8", errors="replace"), terms, rel))
+        raw = path.read_bytes()
+        findings.extend(leakcheck.scan_text(raw.decode("utf-8", errors="replace"), terms, rel))
+        if side == "output":
+            findings.extend(leakcheck.scan_text(decoded_json_text(raw), terms, rel))
     if side == "input" and (directory / "arm_pack.json").is_file():
         pack = read_json(directory / "arm_pack.json")
         for item in pack.get("items", []) if isinstance(pack, dict) else []:
@@ -267,13 +360,55 @@ def adapter_findings(directory: Path, anon_map: dict[str, Any], anon_key: str, *
     return findings
 
 
+def _strings(obj: Any):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for key, value in obj.items():
+            yield key
+            yield from _strings(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            yield from _strings(value)
+
+
+def decoded_json_text(raw: bytes) -> str:
+    """文件是 JSON 时，返回其中全部字符串（键与值）解码后的文本，一条一行；不是 JSON 时返回空串。
+
+    一组写出的 JSON 可以把非 ASCII 字符写成 `\\uXXXX`（Python `json.dumps` 的默认行为），
+    字节层面的子串匹配看不到其中的证明正文。解码后再扫一遍才看得到。
+    """
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return ""
+    return "\n".join(_strings(doc))
+
+
 def output_leak_findings(directory: Path, bundle: dict[str, Any], anon_map: dict[str, Any], anon_key: str) -> list[dict[str, Any]]:
     """一组产出目录（含 cache/）的泄漏扫描：pm-blind 的禁止词（去掉 answer_text）加本层的禁止词。
 
     能查到的是隐藏声明名、来源定位、证明正文、盐、顺序种子、原题号、匿名密钥这些“一组自己不可能推出”的东西。
     答案文本不查：答对的候选本来就会写出答案里的结论。
+    每个文件扫两遍：原始字节一遍（pm-blind 的 `scan_dir`），JSON 解码后的字符串一遍；同一处发现只记一次。
     """
     findings, _ = leakcheck.scan_dir(directory, bundle)
+    terms = leakcheck.bundle_terms(bundle)
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        rel = path.relative_to(directory).as_posix()
+        findings.extend(leakcheck.scan_text(decoded_json_text(path.read_bytes()), terms, rel))
     findings = [f for f in findings if f["category"] not in OUTPUT_SIDE_SKIPPED_CATEGORIES]
     findings.extend(adapter_findings(directory, anon_map, anon_key, side="output"))
-    return findings
+    unique: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for finding in findings:
+        # 行号在两遍扫描里含义不同（文件行 / 解码后第几个字符串），去重时不看它，也不写进报告。
+        key = (finding["file"], finding["item_id"], finding["category"], finding["term"])
+        unique.setdefault(key, {"file": finding["file"], "item_id": finding["item_id"], "category": finding["category"], "term": finding["term"]})
+    return [unique[key] for key in sorted(unique)]
+
+
+def leak_counts(findings: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for finding in findings:
+        counts[finding["category"]] = counts.get(finding["category"], 0) + 1
+    return dict(sorted(counts.items()))

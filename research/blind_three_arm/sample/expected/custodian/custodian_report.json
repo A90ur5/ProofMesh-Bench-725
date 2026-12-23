@@ -958,8 +958,8 @@
       ]
     }
   },
-  "custodian_report_sha256": "702e48923e2ad621c78788d87bf5482cac9554c01fea24178b842d5cc9196327",
-  "deidentified_report_sha256": "e86a519f5bd61a42d468a8b42ddcf6006c373c67f833fce3786d210f06a38c7d",
+  "custodian_report_sha256": "e20626eae695d289646977b02abd97f54b5a951fdb383f07045d0e28262c42d2",
+  "deidentified_report_sha256": "4c6afecc228ff0fc1087a79bdb8e30e18349c48942352a0c8ecf9808ea99db2f",
   "freeze_receipt_sha256": "ad96004adde4e7b07e8fa2b726ef22cd4f8404cc656a53f2f71a3a4deb2a1b20",
   "integrity_issues": [],
   "output_leak_findings": {
@@ -968,6 +968,7 @@
     "C": []
   },
   "pack_sha256": "81afe24c516b810b1b617872c9ff2f1d90191536404c0850e22bf41c645867f7",
+  "release_leak_counts": {},
   "schema": "pm-int3/custodian-report/v1",
   "set_id": "syn-demo-0",
   "status": "synthetic_offline_only",

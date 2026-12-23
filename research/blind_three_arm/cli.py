@@ -5,7 +5,13 @@
 `run` 用仓内合成样例一次跑完 发布 → 三组隔离输入 → 导入三组有序输出 → 冻结 → 评分 → 保管端复算。
 真实运行时三组作答发生在 `publish` 与 `freeze` 之间，所以各阶段另有单独的子命令。
 
-退出码：0 通过；1 输入或用法错误；3 完整性检查未过（被拒收、被判 tampered 或复算不一致）。
+退出码：
+- 0：通过。
+- 1：命令没有开始做事就被挡下。本入口的预检（运行目录或输入文件不存在、输出目录非空、开关搭配不对，
+  `error_code` 以 `usage_` 开头），或 pm-blind 工具拒收了输入（母版不合规、时间标签格式不对，`error_code = blind_error`）。
+- 2：参数写错（argparse 自己的退出码）。
+- 3：本层拒收或完整性未过：任何带检测代码的拒收（`Int3Error`）、被判 `tampered`、复算不一致。
+  这里面也包括“文档形状不对”（`malformed_document`）这类读到坏文件的情况；具体原因看 `error_code`。
 """
 
 from __future__ import annotations
@@ -18,6 +24,35 @@ from typing import Any
 
 from . import pipeline, sample, sim_arms
 from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
+
+
+class UsageError(Exception):
+    """预检没过：还没有读写任何运行产物。退出码 1。"""
+
+    def __init__(self, code: str, detail: str) -> None:
+        self.code = code
+        super().__init__(f"{code}: {detail}")
+
+
+def _require_run_dir(path: str) -> Path:
+    run_dir = Path(path)
+    if not run_dir.is_dir():
+        raise UsageError("usage_run_dir_missing", "--run-dir is not an existing directory")
+    return run_dir
+
+
+def _require_file(path: str, option: str) -> Path:
+    file = Path(path)
+    if not file.is_file():
+        raise UsageError("usage_input_file_missing", f"{option} is not an existing file")
+    return file
+
+
+def _require_new_dir(path: str, option: str) -> Path:
+    out = Path(path)
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise UsageError("usage_out_dir_not_empty", f"{option} must be a new or empty directory")
+    return out
 
 
 def _emit(obj: dict[str, Any]) -> None:
@@ -43,6 +78,14 @@ def _arm_lines(run_dir: Path) -> dict[str, Any]:
 
 def _cmd_run(args: argparse.Namespace) -> int:
     started = time.monotonic()
+    _require_new_dir(args.out_dir, "--out-dir")
+    if args.run_config:
+        _require_file(args.run_config, "--run-config")
+    if args.arm_outputs and not Path(args.arm_outputs).is_dir():
+        raise UsageError("usage_input_file_missing", "--arm-outputs is not an existing directory")
+    if (args.exclude_unqualified or args.run_config) and not (args.simulate or args.arm_outputs):
+        # 仓内冻结的三份输出只对得上默认的发布策略与运行配置；改了其中之一必须换输出，否则跑到一半才被拒。
+        raise UsageError("usage_needs_simulate", "--exclude-unqualified / --run-config need --simulate or --arm-outputs")
     defaults = not (args.simulate or args.exclude_unqualified or args.run_config or args.arm_outputs or args.now or args.order_seed)
     result = sample.run_sample(
         args.out_dir,
@@ -80,10 +123,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_publish(args: argparse.Namespace) -> int:
+    _require_new_dir(args.run_dir, "--run-dir")
     result = pipeline.publish_phase(
         args.run_dir,
-        master=read_json(Path(args.master)),
-        run_config=read_json(Path(args.run_config)),
+        master=read_json(_require_file(args.master, "--master")),
+        run_config=read_json(_require_file(args.run_config, "--run-config")),
         include_unqualified=args.include_unqualified,
         now=args.now,
         order_seed=args.order_seed,
@@ -94,28 +138,28 @@ def _cmd_publish(args: argparse.Namespace) -> int:
 
 
 def _cmd_simulate(args: argparse.Namespace) -> int:
-    run_dir = Path(args.run_dir)
-    release = read_json(run_dir / "public" / "release.json")
-    if release.get("status") != SIMULATION_STATUS:
-        raise Int3Error("simulation_forbidden", "rule-simulated arms may only answer a synthetic release")
-    for arm in ARMS:
+    run_dir = _require_run_dir(args.run_dir)
+    for arm in ARMS:  # 非合成发布由 simulate_arm 自己拒绝（simulation_forbidden）
         sim_arms.simulate_arm(run_dir / "arms" / arm / "input", arm, run_dir / "arms" / arm / "output")
     _emit({"status": SIMULATION_STATUS, "arms": list(ARMS)})
     return EXIT_OK
 
 
 def _cmd_freeze(args: argparse.Namespace) -> int:
+    _require_run_dir(args.run_dir)
     _emit(pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256))
     return EXIT_OK
 
 
 def _cmd_score(args: argparse.Namespace) -> int:
+    _require_run_dir(args.run_dir)
     result = pipeline.score_phase(args.run_dir)
     _emit(result)
     return EXIT_OK if result["integrity_ok"] else EXIT_INTEGRITY
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
+    _require_run_dir(args.run_dir)
     report = pipeline.verify_phase(
         args.run_dir,
         expected_freeze_sha256=args.expected_freeze_sha256,
@@ -139,8 +183,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("run", help="合成样例一条命令跑完全流程（发布→隔离输入→导入→冻结→评分→复算）")
     s.add_argument("--out-dir", required=True, help="新的或空的运行目录")
     s.add_argument("--simulate", action="store_true", help="不导入仓内冻结输出，改由规则模拟臂读各自输入现场生成")
-    s.add_argument("--exclude-unqualified", action="store_true", help="发布策略改为不含未定题（需配合 --simulate）")
-    s.add_argument("--run-config", default=None, help="另一份运行配置（需配合 --simulate）")
+    s.add_argument("--exclude-unqualified", action="store_true", help="发布策略改为不含未定题（需配合 --simulate 或 --arm-outputs）")
+    s.add_argument("--run-config", default=None, help="另一份运行配置（需配合 --simulate 或 --arm-outputs）")
     s.add_argument("--arm-outputs", default=None, help="三组输出目录 <dir>/<组>/arm_output.json（默认用仓内样例）")
     s.add_argument("--now", default=None, help="时间标签 ISO UTC；默认用样例的固定值")
     s.add_argument("--order-seed", default=None, help="64 位十六进制顺序种子；默认用样例的固定值")
@@ -174,8 +218,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--run-dir", required=True)
     s.add_argument("--expected-freeze-sha256", default=None, help="冻结时另行留存的回执摘要")
     s.add_argument("--expected-release-sha256", default=None, help="发布时另行留存的发布摘要")
-    s.add_argument("--custody-only", action="store_true", help="不核对 public/ 与 arms/（它们可以已不存在）")
-    s.add_argument("--no-write", action="store_true", help="只输出结果，不写复算报告文件")
+    s.add_argument("--custody-only", action="store_true", help="不核对 public/ 与 arms/（它们可以已不存在）；report/ 仍要在，它是比对对象")
+    s.add_argument("--no-write", action="store_true", help="只输出结果，不写复算报告文件（custody-only 的结果另写 *_custody_only.json）")
     s.set_defaults(func=_cmd_verify)
 
     s = sub.add_parser("refresh-sample", help="维护用：重新生成仓内样例的冻结输出与预期产物")
@@ -187,12 +231,19 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except UsageError as exc:
+        _emit({"ok": False, "error_code": exc.code, "error": str(exc)})
+        return EXIT_ERROR
     except Int3Error as exc:
         _emit({"ok": False, "error_code": exc.code, "error": str(exc)})
         return EXIT_INTEGRITY
     except BlindError as exc:
         _emit({"ok": False, "error_code": "blind_error", "error": str(exc)})
         return EXIT_ERROR
+    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+        # 阶段函数已把这类错误转成 malformed_document；这里兜住阶段之外（例如汇总打印）读到坏文档的情况。
+        _emit({"ok": False, "error_code": "malformed_document", "error": f"{exc.__class__.__name__}: {exc}"})
+        return EXIT_INTEGRITY
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -4,7 +4,9 @@
     billed_ms     = duration_ms + scheduler_ms     + retry_ms     + review_ms
 
 - 任何一项为 `null`（未实测）时，该行的合计就是 `null`，状态记 `not_measured`；绝不把缺失当 0。
-  依赖它的组合计同样是 `null`，另列“已实测小计”和“已知下界”。
+  依赖它的组合计同样是 `null`，另列“已实测小计”和“已知下界”。尝试次数同理：有一行不知道，合计就是 `null`。
+- 一行只要有任何一项未实测（token 或耗时），评分时就按 pm-blind 的 `unmeasurable/missing_usage` 处理，不计入命中：
+  没有完整用量的行无法证明在单题上限之内（见 `scoring._blind_usage`）。
 - 超时、报错、拒答和被重试的尝试照常计费：行还在，用量还在。重试只增加用量，不增加命中数。
 - 与 #47 的对应：#47 的 `tokens`、`duration_ms` 是含开销的总数，对应这里的 `billed_*`；
   `scheduler_retry_tokens` 对应 `scheduler_tokens + retry_tokens`，`review_ms` 同名，二者都是总数内的子集。
@@ -113,8 +115,10 @@ def arm_billing(arm: str, arm_output: dict[str, Any], run_config: dict[str, Any]
         raise Int3Error("budget_exceeded", str(exc)) from exc
     measured_tokens = [r for r in rows if r["billed_tokens"] is not None]
     measured_ms = [r for r in rows if r["billed_ms"] is not None]
+    known_attempts = [r["attempts"] for r in rows if is_int(r["attempts"])]
     all_tokens = len(measured_tokens) == len(rows)
     all_ms = len(measured_ms) == len(rows)
+    all_attempts = len(known_attempts) == len(rows)
     totals = {
         "rule": BILLING_RULE,
         "rows": len(rows),
@@ -133,8 +137,12 @@ def arm_billing(arm: str, arm_output: dict[str, Any], run_config: dict[str, Any]
         "overhead_measured_subtotal": {name: _sum_known([r["overhead"][name] for r in rows]) for name in OVERHEAD_FIELDS},
         "overhead_not_measured_rows": {name: sum(1 for r in rows if r["overhead"][name] is None) for name in OVERHEAD_FIELDS},
         "tokens_estimated_separate": _sum_known([r["tokens_estimated"] for r in rows]),
-        "attempts_total": _sum_known([r["attempts"] for r in rows]),
-        "retried_rows": sum(1 for r in rows if is_int(r["attempts"]) and r["attempts"] > 1),
+        # 尝试次数与其它合计同一规则：有一行不知道（整个 usage 缺失），合计就是 null，另列已知小计。
+        "attempts_total": sum(known_attempts) if all_attempts and rows else None,
+        "attempts_measurement_status": "measured" if all_attempts and rows else "not_measured",
+        "attempts_measured_subtotal": _sum_known(known_attempts),
+        "rows_attempts_not_measured": len(rows) - len(known_attempts),
+        "retried_rows_measured": sum(1 for attempts in known_attempts if attempts > 1),
         "known_tokens_lower_bound": _sum_known([r["known_tokens_lower_bound"] for r in rows]),
         "known_ms_lower_bound": _sum_known([r["known_ms_lower_bound"] for r in rows]),
         "caps": {name: run_config[name] for name in BUDGET_FIELDS},

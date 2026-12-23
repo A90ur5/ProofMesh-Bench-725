@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 from pathlib import Path
 from typing import Any
@@ -87,11 +88,31 @@ def read_bytes(path: Path, code: str = "file_unreadable") -> bytes:
 
 
 def read_json(path: Path, code: str = "file_unreadable") -> Any:
-    """严格读取（拒绝重复键、NaN、符号链接）；读不到或不是合法 JSON 时给出本层的检测代码。"""
+    """严格读取（拒绝重复键、NaN、符号链接）；读不到或不是合法 JSON 时给出本层的检测代码。
+
+    报错文本里只留文件名：pm-blind 的原始报错带完整路径，写进复算报告后既不可移植，也会带出本机目录。
+    """
     try:
         return load_json(path)
     except BlindError as exc:
-        raise Int3Error(code, f"{path.name}: {exc}") from exc
+        reason = str(exc).replace(str(path), path.name)
+        raise Int3Error(code, reason if reason.startswith(path.name) else f"{path.name}: {reason}") from exc
+
+
+def coded(fn):
+    """阶段函数的兜底：文档缺键、类型不对这类 `KeyError` / `TypeError` 一律转成带代码的拒收。
+
+    各处已有具体的格式检查；这里只保证“读到一份形状不对的文档”不会以 Python 回溯结束。
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (KeyError, TypeError, AttributeError, IndexError) as exc:
+            raise Int3Error("malformed_document", f"{exc.__class__.__name__}: {exc}") from exc
+
+    return wrapper
 
 
 def tree_files(root: Path) -> dict[str, str]:
