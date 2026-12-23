@@ -943,8 +943,10 @@ class CliAndProbeTests(Base):
             done = subprocess.run([sys.executable, "-m", "research.assembly.cli", "run", "--out-dir", str(out),
                                    "--only", "selfcheck.runner_dry_run", "--role", "rerunner"],
                                   cwd=REPO_ROOT, capture_output=True, encoding="utf-8", timeout=300)
-            self.assertEqual(done.returncode, 3, done.stderr)  # 没有失败，但其余步骤未执行
+            self.assertIn(done.returncode, (1, 3), done.stderr)
             rep = load_json(out / "assembly-report.json")
+            # 没有失败，但其余步骤未执行：3。不在 Git 检出里（例如源码包）时 env.capture 如实报 failed：1。
+            self.assertEqual(done.returncode, 3 if rep["deterministic"]["git"]["head_sha"] else 1, done.stderr)
             dry = self.step(rep, "selfcheck.runner_dry_run")
             self.assertEqual((dry["status"], dry["exit_code"], dry["outputs"]["verdict"], dry["outputs"]["ok"]), ("passed", 0, "not_run", False))
             self.assertEqual(rep["role"], "rerunner")
