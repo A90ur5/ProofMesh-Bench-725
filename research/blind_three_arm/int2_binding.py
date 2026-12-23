@@ -1,0 +1,321 @@
+"""INT-2（#60）有序候选冻结的对接：格式、绑定元组和信任锚规则取自 PR #63 @ 353b662。
+
+PR #63 由另一位贡献者提交，写本模块时未复核、未合入，格式可能再变。本模块从它取三样东西：
+
+1. 冻结格式 `pm725.ranked-replay/frozen/v1`：每组一份快照，键集合、状态词表、题目清单规则、
+   “名次 = `candidates` 数组下标（从 1 起）”都照它的 `freeze.py`；
+2. 绑定元组 `(frozen_sha256, item_id, seed, "candidates" | "simple", candidate_id)`，
+   其中 `frozen_sha256 = digest_obj(快照)`；
+3. 信任锚规则：`frozen_sha256` 由保管端另行留存，核对时只能拿外部给的摘要去比待检文件，
+   不能从待检文件里取。快照本身没有自带摘要字段，`resolve` 的 `expected_sha256` 是必填参数。
+
+不从它取的：对 #36 桥接题的判分（仍由 `blindlib.score.score_run` 做）、简单基线（它的基线规则
+只对合成 E1 蕴含图有定义）、U/S 实验（同上）。本模块不导入也不重写 `research/ranked_replay/score.py`。
+
+#63 的候选外形里没有位置的东西，都留在本层自己的文档里，靠摘要绑定，不往快照里加键：
+
+- `verdict`、`reason_code`、`explanation`、原样的 `bridge`：在 `arm_output.json` 的候选里。
+  `candidate_id` 就是 `digest_obj({"schema", "ordinal", "candidate"})`，所以由元组可以找回并核对原候选。
+- 用量与计费：在 `arm_output.json` 的 `usage` 里，冻结回执逐题记 `usage_sha256`，整份记 `arm_output_sha256`。
+- 行状态 `error`：#63 的词表里没有，快照里写 `unmeasurable`，原状态在 `arm_output.json` 和冻结回执里。
+- 合成/模拟标签：快照没有状态字段，标签写进 `run_id` 和题包视图的 `status`。
+
+#63 合入之前，结构校验用 `ranked_replay_mirror.py`；`research.ranked_replay.freeze` 可导入时两者都跑，
+镜像接受而它拒收就报 `int2_interface_drift`。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from . import ranked_replay_mirror as mirror
+from .common import Int3Error, digest_obj
+from .runconfig import model_version_digest
+
+INTERFACE = mirror.SCHEMA
+INTERFACE_PIN = {
+    "issue": 60,
+    "pull_request": 63,
+    "commit": mirror.MIRRORED_COMMIT,
+    "state_when_pinned": "open_unreviewed_unmerged",
+}
+PACK_VIEW_SCHEMA = "pm-int3/int2-pack-view/v1"
+CANDIDATE_ID_SCHEMA = "pm-int3/int2-candidate-id/v1"
+TUPLE_FIELDS = ("frozen_sha256", "item_id", "seed", "slot", "candidate_id")
+SLOTS = ("candidates", "simple")
+# 判分不取自 INT-2：逐名次的判定来自 #56 的 score_run。
+JUDGING = "pm_blind_score_run_not_int2"
+SEED_RULE = "run_config_seed_one_trial_per_item"
+# #63 的候选只能写“一条陈述”。写不成陈述的候选仍要占住自己的名次，结论处填下面的保留标记。
+NO_STATEMENT_PREFIX = "pm-int3/no-statement/v1:"
+NOT_DERIVABLE_MARK = NO_STATEMENT_PREFIX + "not_derivable"
+UNREPRESENTABLE_MARK = NO_STATEMENT_PREFIX + "unrepresentable"
+# 本层行状态 → #63 行状态。answered 另看有没有候选（没有则 empty）。
+_STATUS_MAP = {"refused": "refused", "timeout": "timeout", "error": "unmeasurable"}
+
+MIRROR_LABEL = "local_mirror_of_pr63_at_353b662"
+REAL_LABEL = "research.ranked_replay.freeze+local_mirror"
+_REAL_MODULES = ("research.ranked_replay", "research.ranked_replay.freeze")
+
+
+def real_freeze_module() -> Any | None:
+    """`research.ranked_replay.freeze`（#63 合入后才有）；导入不了返回 `None`。"""
+    try:
+        from research.ranked_replay import freeze as real  # type: ignore[import-not-found]
+    except ModuleNotFoundError as exc:
+        if exc.name not in _REAL_MODULES:
+            raise
+        return None
+    if getattr(real, "SCHEMA", None) != INTERFACE or not all(hasattr(real, n) for n in ("validate", "freeze_ranked")):
+        raise Int3Error(
+            "int2_interface_drift",
+            f"research.ranked_replay.freeze no longer publishes {INTERFACE}; this adapter is pinned to {mirror.MIRRORED_COMMIT[:7]}",
+        )
+    return real
+
+
+def validator_label() -> str:
+    """当前用的是哪套校验。结果随环境而变，只许打印，不许写进任何带摘要的文档。"""
+    return REAL_LABEL if real_freeze_module() is not None else MIRROR_LABEL
+
+
+def validate_snapshot(pack_view: Any, snapshot: Any) -> None:
+    """结构校验：镜像总要过；`research.ranked_replay.freeze` 可导入时它也要过。"""
+    try:
+        mirror.validate(pack_view, snapshot)
+    except ValueError as exc:
+        raise Int3Error("int2_snapshot_invalid", str(exc)) from exc
+    real = real_freeze_module()
+    if real is None:
+        return
+    try:
+        real.validate(pack_view, snapshot)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Int3Error(
+            "int2_interface_drift",
+            f"research.ranked_replay.freeze.validate rejects a snapshot the pinned rules accept: {exc.__class__.__name__}: {exc}",
+        ) from exc
+
+
+def build_pack_view(arm_pack: dict[str, Any], run_config: dict[str, Any], release: dict[str, Any]) -> dict[str, Any]:
+    """满足 #63 题目清单规则的题包视图：`items` 逐题给出 `item_id`（匿名题号）和整数 `seed`。
+
+    #56 的可见包没有种子，本层的三组可见包用 `anon_id` 而不是 `item_id`；两份文档都不改，
+    另出这一份视图。题面不在视图里重复，靠 `arm_pack_sha256` 与 `release_sha256` 绑定。
+    每题一个试次，种子统一取运行配置的 `seed`。`pack_sha256 = digest_obj(视图)`，视图本身不带自摘要字段。
+    视图只由公开材料算出，评测方和保管端各算各的。
+    """
+    return {
+        "schema": PACK_VIEW_SCHEMA,
+        "status": release["status"],
+        "release_sha256": release["release_sha256"],
+        "arm_pack_sha256": arm_pack["arm_pack_sha256"],
+        "run_config_sha256": release["run_config_sha256"],
+        "seed_rule": SEED_RULE,
+        "items": [{"item_id": item["anon_id"], "seed": run_config["seed"]} for item in arm_pack["items"]],
+    }
+
+
+def run_id_for(status: str, study_id: str, arm: str) -> str:
+    """每组一个 `run_id`。发布状态（合成发布是 `synthetic_offline_only`）写在里面，快照自己带着标签。"""
+    return f"int3/{status}/{study_id}/{arm}"
+
+
+def candidate_id_for(ordinal: int, candidate: dict[str, Any]) -> str:
+    """候选标识 = 该候选（含判定、原因代码、说明）连同它在本题里的序号的规范摘要。
+
+    序号进摘要只为同一题里两条内容相同的候选不重名。名次不从标识里读，只看数组下标。
+    """
+    return digest_obj({"schema": CANDIDATE_ID_SCHEMA, "ordinal": ordinal, "candidate": candidate})
+
+
+def _distinct_nonblank(values: list[str]) -> list[str]:
+    """按首次出现去掉空白前提与逐字重复的前提。
+
+    #63 不接受空白或重复的前提；#56 判分时本来就忽略这两种（`statement_set` 去重、丢空串），
+    所以去掉它们不改变 #56 的判定。原样写法仍在 `arm_output.json` 里。
+    """
+    seen: set[str] = set()
+    out = []
+    for value in values:
+        if value.strip() and value not in seen:
+            seen.add(value)
+            out.append(value)
+    return out
+
+
+def statement_of(candidate: dict[str, Any]) -> tuple[list[str], str]:
+    """候选在 #63 外形里的 `(premises, conclusion)`。
+
+    - `derivable` 且桥有非空白结论：前提与结论照抄（前提按 `_distinct_nonblank` 处理）；
+    - `not_derivable`：#63 没有“不可推出”的位置，结论处填 `NOT_DERIVABLE_MARK`，前提为空；
+      原因代码不进快照，靠 `candidate_id` 回到 `arm_output.json` 取；
+    - 其余（没有判定、桥为空、结论空白）：填 `UNREPRESENTABLE_MARK`。这几种在 #56 下都不会判为正确。
+    保留标记不是陈述；拿 #63 的判分去读它会把它当成一条被断言的陈述，所以不能那样用。
+    """
+    verdict, bridge = candidate["verdict"], candidate["bridge"]
+    if verdict == "not_derivable":
+        return [], NOT_DERIVABLE_MARK
+    if verdict != "derivable" or not isinstance(bridge, dict) or not bridge["conclusion"].strip():
+        return [], UNREPRESENTABLE_MARK
+    if bridge["conclusion"].strip().startswith(NO_STATEMENT_PREFIX):
+        raise Int3Error("candidate_reserved_marker", f"a bridge conclusion may not start with {NO_STATEMENT_PREFIX!r}")
+    return _distinct_nonblank(bridge["premises"]), bridge["conclusion"]
+
+
+def project_candidate(ordinal: int, candidate: dict[str, Any]) -> dict[str, Any]:
+    premises, conclusion = statement_of(candidate)
+    return {
+        "candidate_id": candidate_id_for(ordinal, candidate),
+        "premises": premises,
+        "conclusion": conclusion,
+        # 盲测桥接题没有可引用的图节点：按 #63 的说法，路径证据缺失用空列表。
+        "path_node_ids": [],
+        # 这两个否决标记只能是布尔值。本层不做 V4/跨槽审计，false 的意思是“没有否决”，不是“审过了”。
+        "v4_trivial_bridge": False,
+        "cross_slot_unaligned": False,
+    }
+
+
+def row_status(item: dict[str, Any]) -> str:
+    if item["status"] == "answered":
+        return "answered" if item["candidates"] else "empty"
+    return _STATUS_MAP[item["status"]]
+
+
+def build_snapshot(arm_output: dict[str, Any], *, pack_view: dict[str, Any], run_config: dict[str, Any]) -> dict[str, Any]:
+    """一组的冻结快照，严格符合 `pm725.ranked-replay/frozen/v1`。调用前输出文档必须已通过 `validate_arm_output`。"""
+    arm = arm_output["arm"]
+    rows = [
+        {
+            "item_id": item["anon_id"],
+            "seed": arm_output["seed"],
+            "status": row_status(item),
+            "candidates": [project_candidate(n, c) for n, c in enumerate(item["candidates"], start=1)],
+            # #63 的简单基线只对合成 E1 蕴含图有定义；桥接题没有对应规则，逐行为 null。
+            "simple": None,
+        }
+        for item in arm_output["items"]
+    ]
+    params = {
+        "k": arm_output["k"],
+        "run_id": run_id_for(arm_output["status"], run_config["study_id"], arm),
+        "model_id": arm_output["model_id"],
+        "version_sha256": model_version_digest(run_config, arm),
+    }
+    real = real_freeze_module()
+    try:
+        snapshot = mirror.freeze_ranked(pack_view, rows, **params)
+    except ValueError as exc:
+        raise Int3Error("int2_snapshot_invalid", f"{arm}: {exc}") from exc
+    if real is not None:
+        try:
+            theirs = real.freeze_ranked(pack_view, rows, **params)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise Int3Error("int2_interface_drift", f"{arm}: freeze_ranked rejects rows the pinned rules accept: {exc}") from exc
+        if digest_obj(theirs) != digest_obj(snapshot):
+            raise Int3Error("int2_interface_drift", f"{arm}: freeze_ranked no longer returns the pinned snapshot shape")
+    return snapshot
+
+
+def binding(snapshot: dict[str, Any], *, status: str, seed: int) -> dict[str, Any]:
+    """冻结回执里的 `int2_binding`：信任锚 `frozen_sha256`，外加每一条候选的元组索引。
+
+    `rows[i].candidate_ids[r-1]` 与同一份回执 `items[i].candidate_sha256s[r-1]` 一一对应：
+    前者是元组里的 `candidate_id`，后者是本层候选的摘要。
+    """
+    return {
+        "interface": INTERFACE,
+        "interface_pin": dict(INTERFACE_PIN),
+        "status": status,
+        "judging": JUDGING,
+        "frozen_sha256": digest_obj(snapshot),
+        "pack_sha256": snapshot["pack_sha256"],
+        "run_id": snapshot["run_id"],
+        "model_id": snapshot["model_id"],
+        "version_sha256": snapshot["version_sha256"],
+        "k": snapshot["k"],
+        "seed": seed,
+        "tuple_fields": list(TUPLE_FIELDS),
+        "rows": [
+            {
+                "item_id": row["item_id"],
+                "seed": row["seed"],
+                "status": row["status"],
+                "candidate_ids": [c["candidate_id"] for c in row["candidates"]],
+                "simple_candidate_id": None if row["simple"] is None else row["simple"]["candidate_id"],
+            }
+            for row in snapshot["rows"]
+        ],
+    }
+
+
+def public_binding(held_binding: dict[str, Any]) -> dict[str, Any]:
+    """脱敏报告里的 `int2_binding`：不带逐条索引（索引在冻结回执里，快照在 `frozen/int2/`）。"""
+    return {key: value for key, value in held_binding.items() if key != "rows"}
+
+
+def public_ref(held_binding: dict[str, Any], item_id: str, rank: int) -> dict[str, Any] | None:
+    """脱敏报告里指向一条候选的写法：元组的前四项加名次，不带 `candidate_id`。
+
+    `candidate_id` 是候选内容的摘要。负例上答对的候选是“不可推出 + 原因代码”，内容只有几种取值，
+    公开它的摘要等于公开这道题是负例、属于哪个子类。持有快照的一方按名次（数组下标）取到
+    `candidate_id`，就得到完整元组；完整元组另在冻结回执和保管端报告里。
+    """
+    ref = anchored_ref(held_binding, item_id, rank)
+    if ref is None:
+        return None
+    return {"frozen_sha256": ref["frozen_sha256"], "item_id": item_id, "seed": ref["seed"], "slot": ref["slot"], "candidate_rank": rank}
+
+
+def tuple_ref(frozen_sha256: str, item_id: str, seed: int, slot: str, candidate_id: str) -> dict[str, Any]:
+    return {"frozen_sha256": frozen_sha256, "item_id": item_id, "seed": seed, "slot": slot, "candidate_id": candidate_id}
+
+
+def anchored_ref(held_binding: dict[str, Any], item_id: str, rank: int) -> dict[str, Any] | None:
+    """由保管端留存的绑定给出名次 `rank` 的元组；该题该名次没有候选时返回 `None`。"""
+    for row in held_binding["rows"]:
+        if row["item_id"] == item_id:
+            if not 1 <= rank <= len(row["candidate_ids"]):
+                return None
+            return tuple_ref(held_binding["frozen_sha256"], item_id, row["seed"], "candidates", row["candidate_ids"][rank - 1])
+    return None
+
+
+def resolve(snapshot: Any, *, expected_sha256: str, item_id: str, seed: int, slot: str, candidate_id: str) -> dict[str, Any]:
+    """按元组在快照里找到候选。`expected_sha256` 必须来自保管端另行留存的记录。
+
+    返回 `{"rank", "row_status", "candidate"}`；`slot = "simple"` 时 `rank` 为 `None`。
+    名次只由数组下标得出。快照摘要对不上外部摘要时不解析，直接拒绝。
+    """
+    if digest_obj(snapshot) != expected_sha256:
+        raise Int3Error("int2_frozen_mismatch", "the snapshot is not the one named by the externally held frozen_sha256")
+    if slot not in SLOTS:
+        raise Int3Error("int2_tuple_unresolved", f"slot must be one of {list(SLOTS)}")
+    if type(seed) is not int:
+        raise Int3Error("int2_tuple_unresolved", "seed must be an integer")
+    for row in snapshot["rows"]:
+        if row["item_id"] != item_id or row["seed"] != seed:
+            continue
+        if slot == "simple":
+            simple = row["simple"]
+            if simple is None or simple["candidate_id"] != candidate_id:
+                break
+            return {"rank": None, "row_status": row["status"], "candidate": simple}
+        for index, candidate in enumerate(row["candidates"]):
+            if candidate["candidate_id"] == candidate_id:
+                return {"rank": index + 1, "row_status": row["status"], "candidate": candidate}
+        break
+    raise Int3Error("int2_tuple_unresolved", "no such trial, slot or candidate in the frozen snapshot")
+
+
+def arm_candidate(arm_output: dict[str, Any], item_id: str, rank: int, candidate_id: str) -> dict[str, Any]:
+    """由元组回到本层的原候选（判定、原因代码、说明都在这里），并核对 `candidate_id` 确实是它的摘要。"""
+    for item in arm_output["items"]:
+        if item["anon_id"] == item_id:
+            if 1 <= rank <= len(item["candidates"]):
+                candidate = item["candidates"][rank - 1]
+                if candidate_id_for(rank, candidate) == candidate_id:
+                    return candidate
+            break
+    raise Int3Error("int2_tuple_unresolved", "the arm output has no candidate with this digest at this rank")
