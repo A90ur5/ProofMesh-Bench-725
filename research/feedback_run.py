@@ -306,6 +306,17 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         saved = json.loads(state_path.read_text(encoding="utf-8"))
         if saved.get("input_sha256") != digest:
             raise ValueError("run directory belongs to different input or run configuration")
+        migrated = False
+        for item in saved.get("rounds", []):
+            if item.get("status") != "gap_open" or item.get("verdict") in ("accepted", "rejected", "unreviewed"):
+                continue
+            old_feedback = item.get("feedback")
+            item["verdict"] = (old_feedback.get("verdict")
+                               if isinstance(old_feedback, dict) and old_feedback.get("verdict") in ("accepted", "rejected")
+                               else "unreviewed")
+            migrated = True
+        if migrated:
+            _atomic_json(state_path, saved)
         if saved.get("status") in ("complete", "no_candidate", "duplicate_receipt", "round_limit", "timeout", "invalid_receipt", "dispatch_blocked", "budget_rejected", "proposal_blocked"):
             _repair_event_log(events_path, saved.get("rounds", []), saved.get("events", []))
             return saved
@@ -492,6 +503,7 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
                 break
             gap_filled = False  # only a later closed route can establish gap closure
             rounds.append({"round": calls_started, "candidate_id": cid, "status": "gap_open",
+                           "verdict": rec["verdict"] if rec else "unreviewed",
                            "gap_statement": gap_statement, "feedback_receipt_id": rid,
                            "feedback": ({**rec, "candidate_refs": selected_refs} if rec else None),
                            "candidate_refs": selected_refs, "gap_filled_by_feedback": gap_filled,
@@ -512,12 +524,31 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             dispatch_receipt = _dispatch_closed_route(route, cid, spec["goal"], proposal_ir, route_ir,
                 [*spec.get("nodes", []), *spec.get("candidate_library", [])], route_derivation_base)
             local_gate_receipt["dispatch"] = dispatch_receipt
-            local_gate_receipt["status"] = "dispatch_ready" if dispatch_receipt.get("dispatchable") else "dispatch_blocked"
             dispatch_blocked = not dispatch_receipt.get("dispatchable")
             if dispatch_blocked:
                 verdict = "dispatch_blocked"
             events.append({"event": "local_dispatch_gate", "round": calls_started,
                            "candidate_id": cid, **dispatch_receipt})
+            if time.time() >= deadline:
+                events.append({"event": "discovery_timed_out", "round": calls_started,
+                               "backend": backend, "goal": spec["goal"],
+                               "reason": "dispatch result arrived after deadline"})
+                status = "timeout"
+                local_gate_receipt["status"] = "dispatch_timed_out"
+                rounds.append({"round": calls_started, "candidate_id": cid,
+                               "parent_id": next((item["candidate_id"] for item in reversed(rounds)
+                                                  if "candidate_id" in item), None),
+                               "feedback_receipt_id": rid, "route": route, "verdict": "timeout",
+                               "feedback": rec, "counts_as_new_result": False,
+                               "basis": "late_dispatch_result"})
+                _atomic_json(state_path, {**pre_call, "events": events, "rounds": rounds,
+                                          "status": status, "seen_candidate_ids": sorted(seen),
+                                          "feedback_cursor": feedback_cursor,
+                                          "feedback_receipt_ids": sorted(receipts),
+                                          "local_gate_receipt": local_gate_receipt})
+                _repair_event_log(events_path, rounds, events)
+                break
+            local_gate_receipt["status"] = "dispatch_ready" if dispatch_receipt.get("dispatchable") else "dispatch_blocked"
         rounds.append({"round":calls_started,"candidate_id":cid,"parent_id":parent,
           "feedback_receipt_id":rid,"route":route,"verdict":verdict,
           "feedback": rec, "counts_as_new_result": verdict == "accepted",

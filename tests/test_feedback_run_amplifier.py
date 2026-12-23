@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from research.feedback_run import _candidate_id, _m3_discover, main
@@ -133,6 +134,86 @@ class TestAmplifierAdapter(unittest.TestCase):
                 {"receipt_id":"bad-ref","candidate_id":_candidate_id(open_route),"verdict":"rejected","candidate_refs":["missing"]}])
         self.assertEqual(result["status"],"invalid_receipt")
         self.assertFalse(any(item.get("verdict")=="accepted" for item in result["rounds"]))
+
+    def test_gap_rejection_is_restored_into_second_round_context_and_journal(self):
+        from research.feedback_run import run
+        spec={"goal":"G","nodes":[],"candidate_library":[{"node_id":"ac","conclusion":"B","premises":["A"]}]}
+        open_route={"route_id":"open","closed":False,"path_node_ids":["x"],"bridge_lemma":{"conclusion":"B"}}
+        seen_context=[]
+        def discover(data, context):
+            seen_context.append(context)
+            if context["round"] == 1:
+                return {"routes":[],"gap_routes":[open_route]}
+            return []
+        with tempfile.TemporaryDirectory() as td:
+            result=run(spec,Path(td),discovery=discover)
+            journal=(Path(td)/"events.jsonl").read_text(encoding="utf-8")
+        self.assertEqual(seen_context[1]["rejected_candidate_ids"],[_candidate_id(open_route)])
+        self.assertEqual(result["rounds"][0]["verdict"],"rejected")
+        self.assertIn('"verdict": "rejected"',journal)
+
+    def test_legacy_gap_receipt_is_migrated_when_run_restarts(self):
+        from research.feedback_run import run
+        spec={"goal":"G","nodes":[],"candidate_library":[{"node_id":"ac","conclusion":"B","premises":["A"]}]}
+        open_route={"route_id":"open","closed":False,"path_node_ids":["x"],"bridge_lemma":{"conclusion":"B"}}
+        cid=_candidate_id(open_route)
+        def fail_on_second(data, context):
+            if context["round"] == 1:
+                return {"routes":[],"gap_routes":[open_route]}
+            raise RuntimeError("simulate process interruption")
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaisesRegex(RuntimeError,"simulate process interruption"):
+                run(spec,Path(td),max_rounds=2,discovery=fail_on_second)
+            state_path=Path(td)/"run.json"
+            saved=json.loads(state_path.read_text(encoding="utf-8"))
+            saved["rounds"][0].pop("verdict")  # emulate the legacy gap receipt
+            saved["calls_started"] = 1  # crash after gap commit, before the next debit
+            saved["events"]=[event for event in saved["events"] if event.get("event") != "receipt"]
+            state_path.write_text(json.dumps(saved),encoding="utf-8")
+            (Path(td)/"events.jsonl").write_text("",encoding="utf-8")
+            contexts=[]
+            result=run(spec,Path(td),max_rounds=2,discovery=lambda s,c:(contexts.append(c) or []))
+            journal=(Path(td)/"events.jsonl").read_text(encoding="utf-8")
+        self.assertEqual(contexts[0]["rejected_candidate_ids"],[cid])
+        self.assertEqual(result["rounds"][0]["verdict"],"rejected")
+        self.assertIn('"candidate_id": "'+cid+'"',journal)
+        self.assertIn('"verdict": "rejected"',journal)
+
+    def test_dispatch_finishing_after_deadline_times_out_without_success(self):
+        from research.amplifier import build_proposal_ir
+        from research.feedback_run import run
+        class FakeClock:
+            now = 100.0
+            def time(self): return self.now
+        proposal=build_proposal_ir(title="late",natural_summary="deadline regression",tactic_tag="CUSTOM",
+            autonomy_level="L1",proposal_id="prop-late")
+        route={"route_id":"late-route","closed":True,"path_node_ids":["n"],"derivation":{"steps":[]}}
+        gap={"route_id":"gap-route","closed":False,"path_node_ids":["x"],"bridge_lemma":{"conclusion":"B"}}
+        for finish_at in (101.0,102.0):
+            with self.subTest(finish_at=finish_at), tempfile.TemporaryDirectory() as td:
+                clock=FakeClock()
+                calls={"discovery":0,"dispatch":0}
+                def discover(spec, context):
+                    calls["discovery"]+=1
+                    return {"routes":[route]} if context["round"] == 2 else {"routes":[],"gap_routes":[gap]}
+                def dispatch(*args,**kwargs):
+                    calls["dispatch"]+=1
+                    clock.now=finish_at
+                    return {"dispatchable":True,"invoked":True}
+                with mock.patch("research.feedback_run.time.time", side_effect=clock.time), \
+                     mock.patch("research.feedback_run._dispatch_closed_route", side_effect=dispatch):
+                    result=run({"goal":"G","nodes":[],"candidate_library":[]},Path(td),discovery=discover,
+                        proposal_ir=proposal,max_seconds=1)
+                    saved_calls=dict(calls)
+                    reopened=run({"goal":"G","nodes":[],"candidate_library":[]},Path(td),discovery=discover,
+                        proposal_ir=proposal,max_seconds=1)
+                self.assertEqual(result["status"],"timeout")
+                self.assertEqual(result["rounds"][-1]["verdict"],"timeout")
+                self.assertFalse(result["rounds"][-1]["counts_as_new_result"])
+                self.assertEqual(result["local_gate_receipt"]["status"],"dispatch_timed_out")
+                self.assertEqual(reopened["status"],"timeout")
+                self.assertEqual(calls,saved_calls)
+                self.assertEqual(saved_calls,{"discovery":2,"dispatch":1})
 
     @unittest.skipUnless(os.environ.get("PM_ATLAS_BIN") and Path(os.environ["PM_ATLAS_BIN"]).is_file(),
                          "requires real PM_ATLAS_BIN; run this regression in Debian WSL")
