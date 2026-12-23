@@ -1,0 +1,203 @@
+
+-- built in
+data "Prim.Native.Nat.ℕ" : Type 0 where
+  "Prim.Native.Nat.zero" : "Prim.Native.Nat.ℕ"
+  "Prim.Native.Nat.suc" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+
+-- built in
+data "Prim.Id" {ℓ} (A : Type ℓ) (a : A) : A → Type ℓ where
+  "Prim.refl" : "Prim.Id" {ℓ} A a a
+
+-- built in
+"Prim.IsProp" {ℓ} : Type ℓ → Type ℓ
+"Prim.IsProp" = λ A. (x : A) → (y : A) → Path A x y
+
+"std.Path.◌≡◌" {ℓ} : (A : Type ℓ) → A → A → Type ℓ
+"std.Path.◌≡◌" = λ A a b. Path A a b
+
+"std.Equiv.Fiber" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → (A → B) → B → Type (ℓ ⊔ ℓ')
+"std.Equiv.Fiber" = λ A B f b. (x : A) × "std.Path.◌≡◌" {ℓ'} B (f x) b
+
+"ml.Base.Iter.IsEmb" {ℓ κ} : (A : Type ℓ) → (B : Type κ) → (A → B) → Type (ℓ ⊔ κ)
+"ml.Base.Iter.IsEmb" = λ A B f. (b : B) → "Prim.IsProp" {ℓ ⊔ κ} ("std.Equiv.Fiber" {ℓ, κ} A B f b)
+
+data "ml.Base.Iter.V∞" {ℓ} : Type (ℓ + 1) where
+  "ml.Base.Iter.sup" : (A : Type ℓ) → (A → "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.V∞" {ℓ}
+
+"ml.Base.Iter.IsIter" {ℓ} : "ml.Base.Iter.V∞" {ℓ} → Type (ℓ + 1)
+"ml.Base.Iter.IsIter" = let "IsIter.@elim" : "ml.Base.Iter.V∞" {ℓ} → Type (ℓ + 1) = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 2} (λ x. Type (ℓ + 1)) (λ A f hf. "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} A ("ml.Base.Iter.V∞" {ℓ}) f × ((a : A) → hf a)) in λ x. "IsIter.@elim" x
+
+record "ml.Base.Iter.V⁰" {ℓ} : Type (ℓ + 1) where
+  raw : "ml.Base.Iter.V∞" {ℓ}
+  iter : "ml.Base.Iter.IsIter" {ℓ} raw
+
+-- built in
+data "Prim.⊥" : Type 0 where
+
+symbol "ml.Base.Prop.@{Ω}" ≤ ⊤
+
+symbol "ml.Base.Prop.@{Refuted}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+data "std.Bool.Bool" : Type 0 where
+  "std.Bool.false" : "std.Bool.Bool"
+  "std.Bool.true" : "std.Bool.Bool"
+
+"ml.Base.Prop.Fails" : "std.Bool.Bool" → Type 0
+"ml.Base.Prop.Fails" = λ b. "std.Path.◌≡◌" {0} "std.Bool.Bool" b "std.Bool.false"
+
+"ml.Base.Prop.Ω.@unfolding" : Type 0
+"ml.Base.Prop.Ω.@unfolding" = "std.Bool.Bool"
+
+sealed "ml.Base.Prop.Ω" : Sub (Type 0) [Υ "ml.Base.Prop.@{Ω}" ↦ "ml.Base.Prop.Ω.@unfolding"]
+
+"ml.Base.Prop.Refuted.@unfolding" : [Υ "ml.Base.Prop.@{Ω}"] → "ml.Base.Prop.Ω" → Type 0
+"ml.Base.Prop.Refuted.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ p. "ml.Base.Prop.Fails" p
+
+sealed "ml.Base.Prop.Refuted" : Sub ("ml.Base.Prop.Ω" → Type 0) [Υ "ml.Base.Prop.@{Refuted}" ↦ "ml.Base.Prop.Refuted.@unfolding" *]
+
+record "ml.Base.Prop.El" (p : "ml.Base.Prop.Ω") : Type 0 where
+  holds : "ml.Base.Prop.Refuted" p → "Prim.⊥"
+
+symbol "ml.Base.Prop.@{⟪◌⟫}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+-- built in
+"Prim.¬◌" {ℓ} : Type ℓ → Type ℓ
+"Prim.¬◌" = λ A. A → "Prim.⊥"
+
+-- built in
+data "Prim.Dec" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.yes" : A → "Prim.Dec" {ℓ} A
+  "Prim.no" : "Prim.¬◌" {ℓ} A → "Prim.Dec" {ℓ} A
+
+-- built in
+"Prim.Axiom.Lem" {ℓ} : Type (ℓ + 1)
+"Prim.Axiom.Lem" = (P : Type ℓ) → "Prim.IsProp" {ℓ} P → "Prim.Dec" {ℓ} P
+
+-- built in
+axiom "Prim.Axiom.lem" {ℓ} : "Prim.Axiom.Lem" {ℓ}
+
+-- built in
+data "Prim.∥◌∥₁" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.∣◌∣₁" : A → "Prim.∥◌∥₁" {ℓ} A
+  "Prim.squash₁" : (x : "Prim.∥◌∥₁" {ℓ} A) → (y : "Prim.∥◌∥₁" {ℓ} A) → (i : 𝕀) → "Prim.∥◌∥₁" {ℓ} A [i = 0 ↦ x | i = 1 ↦ y]
+
+symbol "ml.Base.Prop.@{truth}" ≤ ⊤
+
+"ml.Base.Prop.truth.@unfolding" {ℓ} : (A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool"
+"ml.Base.Prop.truth.@unfolding" = λ A. let "truth.@elim" : "Prim.Dec" {ℓ} A → "std.Bool.Bool" = elim "Prim.Dec" {ℓ, 0} A (λ x. "std.Bool.Bool") (λ x. "std.Bool.true") (λ x. "std.Bool.false") in λ x. "truth.@elim" x
+
+sealed "ml.Base.Prop.truth" {ℓ} : Sub ((A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool") [Υ "ml.Base.Prop.@{truth}" ↦ "ml.Base.Prop.truth.@unfolding" {ℓ}]
+
+"ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{Ω}"] → Type ℓ → "ml.Base.Prop.Ω"
+"ml.Base.Prop.⟪◌⟫.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ A. "ml.Base.Prop.truth" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) ("Prim.Axiom.lem" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) (λ x y. ⟨i⟩ "Prim.squash₁" {ℓ} A x y i))
+
+sealed "ml.Base.Prop.⟪◌⟫" {ℓ} : Sub (Type ℓ → "ml.Base.Prop.Ω") [Υ "ml.Base.Prop.@{⟪◌⟫}" ↦ "ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} *]
+
+"ml.Base.Prop.Prf" {ℓ} : Type ℓ → Type 0
+"ml.Base.Prop.Prf" = λ P. "ml.Base.Prop.El" ("ml.Base.Prop.⟪◌⟫" {ℓ} P)
+
+record "ml.Base.Iter.Coded" {ℓ} (α : Type ℓ) : Type (ℓ + 1) where
+  code : α → "ml.Base.Iter.V⁰" {ℓ}
+  inj : (a : α) → (b : α) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (code a) (code b)) → "Prim.Id" {ℓ} α a b
+
+symbol "ml.Base.Logic.@{Eqᵖ}" ≤ ⊤
+
+"ml.Base.Logic.Eqᵖ.@unfolding" {u} : (A : Type u) → A → A → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Eqᵖ.@unfolding" = λ A a b. "ml.Base.Prop.⟪◌⟫" {u} ("std.Path.◌≡◌" {u} A a b)
+
+sealed "ml.Base.Logic.Eqᵖ" {u} : Sub ((A : Type u) → A → A → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Eqᵖ}" ↦ "ml.Base.Logic.Eqᵖ.@unfolding" {u}]
+
+data "ml.Base.Int.ℤ" : Type 0 where
+  "ml.Base.Int.of_nat" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+  "ml.Base.Int.neg_succ" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+
+record "ml.Base.Notation.IntCast" {u} (α : Type u) : Type u where
+  int_cast : "ml.Base.Int.ℤ" → α
+
+record "ml.Base.Notation.Neg" {u} (α : Type u) : Type u where
+  neg : α → α
+
+record "ml.Base.Notation.SMul" {u v} (M : Type u) (α : Type v) : Type (u ⊔ v) where
+  smul : M → α → α
+
+record "ml.Base.Notation.Sub" {u} (α : Type u) : Type u where
+  sub : α → α → α
+
+record "ml.Base.Notation.NatCast" {u} (α : Type u) : Type u where
+  nat_cast : "Prim.Native.Nat.ℕ" → α
+
+"ml.Init.Data.Cast.Nat-cast" {ℓu} : (R : Type ℓu) → "ml.Base.Notation.NatCast" {ℓu} R → "Prim.Native.Nat.ℕ" → R
+"ml.Init.Data.Cast.Nat-cast" = λ R i1 a. i1.nat_cast a
+
+"ml.Init.Data.Int.Basic.Int-cast" {ℓu} : (R : Type ℓu) → "ml.Base.Notation.IntCast" {ℓu} R → "ml.Base.Int.ℤ" → R
+"ml.Init.Data.Int.Basic.Int-cast" = λ R i1 a. i1.int_cast a
+
+"ml.Init.Data.Int.Basic.Int-neg_of_nat" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-neg_of_nat" = λ a. elim "Prim.Native.Nat.ℕ" {0} (λ x. "ml.Base.Int.ℤ") ("ml.Base.Int.of_nat" (\nat 0)) (λ x h_. "ml.Base.Int.neg_succ" x) a
+
+"ml.Base.Classes.Int-of_nat" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+"ml.Base.Classes.Int-of_nat" = λ a. "ml.Base.Int.of_nat" a
+
+"ml.Init.Data.Int.Basic.inst_nat_cast_int" : "ml.Base.Notation.NatCast" {0} "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.inst_nat_cast_int" = record {nat_cast = "ml.Base.Classes.Int-of_nat"}
+
+"ml.Init.Data.Int.Basic.Int-neg" : "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-neg" = λ n. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ n1. "ml.Init.Data.Int.Basic.Int-neg_of_nat" n1) (λ n1. "ml.Init.Data.Cast.Nat-cast" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.inst_nat_cast_int" ("Prim.Native.Nat.suc" n1)) n
+
+"ml.Base.Nat.Nat-add" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-add" = λ a. let "Nat-add.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ b. "Prim.Native.Nat.ℕ") a (λ b hb. "Prim.Native.Nat.suc" hb) in λ b. "Nat-add.@elim" b
+
+record "ml.Base.Notation.Add" {u} (α : Type u) : Type u where
+  add : α → α → α
+
+record "ml.Base.Notation.Mul" {u} (α : Type u) : Type u where
+  mul : α → α → α
+
+record "ml.Base.Notation.OfNat" {u} (α : Type u) (n : "Prim.Native.Nat.ℕ") : Type u where
+  of_nat : α
+
+record "ml.Init.Prelude.HPow" {ℓu ℓv ℓw} (α : Type ℓu) (β : Type ℓv) (γ : Type ℓw) : Type (ℓu ⊔ ℓv ⊔ ℓw) where
+  h_pow : α → β → γ
+
+record "ml.Init.Grind.Ring.Basic.Semiring" {ℓu} (α : Type ℓu) : Type ℓu where
+  to_add : "ml.Base.Notation.Add" {ℓu} α
+  to_mul : "ml.Base.Notation.Mul" {ℓu} α
+  nat_cast : "ml.Base.Notation.NatCast" {ℓu} α
+  of_nat : (n : "Prim.Native.Nat.ℕ") → "ml.Base.Notation.OfNat" {ℓu} α n
+  nsmul : "ml.Base.Notation.SMul" {0, ℓu} "Prim.Native.Nat.ℕ" α
+  npow : "ml.Init.Prelude.HPow" {ℓu, 0, ℓu} α "Prim.Native.Nat.ℕ" α
+  add_zero : (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_add.add a (of_nat (\nat 0)).of_nat) a)
+  add_comm : (a : α) → (b : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_add.add a b) (to_add.add b a))
+  add_assoc : (a : α) → (b : α) → (c : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_add.add (to_add.add a b) c) (to_add.add a (to_add.add b c)))
+  mul_assoc : (b : α) → (c : α) → (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_mul.mul (to_mul.mul b c) a) (to_mul.mul b (to_mul.mul c a)))
+  mul_one : (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_mul.mul a (of_nat (\nat 1)).of_nat) a)
+  one_mul : (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_mul.mul (of_nat (\nat 1)).of_nat a) a)
+  left_distrib : (b : α) → (c : α) → (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_mul.mul b (to_add.add c a)) (to_add.add (to_mul.mul b c) (to_mul.mul b a)))
+  right_distrib : (b : α) → (c : α) → (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_mul.mul (to_add.add b c) a) (to_add.add (to_mul.mul b a) (to_mul.mul c a)))
+  zero_mul : (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_mul.mul (of_nat (\nat 0)).of_nat a) (of_nat (\nat 0)).of_nat)
+  mul_zero : (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_mul.mul a (of_nat (\nat 0)).of_nat) (of_nat (\nat 0)).of_nat)
+  pow_zero : (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (npow.h_pow a (\nat 0)) (of_nat (\nat 1)).of_nat)
+  pow_succ : (a : α) → (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (npow.h_pow a ("ml.Base.Nat.Nat-add" n (\nat 1))) (to_mul.mul (npow.h_pow a n) a))
+  of_nat_succ : (a : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (of_nat ("ml.Base.Nat.Nat-add" a (\nat 1))).of_nat (to_add.add (of_nat a).of_nat (of_nat (\nat 1)).of_nat))
+  of_nat_eq_nat_cast : (a : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (of_nat a).of_nat ("ml.Init.Data.Cast.Nat-cast" {ℓu} α nat_cast a))
+  nsmul_eq_nat_cast_mul : (n : "Prim.Native.Nat.ℕ") → (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (nsmul.smul n a) (to_mul.mul ("ml.Init.Data.Cast.Nat-cast" {ℓu} α nat_cast n) a))
+
+record "ml.Init.Grind.Ring.Basic.Lean-Grind-Ring" {ℓu} (α : Type ℓu) : Type ℓu where
+  to_semiring : "ml.Init.Grind.Ring.Basic.Semiring" {ℓu} α
+  to_neg : "ml.Base.Notation.Neg" {ℓu} α
+  to_sub : "ml.Base.Notation.Sub" {ℓu} α
+  int_cast : "ml.Base.Notation.IntCast" {ℓu} α
+  zsmul : "ml.Base.Notation.SMul" {0, ℓu} "ml.Base.Int.ℤ" α
+  neg_add_cancel : (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_semiring.to_add.add (to_neg.neg a) a) (to_semiring.of_nat (\nat 0)).of_nat)
+  sub_eq_add_neg : (a : α) → (b : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_sub.sub a b) (to_semiring.to_add.add a (to_neg.neg b)))
+  neg_zsmul : (i : "ml.Base.Int.ℤ") → (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (zsmul.smul ("ml.Init.Data.Int.Basic.Int-neg" i) a) (to_neg.neg (zsmul.smul i a)))
+  zsmul_nat_cast_eq_nsmul : (n : "Prim.Native.Nat.ℕ") → (a : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (zsmul.smul ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.inst_nat_cast_int" n) a) (to_semiring.nsmul.smul n a))
+  int_cast_of_nat : (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α ("ml.Init.Data.Int.Basic.Int-cast" {ℓu} α int_cast ("ml.Base.Int.of_nat" n)) (to_semiring.of_nat n).of_nat)
+  int_cast_neg : (i : "ml.Base.Int.ℤ") → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α ("ml.Init.Data.Int.Basic.Int-cast" {ℓu} α int_cast ("ml.Init.Data.Int.Basic.Int-neg" i)) (to_neg.neg ("ml.Init.Data.Int.Basic.Int-cast" {ℓu} α int_cast i)))
+
+record "ml.Init.Grind.Ring.Basic.CommRing" {ℓu} (α : Type ℓu) : Type ℓu where
+  to_ring : "ml.Init.Grind.Ring.Basic.Lean-Grind-Ring" {ℓu} α
+  mul_comm : (a : α) → (b : α) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (to_ring.to_semiring.to_mul.mul a b) (to_ring.to_semiring.to_mul.mul b a))
+
+"ml.Covers.cover1" : (R : Type 0) → "ml.Base.Iter.Coded" {0} R → (i1 : "ml.Init.Grind.Ring.Basic.CommRing" {0} R) → (m : R) → (l : R) → (z : R) → (g : R) → (u : R) → (t : R) → "std.Path.◌≡◌" {0} R (i1.to_ring.to_semiring.to_mul.mul m z) (i1.to_ring.to_semiring.of_nat (\nat 1)).of_nat → "std.Path.◌≡◌" {0} R g (i1.to_ring.to_semiring.to_mul.mul z l) → "std.Path.◌≡◌" {0} R l (i1.to_ring.to_semiring.to_add.add (i1.to_ring.to_semiring.to_add.add (i1.to_ring.to_semiring.to_add.add (i1.to_ring.to_sub.sub (i1.to_ring.to_semiring.of_nat (\nat 0)).of_nat (i1.to_ring.to_semiring.to_mul.mul (i1.to_ring.to_semiring.to_mul.mul u t) z)) (i1.to_ring.to_semiring.to_mul.mul u g)) (i1.to_ring.to_semiring.to_mul.mul (i1.to_ring.to_semiring.to_mul.mul (i1.to_ring.to_sub.sub m u) (i1.to_ring.to_sub.sub l t)) z)) t)
+-- it rests on 4097 other items; items that took an answer from native code: 1606; axioms: "Prim.Axiom.lem", "ml.Base.Choice.eps"

@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/target/release/tr",
+    "run",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_semantic_evidence_declaration/work/lean.dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_semantic_evidence_declaration/work/out",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/base",
+    "Parity725.AnTTControls.DefinitionReplacement.definitions_differ"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_semantic_evidence_declaration/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.207,
+  "peak_tree_rss_bytes": 6598656,
+  "peak_tree_rss_mib": 6.29,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/X04_semantic_evidence_declaration_tr.log"
+}

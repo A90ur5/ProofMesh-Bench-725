@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "lake",
+    "exe",
+    "cache",
+    "get",
+    "Mathlib.Data.Nat.Prime.Basic",
+    "Mathlib.Basic.Real.Basic"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/lean_projects/mathlib",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 35.536,
+  "peak_tree_rss_bytes": 948989952,
+  "peak_tree_rss_mib": 905.03,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/cache_primitive.log"
+}

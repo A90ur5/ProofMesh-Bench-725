@@ -1,0 +1,15 @@
+[0 s] 4703 declarations in 194 modules
+[6 s] 194 modules, 6 MB, 5 s: 0 refused
+[6 s] 4703 of 4703 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/P04/work/left-out.tsv)
+[6 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/P04/work/tree, over this run's cache: exit status 0
+[7 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.PrimitiveBridgeSample.witness_cast_real
+"ml.PrimitiveBridgeSample.witness_cast_real" : (N : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (q : "Prim.Native.Nat.ℕ") → "ml.PrimitiveBridgeSample.GoldbachWitness" N p q → "std.Path.◌≡◌" {0} "ml.Mathlib.Basic.Real.Basic.Real" ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Mathlib.Basic.Real.Basic.Real" "ml.Mathlib.Basic.Real.Basic.Real-inst_nat_cast" N) ("ml.Mathlib.Basic.Real.Basic.Real-add" ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Mathlib.Basic.Real.Basic.Real" "ml.Mathlib.Basic.Real.Basic.Real-inst_nat_cast" p) ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Mathlib.Basic.Real.Basic.Real" "ml.Mathlib.Basic.Real.Basic.Real-inst_nat_cast" q))
+-- it rests on 7248 other items; items that took an answer from native code: 3213; axioms: "Prim.Axiom.lem", "ml.Base.Choice.eps"
+
+PASSED: 4703 of 4703 declarations; each kernel checked 10271 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/P04/work/statements

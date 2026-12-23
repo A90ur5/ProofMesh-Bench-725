@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.067,
+  "peak_tree_rss_bytes": 191295488,
+  "peak_tree_rss_mib": 182.43,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/D02_check.log"
+}

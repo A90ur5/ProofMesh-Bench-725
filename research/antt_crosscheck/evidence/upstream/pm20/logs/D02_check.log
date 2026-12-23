@@ -1,0 +1,15 @@
+[0 s] 17 declarations in 2 modules
+[1 s] 2 modules, 0 MB, 1 s: 0 refused
+[1 s] 17 of 17 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work/left-out.tsv)
+[1 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero
+"ml.HeathBrownAlgebraicKit.eq_of_one-sub_sq_mul-zero" : (R : Type 0) → "ml.Base.Iter.Coded" {0} R → (D : "ml.HeathBrownAlgebraicKit.DirichletRing" R) → (x : R) → (lam : R) → "std.Path.◌≡◌" {0} R (D.mul (D.mul ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one x) ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one x)) lam) D.zero → "std.Path.◌≡◌" {0} R lam ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam))
+-- it rests on 162 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem"
+
+PASSED: 17 of 17 declarations; each kernel checked 4381 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work/statements

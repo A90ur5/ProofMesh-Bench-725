@@ -1,0 +1,20 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/target/release/tr",
+    "run",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/convolution/lean.dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/convolution/out",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/base",
+    "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "Parity725.HeathBrownKit.heath_brown_k4_identity"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/convolution",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.208,
+  "peak_tree_rss_bytes": 6144000,
+  "peak_tree_rss_mib": 5.86,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_convolution_tr.log"
+}

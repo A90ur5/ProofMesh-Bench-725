@@ -1,0 +1,13 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/compat_4360/work_all",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "--all"
+  ],
+  "exit_code": 0,
+  "wall_seconds": 3.54,
+  "peak_tree_rss_bytes_sampled": 333271040,
+  "peak_tree_rss_gib_sampled": 0.31
+}

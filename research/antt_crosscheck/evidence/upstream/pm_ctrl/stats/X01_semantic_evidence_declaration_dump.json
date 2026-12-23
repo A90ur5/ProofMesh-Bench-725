@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X01_semantic_evidence_declaration/work/lean.dump",
+    "-i",
+    "Rename",
+    "-r",
+    "Parity725.AnTTControls.Rename.type_equivalence"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X01_semantic_evidence_declaration/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.651,
+  "peak_tree_rss_bytes": 1343959040,
+  "peak_tree_rss_mib": 1281.7,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/X01_semantic_evidence_declaration_dump.log"
+}

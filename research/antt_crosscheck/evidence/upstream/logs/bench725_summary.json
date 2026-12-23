@@ -1,0 +1,599 @@
+{
+  "summary_schema": "issue55-bench725-upstream-target-summary/1",
+  "rattle_commit_upstream": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "lean_version_target": "4.35.0 (commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc)",
+  "mathlib_version_target": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+  "upstream_tools_unmodified": true,
+  "source_files_rewritten": false,
+  "public_20": {
+    "total_samples": 20,
+    "group_count": 5,
+    "groups_all_4_named_check_py_exit_0": 5,
+    "status_counts": {
+      "source_435": {
+        "passed": 20
+      },
+      "translation": {
+        "translated": 20
+      },
+      "antt": {
+        "passed": 20
+      }
+    },
+    "items_passed_per_item_check_py": 20,
+    "items_passed_both_group_4_named_and_per_item_check_py": 20,
+    "by_category": {
+      "convolution": {
+        "sample_ids": [
+          "C01",
+          "C02",
+          "C03",
+          "C04"
+        ],
+        "count": 4,
+        "source_435": {
+          "passed": 4
+        },
+        "translation": {
+          "translated": 4
+        },
+        "antt": {
+          "passed": 4
+        },
+        "group_4_named_check_py_exit_0": true,
+        "axioms_per_item": {
+          "C01": [
+            "Prim.Axiom.lem"
+          ],
+          "C02": [
+            "Prim.Axiom.lem"
+          ],
+          "C03": [
+            "Prim.Axiom.lem"
+          ],
+          "C04": [
+            "Prim.Axiom.lem"
+          ]
+        }
+      },
+      "conditional": {
+        "sample_ids": [
+          "D01",
+          "D02",
+          "D03",
+          "D04"
+        ],
+        "count": 4,
+        "source_435": {
+          "passed": 4
+        },
+        "translation": {
+          "translated": 4
+        },
+        "antt": {
+          "passed": 4
+        },
+        "group_4_named_check_py_exit_0": true,
+        "axioms_per_item": {
+          "D01": [
+            "Prim.Axiom.lem"
+          ],
+          "D02": [
+            "Prim.Axiom.lem"
+          ],
+          "D03": [
+            "Prim.Axiom.lem"
+          ],
+          "D04": [
+            "Prim.Axiom.lem"
+          ]
+        }
+      },
+      "sieve": {
+        "sample_ids": [
+          "S01",
+          "S02",
+          "S03",
+          "S04"
+        ],
+        "count": 4,
+        "source_435": {
+          "passed": 4
+        },
+        "translation": {
+          "translated": 4
+        },
+        "antt": {
+          "passed": 4
+        },
+        "group_4_named_check_py_exit_0": true,
+        "axioms_per_item": {
+          "S01": [
+            "Prim.Axiom.lem"
+          ],
+          "S02": [
+            "Prim.Axiom.lem"
+          ],
+          "S03": [
+            "Prim.Axiom.lem",
+            "ml.Base.Choice.eps"
+          ],
+          "S04": [
+            "Prim.Axiom.lem"
+          ]
+        }
+      },
+      "multi_premise": {
+        "sample_ids": [
+          "M01",
+          "M02",
+          "M03",
+          "M04"
+        ],
+        "count": 4,
+        "source_435": {
+          "passed": 4
+        },
+        "translation": {
+          "translated": 4
+        },
+        "antt": {
+          "passed": 4
+        },
+        "group_4_named_check_py_exit_0": true,
+        "axioms_per_item": {
+          "M01": [
+            "Prim.Axiom.lem",
+            "ml.Base.Choice.eps"
+          ],
+          "M02": [
+            "Prim.Axiom.lem",
+            "ml.Base.Choice.eps"
+          ],
+          "M03": [
+            "Prim.Axiom.lem",
+            "ml.Base.Choice.eps"
+          ],
+          "M04": [
+            "Prim.Axiom.lem",
+            "ml.Base.Choice.eps"
+          ]
+        }
+      },
+      "prime": {
+        "sample_ids": [
+          "P01",
+          "P02",
+          "P03",
+          "P04"
+        ],
+        "count": 4,
+        "source_435": {
+          "passed": 4
+        },
+        "translation": {
+          "translated": 4
+        },
+        "antt": {
+          "passed": 4
+        },
+        "group_4_named_check_py_exit_0": true,
+        "axioms_per_item": {
+          "P01": [
+            "Prim.Axiom.lem",
+            "ml.Base.Choice.eps"
+          ],
+          "P02": [
+            "Prim.Axiom.lem"
+          ],
+          "P03": [
+            "Prim.Axiom.lem"
+          ],
+          "P04": [
+            "Prim.Axiom.lem",
+            "ml.Base.Choice.eps"
+          ]
+        }
+      }
+    },
+    "axioms_summary": {
+      "combination_counts": {
+        "Prim.Axiom.lem + ml.Base.Choice.eps": 7,
+        "Prim.Axiom.lem": 13
+      },
+      "items_with_eps": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "P01",
+        "P04",
+        "S03"
+      ],
+      "items_with_ac": [],
+      "items_with_no_axioms": [],
+      "items_lem_only": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "P02",
+        "P03",
+        "S01",
+        "S02",
+        "S04"
+      ],
+      "note": "公理均来自每个样本单独 check.py 运行后 antt-core --show 的 -- it rests on 行；组级 check.py 对同样 4 名的 axioms 与单点完全一致（已脚本核对差异为 0，extra_findings 无 axioms 不一致记录）。"
+    },
+    "source_hashes_and_compile": {
+      "public_20_json_sha256": "fbd29d0d7c76e6f7332e34e9125faf3610a0689934b6ef7dca4015ed56e47442",
+      "all_4_source_files_sha256_match_manifest": true,
+      "source_bytes_rewritten": false,
+      "module_compile_metrics_unique_4_files": {
+        "PrimitiveBridgeSample": {
+          "wall_seconds": 1.445,
+          "peak_rss_bytes": 1715892224,
+          "exit_code": 0,
+          "log": "pm20/logs/compile_PrimitiveBridgeSample.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "HeathBrownAlgebraicKit": {
+          "wall_seconds": 1.04,
+          "peak_rss_bytes": 519806976,
+          "exit_code": 0,
+          "log": "pm20/logs/compile_HeathBrownAlgebraicKit.log",
+          "sha256": "803e47a9840d9c1697d627877418a71cbd49617c095a63c7b55b97f89e8a2d0f"
+        },
+        "CircleMethodSieveKit": {
+          "wall_seconds": 1.031,
+          "peak_rss_bytes": 514990080,
+          "exit_code": 0,
+          "log": "pm20/logs/compile_CircleMethodSieveKit.log",
+          "sha256": "c34e167ecfd028c1b2ec345ff46b2e7454d449dbfce5025783d4102855b53868"
+        },
+        "Covers": {
+          "wall_seconds": 0.823,
+          "peak_rss_bytes": 743215104,
+          "exit_code": 0,
+          "log": "pm20/logs/compile_Covers.log",
+          "sha256": "5579f6f55c78787bb872c633cf93564b9704444385c3ac37d618054dbb743fc1"
+        }
+      }
+    },
+    "costs_measured": {
+      "env_setup_mathlib_cache_get_for_small": "earlier baseline setup (389 files, exit 0; timing not sampled precisely)",
+      "env_setup_mathlib_cache_get_for_primitive": {
+        "exit_code": 0,
+        "wall_seconds": 35.536,
+        "peak_rss_mib": 905.03,
+        "files_downloaded": 414,
+        "log": "pm20/logs/cache_primitive.log",
+        "log_sha256": "d40606f39743ff87522e4cb789667de50d1897d0c8b9c047342bfd7ec0d8001f"
+      },
+      "source_435_compile_unique_modules": {
+        "runs": 4,
+        "exit_codes": [
+          0
+        ],
+        "sum_wall_seconds": 4.339,
+        "mean_wall_seconds": 1.085,
+        "min_wall_seconds": 0.823,
+        "max_wall_seconds": 1.445,
+        "max_peak_rss_mib": 1636.4,
+        "all_measured_via_run_timed_py": true
+      },
+      "group_dump_5_runs": {
+        "runs": 5,
+        "exit_codes": [
+          0
+        ],
+        "sum_wall_seconds": 3.913,
+        "mean_wall_seconds": 0.783,
+        "min_wall_seconds": 0.411,
+        "max_wall_seconds": 1.853,
+        "max_peak_rss_mib": 1373.93,
+        "all_measured_via_run_timed_py": true
+      },
+      "group_tr_5_runs": {
+        "runs": 5,
+        "exit_codes": [
+          0
+        ],
+        "sum_wall_seconds": 4.344,
+        "mean_wall_seconds": 0.869,
+        "min_wall_seconds": 0.208,
+        "max_wall_seconds": 2.064,
+        "max_peak_rss_mib": 174.6,
+        "all_measured_via_run_timed_py": true
+      },
+      "group_check_py_4_named_5_runs": {
+        "runs": 5,
+        "exit_codes": [
+          0
+        ],
+        "sum_wall_seconds": 19.711,
+        "mean_wall_seconds": 3.942,
+        "min_wall_seconds": 2.081,
+        "max_wall_seconds": 7.249,
+        "max_peak_rss_mib": 396.29,
+        "all_measured_via_run_timed_py": true
+      },
+      "per_item_dump_20_runs": {
+        "runs": 20,
+        "exit_codes": [
+          0
+        ],
+        "sum_wall_seconds": 14.877,
+        "mean_wall_seconds": 0.744,
+        "min_wall_seconds": 0.41,
+        "max_wall_seconds": 1.853,
+        "max_peak_rss_mib": 1372.15,
+        "all_measured_via_run_timed_py": true
+      },
+      "per_item_tr_20_runs": {
+        "runs": 20,
+        "exit_codes": [
+          0
+        ],
+        "sum_wall_seconds": 10.385,
+        "mean_wall_seconds": 0.519,
+        "min_wall_seconds": 0.206,
+        "max_wall_seconds": 1.859,
+        "max_peak_rss_mib": 181.43,
+        "all_measured_via_run_timed_py": true
+      },
+      "per_item_check_py_20_runs": {
+        "runs": 20,
+        "exit_codes": [
+          0
+        ],
+        "sum_wall_seconds": 61.082,
+        "mean_wall_seconds": 3.054,
+        "min_wall_seconds": 1.848,
+        "max_wall_seconds": 7.488,
+        "max_peak_rss_mib": 395.03,
+        "all_measured_via_run_timed_py": true
+      },
+      "note_on_metrics": "所有列出的耗时与 RSS 均来自 run_timed.py 对该子进程树的真实测量（0.2s 采样进程树 VmRSS 之和取峰值）；source_435 编译按模块粒度测得（4 个文件各编译一次），translation/check_py 另按声明粒度独立测量（20 次）。"
+    }
+  },
+  "controls": {
+    "run_executed": true,
+    "controls_json_sha256": "f98e92c66e28980a71b51c3454019a1dc39aca3ee273401baf9020459dd8951a",
+    "total_controls": 4,
+    "variant_target_status_counts": {
+      "source_435": {
+        "passed": 3,
+        "failed": 1
+      },
+      "translation": {
+        "translated": 3,
+        "missing": 1
+      },
+      "antt": {
+        "passed": 3,
+        "missing": 1
+      }
+    },
+    "source_status_expectation_matches": {
+      "X01": {
+        "expected_source_status": "passed",
+        "actual_source_435": "passed",
+        "matches": true,
+        "actual_translation": "translated",
+        "actual_ant": "passed",
+        "actual_variant_axioms": [
+          "Prim.Axiom.lem"
+        ]
+      },
+      "X02": {
+        "expected_source_status": "rejected_at_variant",
+        "actual_source_435": "failed",
+        "matches": true,
+        "actual_translation": "missing",
+        "actual_ant": "missing",
+        "actual_variant_axioms": null
+      },
+      "X03": {
+        "expected_source_status": "passed",
+        "actual_source_435": "passed",
+        "matches": true,
+        "actual_translation": "translated",
+        "actual_ant": "passed",
+        "actual_variant_axioms": [
+          "Prim.Axiom.lem"
+        ]
+      },
+      "X04": {
+        "expected_source_status": "passed",
+        "actual_source_435": "passed",
+        "matches": true,
+        "actual_translation": "translated",
+        "actual_ant": "passed",
+        "actual_variant_axioms": [
+          "Prim.Axiom.lem"
+        ]
+      }
+    },
+    "per_declaration_target_results": [
+      {
+        "control_id": "X01",
+        "role": "variant",
+        "declaration": "Parity725.AnTTControls.Rename.renamed",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem"
+        ],
+        "statement_file": "pm_ctrl/items/X01_variant/work/statements/Parity725.AnTTControls.Rename.renamed.txt"
+      },
+      {
+        "control_id": "X01",
+        "role": "original",
+        "declaration": "Parity725.AnTTControls.Rename.original",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem"
+        ],
+        "statement_file": "pm_ctrl/items/X01_original/work/statements/Parity725.AnTTControls.Rename.original.txt"
+      },
+      {
+        "control_id": "X01",
+        "role": "semantic_evidence_declaration",
+        "declaration": "Parity725.AnTTControls.Rename.type_equivalence",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem"
+        ],
+        "statement_file": "pm_ctrl/items/X01_semantic_evidence_declaration/work/statements/Parity725.AnTTControls.Rename.type_equivalence.txt"
+      },
+      {
+        "control_id": "X02",
+        "role": "variant",
+        "declaration": "Parity725.AnTTControls.MissingPremise.without_premise",
+        "source_435": "failed",
+        "translation": "missing",
+        "antt": "missing",
+        "axioms": null,
+        "statement_file": null
+      },
+      {
+        "control_id": "X02",
+        "role": "original",
+        "declaration": "Parity725.AnTTControls.MissingPremise.with_premise",
+        "source_435": "failed",
+        "translation": "missing",
+        "antt": "missing",
+        "axioms": null,
+        "statement_file": null
+      },
+      {
+        "control_id": "X03",
+        "role": "variant",
+        "declaration": "Parity725.AnTTControls.Quantifier.existential",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem"
+        ],
+        "statement_file": "pm_ctrl/items/X03_variant/work/statements/Parity725.AnTTControls.Quantifier.existential.txt"
+      },
+      {
+        "control_id": "X03",
+        "role": "original",
+        "declaration": "Parity725.AnTTControls.Quantifier.universal",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem"
+        ],
+        "statement_file": "pm_ctrl/items/X03_original/work/statements/Parity725.AnTTControls.Quantifier.universal.txt"
+      },
+      {
+        "control_id": "X04",
+        "role": "variant",
+        "declaration": "Parity725.AnTTControls.DefinitionReplacement.Replaced.headline",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem"
+        ],
+        "statement_file": "pm_ctrl/items/X04_variant/work/statements/Parity725.AnTTControls.DefinitionReplacement.Replaced.headline.txt"
+      },
+      {
+        "control_id": "X04",
+        "role": "original",
+        "declaration": "Parity725.AnTTControls.DefinitionReplacement.Original.headline",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem",
+          "ml.Base.Choice.eps"
+        ],
+        "statement_file": "pm_ctrl/items/X04_original/work/statements/Parity725.AnTTControls.DefinitionReplacement.Original.headline.txt"
+      },
+      {
+        "control_id": "X04",
+        "role": "semantic_evidence_declaration",
+        "declaration": "Parity725.AnTTControls.DefinitionReplacement.definitions_differ",
+        "source_435": "passed",
+        "translation": "translated",
+        "antt": "passed",
+        "axioms": [
+          "Prim.Axiom.lem"
+        ],
+        "statement_file": "pm_ctrl/items/X04_semantic_evidence_declaration/work/statements/Parity725.AnTTControls.DefinitionReplacement.definitions_differ.txt"
+      }
+    ],
+    "semantics_policy": "All control semantics/semantic_status fields are unknown/none; expected_semantic_status from controls.json is preserved only in each receipt under manifest_expected and is NOT asserted by this run.",
+    "costs_measured": {
+      "source_435_compile_4_control_files": {
+        "sum_wall_seconds": 4.532,
+        "max_peak_rss_mib": 1529.71,
+        "per_file": [
+          {
+            "file": "Rename",
+            "exit_code": 0,
+            "wall_seconds": 1.444,
+            "peak_rss_mib": 1522.15
+          },
+          {
+            "file": "MissingPremise",
+            "exit_code": 1,
+            "wall_seconds": 1.445,
+            "peak_rss_mib": 1517.04
+          },
+          {
+            "file": "Quantifier",
+            "exit_code": 0,
+            "wall_seconds": 0.416,
+            "peak_rss_mib": 426.62
+          },
+          {
+            "file": "DefinitionReplacement",
+            "exit_code": 0,
+            "wall_seconds": 1.227,
+            "peak_rss_mib": 1529.71
+          }
+        ]
+      },
+      "per_declaration_check_py_runs": 8,
+      "per_declaration_check_py_sum_wall_seconds": 19.974,
+      "per_declaration_max_check_py_peak_rss_mib": 230.09
+    }
+  },
+  "combined_totals_variant_level_rows": {
+    "note": "public_20 的 20 行在 logs/bench725_receipts.jsonl（sample_id=P01..M04）；controls 的 4 行在 logs/bench725_controls_receipts.jsonl（control_id/sample_id=X01..X04，按 variant 聚合，另含 original/evidence 子记录）。",
+    "public_20_rows": 20,
+    "controls_rows": 4,
+    "public_20_antt_passed": 20,
+    "controls_variant_antt_passed": 3
+  },
+  "files_and_integrity": {
+    "receipts_20_path": "logs/bench725_receipts.jsonl",
+    "receipts_20_sha256": "d7a8861eebfee1e3835424beae1e096f43ab06f7a3844c068f3b4cc589a80514",
+    "controls_receipts_path": "logs/bench725_controls_receipts.jsonl",
+    "controls_receipts_sha256": "92da11f59f270130d368d4bcc7cefce19fdcd9c80b42af4ed3961d1410df82f7"
+  },
+  "limitations": [
+    "源文件目标环境原本标注 Lean 4.36.0 / Mathlib fc4f59e5，而上游 run.sh 强制 Lean 4.35.0 且其 base/NAMES 面向 Mathlib 56a00585。本次严格用 4.35.0 与 56a00585 编译（不重写源），因此 source_435=passed 证明“源码在 4.35.0/56a00585 下也可编译”，并非对原 4.36 编译产物的直接翻译（.olean 跨版本不兼容已实测 incompatible header）。",
+    "AnTT check.py 允许公理集合为 {Prim.Axiom.ac, Prim.Axiom.lem, ml.Base.Choice.eps} 并开启 native ext {nat}（num-bigint 算术回答受信）；check.py 对点名定理拒绝依赖 ac 的项（20 条均只含 lem 或 lem+eps，未触碰该拒绝条件）。",
+    "20 条源端 Lean 4.35 `#print axioms` 本次专门验证了 Primitive 4 条（与 manifest expected_axioms 完全一致），其余 3 个文件的 Lean 公理由编译日志内嵌的 #print axioms 输出确认（HeathBrown/Circle/Covers 源文件自带 #print axioms，均在 compile_*.log 中）。",
+    "语义等价一律未判定（semantics=unknown, semantic_status=none），即使 Lean 与 AnTT 两端都通过、或组内与单点都通过也不据此断言 consistent。",
+    "未对 20 条或 controls 绕过 4.35 门禁在 4.36 重跑（按 lead 指示以 NewPos 的 4.36 非官方结果为准）。",
+    "未修改任何主仓文件、未读取 public_20.json 与其 4 个 source.path 及 controls.json 与其 4 个 source 文件以外的 research/E1/E2 数据。"
+  ]
+}

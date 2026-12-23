@@ -1,0 +1,16 @@
+'Parity725.cover0' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parity725.cover1' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parity725.cover2' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parity725.cover3' depends on axioms: [propext, Classical.choice, Quot.sound]
+Parity725.cover0 {R : Type} [Lean.Grind.CommRing R] (m l z g u v : R) (inv : m * z = 1) (log_eq : g = z * l) :
+  l = 0 - u * v * z + u * g + (m - u) * (l - v) * z + v
+'Parity725.cover0' depends on axioms: [propext, Classical.choice, Quot.sound]
+Parity725.cover1 {R : Type} [Lean.Grind.CommRing R] (m l z g u t : R) (inv : m * z = 1) (log_eq : g = z * l) :
+  l = 0 - u * t * z + u * g + (m - u) * (l - t) * z + t
+'Parity725.cover1' depends on axioms: [propext, Classical.choice, Quot.sound]
+Parity725.cover2 {R : Type} [Lean.Grind.CommRing R] (m l z g w v : R) (inv : m * z = 1) (log_eq : g = z * l) :
+  l = 0 - w * v * z + w * g + (m - w) * (l - v) * z + v
+'Parity725.cover2' depends on axioms: [propext, Classical.choice, Quot.sound]
+Parity725.cover3 {R : Type} [Lean.Grind.CommRing R] (m l z g w t : R) (inv : m * z = 1) (log_eq : g = z * l) :
+  l = 0 - w * t * z + w * g + (m - w) * (l - t) * z + t
+'Parity725.cover3' depends on axioms: [propext, Classical.choice, Quot.sound]

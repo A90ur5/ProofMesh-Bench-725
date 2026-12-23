@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/P01/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.PrimitiveBridgeSample.goldbach_witness_four"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/P01/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 3.127,
+  "peak_tree_rss_bytes": 241291264,
+  "peak_tree_rss_mib": 230.11,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/P01_check.log"
+}

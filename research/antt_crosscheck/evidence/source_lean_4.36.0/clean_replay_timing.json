@@ -1,0 +1,58 @@
+{
+  "groups": [
+    {
+      "category": "conditional",
+      "duration_ms": 1174,
+      "exit_code": 0,
+      "group_id": "g00_conditional",
+      "max_rss_kb": 478860,
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+      "timed_out": false,
+      "tool_missing": false
+    },
+    {
+      "category": "convolution",
+      "duration_ms": 1041,
+      "exit_code": 0,
+      "group_id": "g01_convolution",
+      "max_rss_kb": 483588,
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+      "timed_out": false,
+      "tool_missing": false
+    },
+    {
+      "category": "multi_premise",
+      "duration_ms": 1028,
+      "exit_code": 0,
+      "group_id": "g02_multi_premise",
+      "max_rss_kb": 716896,
+      "source_path": "rust/crates/pm-parity-lab/tests/fixtures/Covers.lean",
+      "timed_out": false,
+      "tool_missing": false
+    },
+    {
+      "category": "prime",
+      "duration_ms": 6396,
+      "exit_code": 0,
+      "group_id": "g03_prime",
+      "max_rss_kb": 1639332,
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean",
+      "timed_out": false,
+      "tool_missing": false
+    },
+    {
+      "category": "sieve",
+      "duration_ms": 3364,
+      "exit_code": 0,
+      "group_id": "g04_sieve",
+      "max_rss_kb": 1639332,
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+      "timed_out": false,
+      "tool_missing": false
+    }
+  ],
+  "groups_total": 5,
+  "manifest_sha256": "0058e5af8c224e0eec20a373975cb32a782086f2bee0396acbd34af4f12aaba5",
+  "schema": "proofmesh/antt-crosscheck-source-replay-timing/v1",
+  "total_duration_ms": 13112
+}

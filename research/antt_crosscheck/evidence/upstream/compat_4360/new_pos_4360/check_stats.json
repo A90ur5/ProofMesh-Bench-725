@@ -1,0 +1,14 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/compat_4360/new_pos_4360",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "myIdNat_eq",
+    "myAddCommPos"
+  ],
+  "exit_code": 0,
+  "wall_seconds": 2.04,
+  "peak_tree_rss_bytes_sampled": 160768000,
+  "peak_tree_rss_gib_sampled": 0.15
+}

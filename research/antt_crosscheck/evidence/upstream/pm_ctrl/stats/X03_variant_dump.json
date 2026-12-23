@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X03_variant/work/lean.dump",
+    "-i",
+    "Quantifier",
+    "-r",
+    "Parity725.AnTTControls.Quantifier.existential"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X03_variant/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.412,
+  "peak_tree_rss_bytes": 425537536,
+  "peak_tree_rss_mib": 405.82,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/X03_variant_dump.log"
+}

@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_variant/work/lean.dump",
+    "-i",
+    "DefinitionReplacement",
+    "-r",
+    "Parity725.AnTTControls.DefinitionReplacement.Replaced.headline"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_variant/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.431,
+  "peak_tree_rss_bytes": 1344081920,
+  "peak_tree_rss_mib": 1281.82,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/X04_variant_dump.log"
+}

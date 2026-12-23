@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S01/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.CircleMethodSieveKit.variance_identity_int"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S01/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.481,
+  "peak_tree_rss_bytes": 233033728,
+  "peak_tree_rss_mib": 222.24,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/S01_check.log"
+}

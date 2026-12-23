@@ -1,0 +1,15 @@
+[0 s] 1013 declarations in 27 modules
+[2 s] 27 modules, 1 MB, 2 s: 0 refused
+[2 s] 1013 of 1013 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S01/work/left-out.tsv)
+[2 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S01/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.CircleMethodSieveKit.variance_identity_int
+"ml.CircleMethodSieveKit.variance_identity_int" : (c : "ml.Base.Int.ℤ") → (xs : "ml.Init.Prelude.List" {0} "ml.Base.Int.ℤ") → "std.Path.◌≡◌" {0} "ml.Base.Int.ℤ" ("ml.CircleMethodSieveKit.sum_sq_centered" c xs) ("ml.Init.Data.Int.Basic.Int-add" ("ml.Init.Data.Int.Basic.Int-sub" ("ml.CircleMethodSieveKit.sum_sq_list" xs) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 2)) c) ("ml.CircleMethodSieveKit.sum_list" xs))) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.inst_nat_cast_int" ("ml.Init.Prelude.List-length" {0} "ml.Base.Int.ℤ" xs)) ("ml.Init.Data.Int.Basic.Int-mul" c c)))
+-- it rests on 2959 other items; items that took an answer from native code: 944; axioms: "Prim.Axiom.lem"
+
+PASSED: 1013 of 1013 declarations; each kernel checked 5478 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S01/work/statements

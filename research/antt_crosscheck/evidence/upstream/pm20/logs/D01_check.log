@@ -1,0 +1,15 @@
+[0 s] 5 declarations in 1 modules
+[1 s] 1 modules, 0 MB, 1 s: 0 refused
+[1 s] 5 of 5 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D01/work/left-out.tsv)
+[1 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D01/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.HeathBrownKit.sub_eq_zero_iff
+"ml.HeathBrownAlgebraicKit.sub-eq-zero_iff" : (R : Type 0) → "ml.Base.Iter.Coded" {0} R → (D : "ml.HeathBrownAlgebraicKit.DirichletRing" R) → (a : R) → (b : R) → "std.Logic.◌↔◌" {0, 0} ("std.Path.◌≡◌" {0} R ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D a b) D.zero) ("std.Path.◌≡◌" {0} R a b)
+-- it rests on 143 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem"
+
+PASSED: 5 of 5 declarations; each kernel checked 4368 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D01/work/statements

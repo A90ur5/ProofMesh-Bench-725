@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "-o",
+    ".lake/build/lib/lean/Covers.olean",
+    "Covers.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/build/Covers",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.823,
+  "peak_tree_rss_bytes": 743215104,
+  "peak_tree_rss_mib": 708.79,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/compile_Covers.log"
+}

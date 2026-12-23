@@ -1,0 +1,27 @@
+[0 s] 4769 declarations in 198 modules
+[5 s] 198 modules, 6 MB, 5 s: 0 refused
+[5 s] 4769 of 4769 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/prime/left-out.tsv)
+[6 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/prime/tree, over this run's cache: exit status 0
+[7 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.PrimitiveBridgeSample.goldbach_witness_four
+"ml.PrimitiveBridgeSample.goldbach_witness_four" : "ml.PrimitiveBridgeSample.GoldbachWitness" (\nat 4) (\nat 2) (\nat 2)
+-- it rests on 3293 other items; items that took an answer from native code: 1101; axioms: "Prim.Axiom.lem", "ml.Base.Choice.eps"
+
+-- Parity725.PrimitiveBridgeSample.witness_ge_four
+"ml.PrimitiveBridgeSample.witness_ge_four" : (N : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (q : "Prim.Native.Nat.ℕ") → "ml.PrimitiveBridgeSample.GoldbachWitness" N p q → "ml.Base.Notation.◌≤◌" {0} "Prim.Native.Nat.ℕ" "ml.Init.Prelude.inst_le_nat" (\nat 4) N
+-- it rests on 3111 other items; items that took an answer from native code: 1014; axioms: "Prim.Axiom.lem"
+
+-- Parity725.PrimitiveBridgeSample.witness_cast_int
+"ml.PrimitiveBridgeSample.witness_cast_int" : (N : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (q : "Prim.Native.Nat.ℕ") → "ml.PrimitiveBridgeSample.GoldbachWitness" N p q → "std.Path.◌≡◌" {0} "ml.Base.Int.ℤ" ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.inst_nat_cast_int" N) ("ml.Init.Data.Int.Basic.Int-add" ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.inst_nat_cast_int" p) ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.inst_nat_cast_int" q))
+-- it rests on 2250 other items; items that took an answer from native code: 551; axioms: "Prim.Axiom.lem"
+
+-- Parity725.PrimitiveBridgeSample.witness_cast_real
+"ml.PrimitiveBridgeSample.witness_cast_real" : (N : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (q : "Prim.Native.Nat.ℕ") → "ml.PrimitiveBridgeSample.GoldbachWitness" N p q → "std.Path.◌≡◌" {0} "ml.Mathlib.Basic.Real.Basic.Real" ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Mathlib.Basic.Real.Basic.Real" "ml.Mathlib.Basic.Real.Basic.Real-inst_nat_cast" N) ("ml.Mathlib.Basic.Real.Basic.Real-add" ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Mathlib.Basic.Real.Basic.Real" "ml.Mathlib.Basic.Real.Basic.Real-inst_nat_cast" p) ("ml.Init.Data.Cast.Nat-cast" {0} "ml.Mathlib.Basic.Real.Basic.Real" "ml.Mathlib.Basic.Real.Basic.Real-inst_nat_cast" q))
+-- it rests on 7250 other items; items that took an answer from native code: 3214; axioms: "Prim.Axiom.lem", "ml.Base.Choice.eps"
+
+PASSED: 4769 of 4769 declarations; each kernel checked 10356 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/prime/statements

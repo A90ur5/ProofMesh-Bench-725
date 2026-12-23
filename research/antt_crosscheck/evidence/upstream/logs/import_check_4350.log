@@ -1,0 +1,4 @@
+=== Lean 4.35.0 import check of small target Mathlib modules ===
+@le_antisymm : ∀ {α : Type u_1} [inst : PartialOrder α] {a b : α}, a ≤ b → b ≤ a → a = b
+@mul_comm : ∀ {G : Type u_1} [inst : CommMagma G] (a b : G), a * b = b * a
+exit=0

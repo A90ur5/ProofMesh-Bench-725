@@ -1,0 +1,54 @@
+{
+  "schema": "proofmesh/antt-crosscheck-controls/v1",
+  "experiment_id": "725-1221-issue55-public20-v1",
+  "controls": [
+    {
+      "control_id": "X01",
+      "kind": "equivalent_rename",
+      "source": "research/antt_crosscheck/controls/Rename.lean",
+      "original": "Parity725.AnTTControls.Rename.original",
+      "variant": "Parity725.AnTTControls.Rename.renamed",
+      "expected_source_status": "passed",
+      "expected_semantic_status": "consistent",
+      "semantic_evidence": "formal_proof",
+      "semantic_evidence_declaration": "Parity725.AnTTControls.Rename.type_equivalence",
+      "evidence_scope": "source_lean_only_until_antt_receipt"
+    },
+    {
+      "control_id": "X02",
+      "kind": "missing_necessary_premise",
+      "source": "research/antt_crosscheck/controls/MissingPremise.lean",
+      "original": "Parity725.AnTTControls.MissingPremise.with_premise",
+      "variant": "Parity725.AnTTControls.MissingPremise.without_premise",
+      "expected_source_status": "rejected_at_variant",
+      "expected_semantic_status": "difference",
+      "semantic_evidence": "manual_review",
+      "semantic_evidence_declaration": null,
+      "evidence_scope": "source_lean_only_until_antt_receipt"
+    },
+    {
+      "control_id": "X03",
+      "kind": "quantifier_change",
+      "source": "research/antt_crosscheck/controls/Quantifier.lean",
+      "original": "Parity725.AnTTControls.Quantifier.universal",
+      "variant": "Parity725.AnTTControls.Quantifier.existential",
+      "expected_source_status": "passed",
+      "expected_semantic_status": "difference",
+      "semantic_evidence": "manual_review",
+      "semantic_evidence_declaration": null,
+      "evidence_scope": "source_lean_only_until_antt_receipt"
+    },
+    {
+      "control_id": "X04",
+      "kind": "same_name_definition_replacement",
+      "source": "research/antt_crosscheck/controls/DefinitionReplacement.lean",
+      "original": "Parity725.AnTTControls.DefinitionReplacement.Original.headline",
+      "variant": "Parity725.AnTTControls.DefinitionReplacement.Replaced.headline",
+      "expected_source_status": "passed",
+      "expected_semantic_status": "difference",
+      "semantic_evidence": "formal_proof",
+      "semantic_evidence_declaration": "Parity725.AnTTControls.DefinitionReplacement.definitions_differ",
+      "evidence_scope": "source_lean_only_until_antt_receipt"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+Isolated Rust toolchain installation (prefix=/tmp/proofmesh-725-issue55-upstream-k32f/rust-nightly)
+Source mirror: https://mirrors.cloud.tencent.com/rustup/dist/2026-08-15/
+Manifest: channel-rust-nightly.toml sha256=0eee8c54cacbb2a6d8867a9dc9e9cafe936dd45bb6e2f36c8aa3e25b4ddafc38 (matched static.rust-lang.org/dist/2026-08-15/channel-rust-nightly.toml.sha256)
+Component SHA-256 verified against official manifest: rustc, rust-std, cargo all MATCH.
+rustc 1.99.0-nightly (d453bdd8f 2026-08-14)
+cargo 1.99.0-nightly (eb98b54bc 2026-08-11)

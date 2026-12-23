@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "-o",
+    ".lake/build/lib/lean/PrimitiveBridgeSample.olean",
+    "PrimitiveBridgeSample.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/build/PrimitiveBridgeSample",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.445,
+  "peak_tree_rss_bytes": 1715892224,
+  "peak_tree_rss_mib": 1636.4,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/compile_PrimitiveBridgeSample.log"
+}

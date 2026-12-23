@@ -1,0 +1,19 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/convolution",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "Parity725.HeathBrownKit.heath_brown_k4_identity"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/convolution",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.081,
+  "peak_tree_rss_bytes": 195584000,
+  "peak_tree_rss_mib": 186.52,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_convolution_check.log"
+}

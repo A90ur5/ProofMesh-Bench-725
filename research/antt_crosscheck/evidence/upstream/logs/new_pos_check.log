@@ -1,0 +1,19 @@
+[0 s] 18 declarations in 3 modules
+[1 s] 3 modules, 0 MB, 1 s: 0 refused
+[1 s] 18 of 18 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/lean_projects/new_pos/work/left-out.tsv)
+[1 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/lean_projects/new_pos/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- myIdNat_eq
+"ml.NewPos.my_id_nat-eq" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.NewPos.my_id_nat" n) n
+-- it rests on 9 other items; items that took an answer from native code: 3; axioms: none
+
+-- myAddCommPos
+"ml.NewPos.my_add_comm_pos" : (a : "Prim.Native.Nat.ℕ") → (b : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" a b) ("ml.Base.Nat.Nat-add" b a)
+-- it rests on 311 other items; items that took an answer from native code: 27; axioms: "Prim.Axiom.lem"
+
+PASSED: 18 of 18 declarations; each kernel checked 4372 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/lean_projects/new_pos/work/statements

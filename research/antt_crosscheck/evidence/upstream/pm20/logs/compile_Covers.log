@@ -1,0 +1,4 @@
+'Parity725.cover0' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parity725.cover1' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parity725.cover2' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parity725.cover3' depends on axioms: [propext, Classical.choice, Quot.sound]

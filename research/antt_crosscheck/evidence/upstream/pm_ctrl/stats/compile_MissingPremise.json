@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "-o",
+    ".lake/build/lib/lean/MissingPremise.olean",
+    "MissingPremise.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/build/MissingPremise",
+  "exit_code": 1,
+  "timeout": false,
+  "wall_seconds": 1.445,
+  "peak_tree_rss_bytes": 1590726656,
+  "peak_tree_rss_mib": 1517.04,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/compile_MissingPremise.log"
+}

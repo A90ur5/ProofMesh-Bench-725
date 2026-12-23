@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X03_variant/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.AnTTControls.Quantifier.existential"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X03_variant/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.492,
+  "peak_tree_rss_bytes": 218804224,
+  "peak_tree_rss_mib": 208.67,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/X03_variant_check.log"
+}

@@ -1,0 +1,11 @@
+1539 items to translate (0.0 s)
+1539 items, 640 unfold everywhere (640 because Lean doesn't mark them irreducible) (0.1 s)
+1543 items, 642 unfold everywhere (642 because Lean doesn't mark them irreducible) (0.3 s)
+1543 items, 642 unfold everywhere (642 because Lean doesn't mark them irreducible) (0.3 s)
+terms translated (0.3 s)
+27 declarations lose 37 unused codes (0.3 s)
+1409 declarations, 1118 needed (0.3 s)
+tr: 15 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.3 s)
+text made (0.3 s)
+tr: 1543 items, 1 MB, drafts for 929 of 1038 declarations with a source range, failures by kind {} (see fail.tsv), 0.3 s; slowest Int.subNatNat_add_left 0.0 s, Nat.mul_sub_div 0.0 s, List.decidableBAll.match_1 0.0 s, Nat.mod_add_div 0.0 s, Int.add_mul_ediv_right 0.0 s

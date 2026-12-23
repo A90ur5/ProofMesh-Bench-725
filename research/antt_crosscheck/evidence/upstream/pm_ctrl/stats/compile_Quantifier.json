@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "-o",
+    ".lake/build/lib/lean/Quantifier.olean",
+    "Quantifier.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/build/Quantifier",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.416,
+  "peak_tree_rss_bytes": 447348736,
+  "peak_tree_rss_mib": 426.62,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/compile_Quantifier.log"
+}

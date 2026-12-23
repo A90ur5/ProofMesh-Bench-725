@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.HeathBrownKit.selberg_farkas_obstruction"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.904,
+  "peak_tree_rss_bytes": 234147840,
+  "peak_tree_rss_mib": 223.3,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/D03_check.log"
+}

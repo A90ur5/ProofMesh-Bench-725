@@ -1,0 +1,14 @@
+
+-- built in
+data "Prim.Native.Nat.ℕ" : Type 0 where
+  "Prim.Native.Nat.zero" : "Prim.Native.Nat.ℕ"
+  "Prim.Native.Nat.suc" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+
+"ml.Base.Nat.Nat-add" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-add" = λ a. let "Nat-add.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ b. "Prim.Native.Nat.ℕ") a (λ b hb. "Prim.Native.Nat.suc" hb) in λ b. "Nat-add.@elim" b
+
+"std.Path.◌≡◌" {ℓ} : (A : Type ℓ) → A → A → Type ℓ
+"std.Path.◌≡◌" = λ A a b. Path A a b
+
+"ml.NewPos.my_add_comm_pos" : (a : "Prim.Native.Nat.ℕ") → (b : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" a b) ("ml.Base.Nat.Nat-add" b a)
+-- it rests on 311 other items; items that took an answer from native code: 27; axioms: "Prim.Axiom.lem"

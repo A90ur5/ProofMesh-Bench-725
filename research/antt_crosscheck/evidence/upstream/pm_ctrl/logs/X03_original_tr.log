@@ -1,0 +1,11 @@
+1473 items to translate (0.0 s)
+1473 items, 623 unfold everywhere (623 because Lean doesn't mark them irreducible) (0.1 s)
+1477 items, 625 unfold everywhere (625 because Lean doesn't mark them irreducible) (0.2 s)
+1477 items, 625 unfold everywhere (625 because Lean doesn't mark them irreducible) (0.2 s)
+terms translated (0.2 s)
+26 declarations lose 36 unused codes (0.2 s)
+1344 declarations, 1062 needed (0.2 s)
+tr: 15 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.2 s)
+text made (0.2 s)
+tr: 1477 items, 1 MB, drafts for 889 of 993 declarations with a source range, failures by kind {} (see fail.tsv), 0.2 s; slowest Int.mul_neg 0.0 s, List.getElem?_eq_getElem 0.0 s, Lean.Omega.Constraint.combine_sat 0.0 s, LawfulGetElem.rec 0.0 s, LawfulGetElem.getElem!_def 0.0 s

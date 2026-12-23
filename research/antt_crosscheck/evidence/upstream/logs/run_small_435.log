@@ -1,0 +1,31 @@
+antt 0.0.0 (build src-84206f3683e9863fa6b36ad2603925dcde76001f6a97e32112480b8f396e57ec.bid-0365a8ce4fff946e9340be13fd0faf7a620fb8c1)
+== build
+== dump
+654 modules, 66020 constants
+623 constants, 45120 nodes, 0 uses of a constant from a later module
+1726 modules, 160037 constants
+4270 constants, 406296 nodes, 0 uses of a constant from a later module
+== translate
+4313 items to translate (0.1 s)
+4313 items, 1682 unfold everywhere (1682 because Lean doesn't mark them irreducible) (0.4 s)
+4317 items, 1684 unfold everywhere (1684 because Lean doesn't mark them irreducible) (0.8 s)
+4317 items, 1684 unfold everywhere (1684 because Lean doesn't mark them irreducible) (0.8 s)
+terms translated (0.8 s)
+424 declarations lose 559 unused codes (0.8 s)
+4152 declarations, 4152 needed (0.8 s)
+tr: 275 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.9 s)
+text made (1.0 s)
+tr: 4317 items, 4 MB, drafts for 2494 of 2494 declarations with a source range, failures by kind {} (see fail.tsv), 1.0 s; slowest AddMonoidWithOne.rec 0.0 s, BEq.refl 0.0 s, Lattice.mk' 0.0 s, pairwise_iff_gt 0.0 s, Nat.instLinearOrder 0.0 s
+== check
+[0 s] 3877 declarations in 76 modules
+[4 s] 76 modules, 3 MB, 4 s: 0 refused
+[4 s] 3877 of 3877 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/left-out.tsv)
+[4 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/tree, over this run's cache: exit status 0
+[5 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+PASSED: 3877 of 3877 declarations; each kernel checked 9046 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/statements

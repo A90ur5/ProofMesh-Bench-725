@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C01/work/lean.dump",
+    "-i",
+    "HeathBrownAlgebraicKit",
+    "-r",
+    "Parity725.HeathBrownKit.vaughan_four_term_identity"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C01/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.414,
+  "peak_tree_rss_bytes": 432685056,
+  "peak_tree_rss_mib": 412.64,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/C01_dump.log"
+}

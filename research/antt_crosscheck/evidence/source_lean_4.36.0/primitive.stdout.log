@@ -1,0 +1,11 @@
+Parity725.PrimitiveBridgeSample.goldbach_witness_four : Parity725.PrimitiveBridgeSample.GoldbachWitness 4 2 2
+'Parity725.PrimitiveBridgeSample.goldbach_witness_four' depends on axioms: [propext, Classical.choice, Quot.sound]
+Parity725.PrimitiveBridgeSample.witness_ge_four {N p q : ℕ}
+  (h : Parity725.PrimitiveBridgeSample.GoldbachWitness N p q) : 4 ≤ N
+'Parity725.PrimitiveBridgeSample.witness_ge_four' depends on axioms: [propext, Quot.sound]
+Parity725.PrimitiveBridgeSample.witness_cast_int {N p q : ℕ}
+  (h : Parity725.PrimitiveBridgeSample.GoldbachWitness N p q) : ↑N = ↑p + ↑q
+'Parity725.PrimitiveBridgeSample.witness_cast_int' depends on axioms: [propext]
+Parity725.PrimitiveBridgeSample.witness_cast_real {N p q : ℕ}
+  (h : Parity725.PrimitiveBridgeSample.GoldbachWitness N p q) : ↑N = ↑p + ↑q
+'Parity725.PrimitiveBridgeSample.witness_cast_real' depends on axioms: [propext, Classical.choice, Quot.sound]

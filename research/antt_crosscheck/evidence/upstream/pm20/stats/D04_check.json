@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D04/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.HeathBrownKit.bilinear_breaks_obstruction"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D04/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.074,
+  "peak_tree_rss_bytes": 179159040,
+  "peak_tree_rss_mib": 170.86,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/D04_check.log"
+}

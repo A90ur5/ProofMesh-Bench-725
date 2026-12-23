@@ -1,0 +1,14 @@
+
+-- built in
+data "Prim.Native.Nat.ℕ" : Type 0 where
+  "Prim.Native.Nat.zero" : "Prim.Native.Nat.ℕ"
+  "Prim.Native.Nat.suc" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+
+"ml.NewPos.my_id_nat" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.NewPos.my_id_nat" = λ n. n
+
+"std.Path.◌≡◌" {ℓ} : (A : Type ℓ) → A → A → Type ℓ
+"std.Path.◌≡◌" = λ A a b. Path A a b
+
+"ml.NewPos.my_id_nat-eq" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.NewPos.my_id_nat" n) n
+-- it rests on 9 other items; items that took an answer from native code: 3; axioms: none

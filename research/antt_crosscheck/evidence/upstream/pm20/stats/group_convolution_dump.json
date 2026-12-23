@@ -1,0 +1,23 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/convolution/lean.dump",
+    "-i",
+    "HeathBrownAlgebraicKit",
+    "-r",
+    "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "-r",
+    "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "-r",
+    "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "-r",
+    "Parity725.HeathBrownKit.heath_brown_k4_identity"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/convolution",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.413,
+  "peak_tree_rss_bytes": 427388928,
+  "peak_tree_rss_mib": 407.59,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_convolution_dump.log"
+}
