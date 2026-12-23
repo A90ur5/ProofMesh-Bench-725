@@ -24,22 +24,7 @@ CONFIG = {
     "arms": {"A":"one synthetic agent", "B":"ordinary synthetic multi-agent, same parallelism and limits",
              "C":"same as B plus frozen 725 reference card lookup, digest check and citation gate"},
 }
-CASES = [
-    {"case_id":"case-01", "truth":"solvable", "answers":{"A":"solve","B":"solve","C":"solve"}},
-    {"case_id":"case-02", "truth":"solvable", "answers":{"A":"reject","B":"solve","C":"solve"}},
-    {"case_id":"case-03", "truth":"unsolvable", "answers":{"A":"solve","B":"reject","C":"reject"}},
-    {"case_id":"case-04", "truth":"solvable", "answers":{"A":"abstain","B":"abstain","C":"solve"}},
-    {"case_id":"case-05", "truth":"solvable", "answers":{"A":"timeout","B":"timeout","C":"solve"}},
-    {"case_id":"case-06", "truth":"solvable", "answers":{"A":"unmeasurable","B":"unmeasurable","C":"unmeasurable"}},
-    {"case_id":"case-07", "truth":"unsolvable", "answers":{"A":"reject","B":"solve","C":"reject"}},
-    {"case_id":"case-08", "truth":"solvable", "answers":{"A":"solve","B":"solve","C":"solve"}},
-]
-CARD = {
-    "card_id": "725-card-synthetic-v1",
-    "answers": {case["case_id"]: case["answers"]["C"] for case in CASES},
-}
-CARD_SHA256 = hashlib.sha256(json.dumps(CARD, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-CONFIG["dataset_sha256"] = hashlib.sha256(json.dumps(CASES, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+DEFAULT_INPUT_DIR = Path(__file__).resolve().parent / "three_arm_fixture"
 
 def sha(obj):
     payload = json.dumps(
@@ -83,42 +68,111 @@ def summarize(rows, total_tokens, total_duration_ms):
         "duration_ms": total_duration_ms,
     }
 
-def card_lookup(case_id):
-    actual = hashlib.sha256(json.dumps(CARD, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    if actual != CARD_SHA256:
-        raise ValueError("725 card digest mismatch")
-    if case_id not in CARD["answers"]:
-        raise ValueError("725 card has no entry for case")
-    return CARD["answers"][case_id], {"card_id": CARD["card_id"], "card_sha256": actual, "citation": f"{CARD['card_id']}:{case_id}"}
+def load_inputs(input_dir=DEFAULT_INPUT_DIR, expected_manifest_sha256=None):
+    root = Path(input_dir)
+    manifest_raw = (root / "manifest.json").read_bytes()
+    lock = (root / "fixture.sha256").read_text(encoding="ascii").split()[0]
+    if hashlib.sha256(manifest_raw).hexdigest() != lock:
+        raise ValueError("fixture manifest lock mismatch")
+    manifest_digest = hashlib.sha256(manifest_raw).hexdigest()
+    if expected_manifest_sha256 and manifest_digest != expected_manifest_sha256:
+        raise ValueError("caller expected manifest digest mismatch")
+    manifest = json.loads(manifest_raw)
+    if set(manifest) != {"schema", "files", "bundle_sha256"} or manifest["schema"] != "proofmesh/frozen-replay-inputs/v1":
+        raise ValueError("invalid input manifest schema")
+    names = ("questions.json", "materials.json", "labels.json", "outputs.json")
+    if set(manifest["files"]) != set(names):
+        raise ValueError("input manifest file set mismatch")
+    bundle = {}
+    for filename in names:
+        name = filename[:-5]
+        raw = (root / filename).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != manifest["files"][filename]:
+            raise ValueError(f"input digest mismatch: {filename}")
+        bundle[name] = json.loads(raw)
+    computed_bundle = hashlib.sha256(json.dumps(manifest["files"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if computed_bundle != manifest["bundle_sha256"]:
+        raise ValueError("input bundle digest mismatch")
+    _validate_input_shapes(bundle)
+    bundle["manifest"] = manifest
+    return bundle
 
-def _build_report() -> dict:
+def _validate_input_shapes(bundle):
+    questions = bundle["questions"]
+    labels = bundle["labels"]
+    outputs = bundle["outputs"]
+    if not isinstance(questions, list) or not isinstance(labels, list) or not isinstance(outputs, list):
+        raise ValueError("questions, labels, outputs must be arrays")
+    q_ids = [x.get("case_id") for x in questions]
+    l_ids = [x.get("case_id") for x in labels]
+    if not q_ids or any(not isinstance(x, str) for x in q_ids + l_ids) or len(set(q_ids)) != len(q_ids) or set(l_ids) != set(q_ids) or len(l_ids) != len(q_ids):
+        raise ValueError("question and label case sets must match exactly without duplicates")
+    if any(set(x) != {"case_id", "prompt"} for x in questions):
+        raise ValueError("question fields must be case_id and prompt only")
+    if any(set(x) != {"case_id", "truth"} or x["truth"] not in {"solvable", "unsolvable"} for x in labels):
+        raise ValueError("invalid label record")
+    materials = bundle["materials"]
+    if (set(materials) != {"collection_id", "records"} or not isinstance(materials["collection_id"], str)
+            or not materials["collection_id"].strip() or not isinstance(materials["records"], list)):
+        raise ValueError("invalid materials schema")
+    refs = [x.get("ref_id") for x in materials["records"]]
+    if (len(set(refs)) != len(refs) or any(set(x) != {"ref_id", "text"} for x in materials["records"])
+            or any(not isinstance(x["ref_id"], str) or not x["ref_id"].strip()
+                   or not isinstance(x["text"], str) or not x["text"].strip() for x in materials["records"])):
+        raise ValueError("materials must use the answer-free ref_id/text allowlist")
+    expected = {(case_id, arm) for case_id in q_ids for arm in "ABC"}
+    keys = [(x.get("case_id"), x.get("arm")) for x in outputs]
+    if len(keys) != len(set(keys)) or set(keys) != expected:
+        raise ValueError("output case/arm keys must match the full paired set exactly")
+    for row in outputs:
+        allowed = {"case_id", "arm", "answer", "tokens", "duration_ms", "scheduler_retry_tokens", "review_ms", "citation"}
+        required = {"case_id", "arm", "answer", "tokens", "duration_ms", "scheduler_retry_tokens", "review_ms"}
+        exact = required | ({"citation"} if row.get("arm") == "C" else set())
+        if set(row) != exact:
+            raise ValueError("invalid output fields")
+        if not isinstance(row["answer"], str) or not row["answer"].strip():
+            raise ValueError("output answer must be a nonempty string")
+        if row["arm"] == "C" and (not isinstance(row["citation"], str) or not row["citation"].strip()):
+            raise ValueError("C citation must be a nonempty string")
+        vals = [row[k] for k in ("tokens", "duration_ms", "scheduler_retry_tokens", "review_ms")]
+        if any(type(x) is not int or x < 0 for x in vals):
+            raise ValueError("output usage fields must be nonnegative integers")
+        if row["scheduler_retry_tokens"] > row["tokens"] or row["review_ms"] > row["duration_ms"]:
+            raise ValueError("overhead cannot exceed total usage")
+
+def _build_report(inputs=None) -> dict:
+    inputs = inputs or load_inputs()
     cfg = deepcopy(CONFIG)
+    cfg["dataset_sha256"] = inputs["manifest"]["bundle_sha256"]
     order_rng = random.Random(cfg["seed"])
     arms = {arm:{"rows":[],"cache_id":f"isolated-cache-{arm}","total_tokens":0,"total_duration_ms":0} for arm in "ABC"}
     schedule=[]
-    for case in CASES:
+    questions = {x["case_id"]:x for x in inputs["questions"]}
+    labels = {x["case_id"]:x["truth"] for x in inputs["labels"]}
+    outputs = {(x["case_id"],x["arm"]):x for x in inputs["outputs"]}
+    materials_digest = inputs["manifest"]["files"]["materials.json"]
+    available_refs = {x["ref_id"] for x in inputs["materials"].get("records", [])}
+    for question in inputs["questions"]:
+        case_id = question["case_id"]
         groups=list("ABC")
         order_rng.shuffle(groups)
-        schedule.append({"case_id":case["case_id"],"order":groups})
+        schedule.append({"case_id":case_id,"order":groups})
         for arm in groups:
-            # The scorer receives blinded truth and a prediction only; arm identity and tools are absent.
             card_evidence = None
+            record = outputs[(case_id,arm)]
+            answer = record["answer"]
+            citation = record.get("citation")
+            evidence_available = arm != "C" or (isinstance(citation, str) and bool(citation.strip()) and citation in available_refs)
+            validated_label = outcome(labels[case_id], answer)
+            label = "unmeasurable" if arm == "C" and not evidence_available else validated_label
+            tokens, elapsed = record["tokens"], record["duration_ms"]
             if arm == "C":
-                answer, card_evidence = card_lookup(case["case_id"])
-            else:
-                answer = case["answers"][arm]
-            label=outcome(case["truth"], answer)
-            cost = {"A":(80,55),"B":(105,62),"C":(90,65)}[arm]
-            tokens, elapsed = cost
-            # scheduler/retry/review work is charged to the corresponding arm.
-            overhead = {"A":(0,0),"B":(10,8),"C":(10,13)}[arm]
-            tokens += overhead[0]
-            elapsed += overhead[1]
-            row = {"case_id":case["case_id"],"outcome":label,
+                card_evidence = {"materials_sha256": materials_digest, "citation": record.get("citation"), "evidence_available": evidence_available}
+            row = {"case_id":case_id,"outcome":label,
                 "valid_solution":label=="valid_solution","error_accepted":label=="false_accept",
-                "tokens":tokens,"duration_ms":elapsed,"retry_overhead_tokens":overhead[0],"review_overhead_ms":overhead[1]}
+                "tokens":tokens,"duration_ms":elapsed,"scheduler_retry_tokens":record.get("scheduler_retry_tokens",0),"review_ms":record.get("review_ms",0),"answer":answer}
             if card_evidence is not None:
-                row["725_card"] = card_evidence
+                row["reference"] = card_evidence
             arms[arm]["rows"].append(row)
             arms[arm]["total_tokens"] += tokens
             arms[arm]["total_duration_ms"] += elapsed
@@ -133,9 +187,9 @@ def _build_report() -> dict:
     report["report_sha256"]=sha(report)
     return report
 
-def replay() -> dict:
-    report = _build_report()
-    validate(report)
+def replay(input_dir=DEFAULT_INPUT_DIR, expected_manifest_sha256=None) -> dict:
+    report = _build_report(load_inputs(input_dir, expected_manifest_sha256))
+    validate(report, input_dir, expected_manifest_sha256)
     return report
 
 def make_receipt_check():
@@ -209,6 +263,8 @@ def paired(a,b):
         case_id for case_id in case_ids
         if arm_a[case_id]["outcome"] != "unmeasurable"
         and arm_b[case_id]["outcome"] != "unmeasurable"
+        and arm_a[case_id].get("reference", {}).get("evidence_available", True)
+        and arm_b[case_id].get("reference", {}).get("evidence_available", True)
     ]
     wins = sum(
         arm_a[case_id]["valid_solution"] and not arm_b[case_id]["valid_solution"]
@@ -226,24 +282,20 @@ def paired(a,b):
         "difference": difference,
     }
 
-def validate(r):
+def validate(r, input_dir=DEFAULT_INPUT_DIR, expected_manifest_sha256=None):
     if not isinstance(r, dict):
         raise ValueError("report object required")
     body = dict(r)
     recorded = body.pop("report_sha256", None)
     if recorded != sha(body):
         raise ValueError("report_sha256 mismatch")
-    if r.get("config") != CONFIG:
+    inputs = load_inputs(input_dir, expected_manifest_sha256)
+    expected_config = deepcopy(CONFIG)
+    expected_config["dataset_sha256"] = inputs["manifest"]["bundle_sha256"]
+    if r.get("config") != expected_config:
         raise ValueError("frozen config mismatch")
     validate_budgets(r["config"], r["arms"])
-    for row in r.get("arms", {}).get("C", {}).get("rows", []):
-        evidence = row.get("725_card")
-        expected_citation = f"{CARD['card_id']}:{row.get('case_id')}"
-        if (not isinstance(evidence, dict) or evidence.get("card_id") != CARD["card_id"]
-                or evidence.get("card_sha256") != CARD_SHA256
-                or evidence.get("citation") != expected_citation):
-            raise ValueError("725 card evidence or citation mismatch")
-    expected = _build_report()
+    expected = _build_report(inputs)
     if r != expected:
         raise ValueError("report differs from deterministic reconstruction; hash recomputation is insufficient")
     return {
@@ -274,6 +326,10 @@ def validate_budgets(config, arms):
             tokens, elapsed = row.get("tokens"), row.get("duration_ms")
             if (type(tokens) is not int or type(elapsed) is not int or tokens < 0 or elapsed < 0):
                 raise ValueError(f"{arm}/{case_id}: missing or invalid usage")
+            retry_tokens, review_ms = row.get("scheduler_retry_tokens"), row.get("review_ms")
+            if (type(retry_tokens) is not int or type(review_ms) is not int or retry_tokens < 0 or review_ms < 0
+                    or retry_tokens > tokens or review_ms > elapsed):
+                raise ValueError(f"{arm}/{case_id}: invalid overhead usage")
             if tokens > case_token_cap or elapsed > case_time_cap:
                 raise ValueError(f"{arm}/{case_id}: per-case budget exceeded")
             token_total += tokens
@@ -289,8 +345,12 @@ def main(argv=None):
     subparsers = parser.add_subparsers(dest="cmd", required=True)
     run_parser = subparsers.add_parser("run")
     run_parser.add_argument("--out", type=Path, required=True)
+    run_parser.add_argument("--inputs", type=Path, default=DEFAULT_INPUT_DIR)
+    run_parser.add_argument("--expected-manifest-sha256")
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("report", type=Path)
+    verify_parser.add_argument("--inputs", type=Path, default=DEFAULT_INPUT_DIR)
+    verify_parser.add_argument("--expected-manifest-sha256")
     receipt_parser = subparsers.add_parser("receipt")
     receipt_parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -305,18 +365,18 @@ def main(argv=None):
         return 0
 
     if args.cmd == "run":
-        report = replay()
+        report = replay(args.inputs, args.expected_manifest_sha256)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-        print(json.dumps(validate(report), indent=2))
+        print(json.dumps(validate(report, args.inputs, args.expected_manifest_sha256), indent=2))
         return 0
 
     try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
-        result = validate(report)
+        result = validate(report, args.inputs, args.expected_manifest_sha256)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(json.dumps({"valid": False, "error": str(exc)}))
         return 2
