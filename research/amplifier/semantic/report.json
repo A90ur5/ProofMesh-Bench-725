@@ -1,0 +1,1669 @@
+{
+  "atlas_entries_sha256": "e3fed6fde72244e393103e39429a277972e13c76eb93c17c4b3c0ff7b00f8dc2",
+  "auto_extracted": {
+    "cross_slot_same_name": [],
+    "e1": {
+      "best_reconstruction_status_counts": {
+        "conclusion_mismatch": 5,
+        "degenerate_hidden_lemma": 13,
+        "no_candidate": 5
+      },
+      "blocked_reason_counts": {
+        "trajectory_audit_leak": 0,
+        "v4_equivalence_rewrite": 0,
+        "v4_hollow_bridge": 0,
+        "v4_missing_trusted_relation": 0,
+        "v4_other": 55,
+        "v4_strengthened_goal": 0,
+        "v4_structural_budget": 0,
+        "v5_cross_slot_unaligned": 0
+      },
+      "bridge_candidates_scorable": 35,
+      "bridge_candidates_total": 90,
+      "downgrade_reason": "请求 real 但不满足真实语料条件：本报告不重跑来源核验；需要时用 #34 的 verify_atlas_provenance 另行核验; 20 个节点的关系无对应标注记录（疑似直接改写 relation）; human_curated 标注缺少合格的独立复核记录",
+      "evaluable_cases": 23,
+      "generator_supported_cases": 23,
+      "measurement_status": "measured_offline_synthetic",
+      "not_measured_reason": null,
+      "reconstruction_rate_any": 0.0,
+      "reconstruction_rate_top1": 0.0,
+      "total_cases": 23
+    },
+    "graph_stats": {
+      "cross_slot_edges": 0,
+      "edges": 42,
+      "excluded_by_reason": {
+        "kind_def_not_a_statement": 9,
+        "kind_structure_not_a_statement": 1
+      },
+      "excluded_nodes": 10,
+      "nodes": 40,
+      "proof_reference_edges": 42,
+      "relations": {
+        "iff": 1,
+        "implication": 19,
+        "unspecified": 20
+      },
+      "v5_blocked_edges": 0
+    },
+    "kernel_comparison": {
+      "counts": {
+        "kernel_unavailable": 9,
+        "match": 31
+      },
+      "kernel_records": 31,
+      "note": "形状比较用去括号后的记号多重集；记号写法差异（pretty printer 记法）会落到 false_accept 并附原文，供人工复核。",
+      "rows": [
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+          "details": [],
+          "kernel_axioms": [
+            "Classical.choice",
+            "Quot.sound",
+            "propext"
+          ],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 1,
+          "kernel_premise_names": [
+            "hd"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 1,
+          "static_premise_names": [
+            "hd"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+          "details": [],
+          "kernel_axioms": [
+            "Quot.sound",
+            "propext"
+          ],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 3,
+          "kernel_premise_names": [
+            "hrec_nn",
+            "hrec_le",
+            "htarget"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 3,
+          "static_premise_names": [
+            "hrec_nn",
+            "hrec_le",
+            "htarget"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+          "details": [],
+          "kernel_axioms": [
+            "Quot.sound",
+            "propext"
+          ],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+          "details": [],
+          "kernel_axioms": [
+            "Quot.sound",
+            "propext"
+          ],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 5,
+          "kernel_premise_names": [
+            "hd",
+            "hu",
+            "hmean",
+            "hdiag",
+            "hoff"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 5,
+          "static_premise_names": [
+            "hd",
+            "hu",
+            "hmean",
+            "hdiag",
+            "hoff"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.sq_le_sq_of_le_abs",
+          "static_premise_count": 2,
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.sq_nonneg_int",
+          "static_premise_count": 0,
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.sq_sub_expand",
+          "static_premise_count": 0,
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.CircleMethodSieveKit.variance_identity_int",
+          "details": [],
+          "kernel_axioms": [
+            "Quot.sound",
+            "propext"
+          ],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.ConsumerSample.vaughan_identity_shape",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.add_cancel_left",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 1,
+          "kernel_premise_names": [
+            "h"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 1,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.add_sub_swap",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.add_zero",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 1,
+          "kernel_premise_names": [
+            "h_break"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 1,
+          "static_premise_names": [
+            "h_break"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 1,
+          "kernel_premise_names": [
+            "h"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 1,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 1,
+          "kernel_premise_names": [
+            "h"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 1,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 1,
+          "kernel_premise_names": [
+            "h"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 1,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 2,
+          "kernel_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 2,
+          "static_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 2,
+          "kernel_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 2,
+          "static_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+          "details": [],
+          "kernel_axioms": [
+            "propext"
+          ],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 2,
+          "kernel_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 2,
+          "static_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.mul_neg",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.mul_one",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.mul_zero",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.neg_add",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.neg_add_distrib",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.neg_mul",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.neg_neg",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.neg_zero",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.right_distrib",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+          "details": [],
+          "kernel_axioms": [
+            "Quot.sound",
+            "propext"
+          ],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 5,
+          "kernel_premise_names": [
+            "h_zero",
+            "h_add",
+            "h_smul",
+            "h_target",
+            "h_annih"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 5,
+          "static_premise_names": [
+            "h_zero",
+            "h_add",
+            "h_smul",
+            "h_target",
+            "h_annih"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "equivalence",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "equivalence",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.sub_left_distrib",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.sub_right_distrib",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 4,
+          "kernel_premise_names": [
+            "h_mu_split",
+            "h_lam_split",
+            "h_mu_inv",
+            "h_lam_zeta"
+          ],
+          "kernel_premises": [],
+          "kernel_relation": "explicit_implication",
+          "static_conclusion": "",
+          "static_premise_count": 4,
+          "static_premise_names": [
+            "h_mu_split",
+            "h_lam_split",
+            "h_mu_inv",
+            "h_lam_zeta"
+          ],
+          "static_premises": [],
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.HeathBrownKit.zero_mul",
+          "details": [],
+          "kernel_axioms": [],
+          "kernel_conclusion": "",
+          "kernel_premise_count": 0,
+          "kernel_premise_names": [],
+          "kernel_premises": [],
+          "kernel_relation": "unknown",
+          "static_conclusion": "",
+          "static_premise_count": 0,
+          "static_premise_names": [],
+          "static_premises": [],
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "match"
+        },
+        {
+          "declaration": "Parity725.PrimitiveBridgeSample.goldbach_witness_four",
+          "static_premise_count": 0,
+          "static_relation": "unknown",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_int",
+          "static_premise_count": 1,
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_rat",
+          "static_premise_count": 1,
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_real",
+          "static_premise_count": 1,
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_ge_four",
+          "static_premise_count": 1,
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        },
+        {
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_real_ge_four",
+          "static_premise_count": 1,
+          "static_relation": "explicit_implication",
+          "static_status": "parsed",
+          "verdict": "kernel_unavailable"
+        }
+      ]
+    },
+    "origin": "program_extracted_static",
+    "relation_counts": {
+      "equivalence": 1,
+      "explicit_implication": 19,
+      "unknown": 20
+    },
+    "status_counts": {
+      "parsed": 40
+    },
+    "unknown_by_reason": {
+      "no_premises_plain_statement": 20
+    },
+    "walkthrough": {
+      "controls": [
+        {
+          "as_expected": true,
+          "expected": "premise_mismatch",
+          "missing_premises": [
+            "lam = D.add (sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+          ],
+          "name": "circular_premise",
+          "ok": false,
+          "status": "premise_mismatch",
+          "unmatched_hidden_premises": []
+        },
+        {
+          "as_expected": true,
+          "expected": "conclusion_mismatch",
+          "missing_premises": [],
+          "name": "equivalence_rewrite",
+          "ok": false,
+          "status": "conclusion_mismatch",
+          "unmatched_hidden_premises": []
+        },
+        {
+          "as_expected": true,
+          "expected": "premise_mismatch",
+          "missing_premises": [
+            "0 = 0"
+          ],
+          "name": "extra_premise",
+          "ok": false,
+          "status": "premise_mismatch",
+          "unmatched_hidden_premises": []
+        },
+        {
+          "as_expected": true,
+          "expected": "full_reconstruction",
+          "missing_premises": [],
+          "name": "full_match",
+          "ok": true,
+          "status": "full_reconstruction",
+          "unmatched_hidden_premises": []
+        },
+        {
+          "as_expected": true,
+          "expected": "partial_premise_match",
+          "missing_premises": [],
+          "name": "missing_first_premise",
+          "ok": false,
+          "status": "partial_premise_match",
+          "unmatched_hidden_premises": [
+            "D.mul lam zeta = bigL"
+          ]
+        },
+        {
+          "as_expected": true,
+          "expected": "partial_premise_match",
+          "missing_premises": [],
+          "name": "missing_second_premise",
+          "ok": false,
+          "status": "partial_premise_match",
+          "unmatched_hidden_premises": [
+            "D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+          ]
+        },
+        {
+          "as_expected": true,
+          "expected": "unsupported_premise_source",
+          "missing_premises": [
+            "D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+            "D.mul lam zeta = bigL"
+          ],
+          "name": "premise_source_removed",
+          "ok": false,
+          "status": "unsupported_premise_source",
+          "unmatched_hidden_premises": []
+        },
+        {
+          "as_expected": true,
+          "expected": "conclusion_mismatch",
+          "missing_premises": [
+            "lam = D.add (sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+          ],
+          "name": "reverse_inference",
+          "ok": false,
+          "status": "conclusion_mismatch",
+          "unmatched_hidden_premises": [
+            "D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+            "D.mul lam zeta = bigL"
+          ]
+        },
+        {
+          "as_expected": true,
+          "expected": "invalid_derivation",
+          "missing_premises": [],
+          "name": "trajectory_leak",
+          "ok": false,
+          "status": "invalid_derivation",
+          "unmatched_hidden_premises": []
+        },
+        {
+          "as_expected": true,
+          "expected": "invalid_derivation",
+          "missing_premises": [],
+          "name": "v4_trivial_bridge",
+          "ok": false,
+          "status": "invalid_derivation",
+          "unmatched_hidden_premises": []
+        },
+        {
+          "as_expected": true,
+          "expected": "invalid_derivation",
+          "missing_premises": [],
+          "name": "v5_cross_slot_unaligned",
+          "ok": false,
+          "status": "invalid_derivation",
+          "unmatched_hidden_premises": []
+        }
+      ],
+      "controls_all_as_expected": true,
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "extraction": {
+        "relation": "implication",
+        "relation_origin": "program_extracted_static",
+        "relation_source": "pm-atlas semantic-index v1: explicit_implication (premises_imply_conclusion)",
+        "semantic": {
+          "binders": [
+            {
+              "binder_kind": "implicit",
+              "has_default": false,
+              "names": [
+                "R"
+              ],
+              "origin": "scope_variable",
+              "role": "parameter",
+              "role_basis": "whitelist_type:Type",
+              "type_text": "Type"
+            },
+            {
+              "binder_kind": "explicit",
+              "has_default": false,
+              "names": [
+                "D"
+              ],
+              "origin": "scope_variable",
+              "role": "parameter",
+              "role_basis": "file_decl_type:DirichletRing",
+              "type_text": "DirichletRing R"
+            },
+            {
+              "binder_kind": "explicit",
+              "has_default": false,
+              "names": [
+                "mu_le",
+                "lam",
+                "zeta",
+                "bigL"
+              ],
+              "origin": "signature",
+              "role": "parameter",
+              "role_basis": "type_variable",
+              "type_text": "R"
+            },
+            {
+              "binder_kind": "explicit",
+              "has_default": false,
+              "names": [
+                "h_lam_zeta"
+              ],
+              "origin": "signature",
+              "role": "hypothesis",
+              "role_basis": "relation",
+              "type_text": "D.mul lam zeta = bigL"
+            },
+            {
+              "binder_kind": "explicit",
+              "has_default": false,
+              "names": [
+                "h_trunc"
+              ],
+              "origin": "signature",
+              "role": "hypothesis",
+              "role_basis": "relation",
+              "type_text": "D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+            }
+          ],
+          "conclusion": {
+            "connective": "cmp",
+            "parts": [],
+            "text": "lam = D.add (sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+          },
+          "header_complete": true,
+          "legacy_signature_diverges": true,
+          "let_bindings": [
+            {
+              "name": "t1",
+              "type_text": null,
+              "value_text": "D.mul mu_le bigL"
+            },
+            {
+              "name": "t2",
+              "type_text": null,
+              "value_text": "D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL"
+            },
+            {
+              "name": "t3",
+              "type_text": null,
+              "value_text": "D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL"
+            }
+          ],
+          "premises": [
+            {
+              "connective": "cmp",
+              "form": "binder",
+              "name": "h_lam_zeta",
+              "parts": [],
+              "text": "D.mul lam zeta = bigL"
+            },
+            {
+              "connective": "cmp",
+              "form": "binder",
+              "name": "h_trunc",
+              "parts": [],
+              "text": "D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+            }
+          ],
+          "quantifiers": [],
+          "relation": "explicit_implication",
+          "relation_reason": "premises_imply_conclusion",
+          "status": "parsed",
+          "structure": {
+            "has_disjunction_in_premises": false,
+            "implicit_parameter_count": 1,
+            "instance_parameter_count": 0,
+            "let_binding_count": 3,
+            "premise_count": 2,
+            "premises_conjoined": true,
+            "quantifier_count": 0
+          }
+        }
+      },
+      "masking": {
+        "forbidden_terms": [
+          "buchstab",
+          "harman",
+          "heath-brown",
+          "heath_brown_k3_identity",
+          "heathbrown",
+          "lichtman",
+          "parity725.heathbrownkit.heath_brown_k3_identity",
+          "sawin",
+          "selberg",
+          "shusterman",
+          "vaughan"
+        ],
+        "hidden_node_id": "at-eca9c134d69aad50",
+        "leaf_facts": 21,
+        "visible_nodes": 39
+      },
+      "note": "reconstruction 是搜索在真实可见图上的结果；controls 是手工构造、直接送进正式判据 check_full_reconstruction 的对照候选（阳性对照 + 反例），不是搜索输出。",
+      "reconstruction": {
+        "best_status": "premise_mismatch",
+        "blocked_candidates": 5,
+        "bridge_candidates": 5,
+        "candidate_routes": 5,
+        "candidates": [
+          {
+            "blocks": [
+              "v4_hollow_bridge"
+            ],
+            "closes_goal_if_proved": false,
+            "full_reconstruction": false,
+            "rank": 0,
+            "reconstruction_status": "premise_mismatch",
+            "trajectory_audit_valid": true,
+            "v4_reason_codes": [
+              "direct_goal_equivalence",
+              "missing_drop_evidence"
+            ]
+          },
+          {
+            "blocks": [
+              "v4_hollow_bridge"
+            ],
+            "closes_goal_if_proved": false,
+            "full_reconstruction": false,
+            "rank": 1,
+            "reconstruction_status": "premise_mismatch",
+            "trajectory_audit_valid": true,
+            "v4_reason_codes": [
+              "direct_goal_equivalence",
+              "missing_drop_evidence"
+            ]
+          },
+          {
+            "blocks": [
+              "v4_hollow_bridge"
+            ],
+            "closes_goal_if_proved": false,
+            "full_reconstruction": false,
+            "rank": 2,
+            "reconstruction_status": "premise_mismatch",
+            "trajectory_audit_valid": true,
+            "v4_reason_codes": [
+              "direct_goal_equivalence",
+              "missing_drop_evidence"
+            ]
+          },
+          {
+            "blocks": [
+              "v4_hollow_bridge"
+            ],
+            "closes_goal_if_proved": false,
+            "full_reconstruction": false,
+            "rank": 3,
+            "reconstruction_status": "premise_mismatch",
+            "trajectory_audit_valid": true,
+            "v4_reason_codes": [
+              "direct_goal_equivalence",
+              "missing_drop_evidence"
+            ]
+          },
+          {
+            "blocks": [
+              "v4_hollow_bridge"
+            ],
+            "closes_goal_if_proved": false,
+            "full_reconstruction": false,
+            "rank": 4,
+            "reconstruction_status": "premise_mismatch",
+            "trajectory_audit_valid": true,
+            "v4_reason_codes": [
+              "direct_goal_equivalence",
+              "missing_drop_evidence"
+            ]
+          }
+        ],
+        "full_reconstruction_hits": 0,
+        "has_closed_route": false,
+        "trajectory_audit_valid": true
+      },
+      "same_name_slots": [
+        "v4.36.0_mathlib-fc4f59e5"
+      ],
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    }
+  },
+  "corpus_id": "kb-lean-kits-v4.36.0_mathlib-fc4f59e5",
+  "counts": {
+    "declarations_total": 50,
+    "e1_evaluable_cases": 23,
+    "e1_total_cases": 23,
+    "excluded_nodes": 10,
+    "kernel_correct": 31,
+    "kernel_false_accept": null,
+    "kernel_static_conservative": null,
+    "kernel_unavailable": 9,
+    "legacy_signature_diverges": 2,
+    "manual_agree": 40,
+    "manual_disagree": null,
+    "non_statement_declarations": 10,
+    "parsed": 40,
+    "partial": 0,
+    "relation_equivalence": 1,
+    "relation_explicit_implication": 19,
+    "relation_unknown": 20,
+    "searchable_nodes": 40,
+    "statement_declarations": 40,
+    "unparsed": 0
+  },
+  "graph_sha256": "3be808257bd86217fe372ae30357887b1e90e41445f26c6e1d98d5bc7c6c314b",
+  "human_annotated": {
+    "e1_with_human_annotations": "not_run",
+    "manual_check": {
+      "counts": {
+        "agree": 40
+      },
+      "entries": 40,
+      "note": "人工列是作者自检（读源码判读），不是独立复核；独立复核记录一律为空。",
+      "rows": [
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.sq_sub_expand",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.variance_identity_int",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+          "human_premise_names": [
+            "hd",
+            "hu",
+            "hmean",
+            "hdiag",
+            "hoff"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "hd",
+            "hu",
+            "hmean",
+            "hdiag",
+            "hoff"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.sq_nonneg_int",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.sq_le_sq_of_le_abs",
+          "human_premise_names": [
+            "hd",
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "hd",
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+          "human_premise_names": [
+            "hd"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "hd"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+          "human_premise_names": [
+            "hrec_nn",
+            "hrec_le",
+            "htarget"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "hrec_nn",
+            "hrec_le",
+            "htarget"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.add_zero",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.neg_add",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.mul_one",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.right_distrib",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.mul_zero",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.zero_mul",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.mul_neg",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.neg_mul",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.neg_neg",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.neg_add_distrib",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.neg_zero",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+          "human_premise_names": [],
+          "human_relation": "equivalence",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "equivalence"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.add_cancel_left",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.sub_right_distrib",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.sub_left_distrib",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.add_sub_swap",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+          "human_premise_names": [
+            "h_mu_split",
+            "h_lam_split",
+            "h_mu_inv",
+            "h_lam_zeta"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h_mu_split",
+            "h_lam_split",
+            "h_mu_inv",
+            "h_lam_zeta"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+          "human_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+          "human_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+          "human_premise_names": [
+            "h_zero",
+            "h_add",
+            "h_smul",
+            "h_target",
+            "h_annih"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h_zero",
+            "h_add",
+            "h_smul",
+            "h_target",
+            "h_annih"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+          "human_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h_lam_zeta",
+            "h_trunc"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+          "human_premise_names": [
+            "h_break"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h_break"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.PrimitiveBridgeSample.goldbach_witness_four",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_ge_four",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_int",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_rat",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_real",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.PrimitiveBridgeSample.witness_real_ge_four",
+          "human_premise_names": [
+            "h"
+          ],
+          "human_relation": "explicit_implication",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [
+            "h"
+          ],
+          "static_relation": "explicit_implication"
+        },
+        {
+          "agree": true,
+          "declaration": "Parity725.ConsumerSample.vaughan_identity_shape",
+          "human_premise_names": [],
+          "human_relation": "unknown",
+          "human_source": "author_self_check: 读源码声明头人工判读（非独立复核）",
+          "independent_review": null,
+          "static_premise_names": [],
+          "static_relation": "unknown"
+        }
+      ]
+    },
+    "note": "本次没有人工标注的关系进入图谱；人工核对表只用于对照自动抽取，不参与计分。",
+    "relation_annotations_in_graph": 0
+  },
+  "provenance": {
+    "reasons": [
+      "本报告不重跑来源核验；需要时用 #34 的 verify_atlas_provenance 另行核验"
+    ],
+    "verified": false
+  },
+  "report_sha256": "64787cade23dbaf85e16b60d4ad5f087df5e57645046350ffe5dcda82462f159",
+  "schema": "pm-amplifier/semantic-report/v1",
+  "semantic_extractor": "pm-atlas-semantic/0.1.0"
+}

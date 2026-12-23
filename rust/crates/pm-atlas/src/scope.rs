@@ -349,14 +349,14 @@ fn current_namespace(stack: &[ScopeFrame]) -> String {
     parts.join(".")
 }
 
-fn is_valid_ident_start(word: &str) -> bool {
+pub(crate) fn is_valid_ident_start(word: &str) -> bool {
     let Some(c) = word.chars().next() else {
         return false;
     };
     c.is_alphabetic() || c == '_' || c == '«'
 }
 
-fn strip_decl_modifiers(mut line: &str) -> &str {
+pub(crate) fn strip_decl_modifiers(mut line: &str) -> &str {
     // 跳过行内前置属性 `@[...]`
     loop {
         let trimmed = line.trim_start();
@@ -407,7 +407,7 @@ fn strip_decl_modifiers(mut line: &str) -> &str {
     }
 }
 
-fn split_first_word(s: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_first_word(s: &str) -> Option<(&str, &str)> {
     let trimmed = s.trim_start();
     if trimmed.is_empty() {
         return None;
@@ -949,7 +949,7 @@ fn collect_body_slice(
 }
 
 /// 若行（去修饰后）形如 `KW ... in REST`，返回 `(KW 与 in 之间的部分, REST)`。
-fn split_in_prefix(rest: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_in_prefix(rest: &str) -> Option<(&str, &str)> {
     let mut search_from = 0usize;
     while let Some(rel) = rest[search_from..].find("in") {
         let pos = search_from + rel;
@@ -973,7 +973,7 @@ fn ident_tokens(text: &str) -> Vec<String> {
 
 /// 截取声明名：允许字母数字、`_`、`'`、`!`、`?`、下标、`.` 与 `«...»` 段；
 /// 遇到 `.{`（universe 参数）、括号或冒号即止。
-fn clean_decl_name(word: &str) -> String {
+pub(crate) fn clean_decl_name(word: &str) -> String {
     let mut out = String::new();
     let mut in_quote = false;
     let chars: Vec<char> = word.chars().collect();
@@ -1003,7 +1003,7 @@ fn clean_decl_name(word: &str) -> String {
 }
 
 /// 支持索引的声明关键字。
-fn is_decl_keyword(kw: &str) -> bool {
+pub(crate) fn is_decl_keyword(kw: &str) -> bool {
     matches!(
         kw,
         "theorem"
