@@ -1,0 +1,34 @@
+[
+  {
+    "case_id": "case-01",
+    "truth": "solvable"
+  },
+  {
+    "case_id": "case-02",
+    "truth": "solvable"
+  },
+  {
+    "case_id": "case-03",
+    "truth": "unsolvable"
+  },
+  {
+    "case_id": "case-04",
+    "truth": "solvable"
+  },
+  {
+    "case_id": "case-05",
+    "truth": "unsolvable"
+  },
+  {
+    "case_id": "case-06",
+    "truth": "unsolvable"
+  },
+  {
+    "case_id": "case-07",
+    "truth": "solvable"
+  },
+  {
+    "case_id": "case-08",
+    "truth": "unsolvable"
+  }
+]

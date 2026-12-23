@@ -16,6 +16,9 @@
 （`derivation.steps`，每个前提引用更早的步骤或已知事实），可由 `derivation_check.verify_derivation` 独立复核。
 事实匹配使用严格归一化 `normalize_statement_strict`（不折叠大小写/下标、不合并整数字面量边界）；
 宽松归一化只用于 V4 的目标判等。
+M3 增补（真实 Lean 图谱驱动）：路线一旦跨越两个不同 `slot_id` 的节点连接（闭合路线的前提边、
+桥接路线的前提边与桥接边），自动调用 `V5`（`check_cross_slot_bridge`），对 `cross_slot_unaligned` 路线显式打
+`v5_blocked` 阻断标记并在排序中施加惩罚；桥接候选优先“补上即可闭合目标”的缺口（按严格 AND 语义判定）。
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .derivation_check import duplicate_node_ids, verify_derivation
+from .tier2_audit import check_cross_slot_bridge
 from .ir import (
     STRUCTURAL_CHECK_BUDGET_STEPS,
     structural_check_scope,
@@ -116,6 +120,83 @@ class TheoremNode:
             "triple": self.triple,
             "relation": self.relation,
         }
+
+
+V5_UNALIGNED_PENALTY = 1.5
+
+
+def _node_v5_entry(node: TheoremNode) -> dict[str, Any]:
+    """把图谱节点转成 `V5` 输入：槽位、原语标记与三元组中的非原语符号。"""
+    triple = node.triple if isinstance(node.triple, dict) else {}
+    syms = triple.get("non_primitive_symbols")
+    return {
+        "slot_id": node.slot_id,
+        "qualified_name": node.qualified_name,
+        "primitive_only": node.primitive_only,
+        "non_primitive_symbols": list(syms) if isinstance(syms, list) else [],
+        "triple": triple,
+    }
+
+
+def _v5_route_checks(
+    path_ids: list[str],
+    node_by_id: dict[str, TheoremNode],
+    *,
+    bridge_endpoints: tuple[str | None, str | None] = (None, None),
+) -> list[dict[str, Any]]:
+    """对路线上所有真实相连（结论喂给前提）或经桥接相连的跨槽节点对运行 `V5`。"""
+    nodes = [node_by_id[n] for n in path_ids if n in node_by_id]
+    pairs: list[tuple[TheoremNode, TheoremNode, str]] = []
+    for a in nodes:
+        a_conc = _norm_fact(a.conclusion)
+        for b in nodes:
+            if a.node_id == b.node_id or a.slot_id == b.slot_id:
+                continue
+            if a_conc in {_norm_fact(p) for p in b.premises}:
+                pairs.append((a, b, "premise_link"))
+    src, dst = bridge_endpoints
+    if src and dst and src in node_by_id and dst in node_by_id:
+        a, b = node_by_id[src], node_by_id[dst]
+        if a.slot_id != b.slot_id:
+            pairs.append((a, b, "bridge_link"))
+    checks: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for a, b, link in pairs:
+        key = (a.node_id, b.node_id, link)
+        if key in seen:
+            continue
+        seen.add(key)
+        res = check_cross_slot_bridge(_node_v5_entry(a), _node_v5_entry(b))
+        checks.append({"from_node": a.node_id, "to_node": b.node_id, "link": link, **res})
+    return checks
+
+
+def _attach_v5(route: dict[str, Any], checks: list[dict[str, Any]]) -> dict[str, Any]:
+    unaligned = any(c["cross_slot_unaligned"] for c in checks)
+    route["v5_checks"] = checks
+    route["cross_slot_unaligned"] = unaligned
+    route["v5_blocked"] = unaligned
+    route["v5_blocking_symbols"] = sorted({s for c in checks for s in c.get("blocking_symbols", [])})
+    return route
+
+
+def _backward_chain_closes(
+    b_state: dict[str, Any],
+    derived_facts: set[str],
+    goal_norm: str,
+    node_by_id: dict[str, TheoremNode],
+) -> bool:
+    """沿反向链条逐节点核验合取前提：每个节点的全部前提都已可得时才推出其结论。"""
+    derived = set(derived_facts)
+    derived.add(b_state["norm"])
+    for nid in b_state["path"]:
+        node = node_by_id.get(nid)
+        if node is None:
+            return False
+        if not all(_norm_fact(p) in derived for p in node.premises):
+            return False
+        derived.add(_norm_fact(node.conclusion))
+    return goal_norm in derived
 
 
 def _max_assumption_strength(assumptions: set[str]) -> float:
@@ -555,6 +636,7 @@ def rank_routes(
         trivial_penalty = 2.0 if item.get("v4_trivial_bridge") else 0.0
         goal_equiv_penalty = 1.0 if rhs_goal_equiv else 0.0
         equiv_penalty = EQUIVALENCE_STEP_PENALTY if item.get("uses_equivalence_steps") else 0.0
+        v5_penalty = V5_UNALIGNED_PENALTY if item.get("cross_slot_unaligned") else 0.0
         composite = (
             w_cost * cost_score
             + w_assumption * assump_score
@@ -563,6 +645,7 @@ def rank_routes(
             - trivial_penalty
             - goal_equiv_penalty
             - equiv_penalty
+            - v5_penalty
         )
         item["score_breakdown"] = {
             "cost_score": round(cost_score, 6),
@@ -572,6 +655,7 @@ def rank_routes(
             "trivial_penalty": round(trivial_penalty, 6),
             "goal_equivalent_bridge_penalty": round(goal_equiv_penalty, 6),
             "equivalence_step_penalty": round(equiv_penalty, 6),
+            "v5_cross_slot_penalty": round(v5_penalty, 6),
             "composite_score": round(composite, 6),
         }
         scored.append(item)
@@ -632,6 +716,10 @@ def extract_disconnect_feedback(
     return {
         "status": "disconnected",
         "reason_codes": sorted(set(reason_codes)),
+        # #26 M3 复审 P2-3：除 trivial_bridge_rejected（来自 V4 结构化判定）外，原因码由前沿/目标文本的
+        # 关键词匹配得出，是文本分类启发式，不是验证结论；下游不得据此判定“已识别障碍”。
+        "reason_code_method": "keyword_text_heuristic",
+        "reason_codes_verified": False,
         "blocked_features": blocked_features,
         "forward_frontier_size": len(forward_frontier),
         "backward_frontier_size": len(backward_frontier),
@@ -736,24 +824,30 @@ def _discover_routes(
                 {"meet_fact": route["meet_fact"], "missing_premises": [], "verifier_errors": check["errors"]}
             )
     closed_routes = verified_closed
+    # 1c. 闭合路线同样做 V5 跨槽复核（只打标与惩罚，不改变推导结论）。
+    closed_routes = [_attach_v5(r, _v5_route_checks(r["path_node_ids"], node_by_id)) for r in closed_routes]
 
     # 2. 若未直接闭合，在正/反向前沿中合成有实质推进的桥接引理并运行 V4 反退化校验。
     bridge_routes: list[dict[str, Any]] = []
     if not closed_routes:
-        scored_pairs: list[tuple[int, float, dict[str, Any], dict[str, Any]]] = []
+        scored_pairs: list[tuple[int, int, float, dict[str, Any], dict[str, Any]]] = []
         for fk, fs in fwd.items():
             for bk, bs in bwd.items():
                 if fk == bk:
                     continue
+                # 结构优先级（不读取任何隐藏答案）：补上该缺口即可让反向链条全部合取前提严格可推出者优先。
+                # 注：#26 M3 复审 P0-1 移除了“悬空正向事实优先”键——它在抽样子图中会把被隐藏声明的
+                # 前提暴露为唯一无消费者事实，构成答案结构泄漏。
+                closes = 1 if bk != goal_norm and not _chain_missing(bs, derivable | {bk}, node_by_id) else 0
                 progress = fs["steps"] + bs["steps"]
                 # 计算轻量符号相似度，优先连接共享数学对象的推进前沿对。
                 f_toks = set(re.findall(r"[a-z0-9_]+", fk))
                 b_toks = set(re.findall(r"[a-z0-9_]+", bk))
                 overlap = len(f_toks & b_toks) / max(len(f_toks | b_toks), 1)
-                scored_pairs.append((-progress, -(overlap - 0.05 * (fs["cost"] + bs["cost"])), fs, bs))
-        scored_pairs.sort(key=lambda t: (t[0], t[1], t[2]["norm"], t[3]["norm"]))
+                scored_pairs.append((-closes, -progress, -(overlap - 0.05 * (fs["cost"] + bs["cost"])), fs, bs))
+        scored_pairs.sort(key=lambda t: (t[0], t[1], t[2], t[3]["norm"], t[4]["norm"]))
 
-        for _, _, fs, bs in scored_pairs[: max_bridges * 2]:
+        for _, _, _, fs, bs in scored_pairs[: max_bridges * 2]:
             meta = _infer_drop_metadata(fs, bs, goal_norm, node_by_id, goal)
             stmt = f"{fs['fact']} => {bs['fact']}"
             lemma = {
@@ -786,6 +880,7 @@ def _discover_routes(
                     path_ids.append(nid)
             rid_seed = canonical_json_bytes({"kind": "bridge", "stmt": stmt, "path": path_ids})
             bridge_routes.append(
+                _attach_v5(
                 {
                     "route_id": f"rd-bridge-{sha256_hex(rid_seed)[:10]}",
                     "closed": False,
@@ -800,7 +895,16 @@ def _discover_routes(
                     "v4_reasons": reasons,
                     "v4_reason_codes": v4_reason_codes(reasons),
                     "bridge_closes_goal_if_proved": closes_if_proved,
-                }
+                },
+                _v5_route_checks(
+                    path_ids,
+                    node_by_id,
+                    bridge_endpoints=(
+                        fs["path"][-1] if fs["path"] else None,
+                        bs["path"][0] if bs["path"] else None,
+                    ),
+                ),
+                )
             )
             if len(bridge_routes) >= max_bridges:
                 break
@@ -824,9 +928,13 @@ def _discover_routes(
         "available_facts": [f.strip() for f in available_facts],
         "has_closed_route": bool(closed_routes),
         "has_nontrivial_bridge": any(
-            (not r["closed"]) and (not r["v4_trivial_bridge"]) and (not r.get("bridge_rhs_goal_equivalent"))
+            (not r["closed"])
+            and (not r["v4_trivial_bridge"])
+            and (not r.get("bridge_rhs_goal_equivalent"))
+            and (not r.get("v5_blocked"))
             for r in all_routes
         ),
+        "has_v5_blocked_route": any(r.get("v5_blocked") for r in all_routes),
         "forward_frontier_size": len(fwd),
         "backward_frontier_size": len(bwd),
         "derivable_fact_count": len(closure),
