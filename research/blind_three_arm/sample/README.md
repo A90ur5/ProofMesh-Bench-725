@@ -13,7 +13,7 @@
 | `expected/public/` | 三组可见的三个文件：匿名可见包、运行配置、发布回执 |
 | `expected/frozen/` | 冻结回执；`int2/` 下是三份 INT-2 冻结快照（格式 `pm725.ranked-replay/frozen/v1`，取自 PR #63 @ 353b662，未合入）和它们对应的题包视图 `pack.json` |
 | `expected/report/` | 脱敏三组报告、复算结论 |
-| `expected/custodian/` | 合成样例的保管记录、保管端报告、复算报告（含原题号；只因为是合成题才入库） |
+| `expected/custodian/` | 合成样例的保管记录、保管端报告、复算报告（含原题号；只因为是合成题才入库）。复算报告里 `anchored = true`：`run` 把同一个进程里刚算出的两个摘要传给了复算，这只说明核对这条线是通的，不是另行留存过的证据 |
 
 固定参数（都在 `research/blind_three_arm/sample.py`）：时间标签 `2026-12-23T00:00:00Z`、顺序种子
 `sha256("pm-int3-sample-order-seed/v1")`、#56 的演示盐、演示匿名密钥 `sha256("pm-int3-demo-anon-key:" + set_id)`、

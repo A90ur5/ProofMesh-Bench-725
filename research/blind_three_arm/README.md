@@ -6,9 +6,15 @@
 ```sh
 # 在仓库根目录；离线、仅标准库、不调用任何模型
 python3 -m research.blind_three_arm.cli run --out-dir /tmp/int3-run
-python3 -m research.blind_three_arm.cli verify --run-dir /tmp/int3-run --custody-only --no-write
+# 保管端复算要带冻结时另行留存的摘要；不带 --expected-freeze-sha256 时最好的结果是退出码 4（只是目录内自洽）
+python3 -m research.blind_three_arm.cli verify --run-dir /tmp/int3-run --custody-only --no-write \
+  --expected-freeze-sha256 34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4 \
+  --expected-release-sha256 70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528
 python3 -m unittest tests.test_int3_blind_three_arm -v
 ```
+
+上面两个摘要是仓内合成样例的值（默认参数的 `run` 每次都得到它们）。自己的运行要用 `freeze` 当时打印、并记到运行目录之外的那个
+`freeze_receipt_sha256`。
 
 | 文件 | 作用 |
 | --- | --- |
@@ -21,7 +27,7 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 | `ranked_replay_mirror.py` | PR #63 @ 353b662 `freeze.py` 结构规则的本地镜像，只为在 #63 未合入的 dev 上能跑；`research.ranked_replay.freeze` 可导入时两套都跑。#63 合入后删除 |
 | `int2_standin.py` | #36 桥接题的 Top-1 / Top-k 暂定汇总（输入是 pm-blind 的逐名次判定）。它不是 #63 的口径：#63 的判分只对合成 E1 蕴含图有定义。见文档 9.6 |
 | `scoring.py` | 逐名次投影成 pm-blind 作答文件，调用 pm-blind 冻结、评分、复算；出两份报告 |
-| `pipeline.py` | 分阶段流程：发布（先过泄漏检查再写出）、冻结、评分、保管端复算 |
+| `pipeline.py` | 分阶段流程：发布（先过泄漏检查再写出）、冻结、评分、保管端复算（报告里写明对着哪些另行留存的摘要核对过、跳过了哪些检查） |
 | `sim_arms.py` | 合成规则模拟臂（样例输出的生成器，不是模型） |
 | `sample.py`、`sample/` | 样例参数、冻结的模拟输出、预期产物 |
 | `cli.py` | 命令行入口 |
