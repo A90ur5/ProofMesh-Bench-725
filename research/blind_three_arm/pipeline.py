@@ -22,7 +22,7 @@ from benchmarks.blind.blindlib import leakcheck
 from benchmarks.blind.blindlib import seal as blind_seal
 from benchmarks.blind.blindlib.verify import verify_run
 
-from . import arm_io
+from . import arm_io, int2_binding
 from .billing import arm_billing
 from .common import (
     ARMS,
@@ -213,6 +213,8 @@ def import_outputs(out_dir: str | Path, source_dir: str | Path) -> dict[str, lis
 
 # ---------------------------------------------------------------- 冻结（评测方）
 
+INT2_PACK_FILE = "pack.json"
+
 
 def _load_public(out: Path) -> dict[str, Any]:
     public = out / "public"
@@ -263,11 +265,13 @@ def freeze_phase(
             doc, arm, run_config=run_config, release=release, arm_pack=pub["arm_pack"], arm_input_sha256=arm_input_sha256
         )
     arm_io.check_no_replay(outputs)
-    freezes, int2_results = {}, {}
+    # INT-2 冻结格式要的题包视图：评测方只由 public/ 算；保管端发布时已由自己的材料另算一份并记下摘要。
+    pack_view = int2_binding.build_pack_view(pub["arm_pack"], run_config, release)
+    freezes, snapshots = {}, {}
     for arm in ARMS:
         arm_billing(arm, outputs[arm], run_config)  # 只为上限校验；超限在这里拒收，不进入冻结
-        freezes[arm], int2_results[arm] = build_arm_freeze(
-            outputs[arm], run_config=run_config, release=release, output_files=manifests[arm]
+        freezes[arm], snapshots[arm] = build_arm_freeze(
+            outputs[arm], run_config=run_config, release=release, output_files=manifests[arm], pack_view=pack_view
         )
     frozen_at = require_iso_utc(now, "now") if now is not None else utc_now()
     receipt = build_receipt(freezes, frozen_at=frozen_at, release=release)
@@ -278,13 +282,17 @@ def freeze_phase(
     for arm in ARMS:
         for rel in manifests[arm]:
             write_bytes(out / "frozen" / "arms" / arm / rel, read_bytes(roots[arm] / rel))
-        dump_json(out / "frozen" / "int2" / f"{arm}.json", int2_results[arm])
+        dump_json(out / "frozen" / "int2" / f"{arm}.json", snapshots[arm])
+    dump_json(out / "frozen" / "int2" / INT2_PACK_FILE, pack_view)
     write_bytes(out / "frozen" / "freeze_receipt.json", receipt_bytes)
     write_bytes(held_path, receipt_bytes)
     return {
         "freeze_receipt_sha256": receipt["freeze_receipt_sha256"],
         "arm_freeze_sha256": receipt["arm_freeze_sha256"],
         "frozen_at": frozen_at,
+        # 三份快照的摘要就是 INT-2 绑定元组的第一项；它们也在保管端留存的回执里。
+        "int2_pack_sha256": digest_obj(pack_view),
+        "int2_frozen_sha256": {arm: receipt["arms"][arm]["int2_binding"]["frozen_sha256"] for arm in ARMS},
     }
 
 
@@ -329,11 +337,21 @@ def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, dict[str, Any]]
 
     读不了的组带上错误代码，由评分记为 tampered。隔离检查与评测方冻结时做的是同一套
     （`arm_io.check_arm_output_tree`、`shared_artifacts`）：保管端不假定评测方做过。
+    `frozen/int2/` 下的快照与题包视图是待检文件，原样读进来（读不了记 `None`），由评分拿保管端留存的摘要去比。
     """
     frozen: dict[str, dict[str, Any]] = {}
+    int2_pack_view = _read_or_none(out / "frozen" / "int2" / INT2_PACK_FILE)
     for arm in ARMS:
         root = out / "frozen" / "arms" / arm
-        entry: dict[str, Any] = {"doc": None, "files": {}, "load_error": None, "isolation_error": None, "leaks": []}
+        entry: dict[str, Any] = {
+            "doc": None,
+            "files": {},
+            "load_error": None,
+            "isolation_error": None,
+            "leaks": [],
+            "int2_snapshot": _read_or_none(out / "frozen" / "int2" / f"{arm}.json"),
+            "int2_pack_view": int2_pack_view,
+        }
         try:
             entry["files"] = tree_files(root)
             entry["doc"] = read_json(root / arm_io.OUTPUT_FILE, "frozen_output_unreadable")
@@ -358,6 +376,13 @@ def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, dict[str, Any]]
                     f"cross_arm_shared_artifact: {owner}: {other_arm}/{other_rel} and {arm}/{rel} are the same bytes"
                 )
     return frozen
+
+
+def _read_or_none(path: Path) -> Any:
+    try:
+        return read_json(path)
+    except Int3Error:
+        return None
 
 
 def _load_held(out: Path) -> dict[str, Any]:
@@ -404,6 +429,8 @@ def _compare_tree(base: Path, expected: dict[str, bytes], code: str, label: str)
 ISOLATION_CODES = frozenset(
     {"cross_arm_cache_namespace", "cross_arm_shared_artifact", "cross_arm_replayed_output", "arm_output_unexpected_file", "cache_unreadable", "symlink_rejected"}
 )
+# 属于“INT-2 冻结快照绑定”的检测代码：同样单独成一项（`int2_binding_ok`）。
+INT2_CODES = frozenset({"int2_frozen_mismatch", "int2_pack_mismatch", "int2_snapshot_invalid", "int2_binding_mismatch"})
 
 
 @coded
@@ -516,8 +543,9 @@ def verify_phase(
     frozen = load_frozen(out, custody)
     derived = derive_scores(custody, held, frozen)
     isolation = [i for i in derived["issues"] if issue_code(i) in ISOLATION_CODES]
+    int2_issues = [i for i in derived["issues"] if issue_code(i) in INT2_CODES]
     record("frozen_outputs_isolated_ok", isolation)
-    record("frozen_outputs_untampered_ok", [i for i in derived["issues"] if i not in isolation])
+    record("frozen_outputs_untampered_ok", [i for i in derived["issues"] if i not in isolation and i not in int2_issues])
 
     found = []
     for rel, doc in sorted(derived["files"].items()):
@@ -533,18 +561,9 @@ def verify_phase(
                 found.append(f"recompute_unexpected_file: custodian/blind/{rel}")
     record("score_recompute_ok", found)
 
-    # INT-2 结果（替身）只按摘要绑定：现存文件必须自洽，且摘要等于留存回执里 int2_binding 记下的那个。
-    found = []
-    for arm in ARMS:
-        rel = f"frozen/int2/{arm}.json"
-        try:
-            stored = read_json(out / rel, "int2_result_mismatch")
-        except Int3Error:
-            stored = None
-        bound = held["arms"][arm]["int2_binding"]["result_sha256"]
-        if not isinstance(stored, dict) or not digest_ok(stored, "result_sha256") or stored["result_sha256"] != bound:
-            found.append(f"int2_result_mismatch: {rel}")
-    record("int2_binding_ok", found)
+    # INT-2 冻结快照的绑定：`frozen/int2/` 下的快照与题包视图是待检文件，信任锚是保管端留存回执里的
+    # `frozen_sha256` 和保管记录里的 `int2_pack_sha256`。比对在 `derive_scores` 里做（评分时也做），这里只归类。
+    record("int2_binding_ok", int2_issues)
 
     # 再用 pm-blind 自带的 verify_run 核一遍“盘上现存”的逐名次文档（上面比的是重算结果，这里验的是现存文件本身）。
     found = []

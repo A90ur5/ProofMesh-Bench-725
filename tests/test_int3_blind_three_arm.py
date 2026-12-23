@@ -26,8 +26,9 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from benchmarks.blind.blindlib import publish as blind_publish  # noqa: E402
 from benchmarks.blind.blindlib.validate import validate_instance  # noqa: E402
-from research.blind_three_arm import arm_io, billing, custody, int2_standin, pipeline, runconfig, sample, scoring, sim_arms  # noqa: E402
+from research.blind_three_arm import arm_io, billing, custody, int2_binding, int2_standin, pipeline, runconfig, sample, scoring, sim_arms  # noqa: E402
 from research.blind_three_arm import freeze as freeze_mod  # noqa: E402
+from research.blind_three_arm import ranked_replay_mirror as mirror  # noqa: E402
 from research.blind_three_arm.common import (  # noqa: E402
     ARMS,
     SIMULATION_STATUS,
@@ -132,13 +133,14 @@ def _relock_frozen_receipt(run: Path) -> dict:
     public = run / "public"
     release, config = read_json(public / "release.json"), read_json(public / "run_config.json")
     old = read_json(run / "frozen" / "freeze_receipt.json")
+    pack_view = int2_binding.build_pack_view(read_json(public / "arm_pack.json"), config, release)
     freezes = {}
     for arm in ARMS:
         root = run / "frozen" / "arms" / arm
-        freezes[arm], int2_result = freeze_mod.build_arm_freeze(
-            read_json(root / "arm_output.json"), run_config=config, release=release, output_files=tree_files(root)
+        freezes[arm], snapshot = freeze_mod.build_arm_freeze(
+            read_json(root / "arm_output.json"), run_config=config, release=release, output_files=tree_files(root), pack_view=pack_view
         )
-        dump_json(run / "frozen" / "int2" / f"{arm}.json", int2_result)
+        dump_json(run / "frozen" / "int2" / f"{arm}.json", snapshot)
     receipt = freeze_mod.build_receipt(freezes, frozen_at=old["frozen_at"], release=release)
     dump_json(run / "frozen" / "freeze_receipt.json", receipt)
     return receipt
@@ -147,6 +149,8 @@ def _relock_frozen_receipt(run: Path) -> dict:
 def _freeze_without_isolation_checks(run: Path) -> dict:
     """一个不做隔离检查的评测方（旧工具或有意跳过）：照现存输出冻结，并把自洽的回执交存保管端。"""
     release, config = read_json(run / "public" / "release.json"), read_json(run / "public" / "run_config.json")
+    pack_view = int2_binding.build_pack_view(read_json(run / "public" / "arm_pack.json"), config, release)
+    dump_json(run / "frozen" / "int2" / pipeline.INT2_PACK_FILE, pack_view)
     freezes = {}
     for arm in ARMS:
         source = run / "arms" / arm / "output"
@@ -155,10 +159,10 @@ def _freeze_without_isolation_checks(run: Path) -> dict:
             target = run / "frozen" / "arms" / arm / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((source / rel).read_bytes())
-        freezes[arm], int2_result = freeze_mod.build_arm_freeze(
-            read_json(source / "arm_output.json"), run_config=config, release=release, output_files=files
+        freezes[arm], snapshot = freeze_mod.build_arm_freeze(
+            read_json(source / "arm_output.json"), run_config=config, release=release, output_files=files, pack_view=pack_view
         )
-        dump_json(run / "frozen" / "int2" / f"{arm}.json", int2_result)
+        dump_json(run / "frozen" / "int2" / f"{arm}.json", snapshot)
     receipt = freeze_mod.build_receipt(freezes, frozen_at=NOW, release=release)
     dump_json(run / "frozen" / "freeze_receipt.json", receipt)
     dump_json(run / "custodian" / "freeze_receipt.json", receipt)
@@ -383,7 +387,10 @@ class TestSampleAndRerun(_Staged):
         self.assertEqual(read_json(run / "frozen" / "freeze_receipt.json")["status"], SIMULATION_STATUS)
         for arm in ARMS:
             self.assertEqual(read_json(_output(run, arm))["status"], SIMULATION_STATUS)
-            self.assertEqual(read_json(run / "frozen" / "int2" / f"{arm}.json")["status"], SIMULATION_STATUS)
+            # #63 的快照外形没有状态字段：标签在 run_id 里，另在题包视图和回执的绑定里。
+            self.assertIn(f"/{SIMULATION_STATUS}/", read_json(run / "frozen" / "int2" / f"{arm}.json")["run_id"])
+            self.assertEqual(read_json(run / "frozen" / "freeze_receipt.json")["arms"][arm]["int2_binding"]["status"], SIMULATION_STATUS)
+        self.assertEqual(read_json(run / "frozen" / "int2" / pipeline.INT2_PACK_FILE)["status"], SIMULATION_STATUS)
         report = _report(run)
         self.assertEqual(report["status"], SIMULATION_STATUS)
         self.assertIn("没有调用任何模型", report["statement"])
@@ -420,9 +427,16 @@ class TestSampleAndRerun(_Staged):
         master = _master()
         forbidden_keys = {"item_id", "family", "subtype", "answer", "rationale", "proof_body", "salt", "anon_key", "order_seed"}
 
+        tuples = []
+
         def keys(obj):
             if isinstance(obj, dict):
                 for k, v in obj.items():
+                    if k == "int2_first_correct" and v is not None:
+                        # INT-2 绑定元组按 #63 的写法有一个叫 item_id 的字段；这里它的值只能是匿名题号。
+                        self.assertEqual(sorted(v), ["candidate_rank", "frozen_sha256", "item_id", "seed", "slot"])
+                        tuples.append(v)
+                        continue
                     yield k
                     yield from keys(v)
             elif isinstance(obj, list):
@@ -432,6 +446,7 @@ class TestSampleAndRerun(_Staged):
         for rel in ("report/deidentified_report.json", "report/verify_summary.json"):
             text = (sample.SAMPLE_EXPECTED / rel).read_text(encoding="utf-8")
             self.assertFalse(forbidden_keys & set(keys(json.loads(text))), rel)
+            self.assertTrue(all(custody.ANON_ID_RE.match(t["item_id"]) for t in tuples), rel)
             for item in master["items"]:
                 self.assertNotIn(item["item_id"], text)
                 if item["family"] != "negative":  # 负例子类名与 pm-blind 的判定名、原因代码同词，只会出现在汇总计数的键里
@@ -463,7 +478,12 @@ class TestSampleAndRerun(_Staged):
             self.assertEqual(diagnostic["role"], "diagnostic_only_not_a_score")
             self.assertEqual(diagnostic["items_with_a_correct_candidate_at_any_frozen_rank"], any_rank)
             self.assertEqual(entry["top1"]["verification_unresolved"], {"count": None, "status": "not_applicable_in_standin"})
-            self.assertEqual(entry["int2_binding"]["source"], "public_synthetic_standin")
+            # 判分不取自 INT-2：绑定里写明了，冻结格式钉在 PR #63 的那个提交上。
+            self.assertEqual(entry["int2_binding"]["judging"], "pm_blind_score_run_not_int2")
+            self.assertEqual(entry["int2_binding"]["interface"], "pm725.ranked-replay/frozen/v1")
+            self.assertEqual(entry["int2_binding"]["interface_pin"]["commit"], "353b662f27813138d7ca23ffbe23e670967dfe74")
+            self.assertEqual(entry["int2_binding"]["interface_pin"]["state_when_pinned"], "open_unreviewed_unmerged")
+            self.assertNotIn("rows", entry["int2_binding"])
         # syn-010 在 B 组第 4 名才对：超出 k=3，Top-k 记零命中，只在诊断项里出现。
         row = self.item_row(self.scored, "B", "syn-010")
         self.assertEqual((row["top1"], row["topk"], row["first_correct_rank"]), ("zero_hit", "zero_hit", 4))
@@ -1036,10 +1056,11 @@ class TestReorder(_Staged):
         self.assertEqual(freeze_mod.receipt_self_issues(forged), [])  # 攻击者的回执自洽
         result = pipeline.score_phase(run)
         self.assertIn(f"candidate_order_changed: B/{anon}", result["integrity_issues"])
+        # 攻击者重算过的 INT-2 快照结构合规，但摘要对不上保管端留存回执里的 frozen_sha256；评分时就报，不等复算。
+        self.assertIn("int2_frozen_mismatch: B", result["integrity_issues"])
         verified = pipeline.verify_phase(run, write=False)
         self.assertIn("freeze_receipt_copy_mismatch", _codes(verified["issues"]))
-        # 攻击者重算过的 INT-2 结果自洽，但摘要对不上留存回执里的 int2_binding。
-        self.assertIn("int2_result_mismatch: frozen/int2/B.json", verified["issues"])
+        self.assertIn("int2_frozen_mismatch: B", verified["issues"])
         self.assertFalse(verified["checks"]["freeze_receipt_ok"])
         self.assertFalse(verified["checks"]["int2_binding_ok"])
 
@@ -1406,7 +1427,11 @@ class TestMixedArms(_Staged):
         self.assertEqual(freeze_mod.receipt_self_issues(forged), [])
         result = pipeline.score_phase(run)
         self.assertFalse(result["integrity_ok"])
-        self.assertEqual(_codes(result["integrity_issues"]), {"arm_outputs_swapped"})
+        # 重锁时攻击者也重写了两组的 INT-2 快照，它们对不上留存回执里的摘要。
+        self.assertEqual(_codes(result["integrity_issues"]), {"arm_outputs_swapped", "int2_frozen_mismatch"})
+        self.assertEqual(
+            [i for i in result["integrity_issues"] if i.startswith("int2_")], ["int2_frozen_mismatch: A", "int2_frozen_mismatch: B"]
+        )
         report = _report(run)
         for arm in "AB":
             self.assertEqual(report["arms"][arm]["tamper_code"], "arm_outputs_swapped")
@@ -1757,7 +1782,7 @@ class TestUsageAndOutcomes(_Staged):
 
 
 class TestFreezeBinding(_Staged):
-    """冻结先于评分：评分绑定保管端留存的回执；INT-2 结果只按摘要与字段清单绑定。"""
+    """冻结先于评分：评分绑定保管端留存的回执；INT-2 快照按 `frozen_sha256` 绑定（细节见 `TestInt2Binding`）。"""
 
     def test_scoring_requires_a_deposited_freeze_receipt(self):
         run = self.copy("staged")
@@ -1800,10 +1825,16 @@ class TestFreezeBinding(_Staged):
             self.assertEqual(sorted(entry["output_files"]), ["arm_output.json", "cache/parsed_goals.json"])
             self.assertTrue(all(len(it["candidate_sha256s"]) == it["candidate_count"] for it in entry["items"]))
             binding = entry["int2_binding"]
-            self.assertEqual(binding["source"], "public_synthetic_standin")
-            self.assertEqual(binding["semantics"], "provisional_pending_issue_60")
-            self.assertEqual(binding["result_sha256"], read_json(run / "frozen" / "int2" / f"{arm}.json")["result_sha256"])
-            self.assertEqual(binding["bound_fields"], list(int2_standin.BOUND_FIELDS))
+            snapshot = read_json(run / "frozen" / "int2" / f"{arm}.json")
+            self.assertEqual(binding["interface"], mirror.SCHEMA)
+            self.assertEqual(binding["frozen_sha256"], digest_obj(snapshot))
+            self.assertEqual(binding["frozen_sha256"], self.freeze_result["int2_frozen_sha256"][arm])
+            self.assertEqual(binding["tuple_fields"], ["frozen_sha256", "item_id", "seed", "slot", "candidate_id"])
+            self.assertEqual((binding["k"], binding["seed"]), (3, 400725))
+            # 元组索引与本层的候选摘要逐条并列。
+            for row, item in zip(binding["rows"], entry["items"]):
+                self.assertEqual(row["item_id"], item["anon_id"])
+                self.assertEqual(len(row["candidate_ids"]), item["candidate_count"])
 
     def test_a_run_is_frozen_once(self):
         run = self.copy("frozen")
@@ -1848,16 +1879,26 @@ class TestFreezeBinding(_Staged):
         verified = pipeline.verify_phase(run, write=False)
         self.assertIn("score_not_bound_to_freeze", _codes(verified["issues"]))
 
-    def test_int2_standin_result_is_bound_by_digest(self):
+    def test_int2_frozen_snapshot_is_bound_by_the_held_digest(self):
         run = self.copy("scored")
-        result = read_json(run / "frozen" / "int2" / "B.json")
-        self.assertEqual(result["source"], "public_synthetic_standin")
-        self.assertEqual(result["schema"], int2_standin.INTERFACE)
-        self.assertEqual(set(result["items"][0]), {"anon_id", "candidates", "candidates_sha256"})
-        self.assertNotIn("usage", json.dumps(result))
-        _edit(run / "frozen" / "int2" / "B.json", lambda d: d["items"][0]["candidates"].reverse())
+        snapshot = read_json(run / "frozen" / "int2" / "B.json")
+        self.assertEqual(snapshot["schema"], "pm725.ranked-replay/frozen/v1")
+        self.assertNotIn("usage", json.dumps(snapshot))
+        self.assertGreater(len(snapshot["rows"][0]["candidates"]), 1)
+        # 评分之后有人调换了快照里的候选次序：文件结构仍然合规，但摘要对不上保管端留存的那个。
+        _edit(run / "frozen" / "int2" / "B.json", lambda d: d["rows"][0]["candidates"].reverse())
+        int2_binding.validate_snapshot(read_json(run / "frozen" / "int2" / pipeline.INT2_PACK_FILE), read_json(run / "frozen" / "int2" / "B.json"))
         verified = pipeline.verify_phase(run, write=False)
-        self.assertEqual(verified["issues"], ["int2_result_mismatch: frozen/int2/B.json"])
+        self.assertEqual(
+            verified["issues"],
+            [
+                "int2_frozen_mismatch: B",
+                "recompute_mismatch: custodian/custodian_report.json",
+                "recompute_mismatch: report/deidentified_report.json",
+            ],
+        )
+        self.assertFalse(verified["checks"]["int2_binding_ok"])
+        self.assertTrue(verified["checks"]["frozen_outputs_untampered_ok"])  # 三组输出本身没被动过
 
     def test_working_copy_edit_after_freeze_does_not_change_scores_but_is_reported(self):
         run = self.copy("scored")

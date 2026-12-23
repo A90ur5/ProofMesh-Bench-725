@@ -5,6 +5,10 @@
 所以复算天然只依赖“保管端输入 + 冻结产物”。
 
 判分只有一处：`blindlib.score.score_run`。本模块不比较陈述，也不排序。
+INT-2（#60 / PR #63）只提供冻结格式、绑定元组和信任锚规则（`int2_binding.py`）；它的判分只对合成 E1 蕴含图有定义，
+这里没有导入也没有重写。保管端报告里逐条判定都挂着元组
+`(frozen_sha256, item_id, seed, "candidates", candidate_id)`，其中 `frozen_sha256` 取自保管端留存的冻结回执；
+脱敏报告里用同一组前四项加名次（不公开 `candidate_id`，原因见 `int2_binding.public_ref`）。
 """
 
 from __future__ import annotations
@@ -19,10 +23,10 @@ from benchmarks.blind.blindlib.score import score_run
 from benchmarks.blind.blindlib.verify import verify_run
 from research.three_arm_replay import paired, summarize
 
-from . import int2_standin
+from . import int2_binding, int2_standin
 from .arm_io import check_no_replay, cross_arm_overlap, leak_counts, validate_arm_output
 from .billing import arm_billing
-from .common import ARMS, SIMULATION_STATUS, TOOL_VERSION, BlindError, Int3Error, issue_code, with_digest
+from .common import ARMS, SIMULATION_STATUS, TOOL_VERSION, BlindError, Int3Error, digest_obj, issue_code, with_digest
 from .freeze import build_arm_freeze, compare_with_held, receipt_self_issues
 
 SIMULATION_STATEMENT = (
@@ -153,7 +157,7 @@ def _score_arm(
         "item_codes": {},
         "ranks": {},
         "billing": None,
-        "int2_result": None,
+        "int2_snapshot": None,
         "arm_freeze_recomputed_sha256": None,
         "extra_issues": [],
     }
@@ -171,13 +175,16 @@ def _score_arm(
                 arm_input_sha256=pub["custody_record"]["arm_input_sha256"],
             )
             result["billing"] = arm_billing(arm, doc, run_config)
-            arm_freeze, int2_result = build_arm_freeze(
-                doc, run_config=run_config, release=pub["release"], output_files=frozen_arm["files"]
+            # 题包视图用保管端自己由封存材料重建的那一份，不读 frozen/int2/pack.json。
+            arm_freeze, snapshot = build_arm_freeze(
+                doc, run_config=run_config, release=pub["release"], output_files=frozen_arm["files"], pack_view=pub["int2_pack_view"]
             )
-            result["int2_result"] = int2_result
+            result["int2_snapshot"] = snapshot
             result["arm_freeze_recomputed_sha256"] = arm_freeze["arm_freeze_sha256"]
             result["arm_code"], result["item_codes"] = compare_with_held(arm, arm_freeze, held)
         except Int3Error as exc:
+            if exc.code == "int2_interface_drift":
+                raise  # 接口变了不是哪一组的问题：整次评分停下，不把它记成 tampered
             result["arm_code"] = f"{exc.code}: {arm}: {exc.detail}"
         except (KeyError, TypeError, AttributeError, IndexError) as exc:
             result["arm_code"] = f"frozen_output_unreadable: {arm}: {exc.__class__.__name__}"
@@ -209,11 +216,13 @@ def _score_arm(
     if result["arm_code"] is None:
         submitted = {it["anon_id"]: [c["verdict"] for c in it["candidates"]] for it in doc["items"]}
     outcomes, three_rows, items = [], [], []
+    held_binding = held["arms"][arm]["int2_binding"]
     for anon in anon_ids:
         rank_rows = [rows_by_rank[rank].get(to_item[anon]) for rank in sorted(rows_by_rank)]
         tamper = issue_code(result["arm_code"]) if result["arm_code"] else result["item_codes"].get(anon)
         outcome = int2_standin.classify(rank_rows, run_config["k"], tamper, submitted.get(anon))
         bill = bills.get(anon)
+        first_correct = outcome["first_correct_rank"]
         outcomes.append(outcome)
         three_rows.append(_three_arm_row(anon, outcome, rank_rows[0] if rank_rows else None, bill))
         items.append(
@@ -223,7 +232,10 @@ def _score_arm(
                 "top1": outcome["top1"],
                 "topk": outcome["topk"],
                 "reason": outcome["reason"],
-                "first_correct_rank": outcome["first_correct_rank"],
+                "first_correct_rank": first_correct,
+                # 首个正确候选在 INT-2 快照里的位置（摘要取自保管端留存的回执）；没有正确候选或该题记 tampered 时为 null。
+                # 这里不给 candidate_id（它是候选内容的摘要，见 int2_binding.public_ref）；完整元组在保管端报告里。
+                "int2_first_correct": None if first_correct is None else int2_binding.public_ref(held_binding, anon, first_correct),
                 "billed_tokens": bill["billed_tokens"] if bill else None,
                 "billed_ms": bill["billed_ms"] if bill else None,
                 "tokens_estimated": bill["tokens_estimated"] if bill else None,
@@ -321,6 +333,7 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
             issues.append(str(exc) if isinstance(exc, Int3Error) else f"frozen_output_unreadable: {exc.__class__.__name__}")
     if global_code:
         issues.append(global_code)
+    issues.extend(int2_file_issues(custody, held, frozen))
 
     results = {arm: _score_arm(arm, custody, held, frozen[arm], global_code) for arm in ARMS}
     files: dict[str, Any] = {}
@@ -353,7 +366,7 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
             "system_id": run_config["arms"][arm]["system_id"],
             "model_version_sha256": release["arms"][arm]["model_version_sha256"],
             "arm_freeze_sha256": held["arms"][arm]["arm_freeze_sha256"],
-            "int2_binding": held["arms"][arm]["int2_binding"],
+            "int2_binding": int2_binding.public_binding(held["arms"][arm]["int2_binding"]),
             "tamper_code": issue_code(res["arm_code"]) if res["arm_code"] else None,
             # 这一组的冻结产出（含缓存）里有没有扫到泄漏。有的话本层不改它的计数，只在这里标出来，
             # 同时整份报告 integrity_ok = false；该组成绩作废与否由维护者决定。
@@ -416,6 +429,7 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
     report = with_digest(report, "report_sha256")
     files["report/deidentified_report.json"] = report
 
+    to_anon = {p["item_id"]: p["anon_id"] for p in pub["anon_map"]["pairs"]}
     custodian_report = {
         "schema": "pm-int3/custodian-report/v1",
         "tool_version": TOOL_VERSION,
@@ -432,7 +446,9 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
             arm: {
                 "arm_code": results[arm]["arm_code"],
                 "arm_freeze_recomputed_sha256": results[arm]["arm_freeze_recomputed_sha256"],
-                "int2_result_sha256": results[arm]["int2_result"]["result_sha256"] if results[arm]["int2_result"] else None,
+                # 由冻结目录里现存的输出重建的快照摘要；与留存回执里的信任锚并列，二者不同说明输出在冻结后变了。
+                "int2_frozen_sha256_held": held["arms"][arm]["int2_binding"]["frozen_sha256"],
+                "int2_frozen_sha256_recomputed": digest_obj(results[arm]["int2_snapshot"]) if results[arm]["int2_snapshot"] else None,
                 "three_arm_rows": results[arm]["three_arm_rows"],
                 "ranks": {
                     str(rank): {
@@ -441,8 +457,14 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
                         "blind_report_sha256": docs["score_report"]["report_sha256"],
                         "blind_integrity_ok": docs["score_report"]["integrity_ok"],
                         "blind_verify_ok": docs["verify_report"]["ok"],
+                        # 逐条判定按 INT-2 元组挂接：`int2_candidate` 是这一行所判候选的元组（该名次没有候选时为 null）。
                         "verdicts": {
-                            r["item_id"]: {"verdict": r["verdict"], "detail": r["detail"]} for r in docs["score_report"]["items"]
+                            r["item_id"]: {
+                                "verdict": r["verdict"],
+                                "detail": r["detail"],
+                                "int2_candidate": _judged_ref(held["arms"][arm]["int2_binding"], to_anon.get(r["item_id"]), rank),
+                            }
+                            for r in docs["score_report"]["items"]
                         },
                     }
                     for rank, docs in sorted(results[arm]["ranks"].items())
@@ -454,6 +476,38 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
     }
     files["custodian/custodian_report.json"] = with_digest(custodian_report, "custodian_report_sha256")
     return {"files": files, "issues": issues, "report": report}
+
+
+def _judged_ref(held_binding: dict[str, Any], anon_id: str | None, rank: int) -> dict[str, Any] | None:
+    return None if anon_id is None else int2_binding.anchored_ref(held_binding, anon_id, rank)
+
+
+def int2_file_issues(custody: dict[str, Any], held: dict[str, Any], frozen: dict[str, dict[str, Any]]) -> list[str]:
+    """`frozen/int2/` 下的快照与题包视图对不对得上保管端另行留存的摘要。
+
+    信任锚只取自保管端：快照的锚是留存回执里的 `int2_binding.frozen_sha256`，题包视图的锚是保管记录里的
+    `int2_pack_sha256`（发布时由封存材料算出）。待检文件里没有自带摘要，也不从它们重建锚。
+    对不上不改各组的计数：判分读的是冻结目录里的三组输出，它们另由留存回执逐题钉住；
+    但整份报告 `integrity_ok = false`，按元组去 `frozen/int2/` 解析候选也会被 `int2_binding.resolve` 拒绝。
+    """
+    found: list[str] = []
+    pack_anchor = custody["publication"]["custody_record"]["int2_pack_sha256"]
+    pack_view = frozen[ARMS[0]].get("int2_pack_view")
+    if pack_view is None or digest_obj(pack_view) != pack_anchor:
+        found.append("int2_pack_mismatch: frozen/int2 pack view is not the one the custodian recorded at publication")
+    for arm in ARMS:
+        snapshot = frozen[arm].get("int2_snapshot")
+        if snapshot is None or digest_obj(snapshot) != held["arms"][arm]["int2_binding"]["frozen_sha256"]:
+            found.append(f"int2_frozen_mismatch: {arm}")
+            continue
+        try:
+            # 摘要对得上锚之后再做一遍结构校验（#63 的校验函数可导入时也用它）。
+            int2_binding.validate_snapshot(custody["publication"]["int2_pack_view"], snapshot)
+        except Int3Error as exc:
+            if exc.code == "int2_interface_drift":
+                raise
+            found.append(f"{exc.code}: {arm}")
+    return found
 
 
 def _strip_anon(row: dict[str, Any]) -> dict[str, Any]:

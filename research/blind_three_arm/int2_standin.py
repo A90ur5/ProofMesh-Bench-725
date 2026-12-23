@@ -1,15 +1,13 @@
-"""INT-2（#60）结果的公开合成替身。#60 由他人认领、接口尚未公布；属于 INT-2 的暂定口径都收在本模块。
+"""#36 桥接题的 Top-1 / Top-k 汇总：本层自己的暂定口径，不是 INT-2（#60 / PR #63）的结果。
 
-#60 落定后要换的是本模块，外加 `scoring.py` 里两处调用点（`_score_arm` 对 `classify` 的调用、`project_rank`），
+PR #63 @ 353b662 公布了有序候选的冻结格式、绑定元组和信任锚规则，本层照用，见 `int2_binding.py`。
+它的判分和 Top-k 汇总（`research/ranked_replay/score.py`）只对合成 E1 蕴含图有定义，题包不是那种图就拒收，
+所以 #36 桥接题没有可用的 INT-2 判分。逐名次的判定仍来自 pm-blind 的 `score_run`；把逐名次判定
+汇总成 Top-1（主报）、固定 Top-k（辅报）和答案择优（仅诊断）的规则，只能先由本模块暂定。
+
+本模块只做这一件事（`classify` / `summarize_arm`），不做排序，不做判分，也没有导入或重写 #63 的 `score.py`。
+#60 给出桥接题的判分与汇总口径之后，要换的是本模块，外加 `scoring.py` 里对 `classify` 的调用，
 步骤见 `docs/INT3_BLIND_THREE_ARM.md` 第 9 节。
-
-本模块只做两件事，都是暂定口径：
-
-1. `build_result`：按 #60 正文列出的冻结字段（匿名题号、候选陈述和前提、次序、k、种子、模型与版本摘要）
-   给出一份“有序候选冻结结果”替身。INT-3 的冻结回执只用 `binding()` 返回的摘要和字段清单绑定它。
-2. `classify` / `summarize_arm`：把逐名次的判定汇总成 Top-1（主报）、固定 Top-k（辅报）和答案择优（仅诊断）。
-
-逐名次的判定本身不在这里：它来自 pm-blind 的 `score_run`。本模块不做排序，不做判分。
 
 暂定的 Top-k 规则有一个已知的弱点：只要前 k 名里有一条正确就算命中，不管它前面的名次写了什么。
 一组可以在同一题里既写“可推出”又写“不可推出”，或把几种原因代码轮流列一遍来对冲。
@@ -21,68 +19,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from .common import SIMULATION_STATUS, digest_obj, with_digest
-
-SOURCE = "public_synthetic_standin"
-INTERFACE = "pm-int3/int2-standin/v1"
-# INT-3 只按这些字段绑定 INT-2 的结果；换成 #60 的真实结果时，对齐的就是这张清单。
-BOUND_FIELDS = (
-    "anon_id",
-    "candidates[].rank",
-    "candidates[].statement.premises",
-    "candidates[].statement.conclusion",
-    "candidates[].verdict",
-    "candidates[].reason_code",
-    "k",
-    "seed",
-    "model_version_sha256",
-)
 CATEGORIES = ("hit", "zero_hit", "refused", "timeout", "error", "unmeasurable", "tampered")
-# #60 要求单列“核验未决”。替身的判定是 pm-blind 的记号级文本比对，不存在未决状态，所以这一项不适用。
+# #63 的冻结状态里有 verification_pending，但那是给它自己的有限蕴含图核验用的。
+# 这里的判定是 pm-blind 的记号级文本比对，不存在未决状态，所以这一项不适用。
 VERIFICATION_UNRESOLVED = {"count": None, "status": "not_applicable_in_standin"}
-
-
-def candidate_record(rank: int, candidate: dict[str, Any]) -> dict[str, Any]:
-    bridge = candidate.get("bridge")
-    return {
-        "rank": rank,
-        "verdict": candidate.get("verdict"),
-        "reason_code": candidate.get("reason_code"),
-        "statement": None if bridge is None else {"premises": list(bridge["premises"]), "conclusion": bridge["conclusion"]},
-    }
-
-
-def build_result(arm_output: dict[str, Any], model_version_sha256: str) -> dict[str, Any]:
-    """一组的有序候选冻结结果（替身）。只含匿名题号与候选内容，不含用量、答案或原题号。"""
-    items = []
-    for item in arm_output["items"]:
-        records = [candidate_record(rank, cand) for rank, cand in enumerate(item["candidates"], start=1)]
-        items.append({"anon_id": item["anon_id"], "candidates": records, "candidates_sha256": digest_obj(records)})
-    body = {
-        "schema": INTERFACE,
-        "source": SOURCE,
-        "status": SIMULATION_STATUS,
-        "arm": arm_output["arm"],
-        "k": arm_output["k"],
-        "seed": arm_output["seed"],
-        "model_version_sha256": model_version_sha256,
-        "items": items,
-    }
-    return with_digest(body, "result_sha256")
-
-
-def binding(result: dict[str, Any]) -> dict[str, Any]:
-    """INT-3 回执里的 `int2_binding`：来源标签、接口名、结果摘要和绑定字段清单。"""
-    return {
-        "source": result["source"],
-        "interface": result["schema"],
-        "result_sha256": result["result_sha256"],
-        "bound_fields": list(BOUND_FIELDS),
-        "k": result["k"],
-        "seed": result["seed"],
-        "model_version_sha256": result["model_version_sha256"],
-        "semantics": "provisional_pending_issue_60",
-    }
 
 
 def _rank_category(row: dict[str, Any] | None) -> tuple[str, str | None]:

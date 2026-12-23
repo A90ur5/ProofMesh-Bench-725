@@ -33,6 +33,7 @@ EXPECTED_COPIES = (
     "frozen/int2/A.json",
     "frozen/int2/B.json",
     "frozen/int2/C.json",
+    "frozen/int2/pack.json",
     "report/deidentified_report.json",
     "report/verify_summary.json",
     "custodian/custody_record.json",

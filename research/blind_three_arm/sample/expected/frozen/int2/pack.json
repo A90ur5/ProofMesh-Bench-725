@@ -1,0 +1,50 @@
+{
+  "arm_pack_sha256": "09150b051c69fa7461936d33417399f356925c339ba13106e4dc10a59b30864e",
+  "items": [
+    {
+      "item_id": "q-277c277b5311202c00e6",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-3948e58da70a7950d019",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-3f57bb783db4dd58efa5",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-4d354683bc00fc717bea",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-50f7556cf00a3d82ffe4",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-7797a7d56219078a95d9",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-9e857d38982918255568",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-c096617423d86a0b23ad",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-e38f76f22a985b3d2677",
+      "seed": 400725
+    },
+    {
+      "item_id": "q-f9ec2ce55234c8487d2a",
+      "seed": 400725
+    }
+  ],
+  "release_sha256": "70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528",
+  "run_config_sha256": "81ad212dd7752385d3f3eb4479aeb69845410ab9fb526c25b0df0058e921c9fc",
+  "schema": "pm-int3/int2-pack-view/v1",
+  "seed_rule": "run_config_seed_one_trial_per_item",
+  "status": "synthetic_offline_only"
+}

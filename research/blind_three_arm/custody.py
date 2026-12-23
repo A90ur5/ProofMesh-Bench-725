@@ -22,6 +22,7 @@ from typing import Any
 from benchmarks.blind.blindlib import publish as blind_publish
 from benchmarks.blind.blindlib import seal as blind_seal
 
+from . import int2_binding
 from .common import (
     ARMS,
     SIMULATION_STATUS,
@@ -221,6 +222,9 @@ def derive_publication(
         "release.json": json_bytes(release),
         "run_config.json": json_bytes(run_config),
     }
+    # INT-2 冻结格式要的题包视图。保管端在发布时就由自己的材料算出并记下它的摘要，
+    # 不依赖评测方冻结时写出的那一份。
+    int2_pack_view = int2_binding.build_pack_view(arm_pack, run_config, release)
     record = with_digest(
         {
             "schema": "pm-int3/custody-record/v1",
@@ -237,6 +241,7 @@ def derive_publication(
             "run_config_sha256": release["run_config_sha256"],
             "release_sha256": release["release_sha256"],
             "arm_input_sha256": arm_input_digest(public_bytes),
+            "int2_pack_sha256": digest_obj(int2_pack_view),
         },
         "custody_record_sha256",
     )
@@ -246,6 +251,7 @@ def derive_publication(
         "arm_pack": arm_pack,
         "release": release,
         "public_bytes": public_bytes,
+        "int2_pack_view": int2_pack_view,
         "custody_record": record,
     }
 

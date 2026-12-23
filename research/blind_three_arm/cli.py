@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import pipeline, sample, sim_arms
+from . import int2_binding, pipeline, sample, sim_arms
 from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
 
 
@@ -107,6 +107,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
             "release_sha256": result["published"]["release_sha256"],
             "arm_input_sha256": result["published"]["arm_input_sha256"],
             "freeze_receipt_sha256": result["frozen"]["freeze_receipt_sha256"],
+            # INT-2（PR #63 @ 353b662）绑定元组的第一项：三份冻结快照的摘要，另行留存用。
+            "int2_frozen_sha256": result["frozen"]["int2_frozen_sha256"],
+            "int2_pack_sha256": result["frozen"]["int2_pack_sha256"],
+            # 用了哪套结构校验（#63 未合入时是本地镜像）；随环境而变，只打印，不进任何文件。
+            "int2_validator_stdout_only": int2_binding.validator_label(),
             "report_sha256": result["scored"]["report_sha256"],
             "integrity_issues": result["scored"]["integrity_issues"],
             "verify_ok": result["verify_ok"],
@@ -147,7 +152,8 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
 
 def _cmd_freeze(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
-    _emit(pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256))
+    result = pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256)
+    _emit({**result, "int2_validator_stdout_only": int2_binding.validator_label()})
     return EXIT_OK
 
 

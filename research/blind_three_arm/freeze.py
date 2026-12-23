@@ -1,7 +1,8 @@
 """冻结回执：评分之前，把三组的有序输出与当时的发布、配置一起钉死。
 
 每组绑定：匿名题号及其顺序、逐条候选摘要（有序）、用量摘要、k、种子、模型与版本摘要、
-运行配置摘要、三组可见包摘要、发布策略、输出目录的文件清单，以及 INT-2 结果的绑定。
+运行配置摘要、三组可见包摘要、发布策略、输出目录的文件清单，以及 INT-2 冻结快照的绑定
+（`int2_binding`：快照摘要 `frozen_sha256` 和每条候选的元组索引，见 `int2_binding.py`）。
 回执写两份：`frozen/freeze_receipt.json`（评测方）和 `custodian/freeze_receipt.json`（保管端留存）。
 评分与复算只认保管端那一份；它的摘要 `freeze_receipt_sha256` 会写进每一份 pm-blind 的 `run_id` 和两份报告，
 所以“先评分后冻结”或“冻结后改输出”都对不上。
@@ -11,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import int2_standin
+from . import int2_binding
 from .arm_io import item_content_digests
 from .common import ARMS, digest_obj, digest_ok, files_digest, with_digest
 from .runconfig import model_version_digest
@@ -39,11 +40,15 @@ def build_arm_freeze(
     run_config: dict[str, Any],
     release: dict[str, Any],
     output_files: dict[str, str],
+    pack_view: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """返回 `(一组的冻结记录, INT-2 替身结果)`。调用前输出文档必须已通过 `validate_arm_output`。"""
+    """返回 `(一组的冻结记录, 该组的 INT-2 冻结快照)`。调用前输出文档必须已通过 `validate_arm_output`。
+
+    `pack_view` 是 `int2_binding.build_pack_view` 的结果：评测方由 `public/` 算，保管端由自己的材料算。
+    """
     arm = arm_output["arm"]
     model_sha = model_version_digest(run_config, arm)
-    int2_result = int2_standin.build_result(arm_output, model_sha)
+    snapshot = int2_binding.build_snapshot(arm_output, pack_view=pack_view, run_config=run_config)
     items = item_content_digests(arm_output)
     body = {
         "schema": "pm-int3/arm-freeze/v1",
@@ -66,9 +71,9 @@ def build_arm_freeze(
         "arm_output_sha256": digest_obj(arm_output),
         "output_files": dict(sorted(output_files.items())),
         "output_files_sha256": files_digest(output_files),
-        "int2_binding": int2_standin.binding(int2_result),
+        "int2_binding": int2_binding.binding(snapshot, status=arm_output["status"], seed=arm_output["seed"]),
     }
-    return with_digest(body, "arm_freeze_sha256"), int2_result
+    return with_digest(body, "arm_freeze_sha256"), snapshot
 
 
 def build_receipt(arm_freezes: dict[str, dict[str, Any]], *, frozen_at: str, release: dict[str, Any]) -> dict[str, Any]:
@@ -139,6 +144,10 @@ def compare_with_held(arm: str, recomputed: dict[str, Any], held_receipt: dict[s
         else:
             per_item[item["anon_id"]] = "usage_changed_after_freeze"
     if not per_item:
+        if recomputed["int2_binding"] != held["int2_binding"]:
+            # 输出逐题都没变，但回执里记的 INT-2 绑定不是这些输出给出的那一份
+            # （回执是按别的题包视图、别的冻结格式版本做的，或者绑定被单独改过）。
+            return f"int2_binding_mismatch: {arm}", {}
         # 逐题内容都一致，但文档别处或缓存文件变了（例如冻结后往 cache/ 里塞了文件）。
         return f"output_files_changed_after_freeze: {arm}", {}
     return None, per_item
