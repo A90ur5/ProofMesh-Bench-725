@@ -54,17 +54,51 @@ def row_witnesses(k: int, d: int, n: int) -> dict[int, list[tuple[int, int]]]:
     return rows
 
 
+def unmet_obligations(
+    route: str, *, has_s5_input: bool = False, has_rank_split: bool = False,
+    independent_bounds: tuple[int, int] | None = None,
+) -> list[str]:
+    """Check stated premises only. An empty list is not a Lean receipt.
+
+    The caller supplies independent bounds A >= B and L <= U at the same
+    point and with the same weights. We can check the strict gap B > U here.
+    """
+    if route == "s5":
+        return [] if has_s5_input is True else ["ATGMain.S5Input"]
+    if route != "rank":
+        raise ValueError(f"unknown route: {route}")
+
+    missing = []
+    if has_rank_split is not True:
+        missing.append("A = R + L")
+    strict_gap = False
+    if independent_bounds is not None:
+        lower, upper = independent_bounds
+        if any(type(x) is not int or x < 0 for x in (lower, upper)):
+            raise ValueError("expected nonnegative integer bounds")
+        strict_gap = lower > upper
+    if not strict_gap:
+        missing.append("independent pointwise A >= B > U >= L")
+    return missing
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("query", nargs="?", default=QUERY, choices=[QUERY, SYMBOL, "alpha_rank_split"])
     parser.add_argument("--source", type=Path, help="original AlphaLeakage.lean")
     parser.add_argument("--atlas", type=Path, help="pm-atlas query response JSON")
+    parser.add_argument("--has-s5-input", action="store_true", help="assume an S5Input instance")
+    parser.add_argument("--independent-bounds", type=int, nargs=2, metavar=("B", "U"),
+                        help="assume independent pointwise bounds A >= B and L <= U")
     args = parser.parse_args(argv)
     try:
         if args.source:
             check_source(args.source.read_bytes())
         if args.atlas:
             check_atlas(json.loads(args.atlas.read_text(encoding="utf-8-sig")))
+        bounds = tuple(args.independent_bounds) if args.independent_bounds else None
+        rank_missing = unmet_obligations("rank", has_rank_split=True, independent_bounds=bounds)
+        s5_missing = unmet_obligations("s5", has_s5_input=args.has_s5_input)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -75,8 +109,9 @@ def main(argv=None) -> None:
     prime_rows = sorted(p for p, pairs in rows.items() if any(r == 1 for r, q in pairs))
     leakage = sorted(p for p, pairs in rows.items() if any(r != 1 for r, q in pairs))
     print(f"(1, 2, 8): p=2 {rows[2]} | A={sorted(rows)} prime={prime_rows} L={leakage}")
-    print("A = R + L still permits R = 0. Missing: independent pointwise positivity.")
-    print("S5Input -> StrongGoldbach requires an ATGMain.S5Input instance.")
+    print("Static premises only (assume A = R + L for the rank route)")
+    print("rank missing:", json.dumps(rank_missing))
+    print("S5 missing:", json.dumps(s5_missing))
 
 
 if __name__ == "__main__":

@@ -32,8 +32,8 @@ class StaticRetrievalTests(unittest.TestCase):
         self.assertIn("74a700e63781b4368f17f884ac9e849b5e3b043a/GoldbachATG/AlphaLeakage.lean#L26-L28", text)
         self.assertIn("source: not checked | Atlas: not checked | Lean: pending A2", text)
         self.assertIn("A=[2, 3, 5] prime=[3, 5] L=[2]", text)
-        self.assertIn("R = 0", text)
-        self.assertIn("requires an ATGMain.S5Input instance", text)
+        self.assertIn('rank missing: ["independent pointwise A >= B > U >= L"]', text)
+        self.assertIn('S5 missing: ["ATGMain.S5Input"]', text)
 
     def test_source_rejects_unpinned_bytes(self):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
@@ -55,6 +55,50 @@ class StaticRetrievalTests(unittest.TestCase):
                      {"hits": [HIT]}, response(None)):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 a3.check_atlas(data)
+
+
+class PremiseTests(unittest.TestCase):
+    def test_missing_s5_input(self):
+        self.assertEqual(a3.unmet_obligations("s5"), ["ATGMain.S5Input"])
+
+    def test_supplied_s5_input(self):
+        self.assertEqual(a3.unmet_obligations("s5", has_s5_input=True), [])
+
+    def test_rank_split_alone_allows_zero_rank(self):
+        self.assertEqual(a3.unmet_obligations("rank", has_rank_split=True),
+                         ["independent pointwise A >= B > U >= L"])
+
+    def test_rank_split_with_independent_strict_bounds(self):
+        self.assertEqual(a3.unmet_obligations("rank", has_rank_split=True,
+                                             independent_bounds=(2, 1)), [])
+
+    def test_touching_or_reversed_bounds_leave_a_gap(self):
+        for bounds in ((2, 2), (1, 2)):
+            with self.subTest(bounds=bounds):
+                self.assertEqual(a3.unmet_obligations("rank", has_rank_split=True,
+                                                     independent_bounds=bounds),
+                                 ["independent pointwise A >= B > U >= L"])
+
+    def test_bounds_do_not_supply_the_split_or_s5_instance(self):
+        self.assertEqual(a3.unmet_obligations("rank", independent_bounds=(2, 1)),
+                         ["A = R + L"])
+        self.assertEqual(a3.unmet_obligations("s5", has_rank_split=True,
+                                             independent_bounds=(2, 1)), ["ATGMain.S5Input"])
+
+    def test_invalid_route_or_bounds_cannot_clear_obligations(self):
+        with self.assertRaises(ValueError):
+            a3.unmet_obligations("unknown")
+        with self.assertRaises(ValueError):
+            a3.unmet_obligations("rank", has_rank_split=True, independent_bounds=(0, -1))
+
+    def test_cli_empty_lists_still_leave_lean_pending(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            a3.main(["--has-s5-input", "--independent-bounds", "2", "1"])
+        text = output.getvalue()
+        self.assertIn("rank missing: []", text)
+        self.assertIn("S5 missing: []", text)
+        self.assertIn("Lean: pending A2", text)
 
 
 class FirstPrimeTests(unittest.TestCase):

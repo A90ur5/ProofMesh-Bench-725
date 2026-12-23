@@ -39,7 +39,28 @@ python -B -m unittest discover -s tests -p test_atg_issue31_a3.py -v
 | A = R + L 和[秩与表示数的等价式][forward] | 改写成秩已自动降难或证明正性 | 恒等式仍容许 A = L、R = 0。需要独立的逐点正秩下界。例如在相同计数口径下证明 A ≥ B > U ≥ L。若用筛权，还要保证两侧同权并排查循环。 |
 | [`ATGMain.strongGoldbach_of_S5Input`][s5] 只有 `S5Input → StrongGoldbach` | 没有输入也能报告闭合 | 缺 `ATGMain.S5Input` 实例。若走 `forward` 路线，须对每个偶数 n ≥ 4 给出 `ForwardInput n` 的 `input`、`hinput` 和非循环的 `bridge`。[均值与循环前提的边界][guard]也要独立核查。 |
 
-[Atlas 假设标签](../../rust/crates/pm-atlas/src/scope.rs#L14-L47) 未覆盖 `S5Input`。不能用空标签或 `unconditional` 字段替代上述核查。脚本提示这两项缺口，数学判定由复核者完成。
+[Atlas 假设标签](../../rust/crates/pm-atlas/src/scope.rs#L14-L47) 未覆盖 `S5Input`。不能用空标签或 `unconditional` 字段替代上述核查。
+
+### 可执行的前提检查
+
+[`unmet_obligations`](../../research/atg_issue31_a3.py) 按路线返回未满足的义务列表。命令行在秩路线中假设已给出分解式。小例子的行数不会自动充当独立的界。
+
+| 路线 | 给定前提 | 返回列表 |
+| --- | --- | --- |
+| `s5` | 仅有条件归约 | `["ATGMain.S5Input"]` |
+| `s5` | 另给 `has_s5_input=True` | `[]` |
+| `rank` | 仅有 `has_rank_split=True` | `["independent pointwise A >= B > U >= L"]` |
+| `rank` | 另给 `independent_bounds=(2, 1)` | `[]` |
+
+~~~sh
+python -B -m research.atg_issue31_a3 --has-s5-input
+python -B -m research.atg_issue31_a3 --independent-bounds 2 1
+python -B -m research.atg_issue31_a3 --independent-bounds 2 2
+~~~
+
+第一条只清空 S5 路线的列表。第二条假定同一点、同一计数口径下有独立的 `A ≥ 2` 和 `L ≤ 1`，脚本比较 `2 > 1`，只清空秩路线的列表。第三条两界相等，仍允许 `R = 0`。若函数调用未给分解式，列表还会列出 `A = R + L`。
+
+空列表仅表示该路线所列前提已按输入给齐。实例的有效性、界的来源与独立性仍需复核。所有组合都保留 `Lean: pending A2`。
 
 ## 可选的来源与命中核对
 
