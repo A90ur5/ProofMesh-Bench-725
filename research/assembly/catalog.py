@@ -1,0 +1,128 @@
+"""清单里的固定内容：期望值、公开样例矩阵、证据链样例。
+
+这里只有数据。期望值取自 `dev@dfa9ed8` 上的实测与 #41/#42 的试测记录，出处见 docs/INT4_ASSEMBLY_CHECKLIST.md。
+合入使期望值改变时，以单独的、经复核的提交修改本文件，不在总装运行当中改。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .common import SLOT_ID
+
+ATLAS_ENTRIES_SHA256 = "e3fed6fde72244e393103e39429a277972e13c76eb93c17c4b3c0ff7b00f8dc2"
+
+EXPECT_ATLAS_INDEX = {
+    "files": 4, "decls": 50, "implicit_assumption": 0, "primitive_only": 16, "non_primitive": 34,
+    "generator": "pm-atlas/0.3.0", "entries_sha256": ATLAS_ENTRIES_SHA256, "slots": [SLOT_ID],
+}
+# 不带排除的图。#41 的记录把 50/66 与 cfd32d… 写在一起；cfd32d… 实为 E1 默认排除一个文件后的图。
+EXPECT_ATLAS_GRAPH = {
+    "nodes": 50, "edges": 66, "degraded": False, "excluded_rel_paths": [],
+    "graph_sha256": "661b3cfecb435a0e8fad6032d5800df6289c4a10f5b5e34ab07164b0291c5b6b",
+    "atlas_entries_sha256": ATLAS_ENTRIES_SHA256,
+}
+# levels.E1_real_atlas 的原始 23 例 115 候选。结论是不可测，不是 0 分。
+EXPECT_E1_REAL_ATLAS = {
+    "seed": 20261221,
+    "measurement_status": "not_measured",
+    "not_measured_reason": "v4_blocked_missing_trusted_relation",
+    "eligible_chains": 23, "total_cases": 23, "evaluable_cases": 0,
+    "bridge_candidates_total": 115, "bridge_candidates_blocked": 115, "bridge_candidates_scorable": 0,
+    "rebuilt_top1_evaluable": 0, "rebuilt_any_evaluable": 0, "full_reconstruction_candidates": 0,
+    "rejected_chains": {"unsolvable_in_universe": 1},
+    "reconstruction_rate_top1": None,
+    "graph_sha256": "cfd32dced23a526c7a69dfada552b98388a0f1fdebb16fd04ca161752e578cca",
+    "tokens_used_actual": 0,
+}
+EXPECT_FROZEN_CANDIDATES = {
+    "candidates_sha256": "2efdac77140fa21fbbabe1386e4ce317ec2573164e9cf1da750c9716d088bd04",
+    "totals": {"cases": 23, "candidates": 115, "v4_blocked": 115},
+}
+EXPECT_CORPUS_BEFORE = {"candidates": 115, "cases": 23, "scorable": 0, "source": "#34 V4", "v4_blocked": 115}
+EXPECT_K3_COUNTS = {"total": 11, "supported": 1, "conflict": 5, "insufficient": 5}
+
+CHAIN_CANDIDATE = "hb-full"  # 候选 ID 证据链用的公开样例（INT-1 的两前提正例）
+
+INT1, INT2, INT3 = "research.multi_premise", "research.ranked_replay", "research.blind_three_arm"
+
+KINDS = {
+    "public_positive": "公开阳性", "missing_premise": "漏前提", "restatement": "重述", "accept_all": "全收",
+    "empty_answer": "空答", "missing_evidence": "缺证据", "cross_slot_mismatch": "跨槽错配",
+}
+RESPONSIBLE = {
+    "int1": "INT-1 #59 research.multi_premise",
+    "int2": "INT-2 #60 research.ranked_replay",
+    "int3": "INT-3 #61 research.blind_three_arm",
+    "re": "#45/#49 research.relation_evidence",
+    "blind56": "#36/#56 benchmarks.blind",
+    "amplifier": "#34 research.amplifier",
+}
+_RANKED = "test_ranked_replay.RankedReplayTests."
+_BLIND_SYNTHETIC = "test_blind_set_36.TestFreezeScoreVerify.test_example_verdicts_are_distinguished"
+
+
+def _int1(kind: str, polarity: str, candidate: str, final_class: str, reason: str) -> dict[str, Any]:
+    return {"row": f"int1:{candidate}", "kind": kind, "polarity": polarity, "owner": "int1",
+            "source": {"type": "int1_calibration_row", "step": "int1.run", "ref": candidate},
+            "expected": {"final_class": final_class, "reason_code": reason}}
+
+
+def _re(kind: str, polarity: str, query: str, verdict: str, reason: str) -> dict[str, Any]:
+    return {"row": f"re:{query}", "kind": kind, "polarity": polarity, "owner": "re",
+            "source": {"type": "relation_evidence_query", "step": "relation_evidence.k3", "ref": query},
+            "expected": {"verdict": verdict, "reason": reason}}
+
+
+def _test(kind: str, polarity: str, owner: str, label: str, test_id: str, asserts: str) -> dict[str, Any]:
+    return {"row": f"{owner}:{label}", "kind": kind, "polarity": polarity, "owner": owner,
+            "source": {"type": "unittest", "step": "tests.matrix", "ref": test_id},
+            "expected": {"unittest_outcome": "ok", "asserts": asserts}}
+
+
+def _int2(kind: str, polarity: str, name: str, asserts: str) -> dict[str, Any]:
+    return _test(kind, polarity, "int2", name, _RANKED + name, asserts)
+
+
+MATRIX: list[dict[str, Any]] = [
+    _int1("public_positive", "positive", "hb-full", "accepted", "e1_full_reconstruction"),
+    _re("public_positive", "positive", "k3-after-evidence", "supported", "kernel_checked"),
+    _int2("public_positive", "positive", "test_positive", "命中；实验三项为充分、有来源、非重述"),
+    _test("public_positive", "positive", "blind56", "synthetic-correct", _BLIND_SYNTHETIC, "合成样例 syn-001 判 correct/full_match"),
+    _int1("missing_premise", "negative", "hb-omit-a", "rejected", "e1_partial_premise_match"),
+    _int1("missing_premise", "negative", "hb-omit-b", "rejected", "e1_partial_premise_match"),
+    _re("missing_premise", "negative", "k3-premise-deleted", "insufficient", "open_premises"),
+    _int2("missing_premise", "negative", "test_missing_premise_is_a_measured_miss", "zero_hit；重建状态 partial_premise_match"),
+    _int2("restatement", "negative", "test_target_restatement", "原因 reformulation；不计命中"),
+    _int2("restatement", "negative", "test_reverse_chain", "原因 reformulation；不计命中"),
+    _int1("restatement", "negative", "hb-cycle-goal-restated", "rejected", "policy_goal_restated_as_evidence"),
+    _re("restatement", "negative", "k3-goal-as-evidence", "conflict", "goal_restated_as_evidence"),
+    _int2("accept_all", "negative", "test_accept_all_false_accepts_on_negative_controls", "4 道公开负控全部 false_accept；命中 0"),
+    _test("accept_all", "negative", "blind56", "synthetic-false-accept", _BLIND_SYNTHETIC, "负例 syn-003 上答“可推出”判 false_accept"),
+    _int2("empty_answer", "negative", "test_empty_timeout_unmeasurable", "状态保持 empty；无命中名次；分母不变"),
+    _test("empty_answer", "negative", "int3", "test_empty_answer_is_zero_hit_not_unmeasurable",
+          "test_int3_blind_three_arm.TestUsageAndOutcomes.test_empty_answer_is_zero_hit_not_unmeasurable",
+          "zero_hit，不是不可测；留在固定分母"),
+    _int1("missing_evidence", "negative", "hb-no-evidence", "unknown", "evidence_missing"),
+    _int1("missing_evidence", "negative", "hb-recheck-missing", "unknown", "fixed_source_recheck_missing"),
+    _re("missing_evidence", "negative", "k3-before-evidence", "insufficient", "open_premises"),
+    _int2("missing_evidence", "negative", "test_missing_evidence_and_unknown_path", "missing_evidence；不计命中"),
+    _int2("missing_evidence", "negative", "test_no_evidence_in_key", "missing_evidence；不计命中"),
+    _int1("cross_slot_mismatch", "negative", "hb-wrong-slot", "rejected", "policy_slot_mismatch"),
+    _re("cross_slot_mismatch", "negative", "k3-wrong-slot", "conflict", "slot_mismatch"),
+    _int2("cross_slot_mismatch", "negative", "test_cross_slot_or_unavailable_source", "verification_pending；不计命中"),
+    _test("cross_slot_mismatch", "negative", "amplifier", "v5-cross-slot",
+          "test_m3_review_fixes.TestRealLeanV5EndToEnd.test_cross_slot_edges_into_non_primitive_are_v5_blocked",
+          "跨槽边被 V5 拦截"),
+]
+
+# 这些类别表示“被接受”；负例落到这里就是假例晋升。
+ACCEPTING = {"accepted", "supported"}
+
+
+def matrix_test_ids() -> list[str]:
+    seen: list[str] = []
+    for row in MATRIX:
+        if row["source"]["type"] == "unittest" and row["source"]["ref"] not in seen:
+            seen.append(row["source"]["ref"])
+    return seen

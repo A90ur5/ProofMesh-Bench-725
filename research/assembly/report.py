@@ -1,0 +1,275 @@
+"""环境采集、按序执行全部步骤、汇总，以及 Markdown 呈现。
+
+报告分三段：
+- `deterministic`：第二个人必须逐字节复现的内容，附 `deterministic_sha256`；不含时间、路径、主机信息。
+- `build_dependent`：三个二进制的散列。随编译环境变化，只有双方用同一份二进制时才比较。
+- `local`：本机路径、耗时、操作系统与 Python 版本、测试跳过与报错的原文。不参与对齐。
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import TOOL_VERSION, catalog
+from .common import (BINARY_ENVS, FROZEN_CANDIDATES, KIT_DIR, SLOT_JSON, digest, environment_summary, host_needles, load_json,
+                     scrub, sha256_file)
+from .steps import Context, build_steps, execute, gated_catalogue
+
+REPORT_SCHEMA = "pm725.assembly.report/v1"
+STATEMENT = [
+    "passed 只表示命令执行完成且与清单里的固定值一致，不表示数学结论已验证。",
+    "skipped 与 not_available 的步骤没有执行，不计为通过；执行数与未执行数并列给出。",
+    "本工具不调用任何模型，报告里没有 token 用量；未实测的量不填数字。",
+    "INT-1/2/3 合入同一 dev SHA 之前的运行不是验收运行；独立复跑须由第二个人完成。",
+]
+
+
+def _git(ctx: Context) -> dict[str, Any]:
+    head = ctx.run(["git", "rev-parse", "HEAD"])
+    state = ctx.run(["git", "status", "--porcelain"])
+    if head.exit_code != 0 or state.exit_code != 0 or not head.stdout.strip():
+        return {"head_sha": None, "dirty": None, "dirty_paths": [], "dirty_path_count": None}
+    paths = sorted(line[3:] for line in state.stdout.splitlines() if line.strip())
+    return {"head_sha": head.stdout.strip(), "dirty": bool(paths), "dirty_paths": paths[:50], "dirty_path_count": len(paths)}
+
+
+def _source(root: Path) -> dict[str, Any]:
+    slot = load_json(root / SLOT_JSON)
+    modules = []
+    for m in slot["modules"]:
+        path = root / m["path"]
+        actual = sha256_file(path) if path.is_file() else None
+        modules.append({"module": m["module"], "path": m["path"], "sha256_declared": m["sha256"], "sha256_actual": actual,
+                        "ok": actual == m["sha256"]})
+    kit = root / KIT_DIR
+    frozen = load_json(root / FROZEN_CANDIDATES)
+    return {
+        "slot": {"slot_id": slot["slot_id"], "lean_toolchain": slot["lean_toolchain"], "lean_version": slot["lean_version"],
+                 "lean_githash": slot["lean_githash"], "mathlib_loaded": slot["mathlib_loaded"],
+                 "slot_json_sha256": sha256_file(root / SLOT_JSON), "modules": modules, "sources_ok": all(m["ok"] for m in modules)},
+        "kit_dir": KIT_DIR,
+        "kit_files": {p.relative_to(kit).as_posix(): sha256_file(p) for p in sorted(kit.rglob("*")) if p.is_file()},
+        "frozen_candidates": {"path": FROZEN_CANDIDATES, "file_sha256": sha256_file(root / FROZEN_CANDIDATES),
+                              "candidates_sha256": frozen["candidates_sha256"], "totals": frozen["totals"],
+                              "amplifier_commit": frozen["amplifier_commit"]},
+    }
+
+
+def capture_environment(ctx: Context) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    lean_ok, lean_message = ctx.lean_probe()
+    binaries = {name: ctx.binary(name) for name in BINARY_ENVS}
+    det = {
+        "git": _git(ctx),
+        "source": _source(ctx.repo_root),
+        "lean": {"available": lean_ok, "reason_code": None if lean_ok else "lean_unavailable"},
+        "binaries_present": {name: path is not None for name, path in binaries.items()},
+        "modules_present": {m: ctx.module_available(m) for m in (catalog.INT1, catalog.INT2, catalog.INT3)},
+    }
+    build = {
+        "note": "二进制散列随编译器与平台变化，不属于确定性字段；只有双方使用同一份二进制时才比较（compare --same-binaries）。"
+                "三个二进制都没有 --version，版本证据是 atlas.index 步骤记录的 generator。",
+        "binaries": {name: None if path is None else {"file_name": path.name, "size_bytes": path.stat().st_size, "sha256": sha256_file(path)}
+                     for name, path in binaries.items()},
+    }
+    local = {"environment": environment_summary(), "python_executable": sys.executable, "repo_root": str(ctx.repo_root),
+             "out_dir": str(ctx.out_dir), "binaries": {name: None if path is None else str(path) for name, path in binaries.items()},
+             "lean_message": lean_message}
+    return det, build, local
+
+
+def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    count = {s: sum(x["status"] == s for x in steps) for s in ("passed", "failed", "skipped", "not_available")}
+    full, gated, matrix = ctx.outputs("selfcheck.unittest"), ctx.outputs("tests.gated"), ctx.outputs("matrix.public_cases")
+    catalogued = [t["id"] for t in gated_catalogue()["tests"]]
+    uncatalogued = None
+    if "skipped_tests" in full:
+        uncatalogued = sorted(t for t in full["skipped_tests"] if not any(t == c or t.startswith(c + ".") for c in catalogued))
+    groups = gated.get("by_group", {})
+    return {
+        "steps": {"total": len(steps), **count, "executed": count["passed"] + count["failed"],
+                  "not_executed": count["skipped"] + count["not_available"],
+                  "not_passed": [{"id": x["id"], "status": x["status"], "reason_code": x["reason_code"]} for x in steps if x["status"] != "passed"]},
+        "unittest_full": {k: full[k] for k in ("ran", "executed", "skipped", "failures", "errors", "skip_list_complete")} if "ran" in full else None,
+        "gated_tests": gated.get("counts"),
+        "issue62_inferred_6_plus_1": {"pm_atlas_6": groups.get("issue62_pm_atlas_6"), "symlink_1": groups.get("issue62_symlink_1"),
+                                      "note": "6 + 1 的对应关系是推断，待维护者确认"},
+        "uncatalogued_skips": uncatalogued,
+        "matrix": matrix.get("counts"),
+        "module_unmet_items": {"int1": ctx.outputs("int1.run").get("unmet_items")},
+    }
+
+
+def run_all(ctx: Context, *, role: str) -> dict[str, Any]:
+    env, build, local = capture_environment(ctx)
+    ctx.environment = env
+    ctx.vars["head"] = env["git"]["head_sha"] or ""
+    specs = build_steps()
+    known = {s.id for s in specs}
+    unknown = sorted(set(ctx.only or []) - known)
+    if unknown:
+        raise ValueError(f"unknown step id(s): {unknown}")
+    for order, spec in enumerate(specs, 1):
+        execute(ctx, spec, order)
+    steps = [ctx.done[s.id] for s in specs]
+    end = _git(ctx)
+    env["git"]["dirty_at_end"] = end["dirty"]
+    det = {
+        "schema": "pm725.assembly.deterministic/v1", "tool_version": TOOL_VERSION, "statement": STATEMENT,
+        **env,
+        "selection": {"only": sorted(ctx.only) if ctx.only is not None else None, "complete_run": ctx.only is None,
+                      "git_base": ctx.vars["git_base"], "nested": ctx.nested},
+        "steps": steps,
+        "totals": totals(ctx, steps),
+    }
+    needles = host_needles(ctx.repo_root, ctx.out_dir, sys.executable, *(p for p in local["binaries"].values() if p))
+    det, redactions = scrub(det, needles)
+    det["redactions"] = redactions
+    local["steps"] = ctx.local
+    local["total_duration_ms"] = sum(v.get("duration_ms") or 0 for v in ctx.local.values())
+    return {"schema": REPORT_SCHEMA, "role": role, "deterministic": det, "deterministic_sha256": digest(det),
+            "build_dependent": build, "local": local}
+
+
+def exit_code_for(report: dict[str, Any]) -> int:
+    count = report["deterministic"]["totals"]["steps"]
+    return 1 if count["failed"] else 3 if count["not_executed"] else 0
+
+
+# ---------------------------------------------------------------- Markdown
+
+
+def _cell(value: Any) -> str:
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def _table(header: list[str], rows: list[list[Any]]) -> list[str]:
+    out = ["| " + " | ".join(header) + " |", "| " + " | ".join(":---" for _ in header) + " |"]
+    return out + ["| " + " | ".join(_cell(c) for c in row) + " |" for row in rows] + [""]
+
+
+def _short(value: Any) -> str:
+    return f"`{value[:12]}…`" if isinstance(value, str) and len(value) == 64 else f"`{value}`"
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    det, local = report["deterministic"], report["local"]
+    git, tot = det["git"], det["totals"]
+    steps = {s["id"]: s for s in det["steps"]}
+    lines = [f"# INT-4 总装报告（{report['role']}）", "",
+             f"- HEAD：`{git['head_sha']}`；工作树{'**有未提交改动**' if git['dirty'] else '干净' if git['dirty'] is False else '状态未知'}",
+             f"- `deterministic_sha256`：`{report['deterministic_sha256']}`", f"- 工具：`{det['tool_version']}`", ""]
+    lines += [f"> {s}" for s in det["statement"]] + [""]
+    warnings = []
+    if not det["selection"]["complete_run"]:
+        warnings.append("本次带了 `--only`，不是完整运行，不能用于判定。")
+    if git["dirty"] or git.get("dirty_at_end"):
+        warnings.append("工作树不干净，本报告不对应单一的 dev SHA。")
+    missing = [m for m, ok in det["modules_present"].items() if not ok]
+    if missing:
+        warnings.append("以下模块不在当前 SHA 上（尚未合入），相关步骤记为 not_available：" + "、".join(f"`{m}`" for m in missing) + "。")
+    if det["redactions"]:
+        warnings.append(f"确定性段有 {len(det['redactions'])} 处含本机路径的字符串已被替换：{det['redactions']}。")
+    lines += [f"**注意：{w}**" for w in warnings] + ([""] if warnings else [])
+
+    c = tot["steps"]
+    lines += ["## 合计", "",
+              f"- 步骤：共 {c['total']}，执行 {c['executed']}（通过 {c['passed']}，失败 {c['failed']}），"
+              f"未执行 {c['not_executed']}（跳过 {c['skipped']}，不可用 {c['not_available']}）"]
+    full = tot["unittest_full"]
+    lines.append("- 全量单测：未运行" if full is None else
+                 f"- 全量单测：共 {full['ran']}，执行 {full['executed']}，跳过 {full['skipped']}，失败 {full['failures']}，报错 {full['errors']}"
+                 + ("" if full["skip_list_complete"] else "（逐条跳过原因未能全部解析）"))
+    gated = tot["gated_tests"]
+    lines.append("- 门控测试：未运行" if gated is None else
+                 f"- 门控测试：共 {gated['total']}，执行 {gated['executed']}（通过 {gated['passed']}，失败 {gated['failed']}），"
+                 f"跳过 {gated['skipped']}，不可用 {gated['not_available']}")
+    six, one = tot["issue62_inferred_6_plus_1"]["pm_atlas_6"], tot["issue62_inferred_6_plus_1"]["symlink_1"]
+    if six and one:
+        lines.append(f"- 推断的 6 + 1（待维护者确认）：pm-atlas 6 条通过 {six['passed']}/{six['total']}；符号链接 1 条通过 {one['passed']}/{one['total']}")
+    if tot["uncatalogued_skips"]:
+        lines.append(f"- 全量单测里有 {len(tot['uncatalogued_skips'])} 条跳过不在门控清单内：" + "、".join(f"`{t}`" for t in tot["uncatalogued_skips"]))
+    m = tot["matrix"]
+    if m:
+        lines.append(f"- 矩阵：共 {m['rows']} 行，符合预期 {m['as_expected']}，偏离 {m['deviates']}，取不到实际值 {m['not_available']}")
+    if tot["module_unmet_items"]["int1"]:
+        lines.append("- INT-1 自报的未过项：" + "、".join(f"`{x}`" for x in tot["module_unmet_items"]["int1"]))
+    lines.append("")
+
+    lines += ["## 步骤", ""]
+    lines += _table(["序", "步骤", "状态", "原因代码", "说明", "退出码", "耗时 ms"],
+                    [[s["order"], f"`{s['id']}`", s["status"], f"`{s['reason_code']}`" if s["reason_code"] else "", s["reason"] or "",
+                      "" if s["exit_code"] is None else s["exit_code"], local["steps"].get(s["id"], {}).get("duration_ms") or ""]
+                     for s in det["steps"]])
+    bad = [(s["id"], e) for s in det["steps"] for e in s["expectations"] if not e["ok"]]
+    if bad:
+        lines += ["### 与固定值不符", ""]
+        lines += _table(["步骤", "字段", "期望", "实际"], [[f"`{i}`", f"`{e['field']}`", f"`{e['expected']}`", f"`{e['actual']}`"] for i, e in bad])
+
+    lines += ["## 命令", "", "`{python}` 是当前解释器，`{out}` 是输出目录，`{PM_ATLAS_BIN}` 是同名环境变量指向的二进制。", ""]
+    lines += [f"{s['order']}. `{s['id']}`：" + ("（无命令，由前面步骤的输出推出）" if not s["argv"] else "`" + " ".join(s["argv"]) + "`")
+              for s in det["steps"]] + [""]
+
+    lines += ["## 环境与版本", ""]
+    slot = det["source"]["slot"]
+    lines += [f"- 槽位 `{slot['slot_id']}`，`{slot['lean_toolchain']}`，githash `{slot['lean_githash']}`，Mathlib {'加载' if slot['mathlib_loaded'] else '不加载'}",
+              f"- 槽位 Lean：{'可用' if det['lean']['available'] else '不可用（lean_unavailable）'}；固定源文件散列{'一致' if slot['sources_ok'] else '**不一致**'}",
+              "- 冻结候选集：`{sha}`，{cases} 例 {candidates} 候选".format(
+                  sha=det["source"]["frozen_candidates"]["candidates_sha256"], **det["source"]["frozen_candidates"]["totals"])]
+    for name in BINARY_ENVS:
+        info = report["build_dependent"]["binaries"][name]
+        lines.append(f"- `{name}`：未提供" if info is None else f"- `{name}`：`{info['file_name']}`，{info['size_bytes']} 字节，sha256 `{info['sha256']}`（随构建变化）")
+    env = local["environment"]
+    lines += [f"- 本机（不参与对齐）：{env['os_family']} {env['os_release']} {env['machine']}，{env['python_implementation']} {env['python_version']}", ""]
+
+    e1 = steps["replay.real_atlas"]
+    lines += ["## 原始 23 例 115 候选", ""]
+    if e1["outputs"]:
+        o = e1["outputs"]
+        lines += [f"- `measurement_status = {o['measurement_status']}`（`{o['not_measured_reason']}`）：不可测，不是 0 分",
+                  f"- 用例 {o['total_cases']}（可评 {o['evaluable_cases']}），候选 {o['bridge_candidates_total']}，被拦截 {o['bridge_candidates_blocked']}，"
+                  f"可计分 {o['bridge_candidates_scorable']}，完整重建 {o['full_reconstruction_candidates']}",
+                  f"- `graph_sha256` {_short(o['graph_sha256'])}，`report_sha256` {_short(o['report_sha256'])}，seed `{o['seed']}`"]
+    else:
+        lines.append(f"- 未执行：{e1['status']}，{e1['reason']}")
+    cmp_ = steps["candidates.compare"]
+    if "identical_to_frozen" in cmp_["outputs"]:
+        o = cmp_["outputs"]
+        lines.append(f"- 重新导出的候选集与冻结集{'逐条相同' if o['identical_to_frozen'] else '**不同**'}；共同样本 {o['common_sample']['cases']} 例 "
+                     f"{o['common_sample']['candidates']} 候选；只在冻结集 {len(o['only_in_frozen'])}，只在新集 {len(o['only_in_regenerated'])}，"
+                     f"内容变化 {len(o['changed_candidates'])}")
+    else:
+        lines.append(f"- 候选集比较未执行：{cmp_['status']}，{cmp_['reason']}")
+    lines.append("")
+
+    tests = steps["tests.gated"]["outputs"].get("tests")
+    lines += ["## 门控测试", ""]
+    if tests:
+        messages = local["steps"].get("tests.gated", {}).get("messages", {})
+        lines += _table(["分组", "测试", "unittest 结论", "状态", "原因代码", "原文"],
+                        [[t["group"], f"`{t['id']}`", t["unittest_outcome"], t["status"], f"`{t['reason_code']}`" if t["reason_code"] else "",
+                          messages.get(t["id"], "") if t["unittest_outcome"] == "skipped" else ""] for t in tests])
+    else:
+        lines += [f"未执行：{steps['tests.gated']['status']}，{steps['tests.gated']['reason']}", ""]
+
+    chain = steps["chain.candidate"]
+    lines += ["## 候选 ID 证据链", ""]
+    if chain["outputs"].get("hops"):
+        lines.append(f"候选 `{chain['outputs']['candidate_id']}`（预置阳性，`counts_as_search_success = {chain['outputs']['counts_as_search_success']}`）：")
+        lines.append("")
+        lines += _table(["跳", "相接", "摘要"], [[h["hop"], "是" if h["ok"] else "**否**",
+                                             "；".join(f"{k} {_short(v)}" for k, v in h["digests"].items())] for h in chain["outputs"]["hops"]])
+    else:
+        lines += [f"未完成：{chain['status']}，{chain['reason']}", ""]
+
+    rows = steps["matrix.public_cases"]["outputs"].get("rows", [])
+    lines += ["## 公开样例矩阵", ""]
+    lines += _table(["类", "行", "极性", "预期", "实际", "结论", "退回 / 原因"],
+                    [[r["kind_title"], f"`{r['row']}`", "正" if r["polarity"] == "positive" else "负",
+                      "；".join(f"{k}={v}" for k, v in r["expected"].items()),
+                      "—" if r["actual"] is None else "；".join(f"{k}={v}" for k, v in r["actual"].items()),
+                      r["outcome"] + (f"（{r['deviation']}）" if r["deviation"] else ""),
+                      r["return_to"] or " ← ".join(f"`{c}`" for c in (r["reason_code"], r["supplier_reason_code"]) if c)] for r in rows])
+    lines += ["矩阵读出的是各模块自己的结论；INT-2、INT-3、#36 的行来自公开合成题，INT-1 的正例是预置阳性，均不是真实题成绩。", ""]
+    return "\n".join(lines)

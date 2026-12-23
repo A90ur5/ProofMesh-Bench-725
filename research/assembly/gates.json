@@ -1,0 +1,88 @@
+{
+ "schema": "pm725.assembly.gates/v1",
+ "snapshot": {
+  "checked_on": "2026-12-23",
+  "source": "人工读取 GitHub 上的 issue 与 PR 页面。判定工具不联网，不会自己更新这份文件。",
+  "confirmed": false,
+  "confirmed_on": null,
+  "max_age_days": 0,
+  "note": "这是带日期的快照，不是实时状态。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD）。未确认或过期时，任何场次都不会得到 go。"
+ },
+ "gates": {
+  "int_modules_merged_same_sha": {
+   "issue": 62,
+   "title": "INT-1/2/3 已合入同一个 dev SHA",
+   "status": "not_met",
+   "delivered": [
+    "INT-1（#59）：本地分支 feat/725-59-multi-premise-e1，尚未开 PR",
+    "INT-2（#60）：PR #63 已开，未复审",
+    "INT-3（#61）：本地分支 feat/725-61-blind-three-arm-bridge，尚未开 PR"
+   ],
+   "missing": ["三个模块都还没有合入 dev"],
+   "evidence": ["issue #59", "issue #60", "PR #63 open", "issue #61", "dev@dfa9ed8 上没有 research/multi_premise、research/ranked_replay、research/blind_three_arm"],
+   "needed_for_met": "三个 PR 全部合入 dev，总装与复跑在合入后的同一 SHA 上执行"
+  },
+  "issue35_semantic_export_merged": {
+   "issue": 35,
+   "title": "INT-1 的语义样例来源（#58）已合入，或维护者同意按现状验收",
+   "status": "not_met",
+   "delivered": ["PR #58 已开"],
+   "missing": ["PR #58 处于 CHANGES_REQUESTED：build_semantic_graph 接受被篡改的 records 载荷", "INT-1 自报未过项 depends_on_unmerged_pr58"],
+   "evidence": ["PR #58 open, CHANGES_REQUESTED", "issue #59：先用公开样例开发，最终以合入版本验收"],
+   "needed_for_met": "#58 合入后 INT-1 按合入版本重新验收，或维护者书面同意按公开样例验收"
+  },
+  "independent_rerunner": {
+   "issue": 62,
+   "title": "独立复跑由第二个人完成",
+   "status": "not_met",
+   "delivered": ["总装负责人一侧已认领"],
+   "missing": ["独立复跑者无人认领", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
+   "evidence": ["issue #62 的认领评论：独立复跑者需要另一位同学认领，我不自跑自验"],
+   "needed_for_met": "另一位贡献者认领并在干净环境完成复跑，维护者确认两份报告出自两个人"
+  },
+  "issue36_independent_sealing": {
+   "issue": 36,
+   "title": "正式题独立封存",
+   "status": "not_met",
+   "delivered": ["封存、发布、泄漏检查、冻结、评分、复算工具与合成样例已合入（PR #56）"],
+   "missing": ["正式 30 题未封存：28 道仓外草稿为 draft_unreviewed，2 道 unqualified", "没有第二复核人", "没有独立保管人"],
+   "evidence": ["PR #56 merged (dfa9ed8)", "issue #36 open：正式 30 题的保管、封存和独立盲测仍需单独验收"],
+   "needed_for_met": "正式题经第二人复核后由独立保管人封存，保管人不是出题人；集合承诺与顺序承诺已公布；封存包不在任何 Git 工作树里"
+  },
+  "issue40_budget": {
+   "issue": 40,
+   "title": "付费运行的预算授权",
+   "status": "not_met",
+   "delivered": ["三组合成离线回放与上限校验已合入（PR #47），只含合成数据"],
+   "missing": ["没有付费运行的预算授权"],
+   "evidence": ["PR #47 merged", "issue #40 open：付费运行需盲题封存、调度可用且另获预算"],
+   "needed_for_met": "有书面预算授权，写明单题与单组的 token、耗时上限；用量按行实测，缺失不记 0"
+  },
+  "issue37_recovery": {
+   "issue": 37,
+   "title": "两轮运行的恢复",
+   "status": "not_met",
+   "delivered": ["PR #43 已开"],
+   "missing": ["PR #43 处于 CHANGES_REQUESTED，未合入 dev", "超过截止时间才返回的派发仍被计为完成", "第一轮的否决没有持久化"],
+   "evidence": ["PR #43 open, CHANGES_REQUESTED", "issue #37 open"],
+   "needed_for_met": "#37 的实现合入 dev，复审指出的两处缺陷已修复并有测试"
+  },
+  "issue38_dual_identity_receipts": {
+   "issue": 38,
+   "title": "双身份与回执",
+   "status": "not_met",
+   "delivered": ["本地契约已合入（PR #44）：一次提交一份回执，复核人不是作者也不是提交人"],
+   "missing": ["隔离的 Staging 未交付", "远端 Verifier 未交付、未实测", "没有 Staging 授权"],
+   "evidence": ["PR #44 merged（仅本地契约）", "issue #38 open：隔离 Staging 与远端 Verifier 实测仍需另外交付"],
+   "needed_for_met": "隔离 Staging 与远端 Verifier 交付并实测通过"
+  }
+ },
+ "common_required_gates": ["int_modules_merged_same_sha", "issue35_semantic_export_merged", "independent_rerunner"],
+ "sessions": {
+  "offline_single_round": {"title": "离线单轮", "required_gates": ["issue36_independent_sealing"]},
+  "paid_three_arm": {"title": "付费三组", "required_gates": ["issue36_independent_sealing", "issue40_budget"]},
+  "two_round": {"title": "两轮", "required_gates": ["issue36_independent_sealing", "issue37_recovery"]},
+  "public_network": {"title": "公网", "required_gates": ["issue36_independent_sealing", "issue38_dual_identity_receipts"]}
+ },
+ "session_mapping_note": "场次与门禁的对应是我们对 #62 的理解，维护者可直接修改 sessions。两轮或公网若使用付费调用，应把 issue40_budget 加进对应场次。"
+}
