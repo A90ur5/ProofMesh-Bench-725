@@ -1,5 +1,5 @@
 {
- "bundle_sha256": "36702161cd5d79719353b489b291c19496200cec8baed8d28e06f57bd0befaeb",
+ "bundle_sha256": "a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936",
  "certificates": [
   {
    "certificate": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_lam_zeta",
@@ -7,6 +7,7 @@
     "propext"
    ],
    "certificate_requested": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_lam_zeta",
+   "certificate_sha256": "de07ebb36eb5676b4e5e6e4287f7e437762a831a0d6a9a6bf0ae583192bbd793",
    "changed_premise": "h_lam_zeta",
    "class": "certified_invalid",
    "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_lam_zeta",
@@ -22,6 +23,7 @@
     "propext"
    ],
    "certificate_requested": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_trunc",
+   "certificate_sha256": "eaab1853e066a43bc5112ed480cb7f5b465269bdbf3efad86c7a6622304ef95e",
    "changed_premise": "h_trunc",
    "class": "certified_true",
    "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_trunc",
@@ -35,6 +37,7 @@
    "certificate": null,
    "certificate_axioms": null,
    "certificate_requested": "Parity725.ControlCertificates.int1_no_such_certificate",
+   "certificate_sha256": "d2e03a6b7e163a7147e961aa63a502e24fb1e2ffb054167af2c4810ca562c809",
    "changed_premise": "h_lam_zeta",
    "class": "uncertified",
    "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_lam_zeta#certificate-withheld",
@@ -70,10 +73,10 @@
    "insufficient:converse_only": 2,
    "insufficient:open_after_rewrite": 8,
    "insufficient:open_premises": 7,
-   "supported:kernel_checked": 2
+   "supported:kernel_checked": 3
   },
-  "supported": 2,
-  "total": 54
+  "supported": 3,
+  "total": 55
  },
  "declarations": {
   "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound": {
@@ -1158,6 +1161,63 @@
     "lam",
     "zeta"
    ]
+  },
+  "Parity725.MultiPremiseCases.cube_truncation_via_hidden": {
+   "conclusion": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+   "conclusion_shape": "eq",
+   "depends_on": [
+    "Parity725.EvidenceCases.cube_truncation_of_square",
+    "Parity725.HeathBrownKit.DirichletRing",
+    "Parity725.HeathBrownKit.DirichletRing.add",
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.add_neg",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mk",
+    "Parity725.HeathBrownKit.DirichletRing.mul",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.DirichletRing.neg",
+    "Parity725.HeathBrownKit.DirichletRing.one",
+    "Parity725.HeathBrownKit.DirichletRing.one_mul",
+    "Parity725.HeathBrownKit.DirichletRing.zero",
+    "Parity725.HeathBrownKit.DirichletRing.zero_add",
+    "Parity725.HeathBrownKit.add_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.mul_zero",
+    "Parity725.HeathBrownKit.neg_add",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.neg_neg",
+    "Parity725.HeathBrownKit.right_distrib",
+    "Parity725.HeathBrownKit.sub",
+    "Parity725.HeathBrownKit.sub.eq_1",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff",
+    "Parity725.HeathBrownKit.sub_left_distrib",
+    "Parity725.HeathBrownKit.sub_right_distrib"
+   ],
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 77,
+   "module": "MultiPremiseCases",
+   "name": "Parity725.MultiPremiseCases.cube_truncation_via_hidden",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_sq",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta"
+   ]
   }
  },
  "items": {
@@ -1265,6 +1325,67 @@
    "premises": [],
    "reason": "goal_used_as_evidence",
    "verdict": "conflict"
+  },
+  "int1-hidden-source-k3": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conflict_kind": null,
+   "detail": null,
+   "direction": "direct",
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.MultiPremiseCases.cube_truncation_via_hidden"
+    ],
+    "sha256": "b5addd606891ca6eda128587b2993e51e368078c28f7759637867c16753398e0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "int1-hidden-source-k3",
+   "method": "apply",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "_h_lam_zeta",
+     "premise": "/h_lam_zeta",
+     "source": "local_hypothesis",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "name": "Parity725.MultiPremiseCases.cube_truncation_via_hidden",
+     "premise": "/h_trunc",
+     "source": "visible_declaration",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    },
+    {
+     "name": "_h_sq",
+     "premise": "/h_trunc/h_sq",
+     "source": "local_hypothesis",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "reason": "kernel_checked",
+   "relation_hint": "one_step_application",
+   "requires_unfolding": false,
+   "verdict": "supported",
+   "verification": {
+    "axioms": [],
+    "dependencies_sha256": "fa709a3a8170321400761a9cf1c74d9e4c522ace89a22392f357b268f6f3db45",
+    "kernel_checked": true,
+    "proof_term_sha256": "821df5a7bfa999acc774ca7fdffcff31ec66889fc6efd18ee4f598bc42ba7478",
+    "recompiled": true,
+    "theorem": "evidence_2"
+   }
   },
   "int1-masked-solver": {
    "candidate": {
@@ -3303,6 +3424,28 @@
     "origin": "manual"
    },
    {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.MultiPremiseCases.cube_truncation_via_hidden",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [],
+    "id": "int1-hidden-source-k3",
+    "note": "h_trunc 的来源在证明里引用了被隐藏的 k3 恒等式（核验器一侧不设遮蔽）",
+    "origin": "manual"
+   },
+   {
     "budget": {
      "max_depth": 1,
      "max_heartbeats_k": 20000
@@ -4212,9 +4355,9 @@
   "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c",
   "slot.json": "c2e75d879ccd15d52091c1c588b93642ef88e3697ca1f73af9428f010c95b772"
  },
- "replay_sha256": "04f21cdfde82dab2ec4fa4b2a1d333bdd987da6b089b1c7fbb78b2f767885f4c",
- "request_sha256": "690e131d0e9f931fea1fe0eac618e96762a8909ea8fa692da43120d18541d847",
- "result_sha256": "73c0c925cdd5da64d1969ed04f3dd24b4eb57211102ef7ecb8e56ee6bd34f71b",
+ "replay_sha256": "d2da15310aa79778080b6ba114bb2d9bdb4613fbd855cb479330581e6ac150db",
+ "request_sha256": "928dc797411c322c5281c291690086b48ce5e59152449f118a99ca60c8f9f5bd",
+ "result_sha256": "5dd2f674750f7eb36536be562c1b28aa44b425d926bc617ed230bccc56b5a8e0",
  "schema": "pm725.multi-premise.kernel-evidence/v1",
  "slot": {
   "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
@@ -4256,7 +4399,7 @@
     "module": "MultiPremiseCases",
     "path": "research/multi_premise/lean/MultiPremiseCases.lean",
     "role": "manual_cases",
-    "sha256": "c856e0388a61eb811f7185dcb9d2c993ef32f3054c2fa2fe9a005c70af0d423f"
+    "sha256": "240066c8cf3f7cc682c7b9fcdda1dbeba86571e3e5e54c5e8c969410dd498ea5"
    }
   ],
   "slot_id": "v4.36.0_mathlib-fc4f59e5"
