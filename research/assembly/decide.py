@@ -247,10 +247,10 @@ def render_markdown(result: dict[str, Any]) -> str:
     lines = ["# INT-4 四个场次的开测判定建议", "", f"> {result['statement']}", "", f"> {result['independence_note']}", "",
              f"- 判定日期：{result['decision_date']}",
              f"- 报告：`{rep['report_sha256']}`，HEAD `{rep['head_sha']}`，基线 `{rep['base_ref']}` = `{rep['base_sha']}`（{on_base}）",
-             f"- 门禁文件确认的 dev SHA：`{gates['confirmed_dev_sha']}`",
+             "- 门禁文件确认的 dev SHA：" + (f"`{gates['confirmed_dev_sha']}`" if gates["confirmed_dev_sha"] else "未填写"),
              "- 复跑对齐：未提供复跑报告" if rerun is None else
              f"- 复跑对齐：{rerun['verdict']}（不一致 {rerun['mismatches']} 处，缺口 {rerun['gaps']} 个）；复跑报告 `{rerun['report_sha256']}`，"
-             f"门禁文件确认的复跑报告 `{gates['confirmed_rerun_report_sha256']}`",
+             "门禁文件确认的复跑报告" + (f" `{gates['confirmed_rerun_report_sha256']}`" if gates["confirmed_rerun_report_sha256"] else "未填写"),
              f"- 门禁快照：核对于 {gates['checked_on']}，" + (f"确认于 {gates['confirmed_on']}" if gates["confirmed"] else "**未经人工确认**"),
              "", "| 场次 | 结论 | 负面事实 | 证据缺口 |", "| :--- | :--- | :--- | :--- |"]
     for name, s in result["sessions"].items():

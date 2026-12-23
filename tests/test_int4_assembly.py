@@ -195,6 +195,8 @@ class FakeWorld:
             return {"requested": test_id, "id": test_id, **self.tweak["test_outcomes"][test_id]}
         if module in INT_TEST_MODULES and not self.modules:
             return {"requested": test_id, "id": test_id, "outcome": "not_found", "message": f"no test module {module}"}
+        if module in catalog.MODERN_PYTHON_TEST_MODULES and self.python < (3, 10):  # INT-2 的实现在 3.9 上一导入就报错
+            return {"requested": test_id, "id": test_id, "outcome": "error", "message": "TypeError: zip() takes no keyword arguments"}
         if gate == "lean" and not self.lean:
             return {"requested": test_id, "id": test_id + ".test_x", "outcome": "skipped", "message": "Lean 槽位不可用：elan not found"}
         if gate == "PM_ATLAS_BIN" and "PM_ATLAS_BIN" not in self.env:
@@ -543,6 +545,9 @@ class StatusSemanticsTests(Base):
              ("skipped", "module_not_on_this_sha:research.ranked_replay")),
             ({"outcome": "skipped", "message": "PM_ATLAS_BIN 产出的图谱不含 referenced_decls（M3-1 Rust 侧未合入）"}, present,
              ("skipped", "pm_atlas_output_outdated")),
+            # 没给解释器版本时，报错就是报错
+            ({"outcome": "error", "id": "test_ranked_replay.RankedReplayTests.test_positive", "message": "TypeError: zip() takes no keyword arguments"},
+             present, ("failed", "test_error")),
             ({"outcome": "error", "message": "FileNotFoundError: pm-atlas binary not found; build it or set PM_ATLAS_BIN"}, absent,
              ("not_available", "binary_missing:PM_ATLAS_BIN")),
             # 二进制明明给了还报同样的错：是真失败，不能归为“不可用”
@@ -1127,6 +1132,21 @@ class FailureDirectionTests(Base):
         self.assertEqual([s.id for s in steps.build_steps() if s.needs_modern_python], list(old))
         self.assert_step(rep, "int1.run", "passed")
         self.assertEqual(report.exit_code_for(rep), 3)
+        # INT-2 的测试在旧解释器上报错：记 not_available，不算 INT-2 的失败，矩阵里也不退回 INT-2
+        matrix_tests = {t["id"]: t for t in self.step(rep, "tests.matrix")["outputs"]["tests"]}
+        int2_tests = [t for i, t in matrix_tests.items() if i.startswith("test_ranked_replay.")]
+        self.assertEqual({(t["unittest_outcome"], t["status"], t["reason_code"]) for t in int2_tests}, {("error", "not_available", "python_too_old")})
+        self.assertEqual(len(int2_tests), 9)
+        self.assert_step(rep, "tests.matrix", "skipped", "tests_not_run:9")
+        matrix = self.step(rep, "matrix.public_cases")["outputs"]
+        self.assertEqual((matrix["counts"]["deviates"], matrix["return_to"]), (0, []))
+        self.assertEqual({r["reason_code"] for r in matrix["rows"] if r["row"].startswith("int2:")}, {"python_too_old"})
+        self.assertEqual({r["outcome"] for r in matrix["rows"] if r["row"].startswith("int2:")}, {"not_available"})
+        # 同样的报错在够新的解释器上是失败，照常退回责任模块
+        broken = {i: {"outcome": "error", "message": "TypeError: zip() takes no keyword arguments"} for i in matrix_tests if i.startswith("test_ranked_replay.")}
+        modern = self.world("broken", tweak={"test_outcomes": broken}).report("r")
+        self.assert_step(modern, "tests.matrix", "failed", "tests_failed:9")
+        self.assertEqual(self.step(modern, "matrix.public_cases")["outputs"]["return_to"], [catalog.RESPONSIBLE["int2"]])
         self.assert_step(self.world("new", python=(3, 10)).report("r"), "relation_evidence.k3", "passed")
 
     def test_a_leftover_directory_is_not_mistaken_for_a_module_on_this_sha(self) -> None:

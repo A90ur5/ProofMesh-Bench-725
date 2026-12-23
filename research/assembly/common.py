@@ -112,7 +112,7 @@ _REASON_TEXT = {
     "pm_atlas_output_outdated": "pm-atlas 在，但它产出的图谱缺少测试需要的字段（二进制版本过旧）",
     "skip_reason_unclassified": "测试自行跳过，原因未能归类（原文见 local 段）",
     "output_unparseable": "命令的输出不是预期的格式",
-    "python_too_old": "解释器低于 3.10，这一步调用的仓内命令在这个版本上跑不起来",
+    "python_too_old": "解释器低于 3.10，这一步调用的仓内命令或这条用例导入的实现在这个版本上跑不起来",
 }
 _REASON_PREFIX = {
     "binary_missing": "环境变量 {} 未设置或指向的文件不存在",

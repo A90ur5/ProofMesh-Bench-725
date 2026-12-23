@@ -282,7 +282,8 @@ _KEYWORDS = (("不含 referenced_decls", "pm_atlas_output_outdated"),
              ("repro receipt not yet generated", "committed_file_missing"), ("Lean", "lean_unavailable"))
 
 
-def classify_test(result: dict[str, str], binaries_present: dict[str, bool]) -> tuple[str, str | None]:
+def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
+                  python_version: tuple[int, int] | None = None) -> tuple[str, str | None]:
     """把 unittest 自己的结论归成四种状态之一，并给出原因代码。这里不改判任何用例。"""
     kind, message = result["outcome"], result.get("message", "")
     if kind == "ok":
@@ -298,6 +299,9 @@ def classify_test(result: dict[str, str], binaries_present: dict[str, bool]) -> 
         return "skipped", next((code for word, code in _KEYWORDS if word in message), "skip_reason_unclassified")
     if kind == "error" and "pm-atlas binary not found" in message and not binaries_present.get("PM_ATLAS_BIN"):
         return "not_available", "binary_missing:PM_ATLAS_BIN"  # 这两条用例找不到二进制时报错而不是跳过
+    if (kind == "error" and python_version is not None and python_version < MIN_PYTHON
+            and str(result.get("id", "")).split(".")[0] in catalog.MODERN_PYTHON_TEST_MODULES):
+        return "not_available", "python_too_old"  # 被测实现在这个解释器上跑不起来；报错说明不了模块的对错
     return "failed", "test_failure" if kind in ("failure", "unexpected_success") else "test_error"
 
 
@@ -575,7 +579,7 @@ def h_gated(ctx: Context, proc: Completed) -> dict[str, Any]:
     present = ctx.environment["binaries_present"]
     tests, messages = [], {}
     for r in results:
-        status, code = classify_test(r, present)
+        status, code = classify_test(r, present, ctx.python_version)
         entry = spec[r["requested"]]
         unmet = silent_gate_unmet(entry, ctx.environment) if status == "passed" else None
         if unmet:
@@ -597,7 +601,7 @@ def h_matrix_tests(ctx: Context, proc: Completed) -> dict[str, Any]:
     present = ctx.environment["binaries_present"]
     tests, messages = [], {}
     for r in results:
-        status, code = classify_test(r, present)
+        status, code = classify_test(r, present, ctx.python_version)
         tests.append({"id": r["id"], "unittest_outcome": r["outcome"], "status": status, "reason_code": code, "reason": reason_text(code)})
         if r.get("message"):
             messages[r["id"]] = r["message"]
