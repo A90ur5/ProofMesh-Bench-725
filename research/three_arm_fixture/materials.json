@@ -1,0 +1,21 @@
+{
+  "collection_id": "synthetic-reference-v1",
+  "records": [
+    {
+      "ref_id": "R-01",
+      "text": "A prime is an integer greater than 1 with no positive divisors other than 1 and itself."
+    },
+    {
+      "ref_id": "R-02",
+      "text": "The square of an integer is nonnegative; if |n| is bounded, check the finitely many integer candidates."
+    },
+    {
+      "ref_id": "R-03",
+      "text": "For positive integers a,b, a+b is at least 2."
+    },
+    {
+      "ref_id": "R-04",
+      "text": "To prove existence, give a witness and substitute it into the stated equation."
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "bundle_sha256": "ce7119354ef06f922d74d8356bbaf3bca6bb0c3e0644c1954cbd451f8588befa",
+  "files": {
+    "labels.json": "d7539e110462ee9d388c03cefcbe2e523c1127fae879a2bc6f3a1f2fd68e50cb",
+    "materials.json": "8da4d3ba0d65d24e670717225e7632b53c141ca388230c60e91baf239ba4d530",
+    "outputs.json": "474f77b2fa0470001ed3bbb2dd1b40e4d1f4f4a636613993b4d33bdad9593c94",
+    "questions.json": "e5919aceaf8f1c87d29fc96470d7227760313bdc11fe99adff56c953c5443cc9"
+  },
+  "schema": "proofmesh/frozen-replay-inputs/v1"
+}
