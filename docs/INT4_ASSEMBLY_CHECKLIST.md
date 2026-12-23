@@ -29,7 +29,8 @@
 1. INT-1、INT-2、INT-3 的 PR 都已合入 `dev`，#58（INT-1 的语义样例来源）已合入或维护者书面同意按现状验收。
 2. 总装负责人与独立复跑者检出**同一个** `dev` SHA，工作树干净（`git status --porcelain` 为空）。报告里的 `git.head_sha` 和 `git.dirty` 会被对齐。
 3. 三个二进制各自从这个 SHA 构建（第 4 节）；槽位 Lean 已安装（第 5 节）。
-4. 本清单与 `research/assembly/` 的期望值若因合入而需要调整（第 6 节的“期望”一列、门控测试清单、矩阵），先以单独提交改好并复核，再执行。
+4. Python 3.10 及以上。总装工具本身在 3.9 上能跑，但仓内 `research/relation_evidence/cli.py` 用了 3.10 才有的参数，第 9、10 步在 3.9 上会如实报 `failed`（`nonzero_exit:1`）。
+5. 本清单与 `research/assembly/` 的期望值若因合入而需要调整（第 6 节的“期望”一列、门控测试清单、矩阵），先以单独提交改好并复核，再执行。
 
 ## 3. 环境记录
 
@@ -37,7 +38,8 @@
 
 | 项 | 记录在 | 是否参与对齐 |
 | :--- | :--- | :--- |
-| `git` HEAD SHA、工作树是否干净 | `deterministic.git` | 是 |
+| `git` HEAD SHA、开始与结束时工作树是否干净（`dirty`、`dirty_at_end`）、有改动的路径 | `deterministic.git` | 是 |
+| INT-1/2/3 三个模块是否在本 SHA 上 | `deterministic.modules_present` | 是 |
 | 槽位编号、Lean 工具链、版本、githash、是否加载 Mathlib | `deterministic.source.slot` | 是 |
 | `slot.json`、槽位内每个文件、冻结候选集文件的 SHA-256 | `deterministic.source` | 是 |
 | 槽位 Lean 是否可用 | `deterministic.lean.available` | 是 |
@@ -47,7 +49,9 @@
 | 二进制与输出目录的本机路径、每步耗时（毫秒） | `local` | 否 |
 | 构建命令、cargo 与 rustc 版本 | 人工填入报告正文 | 否 |
 
-`local` 含本机路径，可能带用户名。公开张贴时只贴 Markdown 报告和 `deterministic` 段；`local` 张贴前自行检查。
+`local` 含本机路径，可能带用户名。公开张贴时只贴 `deterministic` 段；Markdown 报告的“环境与版本”一节列有二进制的本机路径，张贴前删去或自行检查；`logs/` 是各命令的原始输出，同样可能带路径。
+
+确定性段落盘之前会过一遍替换：任何字符串只要含有本机特有的路径（检出目录、家目录、当前目录、临时目录、输出目录、二进制路径），整条换成占位文字，位置列在 `deterministic.redactions`。正常情况下这个列表是空的；不为空说明某个命令把本机路径写进了输出，两人的报告会在这里对不上，需要排查。
 
 ## 4. 三个二进制
 
@@ -86,7 +90,9 @@ python3 -m research.assembly.cli run --out-dir <新目录> --role assembler
 python3 -m research.assembly.cli list          # 只打印步骤与命令，不执行
 ```
 
-- 输出目录必须是新的或空的。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
+- 输出目录必须是新的或空的，并且放在仓库之外（放在仓库里会让工作树变脏，报告的 `git.dirty_at_end` 会记下来，第 8 步也可能因此跑不了）。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
+- `run` 的退出码：`0` 全部步骤 `passed`；`1` 有步骤 `failed`；`3` 没有失败，但有步骤 `skipped` 或 `not_available`；`2` 用法错误（例如输出目录非空、`--only` 给了不存在的步骤）。
+- 单步时间上限默认 1800 秒（`--timeout`）。参考耗时（一台 Linux 机器，三个二进制与槽位 Lean 齐备）：今天的 `dev` 上全部步骤约 3 分钟，三个模块都在时约 6 分钟，其中全量单测与门控测试占大部分。
 - 子进程一律用 `sys.executable` 和环境变量里的二进制启动，不访问网络，不调用任何模型。
 - `--only <步骤>...` 只跑选中的步骤，其余记 `skipped`（`not_selected`）。带 `--only` 的报告不能用于判定。
 - `--git-base` 改 KB 校验的基线，默认 `origin/dev`（本地没有 `dev` 分支时 `--git-base dev` 会失败）。
@@ -100,9 +106,11 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 | `skipped` | 有意没跑或只跑了一部分：未被 `--only` 选中，或测试步骤里有用例被跳过（`tests_skipped:<数>`、`tests_not_run:<数>`） |
 | `not_available` | 在这个环境或这个 SHA 上跑不了：缺二进制、缺 Lean、模块不在本 SHA、前一步没通过 |
 
-非 `passed` 的步骤都带一个机器可读的原因代码和一句说明。常见代码：`binary_missing:PM_ATLAS_BIN`、`lean_unavailable`、`module_not_on_this_sha:research.ranked_replay`、`dependency_not_passed:<步骤>`、`symlink_not_permitted`、`checkout_dirty:research`、`nonzero_exit:<码>`、`timeout`。
+非 `passed` 的步骤都带一个机器可读的原因代码和一句说明。常见代码：`binary_missing:PM_ATLAS_BIN`、`lean_unavailable`、`module_not_on_this_sha:research.ranked_replay`、`dependency_not_passed:<步骤>`、`symlink_not_permitted`、`checkout_dirty:research`、`nonzero_exit:<码>`、`timeout`、`output_unparseable`。
 
-下表的 `{python}` 是当前解释器，`{out}` 是输出目录，`{slot}` 是 `v4.36.0_mathlib-fc4f59e5`，`{head}` 是当前 HEAD 的完整 SHA。
+测试步骤（第 4、11、25 步）在总装工具自己启动的子进程里不再嵌套执行，记 `skipped`（`nested_assembly_run`）。这只会出现在全量单测跑到本单的测试文件时，由它启动的那一层报告里；带这个标记的报告不能用于判定。
+
+下表的 `{python}` 是当前解释器，`{out}` 是输出目录，`{slot}` 是 `v4.36.0_mathlib-fc4f59e5`，`{head}` 是当前 HEAD 的完整 SHA。报告里的命令行对随机器变化的部分保持占位符（`{python}`、`{out}`、`{PM_ATLAS_BIN}`），所以两台机器上逐字相同。运行中才知道的值（HEAD、KB 基线、INT-2 的 K 与 F、INT-3 的两个摘要）在 `list` 里显示为 `{var:…}`，在报告里按实际值写出；这些值本身属于确定性字段。
 
 | 序 | 步骤 | 命令 | 期望（固定值） | 跑不了时 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -110,28 +118,28 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 | 2 | `selfcheck.runner_dry_run` | `{python} contracts/runner-v1/adapter.py --job contracts/runner-v1/examples/parity725-job.json --out {out}/parity725-result.json --dry-run` | 退出码 0；`verdict = not_run`，`ok = false`，`trusted_execution = false`（干跑只校验契约） | — |
 | 3 | `selfcheck.validate_kb` | `{python} kb/scripts/validate_kb.py --git-base origin/dev` | 退出码 0，末行 `OK kb validation passed` | — |
 | 4 | `selfcheck.unittest` | `{python} -m unittest discover -s tests -p test_*.py -v` | 退出码 0 且跳过数为 0。报告同时给出执行数、跳过数、失败数、错误数和逐条跳过原因 | 有跳过：`skipped`（`tests_skipped:<数>`） |
-| 5 | `atlas.index` | `{PM_ATLAS_BIN} index --root {slot}=kb/entries/lean_kits.d/{slot} --out {out}/kb_atlas.json` | 4 个文件、50 条声明（0 隐含假设、16 仅原语、34 非原语）；`generator = pm-atlas/0.3.0`；`entries_sha256` 见第 5 节 | `binary_missing:PM_ATLAS_BIN` |
+| 5 | `atlas.index` | `{PM_ATLAS_BIN} index --root {slot}=kb/entries/lean_kits.d/{slot} --out {out}/kb_atlas.json` | 4 个文件、50 条声明（0 隐含假设、16 仅原语、34 非原语；这行汇总 pm-atlas 打在标准错误上）；`generator = pm-atlas/0.3.0`；`entries_sha256` 见第 5 节 | `binary_missing:PM_ATLAS_BIN` |
 | 6 | `atlas.graph` | `{python} -m research.amplifier.cli atlas-to-graph --atlas {out}/kb_atlas.json --out {out}/graph.json` | 50 节点、66 条边，`graph_sha256 = 661b3cfecb435a0e8fad6032d5800df6289c4a10f5b5e34ab07164b0291c5b6b`（未排除任何文件） | `dependency_not_passed:atlas.index` |
 | 7 | `replay.real_atlas` | `{python} -m research.amplifier.cli run-replay-bench --real-atlas {out}/kb_atlas.json --real-atlas-label kb-lean-kits --corpus-kind real --corpus-root {slot}=kb/entries/lean_kits.d/{slot} --pm-atlas-bin {PM_ATLAS_BIN} --out {out}/replay.json` | 第 8 节的 23/115 字段 | `binary_missing:PM_ATLAS_BIN` |
 | 8 | `candidates.compare` | `{python} -m research.relation_evidence.export_candidates --amplifier-root . --amplifier-commit {head} --atlas {out}/kb_atlas.json --out {out}/e1-candidates.json`，随后与冻结候选集逐条比较 | 重新导出的 23 例 115 候选与冻结集逐条相同 | `research/` 有未提交改动：`checkout_dirty:research`；集合有变化：`failed`（`candidate_set_changed`），并另报共同样本 |
 | 9 | `relation_evidence.corpus` | `{python} -m research.relation_evidence.cli corpus --out-dir {out}/re-corpus` | `report_sha256 = 5518348ba7c7b8cbb7d81d6ddee61eb7d4ca508dc0f5c5d62b5274f3f9017912`；遮蔽原候选 115 条 `supported = 0`；`reconstruction_successes = 0` | 退出码 3：`lean_unavailable` |
 | 10 | `relation_evidence.k3` | `{python} -m research.relation_evidence.cli check --request research/relation_evidence/examples/heath-brown-k3.request.json --out-dir {out}/re-k3` | `result_sha256 = 1ebb8fc1c634cb2786754756901efc2e83676aa9f78dd16f2dd7cadf16118d20`；11 条查询：1 支持、5 冲突、5 证据不足 | 退出码 3：`lean_unavailable` |
-| 11 | `tests.gated` | `{python} -m research.assembly.unittest_probe --json-out {out}/gated-tests.json <第 7 节的全部测试编号>` | 每条都执行且通过 | 逐条给出结果与原因；有任何一条没跑：`skipped`（`tests_not_run:<数>`） |
+| 11 | `tests.gated` | `{python} -m research.assembly.unittest_probe --start-dir tests --json-out {out}/gated-tests.json <第 7 节的全部测试编号>` | 每条都执行且通过 | 逐条给出结果与原因；有任何一条没跑：`skipped`（`tests_not_run:<数>`） |
 | 12 | `int1.run` | `{python} -m research.multi_premise.cli run --out-dir {out}/int1` | 退出码 0（现场内核重跑、校准自检全过、与已提交产物逐字节一致） | `module_not_on_this_sha:research.multi_premise`；退出码 3：`lean_unavailable` |
 | 13 | `int1.atlas_check` | `{python} -m research.multi_premise.cli atlas-check` | 退出码 0，重新索引的 `atlas_entries_sha256` 与样例声称的一致 | 退出码 3：`binary_missing:PM_ATLAS_BIN` |
 | 14 | `int1.recheck` | `{python} -m research.multi_premise.cli recheck --out {out}/int1-recheck.json` | 退出码 0，回执 `status = passed`，内核导出取自现场 | 退出码 3：`lean_unavailable` |
 | 15 | `int1.export_inputs` | `{python} -m research.multi_premise.cli export-inputs --out-dir {out}/int1-inputs --candidate-id hb-full` | 退出码 0，清单里有 `hb-full` 的期望类别与期望计分摘要 | 模块缺失同上 |
 | 16 | `int1.score_replay` | `{python} -m research.multi_premise.cli score --hidden {out}/int1-inputs/hb-full/hidden.json --candidate {out}/int1-inputs/hb-full/candidate.json --evidence {out}/int1-inputs/hb-full/evidence.json --recheck {out}/int1-recheck.json` | `final_class = accepted`；`score_sha256` 等于第 15 步清单里的期望值 | `dependency_not_passed:<步骤>` |
-| 17 | `chain.candidate` | 无命令，由第 12 至 16 步的输出推出（第 11 节） | 候选 `hb-full` 的六跳摘要逐跳相接 | 任何一跳缺失：`not_available`；对不上：`failed`（`chain_broken:<跳>`） |
+| 17 | `chain.candidate` | 无命令，由第 5 步与第 12 至 16 步的输出推出（第 11 节） | 候选 `hb-full` 的六跳摘要逐跳相接 | 任何一跳缺失：`not_available`（`dependency_not_passed:<步骤>`）；对不上：`failed`（`chain_broken:<跳>`） |
 | 18 | `int2.prepare` | `{python} -B -m research.ranked_replay prepare --seeds 200 --pack {out}/int2/pack.json --key {out}/int2/key.json` | 退出码 0，标准输出是保管方答案的摘要 K | `module_not_on_this_sha:research.ranked_replay` |
 | 19 | `int2.freeze` | `{python} -B -m research.ranked_replay freeze --pack {out}/int2/pack.json --k 2 --frozen {out}/int2/frozen.json` | 退出码 0，标准输出是冻结摘要 F；本步不读 `key.json` | 同上 |
-| 20 | `int2.score_without_freeze_pin` | 与第 21 步相同，但 `--expected-sha256` 给 64 个 `0`，报告写到 `{out}/int2/report-unpinned.json` | **退出码非 0 且没有写出报告**：没有外部持有的冻结摘要就不能计分 | 同上 |
+| 20 | `int2.score_without_freeze_pin` | 与第 21 步相同，但 `--expected-sha256` 给 64 个 `0`，报告写到 `{out}/int2/report-unpinned.json` | **退出码非 0 且没有写出报告**：没有外部持有的冻结摘要就不能计分。命令被拒绝时本步 `passed`；若它以 0 退出或写出了报告，本步 `failed`（`unexpected_success`） | 同上 |
 | 21 | `int2.score` | `{python} -B -m research.ranked_replay score --pack {out}/int2/pack.json --key {out}/int2/key.json --frozen {out}/int2/frozen.json --key-sha256 <K> --expected-sha256 <F> --report {out}/int2/report.json` | 退出码 0；主表分母为 3 | 同上 |
 | 22 | `int2.verify` | 同第 21 步，子命令换成 `verify` | 退出码 0，输出 `verified <报告摘要>` | 同上 |
 | 23 | `int3.run` | `{python} -m research.blind_three_arm.cli run --out-dir {out}/int3` | 退出码 0；`ok`、`verify_ok`、`matches_committed_sample` 均为 `true`；`status = synthetic_offline_only` | `module_not_on_this_sha:research.blind_three_arm` |
 | 24 | `int3.verify_custody` | `{python} -m research.blind_three_arm.cli verify --run-dir {out}/int3 --custody-only --no-write --expected-freeze-sha256 <第 23 步的冻结回执摘要> --expected-release-sha256 <第 23 步的发布摘要>` | 退出码 0，`ok = true` | 同上 |
-| 25 | `tests.matrix` | `{python} -m research.assembly.unittest_probe --json-out {out}/matrix-tests.json <第 9 节引用的测试编号>` | 每条都执行且通过 | 同第 11 步 |
-| 26 | `matrix.public_cases` | 无命令，由第 10、12、25 步的输出装配（第 9 节） | 每行的实际与预期一致 | 有偏离：`failed`；有行取不到实际值：`not_available` |
+| 25 | `tests.matrix` | `{python} -m research.assembly.unittest_probe --start-dir tests --json-out {out}/matrix-tests.json <第 9 节引用的测试编号>` | 每条都执行且通过 | 同第 11 步 |
+| 26 | `matrix.public_cases` | 无命令，由第 10、12、25 步的输出装配（第 9 节） | 每行的实际与预期一致 | 有偏离：`failed`（`matrix_rows_deviate:<数>`）；有行取不到实际值：`not_available`（`matrix_rows_not_available:<数>`），每行各有自己的原因代码 |
 
 关于第 18 至 22 步：K 和 F 由总装工具从第 18、19 步的标准输出读出，保存在自己的进程里和报告里，再作为 `--key-sha256`、`--expected-sha256` 传给后面的步骤。评分端不从待检文件重建这两个摘要。单机演示没有访问隔离，也没有可信时间戳；这里证明的只是“没有外部冻结摘要就拒绝计分”和“先冻结、后计分”的命令顺序。
 
@@ -141,7 +149,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 | :--- | :--- | :--- |
 | INT-1 | 本地分支 `0fd5ca3` | `report_sha256 = d70aa11b…9610d`，`bundle_sha256 = a6675ceb…25936`，`hb-full` 的 `score_sha256 = 22c1b383…54de2` |
 | INT-2 | PR #63 `353b662` | K `ef3e6cd8…93900`，F `7b924636…2f270`，报告 `e7ed2917…d75e8`（取自该 PR 的 README） |
-| INT-3 | 本地分支 `29734a6` | `release_sha256 = 70849a26…b5528`，`freeze_receipt_sha256 = ad96004a…a1b20`，`report_sha256 = 4c6afecc…9db2f`，`tree_sha256 = fbaa49f2…8945c` |
+| INT-3 | 本地分支 `028cdd3`（该分支仍在改动，此前 `29734a6` 上的值不同） | `release_sha256 = 70849a26…b5528`，`freeze_receipt_sha256 = 34978e44…8faf4`，`report_sha256 = 10c28350…66313`，`tree_sha256 = 7a9da9c5…6beb8b` |
 
 ## 7. 门控测试清单
 
@@ -237,7 +245,7 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 | 公开阳性 | `int1:hb-full` | 正 | `accepted` / `e1_full_reconstruction` | INT-1 校准行（第 12 步） | INT-1 #59 |
 | 公开阳性 | `re:k3-after-evidence` | 正 | `supported` / `kernel_checked`（内核证据，不等于 E1 重建） | 第 10 步 | #45 关系补证 |
 | 公开阳性 | `int2:test_positive` | 正 | 命中，实验三项为充分、有来源、非重述 | `test_ranked_replay.RankedReplayTests.test_positive` | INT-2 #60 |
-| 公开阳性 | `blind56:synthetic-verdicts` | 正 | 合成样例 `syn-001` 判 `correct` | `test_blind_set_36.TestFreezeScoreVerify.test_example_verdicts_are_distinguished` | #36 盲测工具 |
+| 公开阳性 | `blind56:synthetic-correct` | 正 | 合成样例 `syn-001` 判 `correct` / `full_match` | `test_blind_set_36.TestFreezeScoreVerify.test_example_verdicts_are_distinguished` | #36 盲测工具 |
 | 漏前提 | `int1:hb-omit-a`、`int1:hb-omit-b` | 负 | `rejected` / `e1_partial_premise_match`，点名缺的前提 | INT-1 校准行 | INT-1 #59 |
 | 漏前提 | `re:k3-premise-deleted` | 负 | `insufficient` / `open_premises` | 第 10 步 | #45 关系补证 |
 | 漏前提 | `int2:test_missing_premise_is_a_measured_miss` | 负 | `zero_hit`，重建状态 `partial_premise_match` | 同名测试 | INT-2 #60 |
@@ -245,7 +253,7 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 | 重述 | `int1:hb-cycle-goal-restated` | 负 | `rejected` / `policy_goal_restated_as_evidence` | INT-1 校准行 | INT-1 #59 |
 | 重述 | `re:k3-goal-as-evidence` | 负 | `conflict` / `goal_restated_as_evidence` | 第 10 步 | #45 关系补证 |
 | 全收 | `int2:test_accept_all_false_accepts_on_negative_controls` | 负 | 4 道公开负控全部 `false_accept`，命中 0 | 同名测试 | INT-2 #60 |
-| 全收 | `blind56:synthetic-verdicts` | 负 | 负例上答“可推出”判 `false_accept` | 同上（#36 测试） | #36 盲测工具 |
+| 全收 | `blind56:synthetic-false-accept` | 负 | 负例 `syn-003` 上答“可推出”判 `false_accept` | 同一条 #36 测试（它在一个用例里同时断言这两种情形） | #36 盲测工具 |
 | 空答 | `int2:test_empty_timeout_unmeasurable` | 负 | 状态保持 `empty`，无命中名次，分母不变 | 同名测试 | INT-2 #60 |
 | 空答 | `int3:test_empty_answer_is_zero_hit_not_unmeasurable` | 负 | `zero_hit`，不是不可测，留在固定分母 | `test_int3_blind_three_arm.TestUsageAndOutcomes` 下同名测试 | INT-3 #61 |
 | 缺证据 | `int1:hb-no-evidence`、`int1:hb-recheck-missing` | 负 | `unknown` / `evidence_missing`、`unknown` / `fixed_source_recheck_missing` | INT-1 校准行 | INT-1 #59 |
@@ -262,6 +270,8 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 - INT-1 的正例 `hb-full` 是保管方照抄隐藏引理的预置阳性（`counts_as_search_success = false`），不是搜索找到的，不计入任何增益。
 - INT-2、INT-3、#36 的行全部来自公开合成题，不是真实题成绩。
 - 矩阵的“实际”一列读出的是各模块自己的结论。这里核对的是“公开样例上每条路径都走得通且结果与预期一致”，不是对这些模块的再次判分。
+- 取不到实际值的行带两个原因代码：本行的（例如 `dependency_not_passed:int1.run`、`test_not_on_this_sha`）和供给步骤的（例如 `module_not_on_this_sha:research.multi_premise`、`lean_unavailable`）。
+- 来源是测试的行只能读到“该测试通过或没通过”。测试失败时偏离类型记 `unexpected_outcome`，不细分为正例不可计分或假例晋升；细分只对 `int1:` 与 `re:` 这两类直接读类别的行有效。
 
 ## 10. “排名先冻结”需要的证据
 
@@ -351,7 +361,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates research
 每个场次的结论是 `go`、`conditional`、`no_go` 之一，并列出全部阻塞项：
 
 - `no_go`：至少有一条负面事实——步骤 `failed`、矩阵有行偏离、复跑对齐不一致、所需门禁 `not_met`。
-- `conditional`：没有负面事实，但证据不全——步骤 `skipped` 或 `not_available`、报告带 `--only`、工作树不干净、没有给复跑对齐结果或对齐有缺口、门禁快照未经人工确认或已过期。
+- `conditional`：没有负面事实，但证据不全——步骤 `skipped` 或 `not_available`、矩阵有行取不到实际值、全量测试里有清单之外的跳过、报告带 `--only` 或出自嵌套运行、报告不是 `assembler` 的、工作树不干净、没有给复跑对齐结果、对齐有缺口、对齐的不是这份报告或不是一份 `assembler` 加一份 `rerunner`、门禁快照未经人工确认或已过期。
 - `go`：以上都没有。
 
 任何一条阻塞项存在，结论就不会是 `go`。
@@ -410,9 +420,14 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates research
 
 ## 16. 今天在 `dev@dfa9ed8` 上的状态
 
-没有执行验收运行。下面只是工具在今天的 `dev` 上会如实报告的内容：
+没有执行验收运行，也没有独立复跑。下面只是工具在今天的 `dev` 上会如实报告的内容：
 
 - `not_available`（模块未合入）：`int1.*` 五步、`chain.candidate`、`int2.*` 五步、`int3.*` 两步；`tests.matrix` 里属于 INT-2、INT-3 的测试；矩阵里以 `int1:`、`int2:`、`int3:` 开头的行。
 - 在有三个二进制和槽位 Lean 的环境里可以执行：第 1 至 11 步，`tests.matrix` 里属于 #36 与 #34 的测试，矩阵里 `re:`、`blind56:`、`amplifier:` 开头的行。
 - 四个场次：按 2026-12-23 的门禁快照均为 `no_go`。
 - 推断待确认：6 + 1 的对应关系（第 7 节）；四个场次与四个门禁的对应关系（第 13 节）。
+
+调试运行的记录（**都不是验收运行**，只说明工具跑得通；同一人同一台机器，不构成独立复跑）：
+
+- 在本分支上、三个二进制与槽位 Lean 齐备时全部步骤跑一遍：26 步里 9 步 `passed`，3 步 `skipped`，14 步 `not_available`（13 步因模块不在本 SHA，另 1 步是矩阵有 17 行取不到实际值）。三步 `skipped` 分别是：全量单测 479 条里执行 476 条、跳过 3 条（本单测试里要等三个模块合入才执行的用例，跳过原因写明 `module_not_on_this_sha:<模块>`）；`tests.gated` 的 47 条里 38 条执行并通过、3 条同上被跳过、6 条所在的测试文件不在本 SHA 上；`tests.matrix` 有 10 条测试所在的文件不在本 SHA 上。推断的 6 + 1 全部执行并通过；矩阵 25 行里 8 行符合预期，17 行取不到实际值，偏离 0 行。
+- 在一个只存在于本机、用完即删的临时合并上（本分支加 INT-1 `0fd5ca3`、INT-3 `028cdd3`、PR #63 `353b662`）跑了两遍：两遍都是 26 步 `passed`，全量单测 673 条全部执行，门控测试 47 条全部执行并通过，矩阵 25 行符合预期，两份报告的 `deterministic_sha256` 相同，`compare` 比较 2281 个字段无不一致。这个合并不是任何人会合入的版本，各模块合入时的内容以届时为准。
