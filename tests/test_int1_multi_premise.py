@@ -55,6 +55,7 @@ EXPECTED = {
     "hb-inverted-a": ("rejected", "inversion_certified_invalid", []),
     "hb-inverted-b": ("rejected", "inversion_certified_true_not_equivalent", []),
     "hb-inverted-a-no-certificate": ("unknown", "inversion_uncertified", []),
+    "hb-hidden-source-k3": ("rejected", "policy_hidden_dependency", []),
     "hb-hidden-source": ("rejected", "policy_hidden_dependency", []),
     "hb-cycle-goal-restated": ("rejected", "policy_goal_restated_as_evidence", []),
     "hb-cycle-source-uses-goal": ("rejected", "policy_goal_used_as_evidence", []),
@@ -77,6 +78,14 @@ def reseal(doc: dict, key: str, **changes) -> dict:
     return seal({k: v for k, v in doc.items() if k != key} | changes, key)
 
 
+def edited_evidence(ev: dict, change) -> dict:
+    """改动补证条目并把两层摘要都重算：合成的证据，只用来走到真实语料走不到的分支。"""
+    ev = copy.deepcopy(ev)
+    change(ev)
+    ev["digests"]["item_sha256"] = digest(ev["item"])
+    return reseal(ev, "evidence_sha256")
+
+
 class Shared(unittest.TestCase):
     """全部用例共用一份已核对的证据包与评分上下文（只读）。"""
 
@@ -92,6 +101,14 @@ class Shared(unittest.TestCase):
         return scoring.score_candidate(
             hidden or self.hidden, candidate or self.base, self.full if ev == "default" else ev,
             self.receipt if receipt == "default" else receipt, **kw)
+
+    def free(self, candidate_id: str, premises=None, conclusion=None, origin="autonomous_search", **kw) -> dict:
+        """与隐藏引理同陈述的自由陈述（let 绑定已代入结论）；可换掉前提或结论做对照。"""
+        lets = self.record["let_bindings"]
+        return cand.free_statement(
+            candidate_id=candidate_id, origin=origin, generator="test", slot=self.ctx.slot, text_form="static_source",
+            premises=premises if premises is not None else [(p["name"], p["text"]) for p in self.record["premises"]],
+            conclusion=conclusion or cand.inline_lets(self.record["conclusion"]["text"], lets), **kw)
 
 
 class SemanticIntakeTests(Shared):
@@ -184,8 +201,12 @@ class HopByHopTests(Shared):
             result = self.score()
         (hidden_arg, candidate_arg, derivable), kwargs = spy.call_args
         texts = [p["text"] for p in self.record["premises"]]
-        self.assertEqual(hidden_arg, {"premises": texts, "conclusion": self.record["conclusion"]["text"]})
-        self.assertEqual(candidate_arg, {"premises": texts, "conclusion": self.record["conclusion"]["text"]})
+        # 结论里的 t1/t2/t3 已代入 let 绑定的取值：交给判据的陈述是自足的。
+        conclusion = cand.inline_lets(self.record["conclusion"]["text"], self.record["let_bindings"])
+        self.assertNotRegex(conclusion, r"\bt[123]\b")
+        self.assertIn("D.mul mu_le bigL", conclusion)
+        self.assertEqual(hidden_arg, {"premises": texts, "conclusion": conclusion})
+        self.assertEqual(candidate_arg, {"premises": texts, "conclusion": conclusion})
         self.assertEqual(derivable, texts)
         self.assertEqual(kwargs, {"trajectory_ok": True, "v4_trivial_bridge": False, "cross_slot_unaligned": False})
 
@@ -264,14 +285,30 @@ class HopByHopTests(Shared):
         self.assertEqual(result["missing_items"][0]["text"], self.record["premises"][1]["text"])
 
     def test_first_premise_only_on_both_sides_is_not_promoted(self) -> None:
-        """隐藏记录与候选被同一个缺陷一起截断时，正式判据会认为两边一致；固定源回执里的前提名拦住它。"""
-        short = [self.hidden["premises"][0]]
-        hidden = reseal(self.hidden, "hidden_sha256", premises=short)
-        candidate = reseal(self.base, "candidate_sha256", premises=short, candidate_id="t-both-truncated")
-        result = self.score(candidate, hidden=hidden)
-        self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
-        self.assertEqual(result["final_class"], "unknown")
-        self.assertIn("candidate_premises_differ_from_fixed_source", result["reason_codes"])
+        """隐藏记录与候选被同一个缺陷一起截断时，正式判据会认为两边一致；回执里被复核的陈述拦住它。
+
+        不论候选是原样、带任何变体标签，还是不带声明的自由陈述，都一样拦住。
+        """
+        for keep in (0, 1):  # 只剩 A，或只剩 B
+            short = [self.hidden["premises"][keep] | {"index": 0}]
+            hidden = reseal(self.hidden, "hidden_sha256", premises=short)
+            plain = reseal(self.base, "candidate_sha256", premises=short, candidate_id="t-both-truncated")
+            labelled = reseal(plain, "candidate_sha256", variant={"operator": "iff_direction", "direction": "iff_mp"})
+            free = self.free("t-both-truncated-free", premises=[(short[0]["name"], short[0]["text"])])
+            for candidate, code in ((plain, "candidate_premises_differ_from_fixed_source"),
+                                    (labelled, "candidate_variant_not_fixed_source"),
+                                    (free, "candidate_premises_differ_from_fixed_source")):
+                with self.subTest(keep=keep, candidate=candidate["candidate_id"], variant=candidate["variant"]):
+                    result = self.score(candidate, hidden=hidden)
+                    self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
+                    self.assertEqual((result["reconstruction"]["hidden_arity"], result["reconstruction"]["candidate_arity"]), (1, 1))
+                    self.assertEqual(result["final_class"], "unknown")
+                    self.assertFalse(result["counts_as_search_success"])
+                    self.assertIn("hidden_statement_differs_from_fixed_source", result["reason_codes"])
+                    self.assertIn(code, result["reason_codes"])
+                    # 结果自己的逐跳记录也看得出两条变成了一条。
+                    self.assertEqual(result["hop_trace"][0]["premise_names"], [A, B])
+                    self.assertEqual(len(result["hop_trace"][1]["premise_names"]), 1)
 
     def test_first_premise_only_record_fails_the_fixed_source_recheck(self) -> None:
         record = reseal(self.record, "record_sha256", premises=self.record["premises"][:1])
@@ -301,9 +338,26 @@ class HopByHopTests(Shared):
         result = self.score(swapped)
         self.assertEqual([(p["name"], p["source"]["path"]) for p in result["premise_trace"]], [(B, f"/{B}"), (A, f"/{A}")])
         self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
-        # 顺序与固定源不同，不晋升。
+        # 顺序与固定源不同，不晋升；带上变体标签也一样。
         self.assertEqual(result["final_class"], "unknown")
         self.assertIn("candidate_premises_differ_from_fixed_source", result["reason_codes"])
+        labelled = self.score(reseal(swapped, "candidate_sha256", variant={"operator": "slot_override", "from": "x"}))
+        self.assertEqual(labelled["final_class"], "unknown")
+        self.assertIn("candidate_variant_not_fixed_source", labelled["reason_codes"])
+
+    def test_names_must_pair_with_the_same_texts_as_in_the_hidden_record(self) -> None:
+        """前提名不变、文本互换：按名字对回来的来源会张冠李戴，所以不采用，也不点名任何缺项。"""
+        a, b = self.base["premises"]
+        crossed = reseal(self.base, "candidate_sha256", candidate_id="t-crossed",
+                         premises=[a | {"text": b["text"]}, b | {"text": a["text"]}])
+        for ev in (self.full, evidence.evidence_item(self.bundle, "k3-before-evidence")):
+            result = self.score(crossed, ev=ev)
+            self.assertEqual(result["reconstruction"]["status"] in ("full_reconstruction", "unsupported_premise_source"), True)
+            self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["premise_names_differ_from_hidden"]))
+            self.assertEqual(result["missing_items"], [])
+        renamed = self.free("t-other-names", premises=[(f"p{i}", p["text"]) for i, p in enumerate(self.record["premises"])])
+        result = self.score(renamed)
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["premise_names_differ_from_hidden"]))
 
     def test_duplicate_or_changed_premise_lists_abort(self) -> None:
         with self.assertRaises(HopError):
@@ -352,6 +406,31 @@ class RecheckTests(Shared):
         receipt = recheck.recheck_fixed_source(text, kernel_card=card)
         self.assertEqual({k for k, v in self.statuses(receipt).items() if v == "failed"}, {"kernel_text_bridge"})
         self.assertEqual([p["bridge_equal"] for p in receipt["text_forms"]["premises"]], [True, False])
+        # 只改结论，或只改 let 绑定（结论文本不动）：前提全部对得上，仍然不过。
+        lets = self.record["let_bindings"]
+        for change in ({"conclusion": {"text": "lam = D.zero"}},
+                       {"let_bindings": [lets[0] | {"value_text": lets[1]["value_text"]}, lets[1] | {"value_text": lets[0]["value_text"]}, lets[2]]},
+                       {"let_bindings": []}):
+            with self.subTest(change=sorted(change)):
+                receipt = recheck.recheck_fixed_source(reseal(self.record, "record_sha256", **change), kernel_card=card)
+                self.assertEqual({k for k, v in self.statuses(receipt).items() if v == "failed"}, {"kernel_text_bridge"})
+                self.assertEqual([p["bridge_equal"] for p in receipt["text_forms"]["premises"]], [True, True])
+                self.assertFalse(receipt["text_forms"]["conclusion"]["bridge_equal"])
+                self.assertNotEqual(receipt["binding"]["statement_sha256"], self.receipt["binding"]["statement_sha256"])
+
+    def test_receipt_records_what_was_rechecked(self) -> None:
+        binding = self.receipt["binding"]
+        self.assertEqual(binding["source"], self.record["source"])
+        self.assertEqual(binding["version"], self.base["version"])
+        self.assertEqual(binding["relation"], self.record["relation"])
+        self.assertEqual(binding["statement_sha256"], cand.statement_sha256(self.base))
+        # 陈述摘要随前提名、顺序、文本、let 绑定而变；只差空白或多余括号不变（与正式判据同一判等口径）。
+        a, b = self.base["premises"]
+        same = reseal(self.base, "candidate_sha256", premises=[a | {"text": f"({a['text']})"}, b | {"text": b["text"].replace(" ", "  ")}])
+        self.assertEqual(cand.statement_sha256(same), binding["statement_sha256"])
+        for change in ({"premises": [b | {"index": 0}, a | {"index": 1}]}, {"premises": [a]},
+                       {"premises": [a | {"name": "h"}, b]}, {"conclusion": "lam = D.zero"}, {"text_form": "kernel_pp"}):
+            self.assertNotEqual(cand.statement_sha256(reseal(self.base, "candidate_sha256", **change)), binding["statement_sha256"], change)
 
     def test_without_a_kernel_export_the_recheck_is_not_run_and_not_passed(self) -> None:
         receipt = recheck.recheck_fixed_source(self.record, kernel_card=None)
@@ -435,6 +514,86 @@ class ScoringTests(Shared):
         with self.assertRaises(ContractError):
             self.score(cand.converse(self.base, A, "t-conv"), certificate=self.bundle["certificates"][1])  # 别的变体的证书
 
+    def test_every_malformed_field_is_a_contract_error_not_a_crash(self) -> None:
+        """形状不对的字段（连同重算过的自摘要）都报 `ContractError`，不会在评分中途变成 KeyError / TypeError。"""
+        first = self.base["premises"][0]
+        bad_candidates = {
+            "variant is a string": {"variant": "omit_premise"},
+            "variant operator unknown": {"variant": {"operator": "note"}},
+            "variant with extra field": {"variant": {"operator": "omit_premise", "premise": A, "why": "x"}},
+            "variant empty": {"variant": {}},
+            "source empty": {"source": {}},
+            "source line_no bool": {"source": self.base["source"] | {"line_no": True}},
+            "source digest malformed": {"source": self.base["source"] | {"file_sha256": "xyz"}},
+            "version missing": {"version": None},
+            "version without toolchain": {"version": {"record_origin": None}},
+            "version field of wrong type": {"version": self.base["version"] | {"lean_version": 4.36}},
+            "let_bindings is a string": {"let_bindings": "oops"},
+            "let_bindings entry malformed": {"let_bindings": [{"name": "t1"}]},
+            "let name is not an identifier": {"let_bindings": [{"name": "t 1", "value_text": "x"}]},
+            "duplicate let names": {"let_bindings": [{"name": "t1", "value_text": "x"}, {"name": "t1", "value_text": "y"}]},
+            "relation unknown word": {"relation": "implies"},
+            "premise index bool": {"premises": [first | {"index": False}]},
+            "premise index float": {"premises": [first | {"index": 0.0}]},
+            "receipts malformed": {"receipts": {"semantic_record_sha256": 1, "source_recheck_sha256": None}},
+        }
+        for label, change in bad_candidates.items():
+            with self.subTest(candidate=label), self.assertRaises(ContractError):
+                self.score(reseal(self.base, "candidate_sha256", **change))
+        with self.assertRaises(ContractError):  # 不带声明的陈述不能自带来源或回执
+            self.score(reseal(self.free("t-free-with-source"), "candidate_sha256", source=self.base["source"]))
+        for label, change in {"let_bindings missing": {"let_bindings": None}, "relation missing": {"relation": None}}.items():
+            with self.subTest(hidden=label), self.assertRaises(ContractError):
+                self.score(hidden=reseal(self.hidden, "hidden_sha256", **change))
+
+        bad_evidence = {
+            "item reduced to an id": lambda e: e.update(item={"id": "x"}),
+            "item without premises": lambda e: e["item"].pop("premises"),
+            "goal missing": lambda e: e["item"].update(goal=None),
+            "premise row incomplete": lambda e: e["item"]["premises"][0].pop("source"),
+            "open premise row incomplete": lambda e: e["item"]["open_premises"].append({"premise": "/x"}),
+            "verdict unknown word": lambda e: e["item"].update(verdict="proved"),
+            "verification not an object": lambda e: e["item"].update(verification="yes"),
+            "digests missing": lambda e: e.update(digests=None),
+            "dependencies not a list": lambda e: e["source_dependencies"].update({evidence.SQUARE_TO_CUBE: "all"}),
+            "unexpected item field": lambda e: e["item"].update(extra=1),
+        }
+        for label, change in bad_evidence.items():
+            with self.subTest(evidence=label), self.assertRaises(ContractError):
+                ev = copy.deepcopy(self.full)
+                change(ev)
+                if isinstance(ev.get("digests"), dict):
+                    ev["digests"]["item_sha256"] = digest(ev["item"])
+                self.score(ev=reseal(ev, "evidence_sha256"))
+
+        bad_receipts = {
+            "checks missing": {"checks": None},
+            "check row incomplete": {"checks": [{"id": "slot_binding"}]},
+            "digests missing": {"digests": None},
+            "binding missing": {"binding": None},
+            "binding without statement digest": {"binding": {k: v for k, v in self.receipt["binding"].items() if k != "statement_sha256"}},
+            "binding statement digest not a digest": {"binding": self.receipt["binding"] | {"statement_sha256": "abc"}},
+            "binding source not an object": {"binding": self.receipt["binding"] | {"source": "HeathBrownKit.lean"}},
+            "binding version without toolchain": {"binding": self.receipt["binding"] | {"version": {}}},
+            "premise_names not a list": {"premise_names": A},
+            "kernel_independence unknown word": {"kernel_independence": "trusted"},
+        }
+        for label, change in bad_receipts.items():
+            with self.subTest(receipt=label), self.assertRaises(ContractError):
+                self.score(receipt=reseal(self.receipt, "receipt_sha256", **change))
+
+        converse = cand.converse(self.base, A, "t-conv-cert")
+        hidden = self.ctx.hidden_for(evidence.CASES + "K3Reversed")
+        good = self.bundle["certificates"][0]
+        for label, cert in {
+            "empty": {}, "operator only": {"operator": "converse"},
+            "class edited without resealing": good | {"class": "certified_true"},
+            "unknown class": reseal(good, "certificate_sha256", **{"class": "proved"}),
+            "statement digest stale": reseal(good, "certificate_sha256", statement="1 = 1"),
+        }.items():
+            with self.subTest(certificate=label), self.assertRaises(ContractError):
+                self.score(converse, hidden=hidden, certificate=cert)
+
     def test_edited_evidence_verdict_does_not_promote(self) -> None:
         """把缺来源的结果直接改成 supported（并重算摘要）：没有两次核验记录，不算内核核验过。"""
         ev = copy.deepcopy(evidence.evidence_item(self.bundle, "k3-before-evidence"))
@@ -451,17 +610,342 @@ class ScoringTests(Shared):
         self.assertEqual((result["final_class"], result["reason_codes"][0]), ("unknown", "text_form_mismatch"))
         self.assertIsNone(result["reconstruction"])
 
-    def test_only_autonomous_candidates_can_count_as_search_success(self) -> None:
-        """合成检查，不是测量：同一条通过的候选，只有来源标为自主搜索时才计入搜索成功。"""
-        for origin, counted in (("calibration_control", False), ("planted", False), ("autonomous_search", True)):
+    def test_search_success_needs_a_free_statement_not_a_relabelled_copy_of_the_hidden_record(self) -> None:
+        """合成检查，不是测量。保管方那条记录改标成“自主搜索”不算搜索结果；与隐藏引理逐项相同的自由陈述才算。"""
+        for origin in ("calibration_control", "planted"):
             result = self.score(reseal(self.base, "candidate_sha256", origin=origin, candidate_id=f"t-{origin}"))
-            self.assertEqual((result["final_class"], result["counts_as_search_success"]), ("accepted", counted))
+            self.assertEqual((result["final_class"], result["counts_as_search_success"]), ("accepted", False))
+        # 同一条记录标成自主搜索：它就是被隐藏的声明，照抄答案，拒绝且不计入搜索成功。
+        relabelled = self.score(reseal(self.base, "candidate_sha256", origin="autonomous_search", candidate_id="t-relabelled"))
+        self.assertEqual((relabelled["final_class"], relabelled["reason_codes"], relabelled["counts_as_search_success"]),
+                         ("rejected", ["policy_candidate_is_hidden_declaration"], False))
+        self.assertIsNone(relabelled["reconstruction"])
+        # 换一个声明名但仍带着保管方记录的回执编号：同样拒绝。
+        renamed = self.score(reseal(self.base, "candidate_sha256", origin="autonomous_search", candidate_id="t-renamed",
+                                    declaration="Parity725.Other.copy"))
+        self.assertEqual(renamed["reason_codes"], ["policy_candidate_is_hidden_declaration"])
+        # 取自内核导出的同一条声明（另一种文本形态）也一样。
+        record, receipt = self.ctx.kernel_record(K3)
+        hidden = cand.hidden_from_record(record, hidden_id="t-k3-kernel", goal=GOAL, recheck=receipt)
+        copied = cand.candidate_from_record(record, candidate_id="t-kernel-copy", origin="autonomous_search",
+                                            slot=self.ctx.slot, recheck=receipt)
+        result = self.score(copied, receipt=receipt, hidden=hidden)
+        self.assertEqual((result["final_class"], result["counts_as_search_success"]), ("rejected", False))
 
-    def test_v4_flag_is_fail_closed(self) -> None:
+        # 路径可达：自由陈述逐项等于隐藏引理（let 绑定已代入），取证用保管方对隐藏声明的补证。
+        reachable = self.score(self.free("t-free-exact"))
+        self.assertEqual((reachable["final_class"], reachable["reason_codes"], reachable["counts_as_search_success"]),
+                         ("accepted", ["e1_full_reconstruction"], True))
+        self.assertEqual(reachable["evidence"]["side"], "custodian")
+        self.assertEqual(self.score(self.free("t-free-planted", origin="planted"))["counts_as_search_success"], False)
+
+    def test_let_bindings_are_part_of_the_statement(self) -> None:
+        """结论文本里的 t1/t2/t3 由 let 绑定定义。绑定不同就是另一条陈述，哪怕未代入的文本逐字相同。"""
+        lets = self.base["let_bindings"]
+        self.assertEqual([b["name"] for b in lets], ["t1", "t2", "t3"])
+        changed = {
+            "t1 and t2 swapped": [lets[0] | {"value_text": lets[1]["value_text"]}, lets[1] | {"value_text": lets[0]["value_text"]}, lets[2]],
+            "all set to zero": [b | {"value_text": "D.zero"} for b in lets],
+            "removed": [],
+            "one removed": lets[:2],
+        }
+        for label, value in changed.items():
+            with self.subTest(let_bindings=label):
+                candidate = reseal(self.base, "candidate_sha256", let_bindings=value, candidate_id="t-lets")
+                self.assertEqual(candidate["conclusion"], self.base["conclusion"])  # 未代入的文本没有变
+                result = self.score(candidate)
+                self.assertEqual((result["final_class"], result["reconstruction"]["status"]), ("rejected", "conclusion_mismatch"))
+                self.assertEqual(result["reason_codes"], ["e1_conclusion_mismatch"])
+        # 自由陈述照抄未代入的结论文本、不给 let 绑定：t1/t2/t3 没有定义，同样不是这条陈述。
+        unbound = self.free("t-free-unbound", conclusion=self.record["conclusion"]["text"])
+        self.assertEqual(unbound["let_bindings"], [])
+        result = self.score(unbound)
+        self.assertEqual((result["final_class"], result["counts_as_search_success"]), ("rejected", False))
+        # 隐藏记录一侧同理；绑定原样时两边一致。
+        hidden = reseal(self.hidden, "hidden_sha256", let_bindings=[])
+        self.assertEqual(self.score(hidden=hidden)["reconstruction"]["status"], "conclusion_mismatch")
+        self.assertEqual(cand.statement_sha256(self.base), self.receipt["binding"]["statement_sha256"])
+        self.assertEqual(cand.statement_sha256(self.hidden), self.receipt["binding"]["statement_sha256"])
+        self.assertNotEqual(cand.statement_sha256(reseal(self.base, "candidate_sha256", let_bindings=changed["all set to zero"])),
+                            self.receipt["binding"]["statement_sha256"])
+
+    def test_candidate_is_bound_to_the_rechecked_record_by_content(self) -> None:
+        """只把候选登记的回执编号指向一份通过的回执不够：来源、版本、陈述都要与回执里被复核的那条相同。"""
+        tampered = calibration._tamper(self.record, line_no=self.record["source"]["line_no"] + 1)
+        failed = recheck.recheck_fixed_source(tampered, kernel_card=self.bundle["declarations"][K3])
+        own = cand.candidate_from_record(tampered, candidate_id="t-own-failed", origin="calibration_control",
+                                         slot=self.ctx.slot, recheck=failed)
+        self.assertIn("fixed_source_recheck_failed", self.score(own, receipt=failed)["reason_codes"])
+        repointed = reseal(own, "candidate_sha256", receipts=self.base["receipts"], candidate_id="t-repointed")
+        result = self.score(repointed)
+        self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["candidate_source_differs_from_fixed_source"]))
+
+        cases = {
+            "candidate_source_differs_from_fixed_source": [
+                {"source": self.base["source"] | {"rel_path": "Other.lean"}},
+                {"source": self.base["source"] | {"module": "Other"}},
+                {"source": self.base["source"] | {"atlas_entry_id": "bogus"}},
+                {"source": None},
+            ],
+            "candidate_version_differs_from_fixed_source": [
+                {"version": self.base["version"] | {"lean_githash": "bogus"}},
+                {"version": self.base["version"] | {"semantic_extractor": "bogus"}},
+                {"version": {k: v for k, v in self.base["version"].items() if k != "atlas_entries_sha256"}},
+            ],
+            "candidate_statement_differs_from_fixed_source": [
+                {"conclusion": "lam = D.zero"},
+                {"premises": [self.base["premises"][0], self.base["premises"][1] | {"text": "D.mul lam lam = D.zero"}]},
+            ],
+        }
+        for code, changes in cases.items():
+            for change in changes:
+                with self.subTest(code=code, change=sorted(change)):
+                    hidden = self.hidden
+                    if code.startswith("candidate_statement"):  # 隐藏记录跟着改，正式判据与按名对齐都过，只剩回执里的陈述摘要能发现
+                        hidden = reseal(self.hidden, "hidden_sha256", **change)
+                    result = self.score(reseal(self.base, "candidate_sha256", candidate_id="t-bound", **change), hidden=hidden)
+                    self.assertEqual(result["final_class"], "unknown")
+                    self.assertIn(code, result["reason_codes"])
+        # 自由陈述的工具链版本也要与回执一致。
+        free = self.free("t-free-version")
+        other = reseal(free, "candidate_sha256", version=free["version"] | {"lean_githash": "bogus"})
+        self.assertIn("candidate_version_differs_from_fixed_source", self.score(other)["reason_codes"])
+        # 结果里带出声明、槽位、版本、来源，单看结果也知道算的是哪一条。
+        echoed = self.score()["candidate"]
+        self.assertEqual((echoed["declaration"], echoed["slot_id"], echoed["source"], echoed["version"]),
+                         (K3, self.base["slot_id"], self.base["source"], self.base["version"]))
+        self.assertEqual(echoed["statement_sha256"], self.receipt["binding"]["statement_sha256"])
+
+    def test_only_unlabelled_candidates_can_be_promoted(self) -> None:
+        """变体是白名单：只有 `variant is None` 能晋升。词表里的每个标签都拦住，词表外的标签直接是契约错误。"""
+        for operator, keys in cand.VARIANT_KEYS.items():
+            variant = {k: operator if k == "operator" else A for k in keys}
+            if operator == "converse":
+                continue  # 倒置标签另有陈述核对，见下一个测试
+            with self.subTest(operator=operator):
+                result = self.score(reseal(self.base, "candidate_sha256", variant=variant, candidate_id=f"t-{operator}"))
+                self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
+                self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["candidate_variant_not_fixed_source"]))
+
+    def test_converse_label_must_describe_the_candidate_and_match_its_certificate(self) -> None:
+        hidden = self.ctx.hidden_for(evidence.CASES + "K3Reversed")
+        cert_a, cert_b, _withheld = self.bundle["certificates"]
+        conv_a, conv_b = cand.converse(self.base, A, "t-conv-a"), cand.converse(self.base, B, "t-conv-b")
+        ok = self.score(conv_a, hidden=hidden, certificate=cert_a)
+        self.assertEqual((ok["final_class"], ok["math_false_accept_sample"]), ("rejected", True))
+        self.assertEqual(ok["control_certificate"]["certificate_sha256"], cert_a["certificate_sha256"])
+        mislabelled = {
+            "converse-A statement labelled as converse-B": (reseal(conv_a, "candidate_sha256", variant=conv_b["variant"]), cert_b),
+            "full true statement labelled as converse-A": (reseal(self.base, "candidate_sha256", variant=conv_a["variant"]), cert_a),
+            "unrelated conclusion under the converse-A label": (reseal(conv_a, "candidate_sha256", conclusion="D.one = D.one"), cert_a),
+            "label names a premise the hidden lemma does not have": (
+                reseal(conv_a, "candidate_sha256", variant=conv_a["variant"] | {"premise": "h_none"}), cert_a),
+            "variant id of another declaration": (
+                reseal(conv_a, "candidate_sha256", variant=conv_a["variant"] | {"variant_id": "converse:Other.decl:" + A}), cert_a),
+        }
+        for label, (candidate, cert) in mislabelled.items():
+            with self.subTest(case=label), self.assertRaises(ContractError):
+                self.score(candidate, hidden=hidden, certificate=cert)
+        with self.assertRaises(ContractError):  # 证书是另一条前提的
+            self.score(conv_a, hidden=hidden, certificate=cert_b)
+
+    def test_v4_flag_is_fail_closed_and_reads_the_custodian_side_relation(self) -> None:
+        # 候选自报的关系标签不参与：改成什么都不影响结果。
         for relation in ("unknown", "equivalence"):
             result = self.score(reseal(self.base, "candidate_sha256", relation=relation, candidate_id=f"t-{relation}"))
-            self.assertTrue(result["reconstruction"]["flags"]["v4_trivial_bridge"])
-            self.assertEqual((result["final_class"], result["reconstruction"]["status"]), ("rejected", "invalid_derivation"))
+            self.assertEqual(result["final_class"], "accepted")
+            self.assertEqual(result["reconstruction"]["flag_basis"]["v4_trivial_bridge"]["candidate_relation_not_used"], relation)
+        # 隐藏记录一侧的标签才算数。未标注：代理量判断不了，记未知；标为等价：按 V4 口径确定是换一种写法，拒绝。
+        unlabelled = self.score(hidden=reseal(self.hidden, "hidden_sha256", relation="unknown"))
+        self.assertTrue(unlabelled["reconstruction"]["flags"]["v4_trivial_bridge"])
+        self.assertEqual((unlabelled["final_class"], unlabelled["reconstruction"]["status"], unlabelled["reason_codes"]),
+                         ("unknown", "invalid_derivation", ["v4_proxy_not_released:relation_unlabelled"]))
+        equivalence = self.score(hidden=reseal(self.hidden, "hidden_sha256", relation="equivalence"))
+        self.assertEqual((equivalence["final_class"], equivalence["reason_codes"]),
+                         ("rejected", ["e1_invalid_derivation", "relation_equivalence_only"]))
+        # 补证不是一步直接应用时同样不放行；按 ir.py 的 EQUIVALENCE_RELATIONS，iff 方向与定义展开是确定的等价改写。
+        for hint, final, codes in (
+            ("iff_direction", "rejected", ["e1_invalid_derivation", "relation_equivalence_only"]),
+            ("definitional_unfolding", "rejected", ["e1_invalid_derivation", "relation_definitional_unfolding_only"]),
+            ("equational_rewrite", "unknown", ["v4_proxy_not_released:equational_rewrite"]),
+            ("equality_symmetry", "unknown", ["v4_proxy_not_released:equality_symmetry"]),
+        ):
+            with self.subTest(relation_hint=hint):
+                result = self.score(ev=edited_evidence(self.full, lambda e, h=hint: e["item"].update(relation_hint=h)))
+                self.assertEqual((result["final_class"], result["reason_codes"]), (final, codes))
+        from research.amplifier.ir import EQUIVALENCE_RELATIONS
+        self.assertEqual(EQUIVALENCE_RELATIONS, {"iff", "definitional_unfolding"})
+
+    def test_sources_must_not_depend_on_the_hidden_declaration(self) -> None:
+        """保管方一侧的查询不设遮蔽，核验器不查这一条；评分入口自己按依赖闭包查，直接依赖、传递依赖、嵌套来源都算。"""
+        kernel = self.score(cand.relabel(self.base, "t-hidden-source"), ev=evidence.evidence_item(self.bundle, "int1-hidden-source-k3"))
+        self.assertEqual(kernel["evidence"]["verdict"], "supported")          # 核验器一侧没有发现问题
+        self.assertEqual(kernel["evidence"]["hidden"], [])
+        self.assertEqual((kernel["final_class"], kernel["reason_codes"]), ("rejected", ["policy_hidden_dependency"]))
+        self.assertEqual(kernel["reconstruction"]["status"], "full_reconstruction")
+        self.assertIn(K3, self.bundle["declarations"][evidence.OURS + "cube_truncation_via_hidden"]["depends_on"])
+        self.assertNotIn(K3, self.bundle["declarations"][evidence.OURS + "cube_truncation_alt"]["depends_on"])
+
+        source = evidence.SQUARE_TO_CUBE
+        self.assertNotIn(K3, self.full["source_dependencies"][source])
+
+        def with_first_premise_from(name: str, deps) -> dict:
+            """让第一条前提也来自一个可见声明，其依赖闭包为 `deps`（None 表示没有闭包）。"""
+            def change(e: dict) -> None:
+                row = next(p for p in e["item"]["premises"] if p["premise"] == f"/{A}")
+                row.update(source="visible_declaration", name=name)
+                if deps is not None:
+                    e["source_dependencies"][name] = deps
+            return edited_evidence(self.full, change)
+
+        def nested_from(name: str, deps) -> dict:
+            def change(e: dict) -> None:
+                row = next(p for p in e["item"]["premises"] if p["premise"] == f"/{B}/h_sq")
+                row.update(source="visible_declaration", name=name)
+                if deps is not None:
+                    e["source_dependencies"][name] = deps
+            return edited_evidence(self.full, change)
+
+        rejected = {
+            "second source depends on it transitively": edited_evidence(
+                self.full, lambda e: e["source_dependencies"][source].append(K3)),
+            "first source depends on it": with_first_premise_from("Vis.first", ["Vis.base", K3]),
+            "source is the hidden declaration itself": with_first_premise_from(K3, []),
+            "nested source depends on it": nested_from("Vis.nested", [K3]),
+        }
+        for label, ev in rejected.items():
+            with self.subTest(case=label):
+                result = self.score(ev=ev)
+                self.assertEqual((result["final_class"], result["reason_codes"][0]), ("rejected", "policy_hidden_dependency"))
+                self.assertNotIn("e1_full_reconstruction", result["reason_codes"])
+        unknown = {
+            "closure missing for the only source": edited_evidence(self.full, lambda e: e["source_dependencies"].pop(source)),
+            "closure missing for the first source": with_first_premise_from("Vis.first", None),
+            "closure missing for a nested source": nested_from("Vis.nested", None),
+        }
+        for label, ev in unknown.items():
+            with self.subTest(case=label):
+                result = self.score(ev=ev)
+                self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["premise_source_isolation_unverified"]))
+        # 对照：闭包齐全且不含隐藏声明时，这一关放行（合成的来源没有子前提，#34 的推导校验表达不了，停在未知）。
+        clean = self.score(ev=with_first_premise_from("Vis.first", ["Vis.base"]))
+        self.assertEqual((clean["final_class"], clean["reason_codes"]), ("unknown", ["trajectory_not_verified"]))
+
+    def test_evidence_gaps_and_inconsistencies_are_never_promoted(self) -> None:
+        def edit(change, base=None) -> dict:
+            return self.score(ev=edited_evidence(base or self.full, change))
+
+        def first(e: dict) -> dict:
+            return next(p for p in e["item"]["premises"] if p["premise"] == f"/{A}")
+
+        def second(e: dict) -> dict:
+            return next(p for p in e["item"]["premises"] if p["premise"] == f"/{B}")
+
+        cases = {
+            "non-whitelisted axiom": (lambda e: e["item"]["verification"]["axioms"].append("sorryAx"), "evidence_not_kernel_verified"),
+            "not recompiled": (lambda e: e["item"]["verification"].update(recompiled=False), "evidence_not_kernel_verified"),
+            "not kernel checked": (lambda e: e["item"]["verification"].update(kernel_checked=False), "evidence_not_kernel_verified"),
+            "axioms missing": (lambda e: e["item"]["verification"].update(axioms=None), "evidence_not_kernel_verified"),
+            "first source is not a fact": (lambda e: first(e).update(source="instance"), "premise_source_kind_unsupported"),
+            "second source is not a fact": (lambda e: second(e).update(source="instance"), "premise_source_kind_unsupported"),
+            "nested premise still open": (
+                lambda e: e["item"]["open_premises"].append({"premise": f"/{B}/h_sq", "reason": "premise_unproved", "type": "x"}),
+                "evidence_supported_with_open_premises"),
+            "trace has a top-level premise the candidate lacks": (
+                lambda e: e["item"]["premises"].append({"premise": "/h_extra", "name": "_h", "source": "local_hypothesis", "type": "x"}),
+                "evidence_trace_not_covered_by_candidate"),
+            "evidence checked in another slot": (lambda e: e["item"]["candidate"].update(slot_id="other-slot"), "evidence_not_bound"),
+            "derivation not representable": (lambda e: e["item"].update(conclusion=None), "trajectory_not_verified"),
+        }
+        for label, (change, code) in cases.items():
+            with self.subTest(case=label):
+                result = edit(change)
+                self.assertEqual(result["final_class"], "unknown")
+                self.assertIn(code, result["reason_codes"])
+        # 两条前提同时没有来源：两条都点名，不只写第一条。
+        both_open = evidence.evidence_item(self.bundle, "k3-before-evidence")
+        result = edit(lambda e: (e["item"].update(premises=[]), e["item"]["open_premises"].insert(
+            0, {"premise": f"/{A}", "reason": "premise_unproved", "type": "x"})), base=both_open)
+        self.assertEqual(result["final_class"], "rejected")
+        self.assertEqual([(m["name"], m["kind"]) for m in result["missing_items"]], [(A, "source_absent"), (B, "source_absent")])
+        # 支持，但两条前提都不在轨迹里：两条都列为未核验。
+        result = edit(lambda e: e["item"].update(premises=[]))
+        self.assertEqual((result["final_class"], [m["name"] for m in result["missing_items"]]), ("unknown", [A, B]))
+
+    def test_policy_conflicts_and_remaining_reason_codes(self) -> None:
+        """核验器报告的每一种规则冲突都拒绝并原样带出原因。这些分支真实语料没有走到，用合成证据逐个走一遍。"""
+        def conflict(reason: str) -> dict:
+            return edited_evidence(evidence.evidence_item(self.bundle, "k3-hidden-answer"), lambda e: e["item"].update(reason=reason))
+
+        for reason in ("hidden_dependency", "hidden_statement_restated", "goal_used_as_evidence", "goal_restated_as_evidence",
+                       "goal_already_assumed", "disallowed_axiom"):
+            with self.subTest(reason=reason):
+                result = self.score(ev=conflict(reason))
+                self.assertEqual((result["final_class"], result["reason_codes"][0]), ("rejected", f"policy_{reason}"))
+                self.assertFalse(result["reconstruction"]["flags"]["trajectory_ok"])
+        for reason in ("slot_mismatch", "source_version_mismatch"):
+            with self.subTest(reason=reason):
+                result = self.score(ev=conflict(reason))
+                self.assertEqual((result["final_class"], result["reason_codes"][0]), ("rejected", "policy_slot_mismatch"))
+                self.assertTrue(result["reconstruction"]["flags"]["cross_slot_unaligned"])
+        restated = edited_evidence(evidence.evidence_item(self.bundle, "k3-budget"),
+                                   lambda e: e["item"].update(reason="premise_restates_goal"))
+        self.assertEqual(self.score(ev=restated)["reason_codes"][0], "policy_premise_restates_goal")
+        # 候选槽位与隐藏记录不同：即使补证本身没有报告槽位问题，也按跨槽拒绝。
+        elsewhere = cand.with_slot(self.base, "v4.34.1_mathlib-d13f23b7", "t-slot")
+        same_slot_evidence = edited_evidence(self.full, lambda e: e["item"]["candidate"].update(slot_id=elsewhere["slot_id"]))
+        for ev in (self.full, same_slot_evidence):
+            result = self.score(elsewhere, ev=ev)
+            self.assertEqual((result["final_class"], result["reason_codes"][0]), ("rejected", "policy_slot_mismatch"))
+            self.assertEqual(result["reconstruction"]["flag_basis"]["cross_slot_unaligned"], "candidate_slot_differs_from_hidden")
+        # 两条前提文本相同：判据的集合比较会把它们合并，无法逐条核对。
+        twin = [self.hidden["premises"][0], self.hidden["premises"][1] | {"text": self.hidden["premises"][0]["text"]}]
+        result = self.score(reseal(self.base, "candidate_sha256", premises=twin, candidate_id="t-twin"),
+                            hidden=reseal(self.hidden, "hidden_sha256", premises=twin))
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["premise_text_collision"]))
+
+    def test_evidence_about_another_goal_decides_nothing(self) -> None:
+        """针对别的目标的补证既不能用来晋升，也不能用来拒绝：结论是未知，不点名任何缺项。"""
+        for query in ("k3-premise-deleted", "k3-premise-refuted", "int1-cycle-source-uses-goal"):
+            with self.subTest(query=query):
+                ev = evidence.evidence_item(self.bundle, query)
+                self.assertNotEqual(ev["item"]["goal"]["name"], GOAL)
+                result = self.score(ev=ev)
+                self.assertEqual((result["final_class"], result["reason_codes"], result["missing_items"]),
+                                 ("unknown", ["evidence_goal_not_bound"], []))
+                self.assertFalse(result["evidence"]["bound"])
+                # 题目目标写成证据的那个目标时，同一条证据才给出确定的拒绝。
+                bound = self.score(ev=ev, hidden=self.ctx.hidden_for(ev["item"]["goal"]["name"]))
+                self.assertEqual(bound["final_class"], "rejected")
+
+    def test_accepted_code_is_reported_only_for_accepted_candidates(self) -> None:
+        _report, scores = calibration.build(self.bundle)
+        for cid, s in scores["scores"].items():
+            self.assertEqual("e1_full_reconstruction" in s["reason_codes"], s["final_class"] == "accepted", cid)
+        self.assertEqual(sorted(c for c, s in scores["scores"].items() if s["final_class"] == "accepted"),
+                         ["hb-full", "hb-source-b-alternative", "planted-k3"])
+        # 入口自己也守着这条：哪条分支若把通过码写进非通过的结果，直接报错而不是输出。
+        given = calibration.build_with_inputs(self.bundle)[2]["hb-hidden-source-k3"]  # 被拒，而原始状态是 full_reconstruction
+        self.assertEqual(scores["scores"]["hb-hidden-source-k3"]["reconstruction"]["status"], "full_reconstruction")
+        with mock.patch.object(scoring, "_raw_code", lambda status: [f"e1_{status}"]), self.assertRaises(HopError):
+            scoring.score_candidate(given["hidden"], given["candidate"], given["evidence"], given["recheck"])
+
+    def test_receipts_and_evidence_are_trusted_custodian_inputs(self) -> None:
+        """写明信任边界，不是安全保证：连逐项结果一起改并重算自摘要的回执，评分入口发现不了。"""
+        not_run = recheck.recheck_fixed_source(self.record, kernel_card=None)
+        self.assertEqual(self.score(cand.candidate_from_record(
+            self.record, candidate_id="t-not-run", origin="planted", slot=self.ctx.slot, recheck=not_run),
+            receipt=not_run, hidden=cand.hidden_from_record(self.record, hidden_id="t", goal=GOAL, recheck=not_run))["final_class"], "unknown")
+        forged = reseal(not_run, "receipt_sha256", status="passed",
+                        checks=[c | {"status": "passed"} for c in not_run["checks"]])
+        recheck.validate_receipt(forged)  # 形状与自洽性检查都过
+        result = self.score(
+            cand.candidate_from_record(self.record, candidate_id="t-forged", origin="planted", slot=self.ctx.slot, recheck=forged),
+            receipt=forged, hidden=cand.hidden_from_record(self.record, hidden_id="t", goal=GOAL, recheck=forged))
+        self.assertEqual(result["final_class"], "accepted")
+        doc = (REPO_ROOT / "docs" / "INT1_MULTI_PREMISE_E1.md").read_text(encoding="utf-8")
+        self.assertTrue("信任边界" in doc, "the document must state the trust boundary")
 
     def test_withheld_statement_is_unknown_and_the_criterion_is_not_called(self) -> None:
         c = cand.withheld_statement(candidate_id="t-withheld", origin="autonomous_search", slot=self.ctx.slot,
@@ -525,7 +1009,40 @@ class CalibrationTests(Shared):
         self.assertEqual((fa["denominator_certified_invalid"], fa["false_accepts"], fa["measurement_status"]), (1, 0, "measured"))
         self.assertEqual(fa["certified_true_listed_separately"], ["hb-inverted-b"])
         self.assertEqual(fa["uncertified_unknown"], ["hb-inverted-a-no-certificate"])
-        self.assertEqual(self.report["calibration"]["policy_controls"], {"total": 6, "wrongly_accepted": 0})
+        self.assertEqual(self.report["calibration"]["policy_controls"], {"total": 7, "wrongly_accepted": 0})
+        # 证伪的倒置陈述在读取证据之前就因结论不同被拒：这个分母记录分类，不是对接受条件的压力测试。
+        for cid in ("hb-inverted-a", "hb-inverted-b", "hb-inverted-a-no-certificate"):
+            self.assertEqual(self.scores["scores"][cid]["reconstruction"]["status"], "conclusion_mismatch")
+        self.assertIn("不是对接受条件的压力测试", fa["note"])
+
+    def test_every_control_states_its_task_goal_and_uses_evidence_about_that_goal(self) -> None:
+        """对照的题目目标写在行里；用到补证的行，补证必须正是针对该目标的（否则评分入口不采用）。"""
+        other_goals = {}
+        for cid, row in self.rows.items():
+            score = self.scores["scores"][cid]
+            self.assertEqual(score["hidden"]["goal"], row["task_goal"], cid)
+            if score["evidence"] is not None and cid not in ("hb-evidence-of-other-declaration", "hb-recheck-failed-sha"):
+                self.assertTrue(score["evidence"]["bound"], cid)
+                self.assertEqual(score["evidence"]["goal"], row["task_goal"], cid)
+                self.assertEqual(row["actual"]["evidence"]["goal"], row["task_goal"], cid)
+            if row["task_goal"] != GOAL:
+                other_goals[cid] = row["task_goal"].rsplit(".", 1)[-1]
+        self.assertEqual(other_goals, {
+            "hb-source-a-removed": "K3WithoutLamZeta", "hb-source-a-refuted": "K3LamZetaRefuted",
+            "hb-inverted-a": "K3Reversed", "hb-inverted-a-no-certificate": "K3Reversed", "hb-inverted-b": "K3ReversedTrunc",
+            "hb-cycle-source-uses-goal": "goal_restated"})
+        # 去掉 A 的来源用的目标与默认目标结论相同，只是少了 A 这条假设。
+        full, without = self.bundle["declarations"][GOAL], self.bundle["declarations"][evidence.CASES + "K3WithoutLamZeta"]
+        self.assertEqual(without["conclusion"], full["conclusion"])
+        self.assertEqual(len(without["premises"]), len(full["premises"]) - 1)
+
+    def test_hidden_source_controls_cover_both_detectors(self) -> None:
+        by_closure, by_checker = self.scores["scores"]["hb-hidden-source-k3"], self.scores["scores"]["hb-hidden-source"]
+        # 一条由评分入口按依赖闭包发现（核验器一侧为 supported）；一条由核验器按遮蔽名单发现。
+        self.assertEqual((by_closure["evidence"]["verdict"], by_closure["evidence"]["hidden"]), ("supported", []))
+        self.assertEqual(by_closure["reason_codes"], ["policy_hidden_dependency"])
+        self.assertEqual(by_closure["premise_trace"][1]["source"]["source_name"], evidence.OURS + "cube_truncation_via_hidden")
+        self.assertEqual((by_checker["evidence"]["verdict"], by_checker["evidence"]["reason"]), ("conflict", "hidden_dependency"))
 
     def test_certificates_agree_with_the_committed_corpus_report_of_49(self) -> None:
         variants = {v["id"]: v for v in self.ctx.report["negative_controls"]["variants"]}
@@ -564,6 +1081,27 @@ class CalibrationTests(Shared):
         self.assertEqual([r["case_index"] for r in corpus23["rows"]], list(range(23)))
         self.assertEqual((corpus23["totals"]["total"], corpus23["totals"]["accepted"]), (23, 0))
         self.assertEqual(planted["reachable_positive_in_corpus_23"], 0)
+        # 这张表按构造到不了 accepted，报告里写明，不把 0/23 当作可达性测量。
+        self.assertIs(corpus23["accepted_reachable"], False)
+        self.assertIn("不是可达性测量", corpus23["accepted_unreachable_because"])
+        case11 = self.scores["scores"]["planted-corpus:11"]
+        self.assertEqual((case11["final_class"], case11["reason_codes"]),
+                         ("rejected", ["e1_invalid_derivation", "relation_definitional_unfolding_only"]))
+        self.assertEqual(case11["evidence"]["relation_hint"], "definitional_unfolding")
+        self.assertEqual({r["actual"]["recheck_kernel_independence"] for r in corpus23["rows"]}, {"same_origin"})
+        # 把这一行的 V4 代理量强行放开，后面仍被“补证没有源码摘要固定”拦住：结构上到不了 accepted。
+        inputs = calibration.build_with_inputs(self.bundle)[2]["planted-corpus:11"]
+        with mock.patch.dict(scoring._EQUIVALENCE_HINTS, clear=True), \
+                mock.patch.object(scoring, "_v4", lambda *_a: {"decision": "released", "code": None}):
+            forced = scoring.score_candidate(inputs["hidden"], inputs["candidate"], inputs["evidence"], inputs["recheck"])
+        self.assertEqual((forced["final_class"], forced["reason_codes"]), ("unknown", ["evidence_source_not_pinned"]))
+        self.assertEqual({k: auto[k]["accepted_reachable"] for k in ("k3_masked_retrieval", "k3_bridge_generator", "case_pair_e1_candidates")},
+                         {"k3_masked_retrieval": False, "k3_bridge_generator": True, "case_pair_e1_candidates": False})
+        # 生成器的候选拿到了保管方的补证与回执，挡住它们的只是陈述本身。
+        for row in auto["k3_bridge_generator"]["rows"]:
+            score = self.scores["scores"][row["candidate_id"]]
+            self.assertEqual((score["recheck"]["present"], score["evidence"]["query_id"]), (True, "k3-after-evidence"))
+            self.assertIn(score["reconstruction"]["status"], ("partial_premise_match", "premise_mismatch"))
 
         self.assertEqual(auto["k3_masked_retrieval"]["totals"]["total"], len(self.bundle["plan"]["evidence_sets"][evidence.RETRIEVAL_SET]))
         self.assertEqual(auto["case_pair_e1_candidates"]["totals"]["total"], 5)
@@ -573,6 +1111,7 @@ class CalibrationTests(Shared):
         self.assertEqual((auto["totals"]["accepted"], auto["totals"]["search_successes"]), (0, 0))
         self.assertFalse(auto["autonomous_positive_found"])
         self.assertEqual([b["code"] for b in auto["blockers"]], [b["code"] for b in calibration.BLOCKERS])
+        self.assertIn("free_statement_must_reuse_hidden_binder_names", [b["code"] for b in auto["blockers"]])
         # 预置与自主两张表没有共用的候选。
         ids = lambda rows: {r["candidate_id"] for r in rows}  # noqa: E731
         planted_ids = ids(corpus23["rows"]) | {"planted-k3"}
@@ -590,6 +1129,31 @@ class CalibrationTests(Shared):
                 if lines:
                     last = int(lines.split("-")[-1])
                     self.assertLessEqual(last, len((REPO_ROOT / path).read_text(encoding="utf-8").splitlines()), ref)
+
+    def test_calibration_checks_are_not_the_issue_acceptance(self) -> None:
+        """机器可读的结果里，校准自检与 issue 验收分开：自检全过时，未过项照样列出。"""
+        report = self.report
+        self.assertNotIn("acceptance_met", report)
+        self.assertNotIn("acceptance", report)
+        self.assertTrue(report["calibration_checks_met"])
+        self.assertEqual([x["status"] for x in report["issue_acceptance"]], ["met", "met", "met", "partial"])
+        self.assertEqual(report["issue_acceptance"][2]["finding"], "不闭合")
+        self.assertEqual([x["code"] for x in report["unmet_items"]], [
+            "pair_49_does_not_close", "no_autonomous_masked_positive", "planted_positive_not_pure_real_corpus",
+            "depends_on_unmerged_pr58"])
+        summary = render.markdown(report)
+        for item in report["unmet_items"]:
+            self.assertIn(f"`{item['code']}`", summary)
+        self.assertIn("校准自检（不是 issue 验收）", summary)
+        self.assertIn("| partial |", summary)
+
+    def test_every_candidate_can_be_replayed_from_its_exported_inputs(self) -> None:
+        _report, scores, inputs = calibration.build_with_inputs(self.bundle)
+        self.assertEqual(sorted(inputs), sorted(scores["scores"]))
+        for cid, given in inputs.items():
+            again = scoring.score_candidate(given["hidden"], given["candidate"], given["evidence"], given["recheck"],
+                                            certificate=given["certificate"])
+            self.assertEqual(again, scores["scores"][cid], cid)
 
     def test_every_candidate_went_through_the_single_scoring_entry(self) -> None:
         self.assertEqual(self.report["scoring_entry"], "research.multi_premise.scoring.score_candidate")
@@ -632,19 +1196,50 @@ class CommittedArtifactTests(Shared):
         refused(lambda b: b["plan"]["evidence_sets"][evidence.RETRIEVAL_SET].pop())
         refused(lambda b: b["items"].pop("k3-after-evidence"))
         refused(lambda b: b.update(extra=1))
+        refused(lambda b: b["certificates"][0].update({"class": "certified_true"}))
         with self.assertRaises(ContractError):
             evidence.verify_bundle(self.bundle | {"counts": {}})
+
+    def test_bundle_is_refused_when_a_slot_source_or_a_reused_query_changed(self) -> None:
+        """两道各自独立的门：槽位源码文件的实际摘要，与沿用查询同 #49 示例请求的逐字比较。"""
+        evidence.verify_bundle(self.bundle)
+        real = evidence.file_sha256
+        lean = REPO_ROOT / "research" / "multi_premise" / "lean" / "MultiPremiseCases.lean"
+        with mock.patch.object(evidence, "file_sha256", lambda path: "0" * 64 if Path(path) == lean else real(path)):
+            with self.assertRaisesRegex(ContractError, "source digest mismatch"):
+                evidence.verify_bundle(self.bundle)
+        example = load_json(evidence.EXAMPLE_REQUEST)
+        changed = copy.deepcopy(example)
+        next(q for q in changed["queries"] if q["id"] == "k3-after-evidence")["note"] = "edited upstream"
+        with mock.patch.object(evidence, "load_json", lambda path: changed if Path(path) == evidence.EXAMPLE_REQUEST else load_json(path)):
+            with self.assertRaisesRegex(ContractError, "differs from the #49 example request"):
+                evidence.verify_bundle(self.bundle)
 
     def test_committed_report_is_rederived_exactly(self) -> None:
         report, scores = calibration.build(self.bundle)
         self.assertEqual(report, load_json(DATA / "int1-report.json"))
-        self.assertEqual(scores, load_json(DATA / "int1-scores.json"))
         self.assertEqual(render.markdown(report), (DATA / "int1-report.md").read_text(encoding="utf-8"))
-        self.assertTrue(report["acceptance_met"])
-        self.assertTrue(all(report["acceptance"].values()), report["acceptance"])
+        self.assertTrue(report["calibration_checks_met"])
+        self.assertTrue(all(report["calibration_checks"].values()), report["calibration_checks"])
         self.assertTrue(sealed(report, "report_sha256"))
+        # 逐候选的完整计分结果不入库（体积大，可逐字节重新生成），报告里记着它的摘要与每条的摘要。
+        self.assertFalse((DATA / "int1-scores.json").exists())
+        self.assertTrue(sealed(scores, "scores_sha256"))
         self.assertEqual(report["scores_sha256"], scores["scores_sha256"])
+        compact = {r["candidate_id"]: r["actual"] for r in self._compact_rows(report)}
+        self.assertEqual(sorted(compact), sorted(scores["scores"]))
+        for cid, score in scores["scores"].items():
+            self.assertEqual((compact[cid]["score_sha256"], compact[cid]["final_class"], compact[cid]["reason_codes"]),
+                             (score["score_sha256"], score["final_class"], score["reason_codes"]), cid)
         self.assertEqual(self.bundle["replay_sha256"], file_sha256(evidence.REPLAY))
+
+    @staticmethod
+    def _compact_rows(report: dict) -> list:
+        masked = report["masked_positive"]
+        planted, auto = masked["planted_positive"], masked["autonomous_search"]
+        return (report["calibration"]["rows"] + report["pair_trace"]["rows"] + [planted["heath_brown_k3"]]
+                + planted["corpus_23_cases"]["rows"] + auto["k3_masked_retrieval"]["rows"]
+                + auto["k3_bridge_generator"]["rows"] + auto["case_pair_e1_candidates"]["rows"])
 
     def test_committed_files_are_portable_and_carry_no_run_environment(self) -> None:
         for path in sorted(DATA.iterdir()) + [evidence.SLOT, semantic_intake.PROVENANCE, semantic_intake.HEATH_BROWN_SAMPLE]:
@@ -659,14 +1254,26 @@ class CommittedArtifactTests(Shared):
     def test_document_quotes_the_committed_digests_and_counts(self) -> None:
         doc = (REPO_ROOT / "docs" / "INT1_MULTI_PREMISE_E1.md").read_text(encoding="utf-8")
         report = load_json(DATA / "int1-report.json")
+        def quoted(needle: str, what: str) -> None:
+            self.assertTrue(needle in doc, f"docs/INT1_MULTI_PREMISE_E1.md does not quote {what}: {needle}")
+
         for path in sorted(DATA.iterdir()):
-            self.assertIn(file_sha256(path), doc, path.name)
-        self.assertIn(report["report_sha256"], doc)
-        self.assertIn(self.bundle["bundle_sha256"], doc)
+            quoted(file_sha256(path), path.name)
+        quoted(report["report_sha256"], "report_sha256")
+        quoted(report["scores_sha256"], "scores_sha256")
+        quoted(self.bundle["bundle_sha256"], "bundle_sha256")
         totals = report["calibration"]["totals"]
-        self.assertIn(f"通过 {totals['accepted']}，拒绝 {totals['rejected']}，未知 {totals['unknown']}", doc)
+        quoted(f"（{totals['total']} 条）", "the calibration row count")
+        quoted(f"通过 {totals['accepted']}，拒绝 {totals['rejected']}，未知 {totals['unknown']}", "the calibration totals")
+        quoted(f"与预期一致 {totals['expectations_met']}/{totals['total']}", "the expectation count")
         auto = report["masked_positive"]["autonomous_search"]["totals"]
-        self.assertIn(f"| 合计 | {auto['total']} | {auto['accepted']} | {auto['rejected']} | {auto['unknown']} | {auto['search_successes']} |", doc)
+        quoted(f"| 合计 | {auto['total']} | {auto['accepted']} | {auto['rejected']} | {auto['unknown']} | {auto['search_successes']} |", "the autonomous totals")
+        counts = self.bundle["counts"]
+        quoted(f"{counts['total']} 条内核查询", "the kernel query count")
+        quoted(f"共 {report['candidates_scored']} 个候选", "the number of scored candidates")
+        # 文档列出的原因码都是评分入口实际会给出的：逐个在测试文件或已提交结果里出现过。
+        for item in report["unmet_items"]:
+            quoted(item["code"], "an unmet item")
 
     @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，现场内核重跑未运行：{LEAN_MISSING}")
     def test_live_kernel_run_reproduces_the_committed_bundle(self) -> None:
@@ -674,7 +1281,7 @@ class CommittedArtifactTests(Shared):
         self.assertEqual(bundle, load_json(evidence.BUNDLE))
         self.assertEqual(replay, evidence.REPLAY.read_text(encoding="utf-8"))
         self.assertEqual(digest(request), bundle["request_sha256"])
-        self.assertEqual((bundle["counts"]["total"], bundle["counts"]["supported"]), (54, 2))
+        self.assertEqual((bundle["counts"]["total"], bundle["counts"]["supported"]), (55, 3))
 
 
 class CliTests(Shared):
@@ -693,11 +1300,20 @@ class CliTests(Shared):
             self.assertEqual(code, cli.EXIT_NOT_RUN)
             self.assertIn("NOT RUN", err)
             status = json.loads(out)
-            self.assertEqual((status["evidence_mode"], status["acceptance_met"], status["report_matches_committed"]),
+            self.assertEqual((status["evidence_mode"], status["calibration_checks_met"], status["report_matches_committed"]),
                              ("committed_artifact", True, True))
             self.assertEqual(json.loads((Path(td) / "run-status.json").read_text(encoding="utf-8"))["exit_code"], 3)
-            for name in ("int1-report.json", "int1-report.md", "int1-scores.json", "kernel-evidence.json"):
+            for name in ("int1-report.json", "int1-report.md", "kernel-evidence.json"):
                 self.assertEqual((Path(td) / name).read_bytes(), (DATA / name).read_bytes(), name)
+            scores = load_json(Path(td) / "int1-scores.json")
+            self.assertEqual((scores["scores_sha256"], len(scores["scores"])),
+                             (load_json(DATA / "int1-report.json")["scores_sha256"], status["candidates_scored"]))
+            # 校准自检全过也照样把未过项打印出来，退出码与状态文件都不会被读成“验收全过”。
+            self.assertNotIn("acceptance_met", status)
+            self.assertEqual(status["unmet_items"][:2], ["pair_49_does_not_close", "no_autonomous_masked_positive"])
+            self.assertEqual([x["status"] for x in status["issue_acceptance"]], ["met", "met", "met", "partial"])
+            for code in status["unmet_items"]:
+                self.assertIn(f"UNMET (#59): {code}", err)
 
     def test_module_entry_point_runs_in_a_fresh_interpreter(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -728,12 +1344,169 @@ class CliTests(Shared):
         with tempfile.TemporaryDirectory() as td, mock.patch.object(calibration, "evidence_item", swapped):
             code, out, err = self.run_cli("run", "--offline", "--out-dir", td)
         self.assertEqual(code, cli.EXIT_FAILED)
-        self.assertFalse(json.loads(out)["acceptance_met"])
+        self.assertFalse(json.loads(out)["calibration_checks_met"])
         self.assertIn("full_a_plus_b_accepted", err)
 
-    def test_recheck_and_score_subcommands(self) -> None:
-        code, out, _err = self.run_cli("recheck")
-        self.assertEqual((code, json.loads(out)["status"]), (cli.EXIT_OK, "passed"))
+    def test_drift_from_the_committed_artifacts_exits_1(self) -> None:
+        """证据包自洽但与已提交的不同（这里改一个计数并重算自摘要）：报告随之不同，退出码必须是 1。"""
+        with tempfile.TemporaryDirectory() as td:
+            other = Path(td) / "bundle.json"
+            counts = self.bundle["counts"] | {"total": self.bundle["counts"]["total"] + 1}
+            other.write_text(json.dumps(reseal(self.bundle, "bundle_sha256", counts=counts)), encoding="utf-8")
+            code, out, err = self.run_cli("run", "--offline", "--bundle", str(other), "--out-dir", str(Path(td) / "out"))
+        status = json.loads(out)
+        self.assertEqual((code, status["exit_code"], status["report_matches_committed"], status["calibration_checks_met"]),
+                         (cli.EXIT_FAILED, 1, False, True))
+        self.assertIn("不一致", err)
+
+    def test_recheck_without_lean_is_labelled_and_does_not_exit_0(self) -> None:
+        """没有现场内核导出时，回执照常给出，但输出与退出码都写明内核对照的对象来自已提交证据包。"""
+        with tempfile.TemporaryDirectory() as td:
+            saved = Path(td) / "receipt.json"
+            code, out, err = self.run_cli("recheck", "--offline", "--out", str(saved))
+            shown = json.loads(out)
+            self.assertEqual(code, cli.EXIT_NOT_RUN)
+            self.assertEqual((shown["kernel_card_source"], shown["bundle_sha256"]), ("committed_artifact", self.bundle["bundle_sha256"]))
+            self.assertEqual(shown["receipt"]["status"], "passed")
+            self.assertIn("NOT RUN (live kernel)", err)
+            self.assertIn("committed_artifact", err)
+            # 回执本身与取法无关，可直接交给 score。
+            self.assertEqual(load_json(saved), self.receipt)
+            self.assertEqual(shown["receipt"], self.receipt)
+
+            # 已提交证据包过不了核对：契约错误，不降格成“未运行”。
+            bad = Path(td) / "bundle.json"
+            edited = copy.deepcopy(self.bundle)
+            edited["items"]["k3-before-evidence"]["verdict"] = "supported"
+            bad.write_text(json.dumps(edited), encoding="utf-8")
+            code, out, err = self.run_cli("recheck", "--offline", "--bundle", str(bad))
+            self.assertEqual((code, out), (cli.EXIT_CONTRACT, ""))
+            self.assertIn("CONTRACT ERROR", err)
+
+            # 记录与源码对不上：回执 failed，退出码 1。
+            sample = copy.deepcopy(self.sample)
+            sample["source"]["line_no"] += 1
+            record = Path(td) / "sample.json"
+            record.write_text(json.dumps(sample), encoding="utf-8")
+            code, out, err = self.run_cli("recheck", "--offline", "--record", str(record))
+            self.assertEqual((code, json.loads(out)["receipt"]["status"]), (cli.EXIT_FAILED, "failed"))
+
+            # 证据包里没有这条声明的导出：内核三项 not_run，退出码 3。
+            without = copy.deepcopy(self.bundle)
+            with mock.patch.object(evidence, "load_bundle", lambda *_a, **_k: without | {"declarations": {}}):
+                code, out, err = self.run_cli("recheck", "--offline")
+            self.assertEqual((code, json.loads(out)["receipt"]["status"]), (cli.EXIT_NOT_RUN, "not_run"))
+
+    def test_recheck_falls_back_and_says_so_when_lean_is_unavailable(self) -> None:
+        """不加 --offline 而本机没有 Lean，与显式离线同样处理。"""
+        class NoLean:
+            def __init__(self, *_a, **_k) -> None:
+                raise LeanUnavailable("no lean in this test")
+
+        with mock.patch.object(cli, "LeanSlot", NoLean):
+            code, out, err = self.run_cli("recheck")
+        self.assertEqual((code, json.loads(out)["kernel_card_source"]), (cli.EXIT_NOT_RUN, "committed_artifact"))
+        self.assertEqual(json.loads(out)["lean_not_run_reason"], "no lean in this test")
+        self.assertIn("NOT RUN (live kernel): no lean in this test", err)
+
+    @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，现场固定源复核未运行：{LEAN_MISSING}")
+    def test_live_recheck_exits_0_and_gives_the_same_receipt(self) -> None:
+        code, out, err = self.run_cli("recheck")
+        shown = json.loads(out)
+        self.assertEqual((code, shown["kernel_card_source"], shown["bundle_sha256"], err), (cli.EXIT_OK, "live_kernel", None, ""))
+        self.assertEqual(shown["receipt"], self.receipt)
+
+    @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，现场内核取证未运行：{LEAN_MISSING}")
+    def test_evidence_subcommand_reproduces_the_committed_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            code, out, _err = self.run_cli("evidence", "--out-dir", td)
+            shown = json.loads(out)
+            self.assertEqual((code, shown["evidence_mode"], shown["bundle_matches_committed"], shown["replay_matches_committed"]),
+                             (cli.EXIT_OK, "live_kernel", True, True))
+            self.assertEqual((Path(td) / "kernel-evidence.json").read_bytes(), evidence.BUNDLE.read_bytes())
+            self.assertEqual(digest(load_json(Path(td) / "kernel-evidence.request.json")), self.bundle["request_sha256"])
+
+    def test_evidence_subcommand_without_lean_exits_3(self) -> None:
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(evidence, "produce_bundle", side_effect=LeanUnavailable("no lean in this test")):
+            code, out, err = self.run_cli("evidence", "--out-dir", str(Path(td) / "out"))
+            self.assertEqual((code, out), (cli.EXIT_NOT_RUN, ""))
+            self.assertIn("NOT RUN: no lean in this test", err)
+            self.assertFalse((Path(td) / "out").exists())
+        drifted = (reseal(self.bundle, "bundle_sha256", counts={}), evidence.REPLAY.read_text(encoding="utf-8"), {}, {})
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(evidence, "produce_bundle", return_value=drifted):
+            self.assertEqual(self.run_cli("evidence", "--out-dir", td)[0], cli.EXIT_FAILED)
+
+    def test_exported_inputs_replay_through_the_score_subcommand(self) -> None:
+        """文档里的 `score` 命令可以照着跑：先导出一条候选的输入文件，再单条重放，得到报告里记的同一个结果摘要。"""
+        report = load_json(DATA / "int1-report.json")
+        expected = {r["candidate_id"]: r["actual"] for r in report["calibration"]["rows"]}
+        with tempfile.TemporaryDirectory() as td:
+            for cid in ("hb-full", "hb-source-a-removed", "hb-inverted-a", "hb-recheck-missing"):
+                code, out, _err = self.run_cli("export-inputs", "--out-dir", td, "--candidate-id", cid)
+                manifest = json.loads(out)
+                self.assertEqual((code, manifest["evidence_mode"]), (cli.EXIT_OK, "committed_artifact"))
+                entry = manifest["candidates"][0]
+                self.assertEqual(entry["expected_score_sha256"], expected[cid]["score_sha256"])
+                argv = [a if a.startswith("--") else str(Path(td) / a) for a in entry["score_arguments"]]
+                code, out, _err = self.run_cli("score", *argv)
+                result = json.loads(out)
+                self.assertEqual(code, cli.EXIT_OK)
+                self.assertEqual((result["score_sha256"], result["final_class"]), (expected[cid]["score_sha256"], expected[cid]["final_class"]))
+            self.assertEqual(self.run_cli("export-inputs", "--out-dir", td, "--candidate-id", "no-such")[0], cli.EXIT_CONTRACT)
+            code, out, _err = self.run_cli("export-inputs", "--out-dir", str(Path(td) / "all"))
+            self.assertEqual((code, json.loads(out)["candidates"]), (cli.EXIT_OK, report["candidates_scored"]))
+            listed = load_json(Path(td) / "all" / "inputs-manifest.json")["candidates"]
+            self.assertEqual(len({c["directory"] for c in listed}), report["candidates_scored"])
+            for c in listed:  # 目录名在 Windows 上也合法
+                self.assertRegex(c["directory"], r"^[A-Za-z0-9._-]+$")
+
+    def test_malformed_documents_exit_2_not_1(self) -> None:
+        """契约错误与“计分未通过”用不同的退出码；畸形文件不会以回溯和退出码 1 结束。"""
+        with tempfile.TemporaryDirectory() as td:
+            def write(name: str, doc) -> str:
+                path = Path(td) / f"{name}.json"
+                path.write_text(json.dumps(doc), encoding="utf-8")
+                return str(path)
+
+            hidden, candidate = write("hidden", self.hidden), write("candidate", self.base)
+            ev, receipt = write("evidence", self.full), write("recheck", self.receipt)
+            broken_item = copy.deepcopy(self.full)
+            broken_item["item"] = {"id": "x"}
+            broken_item["digests"]["item_sha256"] = digest(broken_item["item"])
+            conv = cand.converse(self.base, A, "t-cli-conv")
+            hidden_rev = write("hidden-rev", self.ctx.hidden_for(evidence.CASES + "K3Reversed"))
+            cases = {
+                "variant is a string": ["--hidden", hidden, "--candidate", write("c1", reseal(self.base, "candidate_sha256", variant="x"))],
+                "source is empty": ["--hidden", hidden, "--candidate", write("c2", reseal(self.base, "candidate_sha256", source={}))],
+                "evidence item incomplete": ["--hidden", hidden, "--candidate", candidate,
+                                             "--evidence", write("e1", reseal(broken_item, "evidence_sha256"))],
+                "evidence without premises": ["--hidden", hidden, "--candidate", candidate, "--evidence", write(
+                    "e2", edited_evidence(self.full, lambda e: e["item"].pop("premises")))],
+                "receipt checks missing": ["--hidden", hidden, "--candidate", candidate, "--evidence", ev,
+                                           "--recheck", write("r1", reseal(self.receipt, "receipt_sha256", checks=None))],
+                "certificate incomplete": ["--hidden", hidden_rev, "--candidate", write("c3", conv),
+                                           "--certificate", write("k1", {"operator": "converse"})],
+                "not an object": ["--hidden", hidden, "--candidate", write("c4", [1, 2])],
+                "file missing": ["--hidden", hidden, "--candidate", str(Path(td) / "no-such.json")],
+                "not JSON": ["--hidden", hidden, "--candidate", candidate, "--evidence", __file__],
+            }
+            for label, argv in cases.items():
+                with self.subTest(case=label):
+                    code, out, err = self.run_cli("score", *argv)
+                    self.assertEqual((code, out), (cli.EXIT_CONTRACT, ""))
+                    self.assertIn("CONTRACT ERROR", err)
+                    self.assertNotIn("Traceback", err)
+            # 漏过形状检查的异常也归到契约错误。
+            with mock.patch.object(cli, "score_candidate", side_effect=KeyError("candidate")):
+                code, _out, err = self.run_cli("score", "--hidden", hidden, "--candidate", candidate)
+            self.assertEqual(code, cli.EXIT_CONTRACT)
+            self.assertIn("malformed input document", err)
+            # 对照：同样的文件完好时照常计分；结论是拒绝或未知时退出码仍是 0。
+            code, out, _err = self.run_cli("score", "--hidden", hidden, "--candidate", candidate, "--recheck", receipt)
+            self.assertEqual((code, json.loads(out)["final_class"]), (cli.EXIT_OK, "unknown"))
+
+    def test_score_subcommand(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             files = {}
             for name, doc in (("hidden", self.hidden), ("candidate", self.base), ("evidence", self.full), ("recheck", self.receipt)):
@@ -755,8 +1528,21 @@ class CliTests(Shared):
             self.assertEqual(code, cli.EXIT_OK, status)
             self.assertEqual((status["evidence_mode"], status["bundle_matches_committed"], status["replay_matches_committed"],
                               status["report_matches_committed"]), ("live_kernel", True, True, True))
-            for name in ("int1-report.json", "int1-report.md", "int1-scores.json", "kernel-evidence.json", "kernel-evidence.replay.lean"):
+            for name in ("int1-report.json", "int1-report.md", "kernel-evidence.json", "kernel-evidence.replay.lean"):
                 self.assertEqual((Path(td) / name).read_bytes(), (DATA / name).read_bytes(), name)
+            self.assertEqual(load_json(Path(td) / "int1-scores.json")["scores_sha256"],
+                             load_json(DATA / "int1-report.json")["scores_sha256"])
+
+    def test_atlas_check_exit_codes(self) -> None:
+        """重新索引得到别的摘要时退出码 1，没有 pm-atlas 时退出码 3（这里替换掉对二进制的调用，只测判定）。"""
+        from research.amplifier import atlas_to_graph
+
+        expected = self.record["version"]["atlas_entries_sha256"]
+        for returned, code, status in (((expected, None), cli.EXIT_OK, "passed"), (("0" * 64, None), cli.EXIT_FAILED, "failed"),
+                                       ((None, "pm-atlas not found"), cli.EXIT_NOT_RUN, "not_run")):
+            with mock.patch.object(atlas_to_graph, "reindex_entries_sha256", return_value=returned):
+                got, out, _err = self.run_cli("atlas-check")
+            self.assertEqual((got, json.loads(out)["status"]), (code, status))
 
     def test_atlas_check_binds_the_sample_to_a_fresh_pm_atlas_index(self) -> None:
         if not os.environ.get("PM_ATLAS_BIN"):
