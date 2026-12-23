@@ -282,8 +282,10 @@ class TestSampleAndRerun(_Staged):
         calibration["split"] = "calibration"
         # 非合成题集：不许用演示盐/演示密钥，保管端目录不许落在 Git 工作树里，一条命令的 run 也不接受。
         self.assertCode("demo_key_forbidden", _publish, self.tmp / "cal", master=calibration)
-        self.assertCode("custodian_dir_in_git", _publish, REPO_ROOT / "research" / "blind_three_arm" / "_never_created", master=calibration, demo=False)
-        self.assertFalse((REPO_ROOT / "research" / "blind_three_arm" / "_never_created").exists())
+        work_tree = self.tmp / "some_repo"
+        (work_tree / ".git").mkdir(parents=True)  # 用临时目录里的假工作树，不依赖本仓是否为 Git 检出
+        self.assertCode("custodian_dir_in_git", _publish, work_tree / "runs" / "r1", master=calibration, demo=False)
+        self.assertFalse((work_tree / "runs").exists())
         self.assertCode("run_requires_synthetic", sample.run_sample, self.tmp / "cal2", master=calibration)
         unlabelled = _config()
         unlabelled["status"] = "real_run"
@@ -492,6 +494,15 @@ class TestIsolation(_Staged):
         run = self.copy("staged")
         (run / "arms" / "B" / "input" / "hint.json").write_text("{}", encoding="utf-8")
         self.assertCode("arm_input_unexpected_file", pipeline.freeze_phase, run, now=NOW)
+        # 7) 一组的输入目录里少了文件（没拿到运行配置）
+        run = self.copy("staged")
+        (run / "arms" / "C" / "input" / "run_config.json").unlink()
+        self.assertCode("arm_input_missing_file", pipeline.freeze_phase, run, now=NOW)
+        run = self.copy("scored")
+        (run / "arms" / "C" / "input" / "run_config.json").unlink()
+        report = pipeline.verify_phase(run, write=False)
+        self.assertIn("arm_input_missing_file", _codes(report["issues"]))
+        self.assertIn("arm_inputs_differ", _codes(report["issues"]))
 
     def test_symlinked_cache_into_another_arm_is_rejected(self):
         run = self.copy("staged")
