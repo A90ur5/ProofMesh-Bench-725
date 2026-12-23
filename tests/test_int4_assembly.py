@@ -755,6 +755,20 @@ class StatusSemanticsTests(Base):
                 self.assert_step(rep, "int2.score", "passed")
                 self.assertEqual(report.exit_code_for(rep), 1)
 
+        # 以约定的方式“拒绝”了，却还是写出了报告：不算拒绝
+        def refuses_but_writes(argv, code, out, err):
+            write_json(Path(argv[argv.index("--report") + 1]), {"primary": {}})
+            return code, out, err
+
+        rep = self.world("wrote", tweak={"after": {unpinned: refuses_but_writes}}).report("run")
+        got = self.assert_step(rep, "int2.score_without_freeze_pin", "failed", "unexpected_success")
+        self.assertEqual((got["exit_code"], got["outputs"]),
+                         (1, {"refused": False, "report_written": True, "refusal_signature": catalog.INT2_REFUSAL["stderr_contains"]}))
+        # 以 0 退出但没写报告：同样是不该有的成功，不归到“拒绝方式不认识”
+        rep = self.world("zero", tweak={"after": {unpinned: prints(0)}}).report("run")
+        got = self.assert_step(rep, "int2.score_without_freeze_pin", "failed", "unexpected_success")
+        self.assertEqual(got["outputs"], {"refused": False, "report_written": False, "refusal_signature": None})
+
     def test_int3_custody_verify_receives_the_digests_printed_by_the_run(self) -> None:
         rep = self.world().report("run")
         argv = self.step(rep, "int3.verify_custody")["argv"]
@@ -1001,6 +1015,36 @@ class FailureDirectionTests(Base):
                         self.assertEqual([h["hop"] for h in chain["outputs"]["hops"] if not h["ok"]], [hop])
                     self.assertEqual(report.exit_code_for(rep), 1)
 
+    def test_hops_also_require_live_kernel_matching_bundle_and_an_accepted_class(self) -> None:
+        """第 4、5、6 跳除了摘要还各有一个条件。上游步骤也查这些，所以整条流水线里轮不到链来发现；
+        这里把一次全过运行的各步输出直接喂给 build_chain，每次只改一个字段，确认链自己也不放行。"""
+        rep = self.world().report("r")
+        done = {s["id"]: {"status": s["status"], "outputs": s["outputs"]} for s in rep["deterministic"]["steps"]}
+
+        class Outputs:
+            def __init__(self, steps_done: dict) -> None:
+                self.done = steps_done
+
+            def outputs(self, step: str) -> dict:
+                return self.done.get(step, {}).get("outputs", {})
+
+        self.assertEqual(steps.h_chain(Outputs(done), None)["status"], "passed")
+        cases = [
+            ("4_fixed_source_recheck", "int1.recheck", "kernel_card_source", "committed_artifact"),
+            ("5_kernel_evidence", "int1.run", "evidence_mode", "committed_artifact"),
+            ("5_kernel_evidence", "int1.run", "bundle_matches_committed", None),
+            ("5_kernel_evidence", "int1.run", "bundle_matches_committed", False),
+            ("6_score_and_recompute", "int1.run", "chain_candidate.final_class", "rejected"),
+            ("6_score_and_recompute", "int1.score_replay", "final_class", "unknown"),
+        ]
+        for hop, step_id, field, value in cases:
+            with self.subTest(hop=hop, step=step_id, field=field, value=value):
+                changed = copy.deepcopy(done)
+                put(field, value)(changed[step_id]["outputs"])
+                got = steps.h_chain(Outputs(changed), None)
+                self.assertEqual((got["status"], got["reason_code"]), ("failed", f"chain_broken:{hop}"))
+                self.assertEqual([h["hop"] for h in got["outputs"]["hops"] if not h["ok"]], [hop])
+
     def test_hops_do_not_link_when_every_digest_in_them_is_missing(self) -> None:
         """两个 None 相等不算相接：一跳里的摘要全缺时，这一跳是断的。"""
         def blank(doc):
@@ -1147,6 +1191,15 @@ class FailureDirectionTests(Base):
         modern = self.world("broken", tweak={"test_outcomes": broken}).report("r")
         self.assert_step(modern, "tests.matrix", "failed", "tests_failed:9")
         self.assertEqual(self.step(modern, "matrix.public_cases")["outputs"]["return_to"], [catalog.RESPONSIBLE["int2"]])
+        # 旧解释器上，清单没有声明的测试文件报错仍然是失败：这条豁免只给声明过的文件
+        other = "test_blind_set_36.TestFreezeScoreVerify.test_example_verdicts_are_distinguished"
+        self.assertIn(other, matrix_tests)
+        elsewhere = self.world("elsewhere", python=(3, 9), tweak={"test_outcomes": {other: {"outcome": "error", "message": "AttributeError: x"}}}).report("r")
+        self.assert_step(elsewhere, "tests.matrix", "failed", "tests_failed:1")
+        self.assertEqual(self.step(elsewhere, "matrix.public_cases")["outputs"]["return_to"], [catalog.RESPONSIBLE["blind56"]])
+        self.assertEqual(steps.classify_test({"outcome": "error", "id": other, "message": "x"}, {}, (3, 9)), ("failed", "test_error"))
+        self.assertEqual(steps.classify_test({"outcome": "failure", "id": "test_ranked_replay.RankedReplayTests.test_positive", "message": "x"}, {}, (3, 9)),
+                         ("failed", "test_failure"))
         self.assert_step(self.world("new", python=(3, 10)).report("r"), "relation_evidence.k3", "passed")
 
     def test_a_leftover_directory_is_not_mistaken_for_a_module_on_this_sha(self) -> None:
@@ -1338,6 +1391,13 @@ class CompareTests(Base):
         del missing["build_dependent"]
         with self.assertRaises(AssemblyError):
             compare.compare_reports(a, missing)
+        # 构建相关段被掏空后重算摘要：摘要对得上，但这一段不成形，照样拒收
+        for hollow in ({}, {"binaries": None}, []):
+            emptied = copy.deepcopy(b)
+            emptied["build_dependent"] = hollow
+            emptied["report_sha256"] = report.envelope_digest(emptied)
+            with self.subTest(build_dependent=hollow), self.assertRaisesRegex(AssemblyError, "build_dependent"):
+                compare.compare_reports(a, emptied)
         self.assertEqual(compare.compare_reports(a, b, same_binaries=True)["verdict"], "mismatch")
 
     def test_match_requires_equal_digests_and_values_of_the_same_type(self) -> None:
