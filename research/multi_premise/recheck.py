@@ -13,6 +13,12 @@
 第 6 项的改写只有两条：把记录里的 let 绑定名整词替换成带括号的取值；把内核文本里声明自身
 命名空间的前缀去掉。之后做字符串全等比较。对不上不代表记录有错，只代表本复核确认不了，
 状态记 `failed`，候选停在未知。前提在各跳之间仍然只按名字对齐，这里的文本比较不参与对齐。
+
+回执的 `binding` 写下被复核的那条陈述的摘要、来源、版本与关系标签。评分入口按内容把候选与隐藏记录
+同它比较，而不是只看候选自己登记的回执编号。
+
+内核导出从哪里来（现场 Lean，还是已提交的证据包）不写进回执：回执只由记录、槽位与导出内容决定，
+两种取法得到同一份回执。取法由调用方另行标注（`cli recheck` 的输出与退出码，`cli run` 的 run-status）。
 """
 
 from __future__ import annotations
@@ -23,8 +29,9 @@ from typing import Any
 
 from research.relation_evidence.contract import load_slot
 
+from .candidate import TOOLCHAIN_KEYS, inline_lets, statement_sha256, version_for
 from .common import (
-    RECHECK_SCHEMA, REPO_ROOT, SOURCE_RECORD_SCHEMA, ContractError, digest, exact_keys, file_sha256, seal, sealed,
+    RECHECK_SCHEMA, REPO_ROOT, SHA256, SOURCE_RECORD_SCHEMA, ContractError, digest, exact_keys, file_sha256, seal, sealed,
 )
 from .evidence import SLOT
 
@@ -41,10 +48,8 @@ def _squash(text: str) -> str:
 
 
 def bridge_static(text: str, let_bindings: list[dict[str, str]]) -> str:
-    """记录文本 → 比较形：let 绑定名整词替换为 `(取值)`，后声明的先替换。"""
-    for b in reversed(let_bindings):
-        text = re.sub(rf"(?<![\w.'])" + re.escape(b["name"]) + r"(?![\w'])", lambda _m, v=b["value_text"]: f"({v})", text)
-    return _squash(text)
+    """记录文本 → 比较形：let 绑定名整词替换为 `(取值)`，后声明的先替换。与评分入口的自足形态同一函数。"""
+    return inline_lets(text, let_bindings)
 
 
 def bridge_kernel(text: str, declaration: str) -> str:
@@ -164,6 +169,15 @@ def recheck_fixed_source(
         "required_checks": list(REQUIRED_CHECKS),
         "checks": checks,
         "premise_names": names,
+        # 被复核的陈述及其出处。评分入口要求隐藏记录与候选的内容与这里逐项相同，才可能晋升。
+        "binding": {
+            "statement_sha256": statement_sha256({
+                "text_form": record["text_form"], "premises": record["premises"],
+                "conclusion": record["conclusion"]["text"], "let_bindings": record["let_bindings"]}),
+            "source": dict(source),
+            "version": version_for(slot, record["origin"], record["version"]),
+            "relation": record["relation"],
+        },
         # 记录取自内核导出时，内核对照与记录同源，不构成独立核对。
         "kernel_independence": None if kernel_card is None else (
             "same_origin" if record["origin"] == "relation_evidence_export" else "independent_of_record"),
@@ -184,17 +198,38 @@ def recheck_fixed_source(
 def validate_receipt(receipt: Any) -> dict[str, Any]:
     exact_keys(receipt, "source recheck receipt", {
         "schema", "record_sha256", "declaration", "slot_id", "text_form", "status", "required_checks", "checks",
-        "premise_names", "kernel_independence", "text_forms", "atlas_entries_binding", "upstream_recheck_from_source",
-        "digests", "receipt_sha256",
+        "premise_names", "binding", "kernel_independence", "text_forms", "atlas_entries_binding",
+        "upstream_recheck_from_source", "digests", "receipt_sha256",
     })
     if receipt["schema"] != RECHECK_SCHEMA or not sealed(receipt, "receipt_sha256"):
         raise ContractError("source recheck receipt: schema or self-digest mismatch")
     if receipt["status"] not in ("passed", "failed", "not_run"):
         raise ContractError("source recheck receipt: unknown status")
-    # 状态必须能由逐项结果重新推出，防止只改状态字段。
+    if receipt["kernel_independence"] not in (None, "same_origin", "independent_of_record"):
+        raise ContractError("source recheck receipt: unknown kernel_independence")
+    if not isinstance(receipt["premise_names"], list) or not all(isinstance(n, str) and n for n in receipt["premise_names"]):
+        raise ContractError("source recheck receipt: premise_names must be a list of names")
+    binding = exact_keys(receipt["binding"], "source recheck receipt.binding", {"statement_sha256", "source", "version", "relation"})
+    if not isinstance(binding["statement_sha256"], str) or not SHA256.fullmatch(binding["statement_sha256"]):
+        raise ContractError("source recheck receipt.binding.statement_sha256 must be a lowercase SHA-256")
+    if not isinstance(binding["source"], dict) or not isinstance(binding["version"], dict) or not set(TOOLCHAIN_KEYS) <= set(binding["version"]):
+        raise ContractError("source recheck receipt.binding: source and version must be objects with the toolchain fields")
+    digests = exact_keys(receipt["digests"], "source recheck receipt.digests",
+                         {"source_file_sha256", "slot_file_sha256", "kernel_card_sha256"})
+    for k, v in digests.items():
+        if v is not None and (not isinstance(v, str) or not SHA256.fullmatch(v)):
+            raise ContractError(f"source recheck receipt.digests.{k} must be null or a lowercase SHA-256")
+    if not isinstance(receipt["checks"], list):
+        raise ContractError("source recheck receipt: checks must be a list")
+    for i, c in enumerate(receipt["checks"]):
+        exact_keys(c, f"source recheck receipt.checks[{i}]", {"id", "status", "detail"})
+        if c["status"] not in ("passed", "failed", "not_run") or not isinstance(c["id"], str):
+            raise ContractError(f"source recheck receipt.checks[{i}]: unknown id or status")
+    # 状态必须能由逐项结果重新推出：只改状态字段会被发现。连同逐项结果一起改并重算自摘要则发现不了，
+    # 回执是保管方提供的受信输入，自摘要只防无意的改动（见 docs/INT1_MULTI_PREMISE_E1.md「信任边界」）。
     statuses = {c["id"]: c["status"] for c in receipt["checks"]}
     required = receipt["required_checks"]
-    if tuple(required) != REQUIRED_CHECKS or any(c not in statuses for c in required):
+    if not isinstance(required, list) or tuple(required) != REQUIRED_CHECKS or any(c not in statuses for c in required):
         raise ContractError("source recheck receipt: required checks are missing")
     derived = ("failed" if any(statuses[c] == "failed" for c in required)
                else "not_run" if any(statuses[c] == "not_run" for c in required) else "passed")

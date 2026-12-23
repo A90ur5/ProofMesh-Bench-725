@@ -7,21 +7,39 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
+from research.amplifier.ir import normalize_statement_strict
+
 from .common import (
-    CANDIDATE_SCHEMA, HIDDEN_SCHEMA, SHA256, SOURCE_RECORD_SCHEMA, TEXT_FORMS, ContractError, HopError, exact_keys,
-    non_empty_str, seal, sealed,
+    CANDIDATE_SCHEMA, HIDDEN_SCHEMA, SHA256, SOURCE_RECORD_SCHEMA, TEXT_FORMS, ContractError, HopError, digest,
+    exact_keys, non_empty_str, seal, sealed,
 )
 
 ORIGINS = ("calibration_control", "planted", "autonomous_search")
+RELATIONS = ("explicit_implication", "equivalence", "unknown")
+TOOLCHAIN_KEYS = ("lean_toolchain", "lean_version", "lean_githash", "mathlib_loaded")
+_RECORD_VERSION_KEYS = ("semantic_index_schema", "semantic_extractor", "atlas_generator", "atlas_schema_version",
+                        "atlas_entries_sha256")
+# 变体标签的词表与各自的字段。标签只会让候选更难晋升：只有 `variant is None` 的候选可能被接受。
+VARIANT_KEYS = {
+    "omit_premise": {"operator", "premise"},
+    "converse": {"operator", "premise", "variant_id"},
+    "slot_override": {"operator", "from"},
+    "as_applied_in_trace": {"operator", "query_id"},
+    "iff_direction": {"operator", "direction"},
+}
+_SOURCE_KEYS = {"rel_path", "line_no", "file_sha256", "module", "atlas_entry_id"}
+_IDENT = re.compile(r"[A-Za-z_][\w']*")
+_SPACE = re.compile(r"\s+")
 _CANDIDATE_KEYS = {
     "schema", "candidate_id", "origin", "generator", "declaration", "slot_id", "text_form", "version", "source",
     "statement_withheld", "premises", "conclusion", "let_bindings", "relation", "variant", "receipts", "candidate_sha256",
 }
 _HIDDEN_KEYS = {
-    "schema", "hidden_id", "declaration", "goal", "slot_id", "text_form", "premises", "conclusion", "receipts",
-    "hidden_sha256",
+    "schema", "hidden_id", "declaration", "goal", "slot_id", "text_form", "premises", "conclusion", "let_bindings",
+    "relation", "receipts", "hidden_sha256",
 }
 
 
@@ -40,13 +58,52 @@ def premise_texts(record: dict[str, Any]) -> list[str]:
     return [p["text"] for p in record["premises"]]
 
 
+def inline_lets(text: str, let_bindings: list[dict[str, str]]) -> str:
+    """把 let 绑定名整词替换为 `(取值)`，后声明的先替换，再压缩空白。结果不再依赖记录外的任何绑定。"""
+    for b in reversed(let_bindings):
+        text = re.sub(r"(?<![\w.'])" + re.escape(b["name"]) + r"(?![\w'])", lambda _m, v=b["value_text"]: f"({v})", text)
+    return _SPACE.sub(" ", text).strip()
+
+
+def self_contained(doc: dict[str, Any]) -> dict[str, Any]:
+    """交给正式判据的自足陈述：完整有序的前提与结论，let 绑定全部代入。
+
+    #58 的静态结论文本单独看含有未绑定的 `t1/t2/t3`；只比较这段文本，换掉或删掉 let 绑定的另一条陈述
+    也会“逐字相同”。所以隐藏记录与候选都先代入各自的 let 绑定再比较。
+    """
+    lets = doc["let_bindings"]
+    return {"premises": [inline_lets(p["text"], lets) for p in doc["premises"]],
+            "conclusion": inline_lets(doc["conclusion"], lets)}
+
+
+def statement_sha256(doc: dict[str, Any]) -> str:
+    """陈述摘要：文本形态、有序的（前提名，代入 let 后按正式判据的严格归一化取键）、结论。
+
+    用来把候选、隐藏记录与固定源复核回执绑在同一条陈述上；判等口径与 `check_full_reconstruction` 相同。
+    """
+    flat = self_contained(doc)
+    return digest({
+        "text_form": doc["text_form"],
+        "premises": [{"name": p["name"], "key": normalize_statement_strict(t)} for p, t in zip(doc["premises"], flat["premises"])],
+        "conclusion": normalize_statement_strict(flat["conclusion"]),
+    })
+
+
+def version_for(toolchain: dict[str, Any], record_origin: str | None, record_version: dict[str, Any] | None) -> dict[str, Any]:
+    """候选记录的版本字段：槽位工具链，加上记录自带的抽取器与图谱版本（没有的写 None）。"""
+    version = {k: toolchain[k] for k in TOOLCHAIN_KEYS} | {"record_origin": record_origin}
+    if record_version is not None:
+        version |= {k: record_version.get(k) for k in _RECORD_VERSION_KEYS}
+    return version
+
+
 def _premises(items: Any, where: str) -> list[dict[str, Any]]:
     if not isinstance(items, list):
         raise ContractError(f"{where} must be a list")
     for i, p in enumerate(items):
         exact_keys(p, f"{where}[{i}]", {"index", "name", "text"})
-        if p["index"] != i:
-            raise ContractError(f"{where}[{i}].index must equal its position")
+        if type(p["index"]) is not int or p["index"] != i:
+            raise ContractError(f"{where}[{i}].index must be an integer equal to its position")
         non_empty_str(p["name"], f"{where}[{i}].name")
         non_empty_str(p["text"], f"{where}[{i}].text")
     names = [p["name"] for p in items]
@@ -60,6 +117,67 @@ def _receipts(value: Any, where: str) -> dict[str, Any]:
     for k, v in value.items():
         if v is not None and (not isinstance(v, str) or not SHA256.fullmatch(v)):
             raise ContractError(f"{where}.{k} must be null or a lowercase SHA-256")
+    return value
+
+
+def _let_bindings(value: Any, where: str) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        raise ContractError(f"{where} must be a list")
+    for i, b in enumerate(value):
+        exact_keys(b, f"{where}[{i}]", {"name", "value_text"})
+        if not isinstance(b["name"], str) or not _IDENT.fullmatch(b["name"]):
+            raise ContractError(f"{where}[{i}].name must be an identifier")
+        non_empty_str(b["value_text"], f"{where}[{i}].value_text")
+    names = [b["name"] for b in value]
+    if len(set(names)) != len(names):
+        raise ContractError(f"{where}: duplicate let names {names}")
+    return value
+
+
+def _relation(value: Any, where: str) -> str:
+    if value not in RELATIONS:
+        raise ContractError(f"{where} must be one of {RELATIONS}")
+    return value
+
+
+def _version(value: Any, where: str) -> dict[str, Any]:
+    exact_keys(value, where, set(TOOLCHAIN_KEYS) | {"record_origin"}, set(_RECORD_VERSION_KEYS))
+    for k in ("lean_toolchain", "lean_version", "lean_githash"):
+        non_empty_str(value[k], f"{where}.{k}")
+    if not isinstance(value["mathlib_loaded"], bool):
+        raise ContractError(f"{where}.mathlib_loaded must be a boolean")
+    for k in ("record_origin", *_RECORD_VERSION_KEYS):
+        v = value.get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (str, int))):
+            raise ContractError(f"{where}.{k} must be null, a string or an integer")
+    return value
+
+
+def _source(value: Any, where: str) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    exact_keys(value, where, _SOURCE_KEYS, {"path_base"})
+    for k in ("rel_path", "module"):
+        non_empty_str(value[k], f"{where}.{k}")
+    if type(value["line_no"]) is not int or value["line_no"] < 1:
+        raise ContractError(f"{where}.line_no must be a positive integer")
+    if not isinstance(value["file_sha256"], str) or not SHA256.fullmatch(value["file_sha256"]):
+        raise ContractError(f"{where}.file_sha256 must be a lowercase SHA-256")
+    if value["atlas_entry_id"] is not None:
+        non_empty_str(value["atlas_entry_id"], f"{where}.atlas_entry_id")
+    if value.get("path_base", "repo") != "repo":
+        raise ContractError(f"{where}.path_base must be 'repo' when present")
+    return value
+
+
+def _variant(value: Any, where: str) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or value.get("operator") not in VARIANT_KEYS:
+        raise ContractError(f"{where} must be null or carry an operator from {sorted(VARIANT_KEYS)}")
+    exact_keys(value, where, VARIANT_KEYS[value["operator"]])
+    for k, v in value.items():
+        non_empty_str(v, f"{where}.{k}")
     return value
 
 
@@ -77,6 +195,13 @@ def validate_candidate(c: Any) -> dict[str, Any]:
     if c["declaration"] is not None:
         non_empty_str(c["declaration"], "candidate.declaration")
     _receipts(c["receipts"], "candidate.receipts")
+    _let_bindings(c["let_bindings"], "candidate.let_bindings")
+    _relation(c["relation"], "candidate.relation")
+    _version(c["version"], "candidate.version")
+    _source(c["source"], "candidate.source")
+    _variant(c["variant"], "candidate.variant")
+    if c["declaration"] is None and (c["source"] is not None or any(v is not None for v in c["receipts"].values())):
+        raise ContractError("candidate: a statement without a declaration cannot carry a source or receipts")
     if c["statement_withheld"] is True:
         if c["premises"] is not None or c["conclusion"] is not None:
             raise ContractError("candidate: a withheld statement cannot carry premises or a conclusion")
@@ -101,6 +226,8 @@ def validate_hidden(h: Any) -> dict[str, Any]:
         raise ContractError(f"hidden.text_form must be one of {TEXT_FORMS}")
     _premises(h["premises"], "hidden.premises")
     non_empty_str(h["conclusion"], "hidden.conclusion")
+    _let_bindings(h["let_bindings"], "hidden.let_bindings")
+    _relation(h["relation"], "hidden.relation")
     _receipts(h["receipts"], "hidden.receipts")
     return h
 
@@ -126,15 +253,17 @@ def _receipt_ids(record: dict[str, Any], recheck: dict[str, Any] | None) -> dict
 
 def hidden_from_record(record: dict[str, Any], *, hidden_id: str, goal: str | None,
                        recheck: dict[str, Any] | None = None) -> dict[str, Any]:
-    """保管方一侧的隐藏引理记录。只含计分需要的陈述与回执摘要，不含证明。
+    """保管方一侧的隐藏引理记录。只含计分需要的陈述、let 绑定、关系标签与回执摘要，不含证明。
 
-    `goal` 是这道遮蔽题的目标声明名。补证结果必须是针对这个目标的，才可能晋升；填 None 时不可能晋升。
+    `goal` 是这道遮蔽题的目标声明名。补证结果必须是针对这个目标的才会被采用；填 None 时任何补证都不采用。
+    关系标签（V4 取值用）只从这里读，不读候选自报的那一个。
     """
     record = _record(record)
     body = {
         "schema": HIDDEN_SCHEMA, "hidden_id": hidden_id, "declaration": record["declaration"], "goal": goal,
         "slot_id": record["slot_id"], "text_form": record["text_form"], "premises": _statement(record),
-        "conclusion": record["conclusion"]["text"], "receipts": _receipt_ids(record, recheck),
+        "conclusion": record["conclusion"]["text"], "let_bindings": [dict(b) for b in record["let_bindings"]],
+        "relation": record["relation"], "receipts": _receipt_ids(record, recheck),
     }
     return validate_hidden(seal(body, "hidden_sha256"))
 
@@ -147,10 +276,7 @@ def candidate_from_record(
     record = _record(record)
     if slot["slot_id"] != record["slot_id"]:
         raise ContractError(f"record slot {record['slot_id']!r} is not the slot in use {slot['slot_id']!r}")
-    version = {k: slot[k] for k in ("lean_toolchain", "lean_version", "lean_githash", "mathlib_loaded")}
-    version |= {"record_origin": record["origin"]}
-    version |= {k: record["version"].get(k) for k in
-                ("semantic_index_schema", "semantic_extractor", "atlas_generator", "atlas_schema_version", "atlas_entries_sha256")}
+    version = version_for(slot, record["origin"], record["version"])
     body = {
         "schema": CANDIDATE_SCHEMA, "candidate_id": candidate_id, "origin": origin, "generator": generator,
         "declaration": record["declaration"], "slot_id": record["slot_id"], "text_form": record["text_form"],
@@ -177,8 +303,19 @@ def relabel(base: dict[str, Any], candidate_id: str) -> dict[str, Any]:
 def _find(base: dict[str, Any], name: str) -> dict[str, Any]:
     hit = [p for p in base["premises"] if p["name"] == name]
     if len(hit) != 1:
-        raise ContractError(f"candidate {base['candidate_id']} has no premise named {name!r}")
+        raise ContractError(f"{base.get('candidate_id') or base.get('hidden_id')} has no premise named {name!r}")
     return hit[0]
+
+
+def converse_statement(doc: dict[str, Any], name: str) -> tuple[list[dict[str, Any]], str]:
+    """把前提 `name` 与结论对调后的（前提列表，结论）。`doc` 可以是候选，也可以是隐藏记录。
+
+    生成倒置候选与评分入口核对倒置标签用的是这同一个函数，所以标签与陈述对不上会被发现。
+    """
+    swapped = _find(doc, name)
+    rest = [{"name": p["name"], "text": p["text"]} for p in doc["premises"] if p["name"] != name]
+    rest.append({"name": "h_converse", "text": doc["conclusion"]})
+    return [{"index": i, **p} for i, p in enumerate(rest)], swapped["text"]
 
 
 def omit_premise(base: dict[str, Any], name: str, candidate_id: str) -> dict[str, Any]:
@@ -198,13 +335,12 @@ def first_premises_only(base: dict[str, Any], count: int, candidate_id: str) -> 
 def converse(base: dict[str, Any], name: str, candidate_id: str) -> dict[str, Any]:
     """对照：把前提 `name` 与结论对调，其余前提保留（与 `Evidence.lean` 的 `controlGoal` 同一做法）。
 
-    变体编号 `converse:<声明>:<前提名>` 与 #49 负对照的编号一致，证书按这个编号对应，不比较文本。
+    变体编号 `converse:<声明>:<前提名>` 与 #49 负对照的编号一致。证书按（声明，前提名）对应；
+    评分入口另由隐藏记录重算这条倒置陈述，核对候选的陈述确实是标签所说的那一条。
     """
-    swapped = _find(base, name)
-    rest = [p for p in base["premises"] if p["name"] != name]
-    rest.append({"index": len(rest), "name": "h_converse", "text": base["conclusion"]})
+    premises, conclusion = converse_statement(base, name)
     return _derive(
-        base, candidate_id, premises=rest, conclusion=swapped["text"], relation="unknown",
+        base, candidate_id, premises=premises, conclusion=conclusion, relation="unknown",
         variant={"operator": "converse", "premise": name, "variant_id": f"converse:{base['declaration']}:{name}"},
     )
 
@@ -267,8 +403,7 @@ def free_statement(
     body = {
         "schema": CANDIDATE_SCHEMA, "candidate_id": candidate_id, "origin": origin, "generator": generator,
         "declaration": None, "slot_id": slot["slot_id"], "text_form": text_form,
-        "version": {k: slot[k] for k in ("lean_toolchain", "lean_version", "lean_githash", "mathlib_loaded")}
-        | {"record_origin": None},
+        "version": version_for(slot, None, None),
         "source": None, "statement_withheld": False,
         "premises": [{"index": i, "name": n, "text": t} for i, (n, t) in enumerate(premises)],
         "conclusion": conclusion, "let_bindings": [], "relation": relation, "variant": None,
@@ -282,8 +417,7 @@ def withheld_statement(*, candidate_id: str, origin: str, generator: str, slot: 
     body = {
         "schema": CANDIDATE_SCHEMA, "candidate_id": candidate_id, "origin": origin, "generator": generator,
         "declaration": declaration, "slot_id": slot["slot_id"], "text_form": "kernel_pp",
-        "version": {k: slot[k] for k in ("lean_toolchain", "lean_version", "lean_githash", "mathlib_loaded")}
-        | {"record_origin": None},
+        "version": version_for(slot, None, None),
         "source": None, "statement_withheld": True, "premises": None, "conclusion": None, "let_bindings": [],
         "relation": "unknown", "variant": None,
         "receipts": {"semantic_record_sha256": None, "source_recheck_sha256": None},

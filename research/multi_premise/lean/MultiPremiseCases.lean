@@ -2,7 +2,7 @@ import HeathBrownAlgebraicKit
 import EvidenceCases
 
 /-!
-#59（INT-1）的人工对照声明：替代来源、互为前提的补证、引用目标的补证、对调 `h_trunc` 的目标。
+#59（INT-1）的人工对照声明：替代来源、互为前提的补证、引用目标的补证、引用被隐藏声明的补证、对调 `h_trunc` 的目标。
 全部为人工编写的公开开发材料，不计入真实语料的自动增益，也不是任何题目的答案。
 -/
 
@@ -71,5 +71,16 @@ def K3ReversedTrunc : Prop :=
       (D.mul (sub D D.one (D.mul mu_le zeta))
         (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta))))
       lam = D.zero
+
+/-- 隐藏来源对照：陈述与 `cube_truncation_alt` 相同，但证明里引用了 k = 3 恒等式本身。
+k = 3 恒等式被遮蔽时，这条声明不能充当 `h_trunc` 的来源。 -/
+theorem cube_truncation_via_hidden {R : Type} (D : DirichletRing R) (mu_le lam zeta : R)
+    (h_sq : D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta))) lam = D.zero) :
+    D.mul
+      (D.mul (sub D D.one (D.mul mu_le zeta))
+        (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta))))
+      lam = D.zero :=
+  have _used_hidden := @heath_brown_k3_identity R D mu_le lam zeta
+  Parity725.EvidenceCases.cube_truncation_of_square D mu_le lam zeta h_sq
 
 end Parity725.MultiPremiseCases

@@ -39,7 +39,7 @@
     {
       "module": "MultiPremiseCases",
       "path": "research/multi_premise/lean/MultiPremiseCases.lean",
-      "sha256": "c856e0388a61eb811f7185dcb9d2c993ef32f3054c2fa2fe9a005c70af0d423f",
+      "sha256": "240066c8cf3f7cc682c7b9fcdda1dbeba86571e3e5e54c5e8c969410dd498ea5",
       "role": "manual_cases"
     }
   ],

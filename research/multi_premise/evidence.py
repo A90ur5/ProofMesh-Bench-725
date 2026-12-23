@@ -25,7 +25,7 @@ from research.relation_evidence.lean_slot import LeanSlot, producer
 from .candidate import candidate_from_record
 from .common import (
     BUNDLE_SCHEMA, EVIDENCE_SCHEMA, PKG, REPO_ROOT, ContractError, HopError, digest, exact_keys, file_sha256,
-    load_json, seal, sealed, text_sha256,
+    load_json, non_empty_str, seal, sealed, text_sha256,
 )
 
 from .semantic_intake import load_pr58_sample
@@ -126,6 +126,10 @@ def build_plan(decls: dict[str, Any], slot: dict[str, Any]) -> dict[str, Any]:
            [OURS + "cube_truncation_via_goal"], goal_kind="decl_type"),
         k3("int1-reversed-trunc", "对调 h_trunc：反向使用单向定理", OURS + "K3ReversedTrunc", [SQUARE_TO_CUBE]),
         k3("int1-masked-solver", "遮蔽 k3 恒等式后，求解侧读不到它的陈述", K3_GOAL, [SQUARE_TO_CUBE], [K3]),
+        # 保管方一侧的查询不设遮蔽，核验器不会替我们查来源是否依赖被隐藏的 k3 恒等式；这一条专门用来
+        # 检验评分入口自己的依赖闭包检查：h_trunc 的来源在证明里引用了 k3 恒等式。
+        k3("int1-hidden-source-k3", "h_trunc 的来源在证明里引用了被隐藏的 k3 恒等式（核验器一侧不设遮蔽）", K3_GOAL,
+           [OURS + "cube_truncation_via_hidden"]),
     ]
     # 遮蔽目标检索（#49 `goal_directed_blind` 的同一做法）：遮蔽 k3 恒等式，
     # 把全部安全可见命题逐条当候选去试同一目标；人工补证引理属于该目标的可见材料，一并列入。
@@ -261,12 +265,12 @@ def produce_bundle(slot_path: Path = SLOT, *, timeout: int = 300) -> tuple[dict[
     certificates = []
     for q in certificate_queries():
         c = certified[q["id"]]
-        certificates.append({
+        certificates.append(seal({
             "id": q["id"], "operator": "converse", "source_declaration": q["goal"], "changed_premise": q["omit_hypotheses"][0],
             "certificate_requested": q["candidate"], "class": c["class"], "certificate": c.get("certificate"),
             "certificate_axioms": c.get("axioms"), "uncertified_reason": c.get("reason"),
             "statement": c["statement"], "mutated_statement_sha256": text_sha256(c["statement"]),
-        })
+        }, "certificate_sha256"))
     body = {
         "schema": BUNDLE_SCHEMA,
         "slot": _slot_view(load_slot(slot_path)),
@@ -310,6 +314,10 @@ def verify_bundle(bundle: Any, slot_path: Path = SLOT) -> dict[str, Any]:
     for qid in REUSED_QUERIES:
         if planned.get(qid) != example[qid]:
             raise ContractError(f"kernel evidence bundle: query {qid} differs from the #49 example request")
+    if not isinstance(bundle["certificates"], list):
+        raise ContractError("kernel evidence bundle: certificates must be a list")
+    for certificate in bundle["certificates"]:
+        validate_certificate(certificate)
     return bundle
 
 
@@ -398,12 +406,79 @@ def corpus_row_evidence(report: dict[str, Any], query_id: str, goal: str, candid
     return seal(body, "evidence_sha256")
 
 
+CERTIFICATE_CLASSES = ("certified_invalid", "certified_true", "uncertified")
+_CERTIFICATE_KEYS = {
+    "id", "operator", "source_declaration", "changed_premise", "certificate_requested", "class", "certificate",
+    "certificate_axioms", "uncertified_reason", "statement", "mutated_statement_sha256", "certificate_sha256",
+}
+_ITEM_KEYS = {"id", "origin", "verdict", "reason", "conflict_kind", "detail", "goal", "candidate", "evidence_allowed",
+              "hidden", "premises", "open_premises"}
+_SUPPORTED_KEYS = {"conclusion", "method", "direction", "requires_unfolding", "relation_hint", "verification"}
+
+
+def _strings(value: Any, where: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+        raise ContractError(f"{where} must be a list of non-empty strings")
+    return value
+
+
+def validate_certificate(certificate: Any) -> dict[str, Any]:
+    """倒置对照证书（证据包 `certificates` 中的一项）。字段齐全、自摘要相符、陈述摘要与陈述一致。"""
+    exact_keys(certificate, "control certificate", _CERTIFICATE_KEYS)
+    if not sealed(certificate, "certificate_sha256"):
+        raise ContractError("control certificate: self-digest mismatch")
+    if certificate["class"] not in CERTIFICATE_CLASSES:
+        raise ContractError(f"control certificate: unknown class {certificate['class']!r}")
+    for key in ("id", "operator", "source_declaration", "changed_premise", "statement"):
+        non_empty_str(certificate[key], f"control certificate.{key}")
+    if certificate["mutated_statement_sha256"] != text_sha256(certificate["statement"]):
+        raise ContractError("control certificate: statement digest does not match its statement")
+    return certificate
+
+
 def validate_evidence(evidence: Any) -> dict[str, Any]:
+    """证据条目的形状检查。字段缺失或类型不符一律 `ContractError`，不让它们在评分中途变成别的异常。"""
     exact_keys(evidence, "evidence", {"schema", "provider", "item", "source_dependencies", "digests", "evidence_sha256"})
     if evidence["schema"] != EVIDENCE_SCHEMA or not sealed(evidence, "evidence_sha256"):
         raise ContractError("evidence: schema or self-digest mismatch")
-    if evidence["digests"]["item_sha256"] != digest(evidence["item"]):
+    non_empty_str(evidence["provider"], "evidence.provider")
+    digests = evidence["digests"]
+    if not isinstance(digests, dict) or not all(v is None or isinstance(v, str) for v in digests.values()):
+        raise ContractError("evidence.digests must be an object of digests")
+    item = exact_keys(evidence["item"], "evidence.item", _ITEM_KEYS, _SUPPORTED_KEYS)
+    if digests.get("item_sha256") != digest(item):
         raise ContractError("evidence: item digest mismatch")
+    non_empty_str(item["id"], "evidence.item.id")
+    if item["verdict"] not in ("supported", "conflict", "insufficient"):
+        raise ContractError(f"evidence.item.verdict {item['verdict']!r} is not a relation_evidence verdict")
+    non_empty_str(item["reason"], "evidence.item.reason")
+    if item["conflict_kind"] is not None and not isinstance(item["conflict_kind"], str):
+        raise ContractError("evidence.item.conflict_kind must be null or a string")
+    goal = exact_keys(item["goal"], "evidence.item.goal", {"name", "slot_id", "goal_kind"})
+    candidate = exact_keys(item["candidate"], "evidence.item.candidate", {"name", "slot_id", "withheld", "source_sha256"})
+    for where, ref in (("goal", goal), ("candidate", candidate)):
+        non_empty_str(ref["name"], f"evidence.item.{where}.name")
+        non_empty_str(ref["slot_id"], f"evidence.item.{where}.slot_id")
+    if candidate["source_sha256"] is not None and not isinstance(candidate["source_sha256"], str):
+        raise ContractError("evidence.item.candidate.source_sha256 must be null or a digest")
+    _strings(item["hidden"], "evidence.item.hidden")
+    for key, fields in (("premises", {"premise", "name", "source", "type"}), ("open_premises", {"premise", "reason", "type"})):
+        if not isinstance(item[key], list):
+            raise ContractError(f"evidence.item.{key} must be a list")
+        for i, row in enumerate(item[key]):
+            exact_keys(row, f"evidence.item.{key}[{i}]", fields)
+            if not all(isinstance(row[f], str) for f in fields) or not row["premise"].startswith("/"):
+                raise ContractError(f"evidence.item.{key}[{i}] must hold strings and a trace path starting with '/'")
+    if "verification" in item and not isinstance(item["verification"], dict):
+        raise ContractError("evidence.item.verification must be an object")
+    for key in ("conclusion", "relation_hint", "direction", "method"):
+        if item.get(key) is not None and not isinstance(item[key], str):
+            raise ContractError(f"evidence.item.{key} must be a string")
+    deps = evidence["source_dependencies"]
+    if not isinstance(deps, dict):
+        raise ContractError("evidence.source_dependencies must be an object")
+    for name, closure in deps.items():
+        _strings(closure, f"evidence.source_dependencies[{name}]")
     return evidence
 
 

@@ -31,20 +31,23 @@ def markdown(report: dict[str, Any]) -> str:
         "见同目录输出的 `run-status.json` 与命令退出码。", "",
         "全部数字只描述计分路径的行为，不是盲测成绩，也不是任何真实增益。", "",
         "## 一、Heath-Brown 两前提应用的校准", "",
-        f"隐藏记录 `{cal['hidden']['declaration']}`，前提 {cal['hidden']['premise_names']}。"
+        f"隐藏记录 `{cal['hidden']['declaration']}`，前提 {cal['hidden']['premise_names']}，默认题目目标 `{cal['hidden']['goal']}`。"
         f"{_totals(cal['totals'])}；与预期一致 {cal['totals']['expectations_met']}/{cal['totals']['total']}。", "",
-        "| 候选 | 对照 | 预期 | 实际 | 正式判据状态 | 原因码 | 缺项 |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        "题目目标一栏只在与默认目标不同时写出：去掉某条前提的来源，做法是换成少了那条假设的目标（结论不变）。", "",
+        "| 候选 | 对照 | 题目目标 | 预期 | 实际 | 正式判据状态 | 原因码 | 缺项 |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
     for r in cal["rows"]:
         a = r["actual"]
-        out.append(f"| `{r['candidate_id']}` | {r['control']} | {r['expected']['final_class']} | {a['final_class']}"
+        goal = "默认" if r["task_goal"] == cal["hidden"]["goal"] else f"`{r['task_goal'].rsplit('.', 1)[-1]}`"
+        out.append(f"| `{r['candidate_id']}` | {r['control']} | {goal} | {r['expected']['final_class']} | {a['final_class']}"
                    f"{'' if r['matches_expectation'] else '（与预期不符）'} | `{a['reconstruction_status']}` | {_codes(a)} | {_missing(a)} |")
     fa, pol = cal["mathematical_false_accept"], cal["policy_controls"]
     out += [
         "",
         f"数学误收：分母（证书证伪的倒置陈述）{fa['denominator_certified_invalid']}，误收 {fa['false_accepts']}"
         f"（{fa['measurement_status']}）。证书可证的倒置陈述单列：{fa['certified_true_listed_separately']}；"
-        f"无证书记未知：{fa['uncertified_unknown']}。",
+        f"无证书记未知：{fa['uncertified_unknown']}。{fa['note']}",
         f"规则对照（隐藏来源、循环、错槽、自定义公理）{pol['total']} 条，被错误通过 {pol['wrongly_accepted']} 条。", "",
         "## 二、#49 遮蔽目标检索的 1 个支持配对", "",
         f"查询 `{trace['pair']['query_id']}`：目标 `{trace['pair']['goal']}`，被隐藏 `{trace['pair']['withheld']}`，"
@@ -71,22 +74,30 @@ def markdown(report: dict[str, Any]) -> str:
         f"  材料来源：隐藏引理 {k3['material_origin']['hidden_lemma']}；目标 {k3['material_origin']['goal']}；"
         f"h_trunc 的来源 {k3['material_origin']['premise_source']}。",
         f"- #42 真实语料 23 条边逐条预置：{_totals(planted['corpus_23_cases']['totals'])}。",
-        *["  " + line for line in _reasons(planted["corpus_23_cases"]["totals"])], "",
+        *["  " + line for line in _reasons(planted["corpus_23_cases"]["totals"])],
+        f"  {planted['corpus_23_cases']['accepted_unreachable_because']}", "",
         "### 表 2 自主搜索（现有检索与生成器在遮蔽下实际给出的候选）", "",
-        "| 来源 | 候选数 | 通过 | 拒绝 | 未知 | 搜索成功 |", "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        "| 来源 | 候选数 | 通过 | 拒绝 | 未知 | 搜索成功 | 按构造能否到达通过 |", "| :--- | ---: | ---: | ---: | ---: | ---: | :--- |",
     ]
     for label, key in (("k3 遮蔽目标检索（#49 同法）", "k3_masked_retrieval"), ("k3 桥接生成器 `discover_routes`", "k3_bridge_generator"),
                        ("支持配对所在用例的 #34 原始候选", "case_pair_e1_candidates")):
         t = auto[key]["totals"]
-        out.append(f"| {label} | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} |")
+        reach = "能（" + auto[key]["accepted_reachable_note"] + "）" if auto[key]["accepted_reachable"] else "不能（" + auto[key]["accepted_unreachable_because"] + "）"
+        out.append(f"| {label} | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} | {reach} |")
     t = auto["totals"]
     out += [
-        f"| 合计 | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} |", "",
+        f"| 合计 | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} | — |", "",
         f"#49 的支持配对：{auto['case_pair_masked_retrieval']}", "",
         f"自主搜索是否找到正例：**{'是' if auto['autonomous_positive_found'] else '否'}**。阻塞：", "",
         *[f"- `{b['code']}`：{b['summary']}（{'；'.join(b['refs'])}）" for b in auto["blockers"]], "",
-        "## 四、验收项", "",
-        *[f"- [{'x' if v else ' '}] `{k}`" for k, v in report["acceptance"].items()], "",
-        "## 五、限制", "", *[f"- {x}" for x in report["limits"]], "",
+        "## 四、issue 验收项与未过项", "",
+        "| 验收项 | 状态 | 说明 |", "| :--- | :--- | :--- |",
+        *[f"| {x['item']} | {x['status']} | {x.get('finding', '—')} |" for x in report["issue_acceptance"]], "",
+        "未过项：", "",
+        *[f"- `{x['code']}`：{x['summary']}" for x in report["unmet_items"]], "",
+        "## 五、校准自检（不是 issue 验收）", "",
+        "下列各项只说明计分路径对校准对照的行为符合预期。全部勾上不表示 issue 的验收全过，未过项见上一节。", "",
+        *[f"- [{'x' if v else ' '}] `{k}`" for k, v in report["calibration_checks"].items()], "",
+        "## 六、限制", "", *[f"- {x}" for x in report["limits"]], "",
     ]
     return "\n".join(out)
