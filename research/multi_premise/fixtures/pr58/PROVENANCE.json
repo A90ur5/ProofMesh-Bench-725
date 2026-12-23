@@ -1,0 +1,13 @@
+{
+ "bytes": 5344,
+ "git_blob_sha1": "9b875298e6176d4bc7f4e6bb591be48bbcbbf520",
+ "note": "仅作 #59 的公开开发输入。#58 合入后须改用合入版本重新验收，见 docs/INT1_MULTI_PREMISE_E1.md。",
+ "schema": "pm725.multi-premise.fixture-provenance/v1",
+ "sha256": "a9ffbb9a68a4071652cd2bcc42a96f427c5e811cfbc6b5106b1affcdc94563b8",
+ "state_when_copied": "PR #58 未合入 dev，处于 CHANGES_REQUESTED；本文件是该分支头提交上公开样例的逐字节副本",
+ "upstream_branch": "feat/725-35-semantic-relations",
+ "upstream_head_commit": "10ff89ae473554406597bb18878c6e5874423584",
+ "upstream_issue": 35,
+ "upstream_path": "research/amplifier/semantic/sample_heath_brown_k3.json",
+ "upstream_pull_request": 58
+}

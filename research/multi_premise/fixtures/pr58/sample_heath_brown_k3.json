@@ -1,0 +1,153 @@
+{
+  "atlas_binding": {
+    "atlas_entries_sha256": "e3fed6fde72244e393103e39429a277972e13c76eb93c17c4b3c0ff7b00f8dc2",
+    "atlas_generator": "pm-atlas/0.3.0",
+    "atlas_schema_version": 2,
+    "semantic_extractor": "pm-atlas-semantic/0.1.0",
+    "semantic_index_schema": "pm-atlas/semantic-index/v1"
+  },
+  "binders": [
+    {
+      "binder_kind": "implicit",
+      "names": [
+        "R"
+      ],
+      "origin": "scope_variable",
+      "role": "parameter",
+      "role_basis": "whitelist_type:Type",
+      "type_text": "Type"
+    },
+    {
+      "binder_kind": "explicit",
+      "names": [
+        "D"
+      ],
+      "origin": "scope_variable",
+      "role": "parameter",
+      "role_basis": "file_decl_type:DirichletRing",
+      "type_text": "DirichletRing R"
+    },
+    {
+      "binder_kind": "explicit",
+      "names": [
+        "mu_le",
+        "lam",
+        "zeta",
+        "bigL"
+      ],
+      "origin": "signature",
+      "role": "parameter",
+      "role_basis": "type_variable",
+      "type_text": "R"
+    },
+    {
+      "binder_kind": "explicit",
+      "names": [
+        "h_lam_zeta"
+      ],
+      "origin": "signature",
+      "role": "hypothesis",
+      "role_basis": "relation",
+      "type_text": "D.mul lam zeta = bigL"
+    },
+    {
+      "binder_kind": "explicit",
+      "names": [
+        "h_trunc"
+      ],
+      "origin": "signature",
+      "role": "hypothesis",
+      "role_basis": "relation",
+      "type_text": "D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    }
+  ],
+  "conclusion": {
+    "connective": "cmp",
+    "parts": [],
+    "text": "lam = D.add (sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3"
+  },
+  "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+  "field_origins": {
+    "binders": "program_extracted_static (角色来自声明头类型分类；Tier-2 内核以 Meta.isProp 复核)",
+    "conclusion": "program_extracted_static (含 let t1/t2/t3；Tier-2 内核独立复核一致)",
+    "declaration": "program_extracted_static",
+    "human_judgment": "无人工判读字段；独立复核待第二复核人填写（见 manual_check.json 的 independent_review）",
+    "premises": "program_extracted_static (Tier-2 内核独立复核一致)",
+    "relation": "program_extracted_static (规则：有前提且结论头非 iff ⇒ explicit_implication；Tier-2 内核一致)",
+    "relation_origin": "program_extracted_static",
+    "slot_id": "program_extracted_static",
+    "source": "program_extracted_static"
+  },
+  "for_issues": [
+    35,
+    42,
+    45
+  ],
+  "kernel_check": {
+    "axioms": [],
+    "conclusion_head": "eq",
+    "conclusion_text": "Eq lam (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3)",
+    "premise_names": [
+      "h_lam_zeta",
+      "h_trunc"
+    ],
+    "premise_types": [
+      "Eq (D.mul lam zeta) bigL",
+      "Eq\n  (D.mul\n    (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))\n      (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))\n        (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))))\n    lam)\n  D.zero"
+    ],
+    "relation": "explicit_implication",
+    "source": "lean_kernel (Lean 4.36.0, kb/scripts/extract_semantic_record.lean)"
+  },
+  "let_bindings": [
+    {
+      "name": "t1",
+      "type_text": null,
+      "value_text": "D.mul mu_le bigL"
+    },
+    {
+      "name": "t2",
+      "type_text": null,
+      "value_text": "D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL"
+    },
+    {
+      "name": "t3",
+      "type_text": null,
+      "value_text": "D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL"
+    }
+  ],
+  "manual_judgment_needed": [
+    "关系类别是否真的是显式蕴含（explicit_implication）：自动规则只保证“有前提、结论头非 iff”，不证明前提确实被用于推出结论；需人工判读。",
+    "let 绑定 t1/t2/t3 是否视为结论的一部分（当前结论文本保留 let 绑定名，let_bindings 单列）。",
+    "绑定变量角色（parameter / hypothesis）的命名与语义是否恰当（role_basis 给出分类依据）。",
+    "独立复核记录（reviewer / reviewed_at / verdict / notes）为空。"
+  ],
+  "premises": [
+    {
+      "connective": "cmp",
+      "form": "binder",
+      "name": "h_lam_zeta",
+      "text": "D.mul lam zeta = bigL"
+    },
+    {
+      "connective": "cmp",
+      "form": "binder",
+      "name": "h_trunc",
+      "text": "D.mul (D.mul (sub D D.one (D.mul mu_le zeta)) (D.mul (sub D D.one (D.mul mu_le zeta)) (sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    }
+  ],
+  "quantifiers": [],
+  "relation": "explicit_implication",
+  "relation_origin": "program_extracted_static",
+  "relation_reason": "premises_imply_conclusion",
+  "relation_source": "pm-atlas semantic-index v1 (pm-atlas-semantic/0.1.0) 从声明头静态抽取",
+  "sample_id": "semantic-sample-heath_brown_k3_identity-v1",
+  "schema": "pm-amplifier/semantic-declaration-sample/v1",
+  "slot_id": "v4.36.0_mathlib-fc4f59e5",
+  "source": {
+    "atlas_entry_id": "at-eca9c134d69aad50",
+    "file_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "line_no": 222,
+    "module": "HeathBrownAlgebraicKit",
+    "rel_path": "HeathBrownAlgebraicKit.lean"
+  }
+}
