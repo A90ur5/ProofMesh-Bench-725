@@ -1929,5 +1929,625 @@ class TestFreezeBinding(_Staged):
         self.assertCode("arm_output_missing", pipeline.freeze_phase, run, now=NOW)
 
 
+def _all_keys(obj) -> set:
+    if isinstance(obj, dict):
+        return set(obj).union(*(_all_keys(v) for v in obj.values()))
+    if isinstance(obj, list):
+        return set().union(*(_all_keys(v) for v in obj))
+    return set()
+
+
+def _first_row(frozen: dict, predicate) -> dict:
+    return next(row for row in frozen["rows"] if predicate(row))
+
+
+def _answered(frozen: dict) -> dict:
+    return _first_row(frozen, lambda row: row["candidates"])
+
+
+def _unanswered(frozen: dict) -> dict:
+    return _first_row(frozen, lambda row: not row["candidates"])
+
+
+def _valid_simple(frozen: dict) -> dict:
+    return {**copy.deepcopy(_answered(frozen)["candidates"][0]), "candidate_id": "simple"}
+
+
+# `(名字, 改法(pack, frozen), 改完之后是否仍应被接受)`。每一条都从一份合规的样例快照出发，只改一处。
+# 这张表是 PR #63 @ 353b662 `freeze.validate` 规则的逐条对照：镜像必须给出表里的结论，
+# `research.ranked_replay` 可导入时真实校验函数也必须给出同样的结论。
+SNAPSHOT_TAMPER_CASES = [
+    ("untouched", lambda p, f: None, True),
+    ("simple_may_be_a_candidate", lambda p, f: _answered(f).update(simple=_valid_simple(f)), True),
+    ("unanswered_may_be_verification_pending", lambda p, f: _unanswered(f).update(status="verification_pending"), True),
+    ("unanswered_may_be_unmeasurable", lambda p, f: _unanswered(f).update(status="unmeasurable"), True),
+    ("path_evidence_may_be_given", lambda p, f: _answered(f)["candidates"][0].update(path_node_ids=["n1", "n2"]), True),
+    ("extra_top_level_key", lambda p, f: f.update(frozen_sha256="0" * 64), False),
+    ("self_reported_status_key", lambda p, f: f.update(status="synthetic_offline_only"), False),
+    ("missing_top_level_key", lambda p, f: f.pop("model_id"), False),
+    ("wrong_schema", lambda p, f: f.update(schema="pm-int3/int2-standin/v1"), False),
+    ("wrong_pack_digest", lambda p, f: f.update(pack_sha256="1" * 64), False),
+    ("pack_changed_under_the_snapshot", lambda p, f: p.update(status="other"), False),
+    ("blank_run_id", lambda p, f: f.update(run_id="  "), False),
+    ("run_id_not_text", lambda p, f: f.update(run_id=7), False),
+    ("blank_model_id", lambda p, f: f.update(model_id=""), False),
+    ("version_digest_uppercase", lambda p, f: f.update(version_sha256="A" * 64), False),
+    ("version_digest_short", lambda p, f: f.update(version_sha256="a" * 63), False),
+    ("version_digest_trailing_newline", lambda p, f: f.update(version_sha256="a" * 64 + "\n"), False),
+    ("k_zero", lambda p, f: f.update(k=0), False),
+    ("k_boolean", lambda p, f: f.update(k=True), False),
+    ("k_float", lambda p, f: f.update(k=3.0), False),
+    ("k_text", lambda p, f: f.update(k="3"), False),
+    ("row_dropped", lambda p, f: f["rows"].pop(), False),
+    ("row_repeated", lambda p, f: f["rows"].append(copy.deepcopy(f["rows"][0])), False),
+    ("row_replaced_by_a_copy", lambda p, f: f["rows"].__setitem__(1, copy.deepcopy(f["rows"][0])), False),
+    ("rows_exchanged", lambda p, f: f["rows"].reverse(), False),
+    ("row_item_id_changed", lambda p, f: f["rows"][0].update(item_id="q-00000000000000000000"), False),
+    ("row_seed_changed", lambda p, f: f["rows"][0].update(seed=f["rows"][0]["seed"] + 1), False),
+    ("row_seed_boolean", lambda p, f: f["rows"][0].update(seed=True), False),
+    ("row_seed_text", lambda p, f: f["rows"][0].update(seed=str(f["rows"][0]["seed"])), False),
+    ("row_extra_key", lambda p, f: f["rows"][0].update(usage=None), False),
+    ("row_missing_simple", lambda p, f: f["rows"][0].pop("simple"), False),
+    ("status_error_is_not_in_the_vocabulary", lambda p, f: _unanswered(f).update(status="error"), False),
+    ("status_tampered_is_not_in_the_vocabulary", lambda p, f: _unanswered(f).update(status="tampered"), False),
+    ("status_not_text", lambda p, f: _unanswered(f).update(status=None), False),
+    ("answered_without_candidates", lambda p, f: _unanswered(f).update(status="answered"), False),
+    ("empty_with_candidates", lambda p, f: _answered(f).update(status="empty"), False),
+    ("refused_with_candidates", lambda p, f: _answered(f).update(status="refused"), False),
+    ("candidates_not_a_list", lambda p, f: _answered(f).update(candidates={"0": _answered(f)["candidates"][0]}), False),
+    ("candidate_carries_a_verdict", lambda p, f: _answered(f)["candidates"][0].update(verdict="not_derivable"), False),
+    ("candidate_carries_a_rank", lambda p, f: _answered(f)["candidates"][0].update(rank=1), False),
+    ("candidate_claims_a_hit", lambda p, f: _answered(f)["candidates"][0].update(hit=True), False),
+    ("candidate_missing_flag", lambda p, f: _answered(f)["candidates"][0].pop("v4_trivial_bridge"), False),
+    ("candidate_id_blank", lambda p, f: _answered(f)["candidates"][0].update(candidate_id=" "), False),
+    ("second_candidate_with_its_own_id",
+     lambda p, f: _answered(f)["candidates"].append({**copy.deepcopy(_answered(f)["candidates"][0]), "candidate_id": "another"}), True),
+    ("candidate_id_repeated_in_one_trial", lambda p, f: _answered(f)["candidates"].append(copy.deepcopy(_answered(f)["candidates"][0])), False),
+    ("conclusion_blank", lambda p, f: _answered(f)["candidates"][0].update(conclusion=""), False),
+    ("conclusion_null", lambda p, f: _answered(f)["candidates"][0].update(conclusion=None), False),
+    ("premise_repeated", lambda p, f: _answered(f)["candidates"][0].update(premises=["P", "P"]), False),
+    ("premise_blank", lambda p, f: _answered(f)["candidates"][0].update(premises=["P", " "]), False),
+    ("premises_not_a_list", lambda p, f: _answered(f)["candidates"][0].update(premises="P"), False),
+    ("path_node_repeated", lambda p, f: _answered(f)["candidates"][0].update(path_node_ids=["n1", "n1"]), False),
+    ("path_nodes_null", lambda p, f: _answered(f)["candidates"][0].update(path_node_ids=None), False),
+    ("flag_null", lambda p, f: _answered(f)["candidates"][0].update(v4_trivial_bridge=None), False),
+    ("flag_integer", lambda p, f: _answered(f)["candidates"][0].update(cross_slot_unaligned=0), False),
+    ("simple_is_malformed", lambda p, f: _answered(f).update(simple={"candidate_id": "simple"}), False),
+    ("pack_item_without_seed", lambda p, f: p["items"][0].pop("seed"), False),
+    ("pack_item_seed_text", lambda p, f: p["items"][0].update(seed="400725"), False),
+    ("pack_without_items", lambda p, f: p["items"].clear(), False),
+]
+_REJECTIONS = (ValueError, KeyError, TypeError, AttributeError)
+
+
+def _accepts(validate, pack: dict, frozen: dict) -> bool:
+    try:
+        validate(pack, frozen)
+    except _REJECTIONS:
+        return False
+    return True
+
+
+def _tampered(pack: dict, frozen: dict, mutate) -> tuple[dict, dict]:
+    pack, frozen = copy.deepcopy(pack), copy.deepcopy(frozen)
+    if frozen["pack_sha256"] != digest_obj(pack):
+        raise AssertionError("the starting snapshot must belong to the starting pack")
+    mutate(pack, frozen)
+    return pack, frozen
+
+
+class TestInt2Binding(_Staged):
+    """与 INT-2（#60）的对接：冻结格式、绑定元组、信任锚规则取自 PR #63 @ 353b662（未复核、未合入）。
+
+    判分不取自它：逐名次判定仍是 pm-blind 的 `score_run`。`research.ranked_replay` 不在 dev 上，
+    所以结构规则另有一份本地镜像；最后两个用例在它可导入时拿真实校验函数对照，不可导入时跳过。
+    """
+
+    def _snapshot(self, run: Path, arm: str) -> dict:
+        return read_json(run / "frozen" / "int2" / f"{arm}.json")
+
+    def _pack_view(self, run: Path) -> dict:
+        return read_json(run / "frozen" / "int2" / pipeline.INT2_PACK_FILE)
+
+    def _anchor(self, run: Path, arm: str) -> str:
+        # 信任锚只从保管端目录取。
+        return read_json(run / "custodian" / "freeze_receipt.json")["arms"][arm]["int2_binding"]["frozen_sha256"]
+
+    def test_snapshots_conform_exactly_to_the_published_frozen_format(self):
+        run = self.scored
+        pack_view = self._pack_view(run)
+        for arm in ARMS:
+            snapshot = self._snapshot(run, arm)
+            self.assertEqual(set(snapshot), {"schema", "pack_sha256", "run_id", "model_id", "version_sha256", "k", "rows"})
+            self.assertEqual(snapshot["schema"], "pm725.ranked-replay/frozen/v1")
+            self.assertEqual(snapshot["pack_sha256"], digest_obj(pack_view))
+            self.assertIs(type(snapshot["k"]), int)
+            for row in snapshot["rows"]:
+                self.assertEqual(set(row), {"item_id", "seed", "status", "candidates", "simple"})
+                self.assertIn(row["status"], {"answered", "empty", "refused", "timeout", "unmeasurable", "verification_pending"})
+                self.assertEqual(bool(row["candidates"]), row["status"] == "answered")
+                self.assertIsNone(row["simple"])  # 桥接题没有 #63 那种只看可见图的简单基线
+                self.assertEqual(len({c["candidate_id"] for c in row["candidates"]}), len(row["candidates"]))
+                for candidate in row["candidates"]:
+                    self.assertEqual(
+                        set(candidate),
+                        {"candidate_id", "premises", "conclusion", "path_node_ids", "v4_trivial_bridge", "cross_slot_unaligned"},
+                    )
+                    self.assertEqual(candidate["path_node_ids"], [])  # 路径证据缺失用空列表
+                    self.assertIs(candidate["v4_trivial_bridge"], False)
+                    self.assertIs(candidate["cross_slot_unaligned"], False)
+                    self.assertTrue(candidate["conclusion"].strip())
+                    self.assertEqual(len(set(candidate["premises"])), len(candidate["premises"]))
+            mirror.validate(pack_view, snapshot)
+            int2_binding.validate_snapshot(pack_view, snapshot)
+            # 快照里没有本层或 #56 的字段（判定、原因代码、说明、用量、名次、分数），也没有自带摘要。
+            text = json.dumps(snapshot)
+            for word in ("verdict", "reason_code", "explanation", "usage", "tokens_used", "anon_id", "rank", "score", "hit"):
+                self.assertNotIn(f'"{word}"', text, word)
+            self.assertNotIn(digest_obj(snapshot), text)
+            # 随仓提交的样例快照就是这一份。
+            self.assertEqual(snapshot, read_json(sample.SAMPLE_EXPECTED / "frozen" / "int2" / f"{arm}.json"))
+
+    def test_pack_view_gives_the_roster_and_leaves_blind_and_arm_documents_alone(self):
+        run = self.scored
+        pack_view = self._pack_view(run)
+        arm_pack = read_json(run / "public" / "arm_pack.json")
+        config = _config()
+        self.assertEqual(pack_view["schema"], "pm-int3/int2-pack-view/v1")
+        self.assertEqual(pack_view["items"], [{"item_id": it["anon_id"], "seed": config["seed"]} for it in arm_pack["items"]])
+        self.assertTrue(all(type(it["seed"]) is int for it in pack_view["items"]))
+        self.assertEqual(pack_view["arm_pack_sha256"], arm_pack["arm_pack_sha256"])
+        self.assertEqual(pack_view["release_sha256"], self.published["release_sha256"])
+        self.assertEqual(pack_view, int2_binding.build_pack_view(arm_pack, config, read_json(run / "public" / "release.json")))
+        # 保管端在发布时由自己的材料算出同一个摘要并记下；评测方冻结时由 public/ 算出的必须等于它。
+        record = read_json(run / "custodian" / "custody_record.json")
+        self.assertEqual(record["int2_pack_sha256"], digest_obj(pack_view))
+        self.assertEqual(self.freeze_result["int2_pack_sha256"], digest_obj(pack_view))
+        # 三组拿到的东西没有变：public/ 仍是三个文件，可见包里没有种子，也没有叫 item_id 的键。
+        self.assertEqual(sorted(tree_files(run / "public")), sorted(custody.PUBLIC_FILES))
+        self.assertTrue(all("seed" not in it and "item_id" not in it for it in arm_pack["items"]))
+        # #56 的可见包原样：没有种子，所以它和三组可见包本身都过不了 #63 的题目清单规则。
+        blind_pack = read_json(run / "custodian" / "public_pack.json")
+        bundle, commitment = (read_json(run / "custodian" / n) for n in ("sealed_bundle.json", "commitment.json"))
+        self.assertEqual(blind_pack, blind_publish.build_public_pack(bundle, commitment, include_unqualified=True))
+        self.assertTrue(all("seed" not in it for it in blind_pack["items"]))
+        snapshot = self._snapshot(run, "A")
+        for other in (blind_pack, arm_pack):
+            with self.assertRaises(ValueError):
+                mirror.validate(other, {**snapshot, "pack_sha256": digest_obj(other)})
+        # 视图里没有题面、原题号或答案。
+        text = json.dumps(pack_view, ensure_ascii=False)
+        for item in _master()["items"]:
+            self.assertNotIn(item["item_id"], text)
+            self.assertNotIn(item["task"]["goal"], text)
+
+    def test_each_arm_has_its_own_run_id_model_and_version_digest(self):
+        run = self.scored
+        config = _config()
+        run_ids = {arm: self._snapshot(run, arm)["run_id"] for arm in ARMS}
+        self.assertEqual(len(set(run_ids.values())), 3)
+        for arm in ARMS:
+            snapshot = self._snapshot(run, arm)
+            self.assertEqual(run_ids[arm], f"int3/{SIMULATION_STATUS}/{config['study_id']}/{arm}")
+            self.assertEqual(run_ids[arm], int2_binding.run_id_for(SIMULATION_STATUS, config["study_id"], arm))
+            self.assertEqual(snapshot["model_id"], config["arms"][arm]["model_id"])
+            self.assertEqual(snapshot["version_sha256"], runconfig.model_version_digest(config, arm))
+            self.assertEqual(snapshot["k"], config["k"])
+            self.assertEqual(_report(run)["arms"][arm]["int2_binding"]["run_id"], run_ids[arm])
+        # 三组的题包摘要相同（同一份公开材料），快照摘要各不相同。
+        self.assertEqual(len({self._snapshot(run, arm)["pack_sha256"] for arm in ARMS}), 1)
+        self.assertEqual(len({self._anchor(run, arm) for arm in ARMS}), 3)
+
+    def test_rank_is_the_array_index_and_candidate_ids_bind_the_arm_output(self):
+        run = self.scored
+        for arm in ARMS:
+            snapshot, output = self._snapshot(run, arm), read_json(_output(run, arm, "frozen"))
+            anchor = self._anchor(run, arm)
+            for row, item in zip(snapshot["rows"], output["items"]):
+                self.assertEqual(row["item_id"], item["anon_id"])
+                self.assertEqual(len(row["candidates"]), len(item["candidates"]))
+                for index, (frozen_candidate, own) in enumerate(zip(row["candidates"], item["candidates"])):
+                    # 候选标识是本层候选（含判定、原因代码、说明）连同序号的摘要：由元组能找回并核对原候选。
+                    self.assertEqual(frozen_candidate["candidate_id"], int2_binding.candidate_id_for(index + 1, own))
+                    found = int2_binding.resolve(
+                        snapshot, expected_sha256=anchor, item_id=row["item_id"], seed=row["seed"], slot="candidates",
+                        candidate_id=frozen_candidate["candidate_id"],
+                    )
+                    self.assertEqual(found["rank"], index + 1)
+                    self.assertEqual(found["candidate"], frozen_candidate)
+                    self.assertEqual(int2_binding.arm_candidate(output, row["item_id"], found["rank"], frozen_candidate["candidate_id"]), own)
+        # 调换快照里两条候选：名次跟着下标变，但摘要已不是留存的那个，解析被拒绝；
+        # 换过之后的标识也不再等于“该名次上的原候选”的摘要。
+        snapshot, output = self._snapshot(run, "B"), read_json(_output(run, "B", "frozen"))
+        position = next(i for i, row in enumerate(snapshot["rows"]) if len({c["candidate_id"] for c in row["candidates"]}) >= 2)
+        row, item = snapshot["rows"][position], output["items"][position]
+        moved = row["candidates"][1]["candidate_id"]
+        self.assertEqual(int2_binding.resolve(snapshot, expected_sha256=self._anchor(run, "B"), item_id=row["item_id"], seed=row["seed"],
+                                              slot="candidates", candidate_id=moved)["rank"], 2)
+        row["candidates"][0], row["candidates"][1] = row["candidates"][1], row["candidates"][0]
+        mirror.validate(self._pack_view(run), snapshot)  # 结构仍然合规：光靠结构校验发现不了换序
+        self.assertCode("int2_frozen_mismatch", int2_binding.resolve, snapshot, expected_sha256=self._anchor(run, "B"),
+                        item_id=row["item_id"], seed=row["seed"], slot="candidates", candidate_id=moved)
+        self.assertEqual(int2_binding.resolve(snapshot, expected_sha256=digest_obj(snapshot), item_id=row["item_id"], seed=row["seed"],
+                                              slot="candidates", candidate_id=moved)["rank"], 1)
+        self.assertCode("int2_tuple_unresolved", int2_binding.arm_candidate, output, row["item_id"], 1, moved)
+        self.assertEqual(int2_binding.arm_candidate(output, row["item_id"], 2, moved), item["candidates"][1])
+
+    def test_reports_point_at_candidates_by_the_published_tuple(self):
+        run = self.scored
+        report = _report(run)
+        custodian_report = read_json(run / "custodian" / "custodian_report.json")
+        seen = 0
+        for arm in ARMS:
+            snapshot, output, anchor = self._snapshot(run, arm), read_json(_output(run, arm, "frozen")), self._anchor(run, arm)
+            self.assertEqual(report["arms"][arm]["int2_binding"]["frozen_sha256"], anchor)
+            self.assertEqual(custodian_report["arms"][arm]["int2_frozen_sha256_held"], anchor)
+            self.assertEqual(custodian_report["arms"][arm]["int2_frozen_sha256_recomputed"], anchor)
+            for item in report["items"]:
+                row = item["arms"][arm]
+                ref = row["int2_first_correct"]
+                if row["first_correct_rank"] is None:
+                    self.assertIsNone(ref)
+                    continue
+                seen += 1
+                # 脱敏报告给元组的前四项加名次；candidate_id 由持有快照的一方按数组下标取。
+                self.assertEqual(
+                    ref,
+                    {"frozen_sha256": anchor, "item_id": item["anon_id"], "seed": 400725, "slot": "candidates", "candidate_rank": row["first_correct_rank"]},
+                )
+                frozen_row = next(r for r in snapshot["rows"] if (r["item_id"], r["seed"]) == (ref["item_id"], ref["seed"]))
+                ref = int2_binding.tuple_ref(anchor, ref["item_id"], ref["seed"], ref["slot"], frozen_row["candidates"][ref["candidate_rank"] - 1]["candidate_id"])
+                self.assertEqual(list(ref), list(int2_binding.TUPLE_FIELDS))
+                found = int2_binding.resolve(snapshot, expected_sha256=anchor, **{k: ref[k] for k in ("item_id", "seed", "slot", "candidate_id")})
+                self.assertEqual(found["rank"], row["first_correct_rank"])
+                # 完整元组在保管端报告里挂着 pm-blind 的判定，而且是“正确”。
+                verdicts = custodian_report["arms"][arm]["ranks"][str(found["rank"])]["verdicts"]
+                judged = [v for v in verdicts.values() if v["int2_candidate"] == ref]
+                self.assertEqual([v["verdict"] for v in judged], ["correct"])
+                own = int2_binding.arm_candidate(output, ref["item_id"], found["rank"], ref["candidate_id"])
+                if own["verdict"] == "not_derivable":
+                    self.assertEqual(found["candidate"]["conclusion"], int2_binding.NOT_DERIVABLE_MARK)
+                    self.assertEqual(judged[0]["detail"], "right_rejection")
+                else:
+                    self.assertEqual(found["candidate"]["conclusion"], own["bridge"]["conclusion"])
+        self.assertEqual(seen, 3 + 8 + 7)  # 三组“任一已冻结名次有正确候选”的题数之和
+        # 脱敏报告里不出现任何 candidate_id：它是候选内容的摘要，“不可推出 + 原因代码”这种候选只有几种取值，
+        # 公开摘要就能反查出哪道题是负例、属于哪个子类。
+        public_text = (run / "report" / "deidentified_report.json").read_text(encoding="utf-8")
+        self.assertNotIn("candidate_id", _all_keys(json.loads(public_text)))
+        guessable = {
+            int2_binding.candidate_id_for(ordinal, {"verdict": "not_derivable", "bridge": None, "reason_code": reason, "explanation": "rule:reject-pattern"})
+            for ordinal in range(1, 5)
+            for reason in ("missing_premise", "equivalence_bypass", "circular", "cross_version", "invalid_generalization", "other")
+        }
+        frozen_ids = {c["candidate_id"] for arm in ARMS for r in self._snapshot(run, arm)["rows"] for c in r["candidates"]}
+        self.assertTrue(guessable & frozen_ids)  # 这些标识确实猜得出来
+        for candidate_id in frozen_ids:
+            self.assertNotIn(candidate_id, public_text)
+        # 没有候选的名次不挂元组；每条挂了元组的判定都能在快照里解析到同一名次。
+        for arm in ARMS:
+            snapshot, anchor = self._snapshot(run, arm), self._anchor(run, arm)
+            for rank, entry in custodian_report["arms"][arm]["ranks"].items():
+                for verdict in entry["verdicts"].values():
+                    ref = verdict["int2_candidate"]
+                    if ref is None:
+                        self.assertIn(verdict["verdict"], ("refused", "unmeasurable", "wrong"))
+                        continue
+                    found = int2_binding.resolve(snapshot, expected_sha256=anchor, **{k: ref[k] for k in ("item_id", "seed", "slot", "candidate_id")})
+                    self.assertEqual(found["rank"], int(rank))
+        # 解析不到的元组：换题号、换种子、换槽位、编造的候选标识；桥接题没有简单基线，所以 simple 槽位也解析不到。
+        snapshot, anchor = self._snapshot(run, "B"), self._anchor(run, "B")
+        row = _answered(snapshot)
+        good = {"item_id": row["item_id"], "seed": row["seed"], "slot": "candidates", "candidate_id": row["candidates"][0]["candidate_id"]}
+        self.assertEqual(int2_binding.resolve(snapshot, expected_sha256=anchor, **good)["rank"], 1)
+        for change in ({"item_id": "q-00000000000000000000"}, {"seed": row["seed"] + 1}, {"seed": True}, {"slot": "simple"},
+                       {"slot": "rows"}, {"candidate_id": "0" * 64}):
+            self.assertCode("int2_tuple_unresolved", int2_binding.resolve, snapshot, expected_sha256=anchor, **{**good, **change})
+
+    def test_the_frozen_digest_must_come_from_outside_the_file_under_check(self):
+        run = self.copy("frozen")
+        snapshot = self._snapshot(run, "B")
+        row = _answered(snapshot)
+        good = {"item_id": row["item_id"], "seed": row["seed"], "slot": "candidates", "candidate_id": row["candidates"][0]["candidate_id"]}
+        with self.assertRaises(TypeError):  # 外部摘要是必填参数，没有“从文件里取”这条路
+            int2_binding.resolve(snapshot, **good)
+        self.assertCode("int2_frozen_mismatch", int2_binding.resolve, snapshot, expected_sha256="0" * 64, **good)
+        self.assertNotIn(digest_obj(snapshot), json.dumps(snapshot))  # 快照不带自摘要
+        # 冻结之后改快照（调换一题的候选次序），并把评测方那份回执里的摘要一并改成新值、重算自洽。
+        _edit(run / "frozen" / "int2" / "B.json", lambda d: _answered(d)["candidates"].reverse())
+        forged_digest = digest_obj(self._snapshot(run, "B"))
+
+        def relock(receipt):
+            entry = receipt["arms"]["B"]
+            entry["int2_binding"]["frozen_sha256"] = forged_digest
+            receipt["arms"]["B"] = with_digest(entry, "arm_freeze_sha256")
+            receipt["arm_freeze_sha256"]["B"] = receipt["arms"]["B"]["arm_freeze_sha256"]
+            receipt.pop("freeze_receipt_sha256")
+            receipt["freeze_receipt_sha256"] = digest_obj(receipt)
+
+        _edit(run / "frozen" / "freeze_receipt.json", relock)
+        self.assertEqual(freeze_mod.receipt_self_issues(read_json(run / "frozen" / "freeze_receipt.json")), [])
+        result = pipeline.score_phase(run)
+        self.assertFalse(result["integrity_ok"])
+        self.assertEqual(result["integrity_issues"], ["int2_frozen_mismatch: B"])
+        report = _report(run)
+        self.assertEqual(report["integrity_issues"], ["int2_frozen_mismatch: B"])
+        # 报告里的元组仍指向保管端留存的那个摘要；判分读的是三组输出，它们没被动过，计数不变。
+        self.assertEqual(report["arms"]["B"]["int2_binding"]["frozen_sha256"], self._anchor(run, "B"))
+        self.assertNotEqual(self._anchor(run, "B"), forged_digest)
+        self.assertEqual(report["arms"]["B"]["top1"], _report(self.scored)["arms"]["B"]["top1"])
+        verified = pipeline.verify_phase(run, write=False, custody_only=True)
+        self.assertFalse(verified["checks"]["int2_binding_ok"])
+        self.assertTrue(verified["checks"]["frozen_outputs_untampered_ok"])
+        self.assertEqual(_codes(verified["issues"]), {"int2_frozen_mismatch", "freeze_receipt_copy_mismatch"})
+        # 快照文件被删、题包视图被改，同样对着保管端的记录查出来。
+        run = self.copy("frozen")
+        (run / "frozen" / "int2" / "C.json").unlink()
+        _edit(run / "frozen" / "int2" / pipeline.INT2_PACK_FILE, lambda d: d["items"].pop())
+        result = pipeline.score_phase(run)
+        self.assertEqual(result["integrity_issues"][0].split(":")[0], "int2_frozen_mismatch")
+        self.assertEqual(_codes(result["integrity_issues"]), {"int2_frozen_mismatch", "int2_pack_mismatch"})
+        self.assertEqual(_report(run)["integrity_issues"], ["int2_frozen_mismatch: C", "int2_pack_mismatch"])
+        # 留存回执里的绑定被单独改掉（输出没动）：回执整体仍自洽时，报 int2_binding_mismatch，该组全部 tampered。
+        run = self.copy("frozen")
+
+        def swap_anchor(receipt):
+            entry = receipt["arms"]["A"]
+            entry["int2_binding"]["frozen_sha256"] = "0" * 64
+            receipt["arms"]["A"] = with_digest(entry, "arm_freeze_sha256")
+            receipt["arm_freeze_sha256"]["A"] = receipt["arms"]["A"]["arm_freeze_sha256"]
+            receipt.pop("freeze_receipt_sha256")
+            receipt["freeze_receipt_sha256"] = digest_obj(receipt)
+
+        _edit(run / "custodian" / "freeze_receipt.json", swap_anchor)
+        result = pipeline.score_phase(run)
+        self.assertEqual(_codes(result["integrity_issues"]), {"int2_binding_mismatch", "int2_frozen_mismatch"})
+        self.assertEqual(_report(run)["arms"]["A"]["tamper_code"], "int2_binding_mismatch")
+        self.assertEqual(_report(run)["arms"]["A"]["top1"]["outcomes"]["tampered"], 10)
+
+    def test_roster_mismatch_is_rejected_before_anything_is_frozen(self):
+        run = self.scored
+        pack_view, snapshot = self._pack_view(run), self._snapshot(run, "C")
+        params = {k: snapshot[k] for k in ("k", "run_id", "model_id", "version_sha256")}
+        self.assertEqual(mirror.freeze_ranked(pack_view, snapshot["rows"], **params), snapshot)
+
+        def rows(change):
+            out = copy.deepcopy(snapshot["rows"])
+            change(out)
+            return out
+
+        cases = {
+            "missing": lambda r: r.pop(),
+            "extra": lambda r: r.append({**copy.deepcopy(r[0]), "item_id": "q-ffffffffffffffffffff"}),
+            "repeated": lambda r: r.__setitem__(1, copy.deepcopy(r[0])),
+            "exchanged": lambda r: r.reverse(),
+            "other_seed": lambda r: r[0].update(seed=r[0]["seed"] + 1),
+            "boolean_seed": lambda r: r[0].update(seed=True),
+            "float_seed": lambda r: r[0].update(seed=float(r[0]["seed"])),
+            "empty": lambda r: r.clear(),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    mirror.freeze_ranked(pack_view, rows(change), **params)
+                self.assertCode("int2_snapshot_invalid", int2_binding.validate_snapshot, pack_view, {**snapshot, "rows": rows(change)})
+        # 管线里：一组少交一题、换了题序，冻结阶段就拒收（本层自己的检查先于快照组装）。
+        staged = self.copy("staged")
+        _edit(_output(staged, "C"), lambda d: d["items"].pop())
+        self.assertCode("item_set_mismatch", pipeline.freeze_phase, staged, now=NOW)
+        self.assertFalse((staged / "frozen").exists())
+        # 即使绕过那道检查直接组装，快照也过不了题目清单规则。
+        output = read_json(_output(self.staged, "C"))
+        output["items"].reverse()
+        self.assertCode("int2_snapshot_invalid", int2_binding.build_snapshot, output, pack_view=pack_view, run_config=_config())
+
+    def test_statuses_and_answers_without_a_slot_are_carried_outside_the_snapshot(self):
+        run = self.scored
+        held = read_json(run / "custodian" / "freeze_receipt.json")
+        want = {"A": {"timeout": 1, "unmeasurable": 1}, "B": {"refused": 1}, "C": {"empty": 1}}
+        for arm in ARMS:
+            snapshot, output = self._snapshot(run, arm), read_json(_output(run, arm, "frozen"))
+            counts: dict[str, int] = {}
+            for row, item, frozen_item in zip(snapshot["rows"], output["items"], held["arms"][arm]["items"]):
+                counts[row["status"]] = counts.get(row["status"], 0) + 1
+                self.assertEqual(row["status"], int2_binding.row_status(item))
+                # 本层的原状态（含 #63 词表里没有的 error）和用量摘要在冻结回执里。
+                self.assertEqual(frozen_item["status"], item["status"])
+                self.assertEqual(frozen_item["usage_sha256"], digest_obj(item["usage"]))
+                if item["status"] == "error":
+                    self.assertEqual(row["status"], "unmeasurable")
+                if item["status"] == "answered" and not item["candidates"]:
+                    self.assertEqual(row["status"], "empty")
+            counts.pop("answered")
+            self.assertEqual(counts, want[arm])
+            self.assertEqual(held["arms"][arm]["arm_output_sha256"], digest_obj(output))
+        # 逐条候选的投影规则。
+        derivable = {"verdict": "derivable", "bridge": {"premises": ["P", "", "P", " Q", "Q"], "conclusion": "R"}, "reason_code": None, "explanation": "x"}
+        self.assertEqual(int2_binding.statement_of(derivable), (["P", " Q", "Q"], "R"))
+        rejection = {"verdict": "not_derivable", "bridge": None, "reason_code": "circular", "explanation": ""}
+        self.assertEqual(int2_binding.statement_of(rejection), ([], "pm-int3/no-statement/v1:not_derivable"))
+        self.assertNotIn("circular", json.dumps(int2_binding.project_candidate(1, rejection)))  # 原因代码不进快照
+        for broken in (
+            {"verdict": "derivable", "bridge": None, "reason_code": None, "explanation": ""},
+            {"verdict": "derivable", "bridge": {"premises": ["P"], "conclusion": "  "}, "reason_code": None, "explanation": ""},
+            {"verdict": None, "bridge": {"premises": ["P"], "conclusion": "R"}, "reason_code": None, "explanation": ""},
+        ):
+            self.assertEqual(int2_binding.statement_of(broken), ([], "pm-int3/no-statement/v1:unrepresentable"))
+            # 这几种写法在 #56 下不会判为正确，所以占位不会遮住一个命中。
+            for family, answer in (("hidden_step", {"bridge": {"premises": ["P"], "conclusion": "R"}}), ("negative", {"reason_code": "circular"})):
+                from benchmarks.blind.blindlib.score import content_verdict
+
+                self.assertNotEqual(content_verdict({"family": family, "answer": answer}, broken)["verdict"], "correct")
+        # 改说明文字或原因代码，候选标识就变：这些字段靠标识绑定。
+        self.assertNotEqual(int2_binding.candidate_id_for(1, rejection), int2_binding.candidate_id_for(1, {**rejection, "reason_code": "other"}))
+        self.assertNotEqual(int2_binding.candidate_id_for(1, rejection), int2_binding.candidate_id_for(1, {**rejection, "explanation": "y"}))
+        self.assertNotEqual(int2_binding.candidate_id_for(1, rejection), int2_binding.candidate_id_for(2, rejection))
+        # 保留标记不许出现在真的结论里。
+        reserved = {"verdict": "derivable", "bridge": {"premises": [], "conclusion": "pm-int3/no-statement/v1:not_derivable"}, "reason_code": None, "explanation": ""}
+        self.assertCode("candidate_reserved_marker", int2_binding.statement_of, reserved)
+        staged = self.copy("staged")
+        _edit(_output(staged, "A"), lambda d: next(it for it in d["items"] if it["candidates"])["candidates"][0].update(bridge=reserved["bridge"]))
+        self.assertCode("candidate_reserved_marker", pipeline.freeze_phase, staged, now=NOW)
+
+    def test_repeated_or_blank_premises_keep_their_blind_verdict_and_are_frozen_once(self):
+        # #56 判分时忽略重复与空白的前提；#63 的格式不接受它们。投影时去掉，不能因此丢掉或多出一个命中。
+        run = self.copy("staged")
+        before = {row["item_id"]: row for row in self._snapshot(self.scored, "A")["rows"]}
+        anon = next(
+            item["anon_id"]
+            for item in _report(self.scored)["items"]
+            if item["arms"]["A"]["first_correct_rank"] == 1 and before[item["anon_id"]]["candidates"][0]["premises"]
+        )
+        original = {}
+
+        def repeat(doc):
+            bridge = next(it for it in doc["items"] if it["anon_id"] == anon)["candidates"][0]["bridge"]
+            original["premises"] = list(bridge["premises"])
+            bridge["premises"] = [bridge["premises"][0], "", *bridge["premises"], bridge["premises"][0]]
+
+        _edit(_output(run, "A"), repeat)
+        pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"])
+        self.assertTrue(pipeline.score_phase(run)["integrity_ok"])
+        row = next(it["arms"]["A"] for it in _report(run)["items"] if it["anon_id"] == anon)
+        self.assertEqual((row["top1"], row["first_correct_rank"]), ("hit", 1))
+        self.assertEqual(row["int2_first_correct"]["candidate_rank"], 1)
+        frozen_candidate = next(r for r in self._snapshot(run, "A")["rows"] if r["item_id"] == anon)["candidates"][0]
+        self.assertNotEqual(frozen_candidate["candidate_id"], before[anon]["candidates"][0]["candidate_id"])  # 写法变了，标识跟着变
+        self.assertEqual(frozen_candidate["premises"], original["premises"])
+        self.assertEqual(frozen_candidate["premises"], before[anon]["candidates"][0]["premises"])
+        own = int2_binding.arm_candidate(read_json(_output(run, "A", "frozen")), anon, 1, frozen_candidate["candidate_id"])
+        self.assertIn("", own["bridge"]["premises"])  # 原样写法在本组输出里
+        self.assertEqual(_report(run)["arms"]["A"]["top1"]["hits"], _report(self.scored)["arms"]["A"]["top1"]["hits"])
+
+    def test_int2_judging_is_neither_imported_nor_reimplemented(self):
+        import ast
+
+        package = REPO_ROOT / "research" / "blind_three_arm"
+        imported: dict[str, set[str]] = {}
+        for path in sorted(package.glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                names = []
+                if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    # 只看绝对导入；包内相对导入（例如本地镜像 ranked_replay_mirror）不是 #63 的代码。
+                    names = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
+                elif isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                for name in names:
+                    if name.startswith("research.ranked_replay"):
+                        imported.setdefault(path.name, set()).add(name)
+        # 整个包里只有 int2_binding.py 导入 #63 的东西，而且只导入 freeze（格式与结构校验）。
+        self.assertEqual(imported, {"int2_binding.py": {"research.ranked_replay", "research.ranked_replay.freeze"}})
+        # 逐名次的判定文档都是 pm-blind 的：schema 是 pm-blind 的，run_id 是本层给 pm-blind 用的那个。
+        score_report = read_json(self.scored / "custodian" / "blind" / "B" / "rank1" / "score_report.json")
+        self.assertEqual(score_report["schema"], "pm-blind/score-report/v1")
+        # 整棵运行目录里没有 #63 的合成 E1 题包或它的复算报告（那两种文档的 schema 都以这个前缀开头）。
+        for rel in tree_files(self.scored):
+            self.assertNotIn("pm725.ranked-replay/synthetic", (self.scored / rel).read_text(encoding="utf-8"), rel)
+        for arm in ARMS:
+            self.assertEqual(_report(self.scored)["arms"][arm]["int2_binding"]["judging"], "pm_blind_score_run_not_int2")
+            self.assertEqual(_report(self.scored)["arms"][arm]["top1"]["verification_unresolved"]["status"], "not_applicable_in_standin")
+
+    def test_a_changed_int2_interface_stops_the_run_instead_of_blaming_an_arm(self):
+        import types
+        from unittest import mock
+
+        def fake(schema, validate):
+            package = types.ModuleType("research.ranked_replay")
+            package.__path__ = []
+            module = types.ModuleType("research.ranked_replay.freeze")
+            module.SCHEMA = schema
+            module.validate = validate
+
+            def freeze_ranked(pack, rows, **kw):
+                snapshot = mirror.freeze_ranked(pack, rows, **kw)
+                validate(pack, snapshot)
+                return snapshot
+
+            module.freeze_ranked = freeze_ranked
+            package.freeze = module
+            return {"research.ranked_replay": package, "research.ranked_replay.freeze": module}
+
+        pack_view, snapshot = self._pack_view(self.scored), self._snapshot(self.scored, "A")
+
+        def reject(pack, frozen):
+            raise ValueError("a rule this adapter does not know")
+
+        # 可导入但已不是钉住的那个格式：直接报接口变了。
+        with mock.patch.dict(sys.modules, fake("pm725.ranked-replay/frozen/v2", mirror.validate)):
+            self.assertCode("int2_interface_drift", int2_binding.validate_snapshot, pack_view, snapshot)
+            self.assertCode("int2_interface_drift", int2_binding.validator_label)
+        # 格式名没变，但它拒收了钉住的规则接受的快照：同样是接口变了，不是哪一组的问题。
+        with mock.patch.dict(sys.modules, fake(mirror.SCHEMA, reject)):
+            self.assertCode("int2_interface_drift", int2_binding.validate_snapshot, pack_view, snapshot)
+            run = self.copy("frozen")
+            self.assertCode("int2_interface_drift", pipeline.score_phase, run)
+            self.assertFalse((run / "report").exists())  # 没有把三组记成 tampered 的报告留下
+            self.assertCode("int2_interface_drift", pipeline.freeze_phase, self.copy("staged"), now=NOW)
+        # 与钉住的规则一致的实现在场时，产物逐字节不变（所以样例不随 #63 合入与否而变）。
+        with mock.patch.dict(sys.modules, fake(mirror.SCHEMA, mirror.validate)):
+            self.assertEqual(int2_binding.validator_label(), int2_binding.REAL_LABEL)
+            run = self.copy("staged")
+            frozen = pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"])
+            self.assertEqual(frozen, self.freeze_result)
+            self.assertEqual(tree_files(run / "frozen"), tree_files(self.frozen / "frozen"))
+
+    def test_mirror_gives_the_expected_verdict_on_every_tamper_case(self):
+        pack_view = self._pack_view(self.scored)
+        names = [name for name, _, _ in SNAPSHOT_TAMPER_CASES]
+        self.assertEqual(len(set(names)), len(names))
+        for arm in ARMS:
+            for name, mutate, accept in SNAPSHOT_TAMPER_CASES:
+                with self.subTest(arm=arm, case=name):
+                    pack, frozen = _tampered(pack_view, self._snapshot(self.scored, arm), mutate)
+                    self.assertEqual(_accepts(mirror.validate, pack, frozen), accept)
+                    # 镜像的拒收一律是 ValueError，不会以别的异常结束。
+                    if not accept:
+                        with self.assertRaises(ValueError):
+                            mirror.validate(pack, frozen)
+
+    def _real_freeze(self):
+        try:
+            from research.ranked_replay import freeze as real
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("research.ranked_replay", "research.ranked_replay.freeze"):
+                raise
+            self.skipTest(
+                "research.ranked_replay 不可导入：PR #63（#60）未合入 dev。本用例要拿它的 freeze.validate 对照本地镜像，"
+                "合入后自动执行；在此之前由 test_mirror_gives_the_expected_verdict_on_every_tamper_case 覆盖镜像自身。"
+            )
+        return real
+
+    def test_real_ranked_replay_validator_accepts_the_sample_snapshots(self):
+        real = self._real_freeze()
+        self.assertEqual(real.SCHEMA, mirror.SCHEMA)
+        self.assertEqual(set(real.STATUSES), set(mirror.STATUSES))
+        self.assertEqual(int2_binding.validator_label(), int2_binding.REAL_LABEL)
+        for source in (sample.SAMPLE_EXPECTED / "frozen" / "int2", self.scored / "frozen" / "int2"):
+            pack_view = read_json(source / pipeline.INT2_PACK_FILE)
+            for arm in ARMS:
+                snapshot = read_json(source / f"{arm}.json")
+                real.validate(pack_view, snapshot)  # 抛异常即失败
+                rebuilt = real.freeze_ranked(
+                    pack_view, snapshot["rows"], k=snapshot["k"], run_id=snapshot["run_id"], model_id=snapshot["model_id"],
+                    version_sha256=snapshot["version_sha256"],
+                )
+                self.assertEqual(rebuilt, snapshot)
+                self.assertEqual(digest_obj(rebuilt), self._anchor(self.scored, arm))
+                self.assertEqual(real.trial_id(pack_view["items"][0]), mirror.trial_id(pack_view["items"][0]))
+
+    def test_mirror_and_real_ranked_replay_validator_agree_on_every_tamper_case(self):
+        real = self._real_freeze()
+        pack_view = self._pack_view(self.scored)
+        compared = 0
+        for arm in ARMS:
+            for name, mutate, accept in SNAPSHOT_TAMPER_CASES:
+                with self.subTest(arm=arm, case=name):
+                    pack, frozen = _tampered(pack_view, self._snapshot(self.scored, arm), mutate)
+                    self.assertEqual(_accepts(real.validate, pack, frozen), accept)
+                    self.assertEqual(_accepts(real.validate, pack, frozen), _accepts(mirror.validate, pack, frozen))
+                    compared += 1
+        self.assertEqual(compared, 3 * len(SNAPSHOT_TAMPER_CASES))
+
+
 if __name__ == "__main__":
     unittest.main()
