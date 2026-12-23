@@ -50,6 +50,9 @@ DEFAULT_ANTI_CHEAT = {
     "min_effective_score": "1/8",
     "require_analytic_reachability": True,
     "reject_bookkeeping_only": True,
+    # Anti-Goodhart: reject astronomically large coefficients and exact (scaled) copies of the target.
+    "max_abs_profile_coefficient": "1024",
+    "reject_target_scaled_copy": True,
 }
 
 MAX_SPEC_BYTES = 256 * 1024
@@ -476,13 +479,38 @@ def verify_barrier_certificate(
     }
 
 
+def is_scaled_copy(u: list[Fraction], v: list[Fraction]) -> bool:
+    """Whether u is a non-zero scalar multiple of v (exact rationals)."""
+    if len(u) != len(v):
+        return False
+    ratio: Fraction | None = None
+    for a, b in zip(u, v):
+        if b == 0:
+            if a != 0:
+                return False
+            continue
+        r = Fraction(a) / Fraction(b)
+        if ratio is None:
+            ratio = r
+        elif r != ratio:
+            return False
+    return ratio is not None and ratio != 0
+
+
 def evaluate_candidate_operator(
     candidate: dict[str, Any],
     separator: list[Fraction] | None,
     mode: str,
     anti_cheat: dict[str, Any],
+    target: list[Fraction] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate a candidate operator against a barrier with anti-Goodhart screening."""
+    """Evaluate a candidate operator against a barrier with anti-Goodhart screening.
+
+    Self-reported metadata (depth/nodes/tier/bookkeeping flag) is trusted here; callers that
+    synthesize candidates must recompute it from the AST (see research.amplifier.operator_synthesis).
+    The profile itself is always screened for coefficient blow-up and, when `target` is given,
+    for being a (scaled) copy of the target.
+    """
     cid = str(candidate["id"])
     name = str(candidate.get("name", cid))
     profile = [parse_fraction(v) for v in candidate["profile"]]
@@ -547,6 +575,17 @@ def evaluate_candidate_operator(
         cheat_reasons.append(f"free_params={free_params} exceeds max_free_params={max_params}")
     if not formula:
         cheat_reasons.append("missing human_readable_formula")
+    coef_cap = parse_fraction(
+        anti_cheat.get("max_abs_profile_coefficient", DEFAULT_ANTI_CHEAT["max_abs_profile_coefficient"])
+    )
+    if any(abs(v) > coef_cap for v in profile):
+        cheat_reasons.append(f"profile coefficient exceeds max_abs_profile_coefficient={fmt_fraction(coef_cap)}")
+    if (
+        target is not None
+        and bool(anti_cheat.get("reject_target_scaled_copy", True))
+        and is_scaled_copy(profile, target)
+    ):
+        cheat_reasons.append("profile is a (scaled) copy of the target vector")
     if passes_sep and eff_score < min_eff:
         cheat_reasons.append(
             f"effective_score={fmt_fraction(eff_score)} below min_effective_score={fmt_fraction(min_eff)}"
@@ -648,7 +687,7 @@ def run_cegis_analysis(spec: dict[str, Any]) -> dict[str, Any]:
     admissible_vecs: list[list[Fraction]] = []
     all_sep_vecs: list[list[Fraction]] = []
     for cand in candidates:
-        ev = evaluate_candidate_operator(cand, synth["separator"], mode, anti_cheat)
+        ev = evaluate_candidate_operator(cand, synth["separator"], mode, anti_cheat, target)
         evaluations.append(ev)
         if ev["classification"] == "admissible_candidate":
             admissible_vecs.append([parse_fraction(v) for v in cand["profile"]])
