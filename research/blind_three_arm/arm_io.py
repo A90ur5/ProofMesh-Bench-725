@@ -29,7 +29,7 @@ from benchmarks.blind.blindlib import leakcheck
 from benchmarks.blind.blindlib.validate import validate_instance
 
 from .billing import OVERHEAD_FIELDS
-from .common import ARMS, Int3Error, digest_obj, files_digest, is_int, read_json, require_keys, tree_files
+from .common import ARMS, Int3Error, digest_obj, encodable, files_digest, is_int, read_json, require_keys, tree_files
 from .custody import ANON_ID_RE
 from .runconfig import cache_namespace, run_config_digest
 
@@ -136,6 +136,10 @@ def validate_arm_output(
         raise Int3Error("item_order_mismatch", f"{arm}: items are not in the published presentation order")
     for item in doc["items"]:
         where = f"{arm}/{item['anon_id']}"
+        # JSON 允许把孤立代理项写成转义（反斜杠 u 加 d800），读进来之后编不成 UTF-8，后面每一处求摘要都会抛错。
+        # 一组写出这样的字符串，拒收的是这一组的这一题，不是让三组的冻结一起以回溯结束。
+        if not encodable(item):
+            raise Int3Error("arm_output_not_encodable", f"{where}: the row holds text that cannot be encoded as UTF-8")
         if item["status"] not in STATUSES:
             raise Int3Error("arm_output_schema", f"{where}: status must be one of {list(STATUSES)}")
         if not isinstance(item["candidates"], list):
@@ -266,11 +270,19 @@ def _replay_signature(doc: dict[str, Any]) -> str:
 
 
 def check_no_replay(outputs: dict[str, dict[str, Any]]) -> None:
-    """两组的逐题候选与用量数字整份相同，按“把一组的输出改个标签当另一组交”处理。"""
-    digests = {arm: _replay_signature(outputs[arm]) for arm in ARMS}
+    """两组的逐题候选与用量数字整份相同，按“把一组的输出改个标签当另一组交”处理。
+
+    编不成 UTF-8 的输出求不了摘要：它不参加这项比较（另两组照比），由 `validate_arm_output` 点名拒收。
+    """
+    digests: dict[str, str | None] = {}
+    for arm in ARMS:
+        try:
+            digests[arm] = _replay_signature(outputs[arm])
+        except UnicodeError:
+            digests[arm] = None
     for i, a in enumerate(ARMS):
         for b in ARMS[i + 1 :]:
-            if digests[a] == digests[b]:
+            if digests[a] is not None and digests[a] == digests[b]:
                 raise Int3Error("cross_arm_replayed_output", f"{a} and {b} carry identical per-item content")
 
 

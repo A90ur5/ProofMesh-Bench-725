@@ -64,6 +64,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-002": {
@@ -75,6 +76,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-003": {
@@ -86,6 +88,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-004": {
@@ -97,6 +100,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-005": {
@@ -108,6 +112,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "wrong"
             },
             "syn-006": {
@@ -119,6 +124,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-007": {
@@ -130,6 +136,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "missing_premise"
             },
             "syn-008": {
@@ -141,16 +148,19 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "timeout",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
               "detail": "error_status",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             }
           }
@@ -165,51 +175,61 @@
             "syn-001": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-002": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-003": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-004": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-005": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-006": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-007": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-008": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "timeout",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
               "detail": "error_status",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             }
           }
@@ -224,51 +244,61 @@
             "syn-001": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-002": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-003": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-004": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-005": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-006": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-007": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-008": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "timeout",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
               "detail": "error_status",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             }
           }
@@ -283,51 +313,61 @@
             "syn-001": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-002": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-003": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-004": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-005": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-006": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-007": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-008": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "timeout",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
               "detail": "error_status",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             }
           }
@@ -452,6 +492,7 @@
             "syn-001": {
               "detail": "candidate_refused",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "refused"
             },
             "syn-002": {
@@ -463,6 +504,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-003": {
@@ -474,6 +516,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-004": {
@@ -485,6 +528,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-005": {
@@ -496,6 +540,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "wrong"
             },
             "syn-006": {
@@ -507,6 +552,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-007": {
@@ -518,6 +564,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "missing_premise"
             },
             "syn-008": {
@@ -529,6 +576,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-009": {
@@ -540,6 +588,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-010": {
@@ -551,6 +600,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             }
           }
@@ -565,6 +615,7 @@
             "syn-001": {
               "detail": "candidate_refused",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "refused"
             },
             "syn-002": {
@@ -576,6 +627,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-003": {
@@ -587,6 +639,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-004": {
@@ -598,6 +651,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-005": {
@@ -609,6 +663,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "wrong"
             },
             "syn-006": {
@@ -620,6 +675,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-007": {
@@ -631,6 +687,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-008": {
@@ -642,6 +699,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-009": {
@@ -653,6 +711,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-010": {
@@ -664,6 +723,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             }
           }
@@ -678,11 +738,13 @@
             "syn-001": {
               "detail": "candidate_refused",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "refused"
             },
             "syn-002": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-003": {
@@ -694,6 +756,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-004": {
@@ -705,6 +768,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-005": {
@@ -716,11 +780,13 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-006": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-007": {
@@ -732,6 +798,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "wrong"
             },
             "syn-008": {
@@ -743,11 +810,13 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
@@ -759,6 +828,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             }
           }
@@ -773,46 +843,55 @@
             "syn-001": {
               "detail": "candidate_refused",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "refused"
             },
             "syn-002": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-003": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-004": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-005": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-006": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-007": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-008": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
@@ -824,6 +903,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             }
           }
@@ -954,6 +1034,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-002": {
@@ -965,6 +1046,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-003": {
@@ -976,6 +1058,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-004": {
@@ -987,11 +1070,13 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-005": {
               "detail": "no_verdict",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "wrong"
             },
             "syn-006": {
@@ -1003,6 +1088,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-007": {
@@ -1014,6 +1100,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "wrong"
             },
             "syn-008": {
@@ -1025,6 +1112,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-009": {
@@ -1036,6 +1124,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-010": {
@@ -1047,6 +1136,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             }
           }
@@ -1067,6 +1157,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-002": {
@@ -1078,6 +1169,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-003": {
@@ -1089,6 +1181,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-004": {
@@ -1100,11 +1193,13 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-005": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-006": {
@@ -1116,6 +1211,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-007": {
@@ -1127,6 +1223,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-008": {
@@ -1138,6 +1235,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-009": {
@@ -1149,6 +1247,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "correct"
             },
             "syn-010": {
@@ -1160,6 +1259,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             }
           }
@@ -1174,11 +1274,13 @@
             "syn-001": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-002": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-003": {
@@ -1190,6 +1292,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-004": {
@@ -1201,16 +1304,19 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             },
             "syn-005": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-006": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-007": {
@@ -1222,6 +1328,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "missing_premise"
             },
             "syn-008": {
@@ -1233,11 +1340,13 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
@@ -1249,6 +1358,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             }
           }
@@ -1263,46 +1373,55 @@
             "syn-001": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-002": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-003": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-004": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-005": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-006": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-007": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-008": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-009": {
               "detail": "no_response",
               "int2_candidate": null,
+              "int2_candidate_state": "no_candidate_at_this_rank",
               "verdict": "unmeasurable"
             },
             "syn-010": {
@@ -1314,6 +1433,7 @@
                 "seed": 400725,
                 "slot": "candidates"
               },
+              "int2_candidate_state": "anchored",
               "verdict": "false_accept"
             }
           }
@@ -1423,7 +1543,7 @@
       ]
     }
   },
-  "custodian_report_sha256": "db86c0567c0703eb7e18af975aea623f32cb29898968f969a25049872fbc47ed",
+  "custodian_report_sha256": "e4eac10deaeb0eda12c4667d1e78ce137f531175baac75d0f9a77789965abd6a",
   "deidentified_report_sha256": "10c283507ba95d6c18b1c19938251e8796c6b72bcdaffe995b6fee1ff3866313",
   "freeze_receipt_sha256": "34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4",
   "integrity_issues": [],

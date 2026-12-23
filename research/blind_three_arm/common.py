@@ -24,6 +24,7 @@ ARMS = ("A", "B", "C")
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_INTEGRITY = 3
+EXIT_NOT_ANCHORED = 4
 HEX64 = frozenset("0123456789abcdef")
 
 
@@ -103,12 +104,16 @@ def coded(fn):
     """阶段函数的兜底：文档缺键、类型不对这类 `KeyError` / `TypeError` 一律转成带代码的拒收。
 
     各处已有具体的格式检查；这里只保证“读到一份形状不对的文档”不会以 Python 回溯结束。
+    `UnicodeError` 也在内：JSON 里可以把孤立代理项写成转义（反斜杠 u 加 d800），读进来之后求摘要时编不成 UTF-8。
     """
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
+        except UnicodeError as exc:
+            # 不回显 exc 的文本：里面带着那段编不了的字符串。
+            raise Int3Error("malformed_document", f"{exc.__class__.__name__}: text that cannot be encoded as UTF-8") from exc
         except (KeyError, TypeError, AttributeError, IndexError) as exc:
             raise Int3Error("malformed_document", f"{exc.__class__.__name__}: {exc}") from exc
 
@@ -130,6 +135,15 @@ def tree_files(root: Path) -> dict[str, str]:
 
 def files_digest(files: dict[str, str]) -> str:
     return digest_obj(files)
+
+
+def encodable(obj: Any) -> bool:
+    """对象能不能写成规范 UTF-8 JSON（孤立代理项、NaN 都不能）。求摘要之前先问这一句，免得半路抛错。"""
+    try:
+        canonical_bytes(obj)
+    except (UnicodeError, BlindError):
+        return False
+    return True
 
 
 def with_digest(doc: dict[str, Any], field: str) -> dict[str, Any]:

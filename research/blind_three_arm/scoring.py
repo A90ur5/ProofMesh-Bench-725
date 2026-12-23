@@ -247,6 +247,8 @@ def _score_arm(
     result["outcomes"] = outcomes
     result["three_arm_rows"] = three_rows
     result["items"] = items
+    # 逐名次判定挂元组时要用：冻结目录里现存的逐题输出（整组被拒收时为空）。
+    result["frozen_items"] = {it["anon_id"]: it for it in doc["items"]} if result["arm_code"] is None else {}
     return result
 
 
@@ -457,13 +459,11 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
                         "blind_report_sha256": docs["score_report"]["report_sha256"],
                         "blind_integrity_ok": docs["score_report"]["integrity_ok"],
                         "blind_verify_ok": docs["verify_report"]["ok"],
-                        # 逐条判定按 INT-2 元组挂接：`int2_candidate` 是这一行所判候选的元组（该名次没有候选时为 null）。
+                        # 逐条判定按 INT-2 元组挂接。判定是对冻结目录里现存的输出做的；只有所判候选确实是
+                        # 留存绑定里冻结时的那一条，`int2_candidate` 才给出元组，否则为 null，
+                        # 原因写在 `int2_candidate_state`（取值见 `int2_binding.judged_ref`）。
                         "verdicts": {
-                            r["item_id"]: {
-                                "verdict": r["verdict"],
-                                "detail": r["detail"],
-                                "int2_candidate": _judged_ref(held["arms"][arm]["int2_binding"], to_anon.get(r["item_id"]), rank),
-                            }
+                            r["item_id"]: _verdict_entry(r, results[arm], held["arms"][arm]["int2_binding"], to_anon.get(r["item_id"]), rank)
                             for r in docs["score_report"]["items"]
                         },
                     }
@@ -478,8 +478,18 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
     return {"files": files, "issues": issues, "report": report}
 
 
-def _judged_ref(held_binding: dict[str, Any], anon_id: str | None, rank: int) -> dict[str, Any] | None:
-    return None if anon_id is None else int2_binding.anchored_ref(held_binding, anon_id, rank)
+def _verdict_entry(
+    row: dict[str, Any], result: dict[str, Any], held_binding: dict[str, Any], anon_id: str | None, rank: int
+) -> dict[str, Any]:
+    """保管端报告里的一条逐名次判定。冻结后被改过的题，判定照记，但不挂留存的元组。"""
+    if anon_id is None:
+        # 发布策略没有发布的题（未定题）：pm-blind 的评分报告对封存包里每道题都出行，这一行没有对应的冻结试次。
+        ref, state = None, int2_binding.CANDIDATE_NOT_RELEASED
+    else:
+        ref, state = int2_binding.judged_ref(
+            held_binding, result["frozen_items"].get(anon_id), anon_id, rank, result["item_codes"].get(anon_id)
+        )
+    return {"verdict": row["verdict"], "detail": row["detail"], "int2_candidate": ref, "int2_candidate_state": state}
 
 
 def int2_file_issues(custody: dict[str, Any], held: dict[str, Any], frozen: dict[str, dict[str, Any]]) -> list[str]:
@@ -490,7 +500,8 @@ def int2_file_issues(custody: dict[str, Any], held: dict[str, Any], frozen: dict
     对不上不改各组的计数：判分读的是冻结目录里的三组输出，它们另由留存回执逐题钉住；
     但整份报告 `integrity_ok = false`，按元组去 `frozen/int2/` 解析候选也会被 `int2_binding.resolve` 拒绝。
     """
-    found: list[str] = []
+    # 冻结目录是封闭的：多出来的文件、被重写过字节的快照（`pipeline.frozen_layout_issues`）一并在这里报。
+    found: list[str] = list(frozen.get("layout_issues", []))
     pack_anchor = custody["publication"]["custody_record"]["int2_pack_sha256"]
     pack_view = frozen[ARMS[0]].get("int2_pack_view")
     if pack_view is None or digest_obj(pack_view) != pack_anchor:

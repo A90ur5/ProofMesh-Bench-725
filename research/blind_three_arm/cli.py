@@ -12,6 +12,9 @@
 - 2：参数写错（argparse 自己的退出码）。
 - 3：本层拒收或完整性未过：任何带检测代码的拒收（`Int3Error`）、被判 `tampered`、复算不一致。
   这里面也包括“文档形状不对”（`malformed_document`）这类读到坏文件的情况；具体原因看 `error_code`。
+- 4：只有 `verify` 会给。做了的检查都过了，但没有给冻结时另行留存的回执摘要（`--expected-freeze-sha256`），
+  结论只是“目录内自洽”（`conclusion = internally_consistent_only_not_anchored`），不算通过：
+  连保管端留存的回执一起被重做的运行，在目录内同样自洽。
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from . import int2_binding, pipeline, sample, sim_arms
-from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
+from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_NOT_ANCHORED, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
 
 
 class UsageError(Exception):
@@ -87,6 +90,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         # 仓内冻结的三份输出只对得上默认的发布策略与运行配置；改了其中之一必须换输出，否则跑到一半才被拒。
         raise UsageError("usage_needs_simulate", "--exclude-unqualified / --run-config need --simulate or --arm-outputs")
     defaults = not (args.simulate or args.exclude_unqualified or args.run_config or args.arm_outputs or args.now or args.order_seed)
+    # INT-2 接口是否还是钉住的那个：在写出任何东西之前先问一次，变了就此停下（int2_interface_drift）。
+    int2_binding.real_freeze_module()
     result = sample.run_sample(
         args.out_dir,
         simulate=args.simulate,
@@ -116,6 +121,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
             "integrity_issues": result["scored"]["integrity_issues"],
             "verify_ok": result["verify_ok"],
             "verify_issues": result["verify_issues"],
+            # 复算时给的两个摘要来自本进程里刚做完的发布与冻结（origin 写明了这一点），不是另行留存的。
+            "verify_anchored": result["verify_anchored"],
+            "verify_conclusion": result["verify_conclusion"],
+            "verify_anchor_origin": result["verify_anchor_origin"],
             "arms": _arm_lines(run_dir),
             "tree_sha256": manifest["tree_sha256"],
             "file_count": manifest["file_count"],
@@ -152,6 +161,7 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
 
 def _cmd_freeze(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
+    int2_binding.real_freeze_module()  # 接口变了就在写出任何东西之前停下
     result = pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256)
     _emit({**result, "int2_validator_stdout_only": int2_binding.validator_label()})
     return EXIT_OK
@@ -159,7 +169,7 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
 
 def _cmd_score(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
-    result = pipeline.score_phase(args.run_dir)
+    result = pipeline.score_phase(args.run_dir, expected_freeze_sha256=args.expected_freeze_sha256)
     _emit(result)
     return EXIT_OK if result["integrity_ok"] else EXIT_INTEGRITY
 
@@ -173,8 +183,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         custody_only=args.custody_only,
         write=not args.no_write,
     )
-    _emit({k: report[k] for k in ("ok", "scope", "checks", "issues", "recomputed")})
-    return EXIT_OK if report["ok"] else EXIT_INTEGRITY
+    keys = ("ok", "anchored", "conclusion", "anchors", "scope", "checks", "checks_executed", "checks_skipped", "issues", "recomputed")
+    _emit({k: report[k] for k in keys})
+    if not report["ok"]:
+        return EXIT_INTEGRITY
+    return EXIT_OK if report["anchored"] else EXIT_NOT_ANCHORED
 
 
 def _cmd_refresh_sample(args: argparse.Namespace) -> int:
@@ -218,11 +231,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("score", help="保管端：按留存的冻结回执核对后，用 pm-blind 逐名次评分并出两份报告")
     s.add_argument("--run-dir", required=True)
+    s.add_argument("--expected-freeze-sha256", default=None, help="冻结时另行留存的回执摘要；给了而对不上就不评分")
     s.set_defaults(func=_cmd_score)
 
     s = sub.add_parser("verify", help="保管端独立复算：只用 custodian/ 与 frozen/ 重建全部摘要与评分并比对")
     s.add_argument("--run-dir", required=True)
-    s.add_argument("--expected-freeze-sha256", default=None, help="冻结时另行留存的回执摘要")
+    s.add_argument("--expected-freeze-sha256", default=None, help="冻结时另行留存的回执摘要；不给时最好的结果是退出码 4（只是目录内自洽）")
     s.add_argument("--expected-release-sha256", default=None, help="发布时另行留存的发布摘要")
     s.add_argument("--custody-only", action="store_true", help="不核对 public/ 与 arms/（它们可以已不存在）；report/ 仍要在，它是比对对象")
     s.add_argument("--no-write", action="store_true", help="只输出结果，不写复算报告文件（custody-only 的结果另写 *_custody_only.json）")
@@ -246,6 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     except BlindError as exc:
         _emit({"ok": False, "error_code": "blind_error", "error": str(exc)})
         return EXIT_ERROR
+    except UnicodeError as exc:
+        _emit({"ok": False, "error_code": "malformed_document", "error": f"{exc.__class__.__name__}: text that cannot be encoded as UTF-8"})
+        return EXIT_INTEGRITY
     except (KeyError, TypeError, AttributeError, IndexError) as exc:
         # 阶段函数已把这类错误转成 malformed_document；这里兜住阶段之外（例如汇总打印）读到坏文档的情况。
         _emit({"ok": False, "error_code": "malformed_document", "error": f"{exc.__class__.__name__}: {exc}"})

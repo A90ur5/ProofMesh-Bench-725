@@ -26,6 +26,9 @@ PR #63 由另一位贡献者提交，写本模块时未复核、未合入，格�
 
 from __future__ import annotations
 
+import importlib.util
+import sys
+from pathlib import Path
 from typing import Any
 
 from . import ranked_replay_mirror as mirror
@@ -55,17 +58,54 @@ _STATUS_MAP = {"refused": "refused", "timeout": "timeout", "error": "unmeasurabl
 
 MIRROR_LABEL = "local_mirror_of_pr63_at_353b662"
 REAL_LABEL = "research.ranked_replay.freeze+local_mirror"
-_REAL_MODULES = ("research.ranked_replay", "research.ranked_replay.freeze")
+_REAL_PACKAGE = "research.ranked_replay"
+# 判定候选与留存绑定的关系（保管端报告里每条判定都带其中一个）。
+CANDIDATE_ANCHORED = "anchored"
+CANDIDATE_ABSENT = "no_candidate_at_this_rank"
+CANDIDATE_ITEM_TAMPERED = "item_changed_after_freeze"
+CANDIDATE_NOT_FROZEN = "not_the_frozen_candidate"
+CANDIDATE_NOT_RELEASED = "item_not_in_release"
+
+
+def real_package_present() -> bool:
+    """`research.ranked_replay` 这个包在不在（#63 合入后才在）。
+
+    只留下 `__pycache__` 的空目录不算在：检出过 PR #63、跑过它的测试、再切回本分支，就会留下这样一个目录，
+    `git status` 看不出来，Python 却会把它当成没有 `__init__.py` 的命名空间包。判据是包目录里直接有没有 `.py` 文件。
+    """
+    if _REAL_PACKAGE in sys.modules:
+        return True
+    try:
+        spec = importlib.util.find_spec(_REAL_PACKAGE)
+    except (ImportError, ValueError):
+        return False
+    if spec is None:
+        return False
+    for location in spec.submodule_search_locations or ():
+        try:
+            if any(path.is_file() for path in Path(location).glob("*.py")):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def real_freeze_module() -> Any | None:
-    """`research.ranked_replay.freeze`（#63 合入后才有）；导入不了返回 `None`。"""
+    """`research.ranked_replay.freeze`（#63 合入后才有）；包不在时返回 `None`。
+
+    包在、但 `freeze` 模块导入不了（改名了、删了、它自己的导入失败），或它已不发布钉住的格式名：
+    都是接口变了，报 `int2_interface_drift`，不退回去只用镜像。
+    """
+    if not real_package_present():
+        return None
     try:
         from research.ranked_replay import freeze as real  # type: ignore[import-not-found]
-    except ModuleNotFoundError as exc:
-        if exc.name not in _REAL_MODULES:
-            raise
-        return None
+    except ImportError as exc:
+        raise Int3Error(
+            "int2_interface_drift",
+            f"research.ranked_replay is present but its freeze module cannot be imported ({exc.__class__.__name__}); "
+            f"this adapter is pinned to {mirror.MIRRORED_COMMIT[:7]}",
+        ) from exc
     if getattr(real, "SCHEMA", None) != INTERFACE or not all(hasattr(real, n) for n in ("validate", "freeze_ranked")):
         raise Int3Error(
             "int2_interface_drift",
@@ -177,6 +217,14 @@ def project_candidate(ordinal: int, candidate: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _project(arm: str, anon_id: str, ordinal: int, candidate: dict[str, Any]) -> dict[str, Any]:
+    """同 `project_candidate`，拒收时带上是哪一组、哪一题、第几名（一组的一条候选会让三组都冻结不了）。"""
+    try:
+        return project_candidate(ordinal, candidate)
+    except Int3Error as exc:
+        raise Int3Error(exc.code, f"{arm}/{anon_id}/rank{ordinal}: {exc.detail}") from exc
+
+
 def row_status(item: dict[str, Any]) -> str:
     if item["status"] == "answered":
         return "answered" if item["candidates"] else "empty"
@@ -191,7 +239,7 @@ def build_snapshot(arm_output: dict[str, Any], *, pack_view: dict[str, Any], run
             "item_id": item["anon_id"],
             "seed": arm_output["seed"],
             "status": row_status(item),
-            "candidates": [project_candidate(n, c) for n, c in enumerate(item["candidates"], start=1)],
+            "candidates": [_project(arm, item["anon_id"], n, c) for n, c in enumerate(item["candidates"], start=1)],
             # #63 的简单基线只对合成 E1 蕴含图有定义；桥接题没有对应规则，逐行为 null。
             "simple": None,
         }
@@ -280,6 +328,30 @@ def anchored_ref(held_binding: dict[str, Any], item_id: str, rank: int) -> dict[
                 return None
             return tuple_ref(held_binding["frozen_sha256"], item_id, row["seed"], "candidates", row["candidate_ids"][rank - 1])
     return None
+
+
+def judged_ref(
+    held_binding: dict[str, Any], frozen_item: dict[str, Any] | None, item_id: str, rank: int, tamper_code: str | None
+) -> tuple[dict[str, Any] | None, str]:
+    """一条逐名次判定该不该挂元组：`(元组或 None, 状态)`。
+
+    判定是对“冻结目录里现存的输出”做的，元组指的是“留存绑定里冻结时的那条候选”。两者是同一条时才挂：
+
+    - 该题在评分时被判为冻结后改动过（换序、换候选、改状态、改用量）：一律不挂，`CANDIDATE_ITEM_TAMPERED`。
+      用量改动不换候选，但会改变 pm-blind 的判定（缺用量与否），所以同样不挂；
+    - 冻结时该名次没有候选：`CANDIDATE_ABSENT`；
+    - 现存输出在该名次上的候选，按 `candidate_id_for` 重算的标识不等于留存绑定里的：`CANDIDATE_NOT_FROZEN`；
+    - 其余：挂元组，`CANDIDATE_ANCHORED`。
+    """
+    if tamper_code:
+        return None, CANDIDATE_ITEM_TAMPERED
+    ref = anchored_ref(held_binding, item_id, rank)
+    if ref is None:
+        return None, CANDIDATE_ABSENT
+    candidates = frozen_item["candidates"] if isinstance(frozen_item, dict) else []
+    if not 1 <= rank <= len(candidates) or candidate_id_for(rank, candidates[rank - 1]) != ref["candidate_id"]:
+        return None, CANDIDATE_NOT_FROZEN
+    return ref, CANDIDATE_ANCHORED
 
 
 def resolve(snapshot: Any, *, expected_sha256: str, item_id: str, seed: int, slot: str, candidate_id: str) -> dict[str, Any]:

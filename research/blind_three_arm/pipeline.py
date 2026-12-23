@@ -332,14 +332,15 @@ def load_custody(out: Path) -> dict[str, Any]:
     }
 
 
-def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, Any]:
     """读冻结目录里的三组输出，对每组做输出侧泄漏扫描，并重做跨组缓存隔离检查。
 
     读不了的组带上错误代码，由评分记为 tampered。隔离检查与评测方冻结时做的是同一套
     （`arm_io.check_arm_output_tree`、`shared_artifacts`）：保管端不假定评测方做过。
     `frozen/int2/` 下的快照与题包视图是待检文件，原样读进来（读不了记 `None`），由评分拿保管端留存的摘要去比。
+    返回值除三组各一项外，另有 `layout_issues`：冻结目录里多出来的东西和被重写过字节的快照。
     """
-    frozen: dict[str, dict[str, Any]] = {}
+    frozen: dict[str, Any] = {"layout_issues": frozen_layout_issues(out / "frozen")}
     int2_pack_view = _read_or_none(out / "frozen" / "int2" / INT2_PACK_FILE)
     for arm in ARMS:
         root = out / "frozen" / "arms" / arm
@@ -378,6 +379,44 @@ def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, dict[str, Any]]
     return frozen
 
 
+FROZEN_TOP = ("arms", "int2", "freeze_receipt.json")
+INT2_FILES = tuple(f"{arm}.json" for arm in ARMS) + (INT2_PACK_FILE,)
+
+
+def frozen_layout_issues(frozen_root: Path) -> list[str]:
+    """冻结目录是封闭的：`frozen/` 下只有 `arms/`、`int2/`、`freeze_receipt.json`；`arms/` 下只有三个组目录；
+    `int2/` 下只有三份快照和题包视图，而且字节就是本层写盘的那种排版。
+
+    三组输出的文件另由留存回执里的 `output_files` 逐个钉住字节，回执副本与留存的那份逐字节比对；
+    这里补上其余部分。多出来的快照解析不到留存的锚、不改任何计数，但它会躺在元组所指的目录里，所以要报。
+    符号链接不跟进，按多出来的东西报。
+    """
+    issues: list[str] = []
+
+    def extras(directory: Path, allowed: tuple[str, ...], code: str, label: str) -> None:
+        if not directory.is_dir():
+            return
+        for entry in sorted(directory.iterdir(), key=lambda p: p.name):
+            if entry.is_symlink():
+                issues.append(f"{code}: {label}/{entry.name} (symlink)")
+            elif entry.name not in allowed:
+                issues.append(f"{code}: {label}/{entry.name}")
+
+    extras(frozen_root, FROZEN_TOP, "frozen_unexpected_file", "frozen")
+    extras(frozen_root / "arms", ARMS, "frozen_unexpected_file", "frozen/arms")
+    extras(frozen_root / "int2", INT2_FILES, "int2_unexpected_file", "frozen/int2")
+    for name in INT2_FILES:
+        path = frozen_root / "int2" / name
+        if path.is_symlink() or not path.is_file():
+            continue  # 缺文件由 int2_frozen_mismatch / int2_pack_mismatch 报
+        try:
+            if read_bytes(path) != json_bytes(read_json(path)):
+                issues.append(f"int2_file_rewritten: frozen/int2/{name}")
+        except Int3Error:
+            continue  # 读不了的文件同样落到摘要比对那一步
+    return issues
+
+
 def _read_or_none(path: Path) -> Any:
     try:
         return read_json(path)
@@ -389,12 +428,27 @@ def _load_held(out: Path) -> dict[str, Any]:
     return read_json(out / "custodian" / "freeze_receipt.json", "held_freeze_receipt_missing")
 
 
+def anchor_state(expected: str | None, actual: Any) -> dict[str, Any]:
+    """一个另行留存的摘要的核对结果：`matched` / `mismatch` / `not_supplied`。没给就是没核对，不当作通过。"""
+    if expected is None:
+        return {"state": "not_supplied", "expected": None}
+    return {"state": "matched" if expected == actual else "mismatch", "expected": expected}
+
+
 @coded
-def score_phase(out_dir: str | Path) -> dict[str, Any]:
-    """保管端评分。只读 `custodian/` 与 `frozen/`；判分全部由 pm-blind 完成。"""
+def score_phase(out_dir: str | Path, *, expected_freeze_sha256: str | None = None) -> dict[str, Any]:
+    """保管端评分。只读 `custodian/` 与 `frozen/`；判分全部由 pm-blind 完成。
+
+    `expected_freeze_sha256` 是冻结时另行留存的回执摘要。给了而对不上，不评分（`expected_freeze_digest_mismatch`）。
+    没给时照常评分，返回值里 `out_of_band_freeze_digest = "not_supplied"`：这份报告只绑定了目录里那份留存回执，
+    要由读报告的人拿自己留存的摘要去比报告里的 `bindings.freeze_receipt_sha256`。
+    """
     out = Path(out_dir)
     custody = load_custody(out)
     held = _load_held(out)
+    anchor = anchor_state(expected_freeze_sha256, held.get("freeze_receipt_sha256") if isinstance(held, dict) else None)
+    if anchor["state"] == "mismatch":
+        raise Int3Error("expected_freeze_digest_mismatch", "custodian-held receipt differs from the digest given out of band; nothing was scored")
     derived = derive_scores(custody, held, load_frozen(out, custody))
     for rel, doc in derived["files"].items():
         dump_json(out / rel, doc)
@@ -405,6 +459,7 @@ def score_phase(out_dir: str | Path) -> dict[str, Any]:
         "integrity_issues": derived["issues"],
         "report_sha256": report["report_sha256"],
         "freeze_receipt_sha256": held["freeze_receipt_sha256"],
+        "out_of_band_freeze_digest": anchor["state"],
         "files_written": len(derived["files"]),
     }
 
@@ -430,7 +485,17 @@ ISOLATION_CODES = frozenset(
     {"cross_arm_cache_namespace", "cross_arm_shared_artifact", "cross_arm_replayed_output", "arm_output_unexpected_file", "cache_unreadable", "symlink_rejected"}
 )
 # 属于“INT-2 冻结快照绑定”的检测代码：同样单独成一项（`int2_binding_ok`）。
-INT2_CODES = frozenset({"int2_frozen_mismatch", "int2_pack_mismatch", "int2_snapshot_invalid", "int2_binding_mismatch"})
+# 复算结论。`ok = true` 而没有对着另行留存的冻结摘要核对时，结论是“目录内自洽”，不是通过。
+CONCLUSION_ANCHORED = "consistent_with_supplied_freeze_digest"
+CONCLUSION_NOT_ANCHORED = "internally_consistent_only_not_anchored"
+CONCLUSION_FAILED = "failed"
+# 工具分辨不了调用方给的摘要是不是真的另行留存过：报告只记“给了没有、对上没有”和给的值，不替调用方担保。
+# 一条命令的 `run` 里，摘要是同一个进程里发布、冻结两步刚返回的值；这一点只在 `run` 的标准输出里说明
+# （`verify_anchor_origin`），不进复算报告，所以分阶段跑出来的目录与一条命令跑出来的逐字节相同。
+ANCHOR_ORIGIN_SAME_PROCESS = "same_process_one_command_run"
+INT2_CODES = frozenset(
+    {"int2_frozen_mismatch", "int2_pack_mismatch", "int2_snapshot_invalid", "int2_binding_mismatch", "int2_unexpected_file", "int2_file_rewritten"}
+)
 
 
 @coded
@@ -444,6 +509,11 @@ def verify_phase(
 ) -> dict[str, Any]:
     """保管端独立复算：只用 `custodian/` 与 `frozen/` 重建每一个摘要和每一份评分，再与现存文件逐字节比对。
 
+    两个 `expected_*` 是另行留存的摘要（信任锚）。不给时各项检查照做，但那只说明目录内自洽：
+    连保管端留存的回执一起被重做的运行同样自洽。所以报告里单列 `anchors`、`anchored`、`conclusion` 和
+    `checks_skipped`，没核对的锚写 `not_supplied`，不写成通过。`anchored` 只看冻结摘要：
+    留存回执里带着 `release_sha256`，它与重建的发布不符时另有 `release_mismatch`。
+
     输入是 `custodian/` 与 `frozen/`；`report/deidentified_report.json` 是比对对象，必须在。
     `custody_only=True` 时不看 `public/` 与 `arms/`（它们可以已经不在了）；默认还会核对这两处与重建结果一致。
     两种范围的复算报告写在不同的文件里，窄范围的结果不会盖掉全范围的。
@@ -451,10 +521,14 @@ def verify_phase(
     out = Path(out_dir)
     issues: list[str] = []
     checks: dict[str, bool] = {}
+    skipped: list[dict[str, str]] = []
 
     def record(name: str, found: list[str]) -> None:
         checks[name] = not found
         issues.extend(found)
+
+    def skip(name: str, reason: str) -> None:
+        skipped.append({"check": name, "reason": reason})
 
     custody = load_custody(out)
     pub = custody["publication"]
@@ -469,9 +543,17 @@ def verify_phase(
         found.append("custody_record_mismatch: custodian/custody_record.json differs from the recomputed record")
     if custody["stored_pack"] != pub["pack"]:
         found.append("blind_pack_mismatch: custodian/public_pack.json is not the sealed bundle's published projection")
-    if expected_release_sha256 is not None and pub["release"]["release_sha256"] != expected_release_sha256:
-        found.append("expected_release_digest_mismatch: recomputed release differs from the digest given out of band")
     record("publication_recompute_ok", found)
+    anchors: dict[str, Any] = {}
+    anchors["release_sha256"] = anchor_state(expected_release_sha256, pub["release"]["release_sha256"])
+    if expected_release_sha256 is None:
+        skip("expected_release_digest_ok", "expected_release_sha256_not_supplied")
+    else:
+        mismatch = anchors["release_sha256"]["state"] == "mismatch"
+        record(
+            "expected_release_digest_ok",
+            ["expected_release_digest_mismatch: recomputed release differs from the digest given out of band"] if mismatch else [],
+        )
     # 发布内容本身有没有泄漏：由保管端材料重建后重扫，不看 public/、arms/，也不信发布时留下的报告。
     record(
         "release_leak_ok",
@@ -526,6 +608,9 @@ def verify_phase(
             except Int3Error as exc:
                 found.append(f"{exc.code}: {arm}")
         record("arm_outputs_match_frozen_ok", found)
+    else:
+        for name in ("public_release_ok", "arms_layout_ok", "arm_inputs_identical_ok", "arm_input_leak_ok", "arm_outputs_match_frozen_ok"):
+            skip(name, "custody_only_scope_does_not_read_public_or_arms")
 
     held = _load_held(out)
     self_issues = receipt_self_issues(held)
@@ -536,9 +621,16 @@ def verify_phase(
     frozen_copy = out / "frozen" / "freeze_receipt.json"
     if not frozen_copy.is_file() or read_bytes(frozen_copy) != read_bytes(custodian / "freeze_receipt.json"):
         found.append("freeze_receipt_copy_mismatch: frozen/freeze_receipt.json differs from the custodian-held receipt")
-    if expected_freeze_sha256 is not None and held["freeze_receipt_sha256"] != expected_freeze_sha256:
-        found.append("expected_freeze_digest_mismatch: custodian-held receipt differs from the digest given out of band")
     record("freeze_receipt_ok", found)
+    anchors["freeze_receipt_sha256"] = anchor_state(expected_freeze_sha256, held["freeze_receipt_sha256"])
+    if expected_freeze_sha256 is None:
+        skip("expected_freeze_digest_ok", "expected_freeze_sha256_not_supplied")
+    else:
+        mismatch = anchors["freeze_receipt_sha256"]["state"] == "mismatch"
+        record(
+            "expected_freeze_digest_ok",
+            ["expected_freeze_digest_mismatch: custodian-held receipt differs from the digest given out of band"] if mismatch else [],
+        )
 
     frozen = load_frozen(out, custody)
     derived = derive_scores(custody, held, frozen)
@@ -597,12 +689,23 @@ def verify_phase(
     record("stored_blind_documents_ok", found)
 
     issues = sorted(set(issues))
+    anchored = anchors["freeze_receipt_sha256"]["state"] == "matched"
+    if issues:
+        conclusion = CONCLUSION_FAILED
+    else:
+        conclusion = CONCLUSION_ANCHORED if anchored else CONCLUSION_NOT_ANCHORED
     report = {
         "schema": "pm-int3/verify-report/v1",
         "tool_version": TOOL_VERSION,
         "scope": "custodian_and_frozen_only" if custody_only else "custodian_frozen_public_arms",
+        # `ok` 只说明“做了的检查都过了”。有没有对着另行留存的摘要核对，看 `anchored` 和 `conclusion`。
         "ok": not issues,
+        "anchored": anchored,
+        "conclusion": conclusion,
+        "anchors": anchors,
         "checks": checks,
+        "checks_executed": len(checks),
+        "checks_skipped": skipped,
         "issues": issues,
         "recomputed": {
             "release_sha256": pub["release"]["release_sha256"],
@@ -617,7 +720,12 @@ def verify_phase(
         "tool_version": TOOL_VERSION,
         "scope": report["scope"],
         "ok": report["ok"],
+        "anchored": anchored,
+        "conclusion": conclusion,
+        "anchors": anchors,
         "checks": checks,
+        "checks_executed": len(checks),
+        "checks_skipped": skipped,
         # 脱敏：只留检测代码，不带可能含原题号的细节。
         "issue_codes": sorted({issue_code(i) for i in issues}),
         "recomputed": report["recomputed"],
@@ -650,6 +758,19 @@ def run_all(
     )
     import_outputs(out_dir, arm_outputs_dir)
     frozen = freeze_phase(out_dir, now=now, expected_release_sha256=published["release_sha256"])
-    scored = score_phase(out_dir)
-    verified = verify_phase(out_dir, expected_freeze_sha256=frozen["freeze_receipt_sha256"], expected_release_sha256=published["release_sha256"])
-    return {"published": published, "frozen": frozen, "scored": scored, "verify_ok": verified["ok"], "verify_issues": verified["issues"]}
+    scored = score_phase(out_dir, expected_freeze_sha256=frozen["freeze_receipt_sha256"])
+    # 这里传的两个摘要是本进程里发布、冻结两步刚返回的值，只说明核对这条线是通的；
+    # 真正另行留存的摘要要由操作者在冻结当时记到别处，复算时再给（`verify --expected-freeze-sha256`）。
+    verified = verify_phase(
+        out_dir, expected_freeze_sha256=frozen["freeze_receipt_sha256"], expected_release_sha256=published["release_sha256"]
+    )
+    return {
+        "published": published,
+        "frozen": frozen,
+        "scored": scored,
+        "verify_ok": verified["ok"],
+        "verify_issues": verified["issues"],
+        "verify_anchored": verified["anchored"],
+        "verify_conclusion": verified["conclusion"],
+        "verify_anchor_origin": ANCHOR_ORIGIN_SAME_PROCESS,
+    }

@@ -1,9 +1,22 @@
 {
+  "anchored": true,
+  "anchors": {
+    "freeze_receipt_sha256": {
+      "expected": "34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4",
+      "state": "matched"
+    },
+    "release_sha256": {
+      "expected": "70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528",
+      "state": "matched"
+    }
+  },
   "checks": {
     "arm_input_leak_ok": true,
     "arm_inputs_identical_ok": true,
     "arm_outputs_match_frozen_ok": true,
     "arms_layout_ok": true,
+    "expected_freeze_digest_ok": true,
+    "expected_release_digest_ok": true,
     "freeze_receipt_ok": true,
     "frozen_outputs_isolated_ok": true,
     "frozen_outputs_untampered_ok": true,
@@ -15,6 +28,9 @@
     "sealed_bundle_ok": true,
     "stored_blind_documents_ok": true
   },
+  "checks_executed": 16,
+  "checks_skipped": [],
+  "conclusion": "consistent_with_supplied_freeze_digest",
   "issue_codes": [],
   "ok": true,
   "recomputed": {
