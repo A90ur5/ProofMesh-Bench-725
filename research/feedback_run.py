@@ -45,17 +45,28 @@ def _m3_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | None =
         TheoremNode, arbitrate_obstacle, check_cross_slot_bridge, discover_routes,
     )
 
-    nodes = [TheoremNode(
-        node_id=n["node_id"], slot_id=n.get("slot_id", "offline"),
-        qualified_name=n.get("qualified_name", n["node_id"]), premises=tuple(n.get("premises", [])),
-        conclusion=n["conclusion"], assumptions=tuple(n.get("assumptions", [])),
-        primitive_only=bool(n.get("primitive_only", True)), cost=float(n.get("cost", 1)),
-        tactic_tag=n.get("tactic_tag", "CUSTOM"), relation=n.get("relation", "unspecified"),
-        triple=n.get("triple", {}),
-    ) for n in spec.get("nodes", [])]
+    def to_node(n: dict[str, Any]) -> TheoremNode:
+        return TheoremNode(node_id=n["node_id"], slot_id=n.get("slot_id", "offline"),
+            qualified_name=n.get("qualified_name", n["node_id"]), premises=tuple(n.get("premises", [])),
+            conclusion=n["conclusion"], assumptions=tuple(n.get("assumptions", [])),
+            primitive_only=bool(n.get("primitive_only", True)), cost=float(n.get("cost", 1)),
+            tactic_tag=n.get("tactic_tag", "CUSTOM"), relation=n.get("relation", "unspecified"),
+            triple=n.get("triple", {}))
+    nodes = [to_node(n) for n in spec.get("nodes", [])]
+    selected_ids = (feedback_context or {}).get("selected_node_ids", [])
+    library = {n.get("node_id"): n for n in spec.get("candidate_library", []) if isinstance(n, dict)}
+    if not isinstance(selected_ids, list) or not all(node_id in library for node_id in selected_ids):
+        raise ValueError("feedback candidate_refs must name entries in the frozen candidate_library")
+    selected_nodes = [to_node(library[node_id]) for node_id in selected_ids]
+    known_ids = {node.node_id for node in nodes}
+    if known_ids.intersection(node.node_id for node in selected_nodes):
+        raise ValueError("candidate_library node_id duplicates an active node")
+    nodes.extend(selected_nodes)
+    search_nodes = nodes
+    max_depth = spec.get("max_depth", 3)
     result = discover_routes(
-        goal=spec["goal"], nodes=nodes, available_facts=spec.get("available_facts", []),
-        max_depth=spec.get("max_depth", 3), max_bridges=spec.get("max_bridges", 5),
+        goal=spec["goal"], nodes=search_nodes, available_facts=spec.get("available_facts", []),
+        max_depth=max_depth, max_bridges=spec.get("max_bridges", 5),
     )
     arbiter = arbitrate_obstacle(discovery_result=result)
     rejected = set((feedback_context or {}).get("rejected_candidate_ids", []))
@@ -137,15 +148,84 @@ def _m3_discover(spec: dict[str, Any], feedback_context: dict[str, Any] | None =
                 and bool(r.get("path_node_ids"))
                 and not r.get("v4_trivial_bridge")
                 and id(r) not in blocked_route_ids]
+    gap_routes = [r for r in routes if r.get("closed") is False
+                  and r.get("bridge_lemma") and not r.get("v4_trivial_bridge")
+                  and not r.get("v5_blocked") and not r.get("cross_slot_unaligned")
+                  and id(r) not in blocked_route_ids]
     return {"routes": [r for r in eligible if _candidate_id(r) not in rejected],
+            "gap_routes": [r for r in gap_routes if _candidate_id(r) not in rejected],
             "amplifier_check": {
                 "tool_discovery": {"status": "called", "decision": arbiter,
                                    "reason": "existing four-state arbiter on actual discovery result"},
                 "bridge_gate": {"status": "called", "eligible_closed_routes": len(eligible),
                                 "blocked_open_or_unverified": len(result.get("routes", [])) - len(eligible)},
-                "circuit_breaker": {"status": "not_applicable", "reason": "no Proposal IR exists for a discovered route"},
-                "cluster_dispatch": {"status": "not_applicable", "reason": "discovery route is not a validated GoldbachRoute IR with dispatch contract IDs"},
+                "circuit_breaker": {"status": "not_applicable", "reason": "supply proposal_ir to run() to execute the local proposal gate"},
+                "cluster_dispatch": {"status": "not_applicable", "reason": "supply route_ir to run() to execute the local dry-run dispatch gate"},
             }}
+
+
+def _local_ir_gates(proposal_ir: dict[str, Any] | None, route_ir: dict[str, Any] | None,
+                    *, token_budget: int, step_budget: int) -> dict[str, Any]:
+    """Validate/route the proposal locally. Dispatch is deferred until a closed candidate exists."""
+    if proposal_ir is None and route_ir is None:
+        return {"status": "not_requested", "proposal": None, "dispatch": None}
+    from research.amplifier import CircuitBreakerRouter, validate_goldbach_route_ir, validate_proposal_ir
+    gate: dict[str, Any] = {"status": "checked", "proposal": None, "dispatch": None}
+    if proposal_ir is not None:
+        validate_proposal_ir(proposal_ir)
+        router = CircuitBreakerRouter(l2_token_budget=token_budget, l2_step_budget=step_budget, audit_rate=0)
+        gate["proposal"] = router.submit_proposal(proposal_ir, estimated_tokens=1, estimated_steps=1)
+        decision = gate["proposal"].get("action")
+        gate["proposal"]["decision"] = decision
+        if decision not in ("auto_approved", "auto_approved_within_budget"):
+            gate["status"] = "budget_rejected" if decision == "paused_budget_exceeded" else "proposal_blocked"
+            gate["dispatch"] = {"dispatchable": False, "blocked_reason": decision, "invoked": False}
+            return gate
+    if route_ir is not None:
+        validate_goldbach_route_ir(route_ir)
+    gate["status"] = "proposal_approved" if proposal_ir is not None else "route_template_validated"
+    return gate
+
+
+def _dispatch_closed_route(route: dict[str, Any], candidate_id: str, goal: str,
+                           proposal: dict[str, Any], route_template: dict[str, Any] | None,
+                           nodes: list[dict[str, Any]], route_derivation_base: dict[str, Any] | None) -> dict[str, Any]:
+    from research.amplifier import build_dispatch_package, build_goldbach_route_ir
+    if not isinstance(route_derivation_base, dict) or not isinstance(route.get("derivation"), dict):
+        return {"invoked": False, "discovery_closed": route.get("closed") is True,
+                "dispatchable": False, "blocked_reason": "verified_route_derivation_required"}
+    theorem_triples = [node.get("triple", {}) for node in nodes
+                       if node.get("node_id") in set(route.get("path_node_ids", []))]
+    expected_ir = build_goldbach_route_ir(route_id=candidate_id, proposal_id=proposal["proposal_id"],
+        tactic_tag=proposal["tactic_tag"], goal_statement=goal,
+        explicit_assumptions=list(route.get("assumptions", [])), theorem_triples=theorem_triples,
+        bridge_lemmas=[route["bridge_lemma"]] if route.get("bridge_lemma") else [],
+        arbiter_state="TOOL_FOUND", autonomy_level=proposal.get("autonomy_level", "L2"),
+        cross_slot_unaligned=bool(route.get("cross_slot_unaligned")))
+    route_ir = expected_ir
+    if route_template is not None:
+        claim = route_template["claim"]
+        if (route_template.get("claim_sha256") != expected_ir["claim_sha256"]
+                or claim != expected_ir["claim"]):
+            return {"invoked": False, "discovery_closed": True, "dispatchable": False,
+                    "blocked_reason": "route_ir_claim_differs_from_discovered_candidate"}
+        route_ir = route_template
+    derivation = ({**route_derivation_base, "route": route, "goal": goal}
+                  if route_derivation_base is not None else None)
+    package = build_dispatch_package(route_ir=route_ir, project_id="local-feedback",
+        work_id=candidate_id, request_id=f"feedback-{candidate_id}", proposal=proposal,
+        route_derivation=derivation)
+    derivation_check = package.get("derivation_check") or {}
+    verified_closed = (package.get("route_kind") == "closed_derivation"
+                       and derivation_check.get("ok") is True)
+    return {"invoked": True, "discovery_closed": route.get("closed") is True,
+            "closed_derivation": package.get("route_kind") == "closed_derivation",
+            "derivation_check_ok": derivation_check.get("ok") is True,
+            "dispatchable": bool(package["dispatchable"]) and verified_closed,
+            "blocked_reason": package.get("blocked_reason"), "claim_sha256": package.get("claim_sha256"),
+            "package_sha256": package.get("package_sha256"), "dry_run": package.get("dry_run"),
+            "route_id": package.get("route_id"),
+            "derivation_errors": (package.get("derivation_check") or {}).get("errors", [])}
 
 
 def _atomic_json(path: Path, value: Any) -> None:
@@ -181,7 +261,9 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         max_calls: int = 2, cancel_file: Path | None = None,
         discovery: Callable[..., list[dict[str, Any]]] | None = None,
         feedback_receipts: list[dict[str, Any]] | None = None,
-        backend: str = "offline") -> dict[str, Any]:
+        backend: str = "offline", proposal_ir: dict[str, Any] | None = None,
+        route_ir: dict[str, Any] | None = None, local_token_budget: int = 200_000,
+        local_step_budget: int = 50, route_derivation_base: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run deterministic replay rounds with atomic recovery and bounded calls."""
     if max_rounds < 1 or max_rounds > 2 or max_candidates < 1 or max_candidates > 32 or max_calls < 1 or max_calls > 2:
         raise ValueError("limits exceed offline runner bounds (rounds/calls 1..2, candidates 1..32)")
@@ -189,6 +271,8 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         raise ValueError("input requires a non-empty goal")
     if len(_canonical(spec)) > MAX_INPUT:
         raise ValueError("input exceeds 1 MB")
+    if route_ir is not None and proposal_ir is None:
+        raise ValueError("route_ir requires proposal_ir for bound local gate dispatch")
     external_receipts = feedback_receipts is not None
     if not feedback and external_receipts and feedback_receipts:
         raise ValueError("no-feedback control cannot consume feedback receipts")
@@ -201,6 +285,10 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             raise ValueError("feedback receipt receipt_id must be a non-empty string")
         if external_receipts and (not isinstance(item.get("candidate_id"), str) or not item["candidate_id"].strip()):
             raise ValueError("explicit feedback receipt requires a non-empty candidate_id")
+        if "facts" in item:
+            raise ValueError("feedback receipts cannot assert facts; select frozen candidate_refs instead")
+        if "candidate_refs" in item and (not isinstance(item["candidate_refs"], list) or not all(isinstance(ref, str) and ref.strip() for ref in item["candidate_refs"])):
+            raise ValueError("feedback receipt candidate_refs must be non-empty strings")
     run_dir.mkdir(parents=True, exist_ok=True)
     state_path = run_dir / "run.json"
     events_path = run_dir / "events.jsonl"
@@ -208,16 +296,22 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
     config = {"spec": spec, "seed": seed, "max_rounds": max_rounds,
               "max_seconds": max_seconds, "max_candidates": max_candidates,
               "max_calls": max_calls, "feedback": feedback,
-              "feedback_receipts": feedback_receipts, "backend": backend}
+              "feedback_receipts": feedback_receipts, "backend": backend,
+              "proposal_ir": proposal_ir, "route_ir": route_ir,
+              "local_token_budget": local_token_budget, "local_step_budget": local_step_budget,
+              "route_derivation_base": route_derivation_base}
     digest = hashlib.sha256(_canonical(config)).hexdigest()
     now = time.time()
     if state_path.exists():
         saved = json.loads(state_path.read_text(encoding="utf-8"))
         if saved.get("input_sha256") != digest:
             raise ValueError("run directory belongs to different input or run configuration")
-        if saved.get("status") in ("complete", "no_candidate", "duplicate_receipt", "round_limit", "timeout", "invalid_receipt"):
+        if saved.get("status") in ("complete", "no_candidate", "duplicate_receipt", "round_limit", "timeout", "invalid_receipt", "dispatch_blocked", "budget_rejected", "proposal_blocked"):
             _repair_event_log(events_path, saved.get("rounds", []), saved.get("events", []))
             return saved
+    local_gate_receipt = (saved.get("local_gate_receipt") if state_path.exists() and "local_gate_receipt" in saved
+                          else _local_ir_gates(proposal_ir, route_ir, token_budget=local_token_budget,
+                                               step_budget=local_step_budget))
     deadline = saved.get("deadline_epoch", now + max_seconds) if state_path.exists() else now + max_seconds
     rounds = list(saved.get("rounds", [])) if state_path.exists() else []
     calls_started = int(saved.get("calls_started", 0)) if state_path.exists() else 0
@@ -244,7 +338,7 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         "schema": "research-feedback-run/v1", "input_sha256": digest,
         "goal": spec["goal"], "backend": backend, "seed": seed, "mode": "replay", "status": status,
         "deadline_epoch": deadline, "rounds": rounds, "calls_started": calls_started,
-        "feedback_cursor": feedback_cursor,
+        "feedback_cursor": feedback_cursor, "local_gate_receipt": local_gate_receipt,
         "events": events,
         "seen_candidate_ids": sorted(seen), "feedback_receipt_ids": sorted(receipts),
         "limits": {"max_rounds": max_rounds, "max_seconds": max_seconds,
@@ -253,7 +347,9 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
     }
     if not state_path.exists():
         _atomic_json(state_path, initial)
-    while calls_started < min(max_rounds, max_calls):
+    if local_gate_receipt.get("status") in ("budget_rejected", "proposal_blocked"):
+        status = local_gate_receipt["status"]
+    while status == "running" and calls_started < min(max_rounds, max_calls):
         if cancel_file and cancel_file.exists():
             status = "cancelled"; break
         if time.time() >= deadline:
@@ -267,6 +363,7 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             "goal": spec["goal"], "backend": backend, "seed": seed, "mode": "replay", "status": "running",
             "deadline_epoch": deadline, "rounds": rounds,
             "calls_started": calls_started, "feedback_cursor": feedback_cursor,
+            "local_gate_receipt": local_gate_receipt,
             "events": events, "seen_candidate_ids": sorted(seen),
             "feedback_receipt_ids": sorted(receipts),
             "limits": {"max_rounds": max_rounds, "max_seconds": max_seconds,
@@ -278,14 +375,27 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         pre_call["events"] = events
         _atomic_json(state_path, pre_call)
         rejected_ids = [r["candidate_id"] for r in rounds if r.get("verdict") == "rejected"]
+        previous_feedback = rounds[-1].get("feedback") if rounds else None
         context = {"seed": seed, "round": calls_started,
                    "rejected_candidate_ids": rejected_ids,
-                   "previous_feedback": rounds[-1].get("feedback") if rounds else None}
+                   "previous_feedback": previous_feedback,
+                   "selected_node_ids": previous_feedback.get("candidate_refs", []) if isinstance(previous_feedback, dict) else []}
         try:
             discovery_output = discovery(spec, context)
+            gap_candidate = False
             if isinstance(discovery_output, dict):
                 routes = discovery_output.get("routes", [])[:max_candidates]
+                if not routes and discovery_output.get("gap_routes"):
+                    routes = discovery_output["gap_routes"][:max_candidates]
+                    gap_candidate = bool(routes)
                 amplifier_check = discovery_output.get("amplifier_check", {})
+                if local_gate_receipt.get("proposal") is not None:
+                    amplifier_check["circuit_breaker"] = {"status": "called", "decision": local_gate_receipt["proposal"].get("decision"),
+                                                           "budget": {"tokens": local_token_budget, "steps": local_step_budget}}
+                if proposal_ir is not None:
+                    amplifier_check["cluster_dispatch"] = {"status": "deferred_until_closed_route",
+                        "reason": "wait for a closed candidate and verified route_derivation before dry-run dispatch",
+                        "route_template_sha256": route_ir.get("claim_sha256") if route_ir else None}
             else:
                 routes = discovery_output[:max_candidates]
                 amplifier_check = {
@@ -307,8 +417,8 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
                 "last_failure": {"round": calls_started, "type": type(exc).__name__, "reason": str(exc)},
                 "deadline_epoch": deadline,
                 "rounds": rounds, "calls_started": calls_started,
-                "feedback_cursor": feedback_cursor, "events": events,
-                "seen_candidate_ids": sorted(seen),
+                "feedback_cursor": feedback_cursor, "local_gate_receipt": local_gate_receipt,
+                "events": events, "seen_candidate_ids": sorted(seen),
                 "feedback_receipt_ids": sorted(receipts),
                 "limits": {"max_rounds": max_rounds, "max_seconds": max_seconds,
                            "max_candidates": max_candidates, "max_concurrency": 1, "max_calls": max_calls},
@@ -368,16 +478,53 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
             feedback_cursor += 1
         if rid is not None:
             receipts.add(rid)
+        if gap_candidate:
+            bridge = route.get("bridge_lemma") or {}
+            gap_statement = bridge.get("conclusion")
+            selected_refs = [node.get("node_id") for node in spec.get("candidate_library", [])
+                             if isinstance(node, dict) and node.get("conclusion") == gap_statement]
+            explicit_refs = rec.get("candidate_refs", []) if rec else []
+            if explicit_refs and sorted(set(explicit_refs)) != sorted(set(selected_refs)):
+                status = "invalid_receipt"
+                rounds.append({"round": calls_started, "candidate_id": cid, "status": status,
+                               "feedback_receipt_id": rid, "counts_as_new_result": False,
+                               "reason": "candidate_refs do not match frozen rules that conclude the missing premise"})
+                break
+            gap_filled = False  # only a later closed route can establish gap closure
+            rounds.append({"round": calls_started, "candidate_id": cid, "status": "gap_open",
+                           "gap_statement": gap_statement, "feedback_receipt_id": rid,
+                           "feedback": ({**rec, "candidate_refs": selected_refs} if rec else None),
+                           "candidate_refs": selected_refs, "gap_filled_by_feedback": gap_filled,
+                           "counts_as_new_result": False, "basis": "explicit_gap_feedback" if rec else "no_feedback_control"})
+            snap={"schema":"research-feedback-run/v1","input_sha256":digest,"goal":spec["goal"],"backend":backend,"seed":seed,"mode":"replay",
+              "status":"running","deadline_epoch":deadline,"rounds":rounds,"calls_started":calls_started,"feedback_cursor":feedback_cursor,"local_gate_receipt":local_gate_receipt,"events":events,
+              "seen_candidate_ids":sorted(seen),"feedback_receipt_ids":sorted(receipts),"limits":{"max_rounds":max_rounds,"max_seconds":max_seconds,
+              "max_candidates":max_candidates,"max_concurrency":1,"max_calls":max_calls},
+              "usage":{"tokens":None,"verified":False,"reason":"offline replay; no model calls"}}
+            _atomic_json(state_path,snap); _repair_event_log(events_path,rounds,events)
+            status="running"
+            continue
         parent = next((item["candidate_id"] for item in reversed(rounds)
                        if "candidate_id" in item), None)
         verdict = rec["verdict"] if rec else "unreviewed"
+        dispatch_blocked = False
+        if verdict == "accepted" and proposal_ir is not None:
+            dispatch_receipt = _dispatch_closed_route(route, cid, spec["goal"], proposal_ir, route_ir,
+                [*spec.get("nodes", []), *spec.get("candidate_library", [])], route_derivation_base)
+            local_gate_receipt["dispatch"] = dispatch_receipt
+            local_gate_receipt["status"] = "dispatch_ready" if dispatch_receipt.get("dispatchable") else "dispatch_blocked"
+            dispatch_blocked = not dispatch_receipt.get("dispatchable")
+            if dispatch_blocked:
+                verdict = "dispatch_blocked"
+            events.append({"event": "local_dispatch_gate", "round": calls_started,
+                           "candidate_id": cid, **dispatch_receipt})
         rounds.append({"round":calls_started,"candidate_id":cid,"parent_id":parent,
           "feedback_receipt_id":rid,"route":route,"verdict":verdict,
           "feedback": rec, "counts_as_new_result": verdict == "accepted",
           "basis":"replay_feedback" if rec else "no_feedback_control"})
-        status="complete" if verdict == "accepted" else "running"
+        status="complete" if verdict == "accepted" else ("dispatch_blocked" if dispatch_blocked else "running")
         snap={"schema":"research-feedback-run/v1","input_sha256":digest,"goal":spec["goal"],"backend":backend,"seed":seed,"mode":"replay",
-          "status":status,"deadline_epoch":deadline,"rounds":rounds,"calls_started":calls_started,"feedback_cursor":feedback_cursor,"events":events,
+          "status":status,"deadline_epoch":deadline,"rounds":rounds,"calls_started":calls_started,"feedback_cursor":feedback_cursor,"local_gate_receipt":local_gate_receipt,"events":events,
           "seen_candidate_ids":sorted(seen),
           "feedback_receipt_ids":sorted(receipts),"limits":{"max_rounds":max_rounds,"max_seconds":max_seconds,
           "max_candidates":max_candidates,"max_concurrency":1,"max_calls":max_calls},
@@ -386,13 +533,15 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         _repair_event_log(events_path, rounds, events)
         if verdict in ("rejected", "unreviewed"):
             status = "running"
+        elif verdict == "dispatch_blocked":
+            status = "dispatch_blocked"; break
         else:
             status="complete"; break
     if status == "running": status = "round_limit" if len(rounds) >= max_rounds else "budget_exhausted"
     snap=json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
     snap.update(status=status, goal=spec["goal"], backend=backend, events=events,
                 rounds=rounds, calls_started=calls_started, feedback_cursor=feedback_cursor,
-                seen_candidate_ids=sorted(seen), feedback_receipt_ids=sorted(receipts))
+                local_gate_receipt=local_gate_receipt, seen_candidate_ids=sorted(seen), feedback_receipt_ids=sorted(receipts))
     _atomic_json(state_path,snap)
     _repair_event_log(events_path, rounds, events)
     return snap
