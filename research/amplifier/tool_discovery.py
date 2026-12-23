@@ -12,17 +12,30 @@
 3. **直接复用仓内精确有理数引擎**（零重复造轮子）：
    - 通道 A：`research.front2.cegis_barrier` 精确 `Fraction` 超平面/Farkas 障碍证书；
    - 通道 B：`research.front2.dual_rep_tracker` 精确 `Fraction` 双重表示与损耗分析；
-   - 通道 C：跨领域机制迁移与反例修正提案生成。
+   - 通道 C：跨领域机制迁移与反例修正提案生成；
+   - 通道 D（M3）：反例驱动收紧——仅使用已核验反例，以精确有理数把命题参数适用区间收紧到
+     包含锚点且排除全部反例的最大子区间，产出带具体 `delta_claim` 的 `ProposalIR`；
+   - 通道 E（M3）：L2 硬预算下调用真实 `pm-math-core`（`--binary` → `PM_MATH_CORE_BIN` →
+     Cargo 目标目录 → `PATH` 探测），每次执行绑定 `verifier_receipt`（配置/结果摘要、二进制摘要、
+     独立重跑核验）；旧 Buchstab/Harman 代理输出保持 `v3_eligible=false`，绝不升格为提案。
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
+import shutil
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
 
 from research.front2 import cegis_barrier, dual_rep_tracker
 
-from .ir import build_proposal_ir
+from .contracts_bridge import load_contract
+from .ir import build_proposal_ir, canonical_json_bytes, sha256_hex
+
+LEGACY_PROXY_RUNNER_KINDS = frozenset({"math_v2_sieve_deficit", "math_v4_harman_optimize"})
+DEFAULT_L2_PROBE_BUDGET = {"max_jobs": 4, "max_total_timeout_secs": 600}
 
 
 def arbitrate_obstacle(
@@ -229,6 +242,235 @@ def _discover_cross_domain_transfer(transfer_notes: list[dict[str, Any]]) -> dic
     }
 
 
+COUNTEREXAMPLE_CONFIRMED = "counterexample_confirmed"
+
+
+def counterexample_receipt_check(ce: dict[str, Any], *, claim_id: str, parameter: str) -> str | None:
+    """核对反例的核验回执；通过返回 None，否则返回拒绝原因。
+
+    不采信自报的 `verified=True`：反例必须携带 `verifier_receipt` 对象，其规范 JSON 的 SHA-256
+    必须等于 `verifier_receipt_sha256`，且回执内容绑定同一 claim_id / parameter / value，
+    verdict 为 `counterexample_confirmed`。注意这只是内容绑定（无密钥），不证明核验器本身可信。
+    """
+    if ce.get("verified") is False:
+        return "unverified_counterexample"
+    rc = ce.get("verifier_receipt")
+    digest = ce.get("verifier_receipt_sha256")
+    if not isinstance(rc, dict) or not isinstance(digest, str):
+        return "verifier_receipt_missing"
+    try:
+        actual = sha256_hex(canonical_json_bytes(rc))
+    except (TypeError, ValueError):
+        return "verifier_receipt_not_canonical"
+    if actual != digest:
+        return "verifier_receipt_digest_mismatch"
+    try:
+        same_value = Fraction(str(rc.get("value"))) == Fraction(str(ce.get("value")))
+    except (ValueError, ZeroDivisionError):
+        same_value = False
+    if (
+        rc.get("claim_id") != claim_id
+        or rc.get("parameter") != parameter
+        or not same_value
+        or rc.get("verdict") != COUNTEREXAMPLE_CONFIRMED
+    ):
+        return "verifier_receipt_binding_mismatch"
+    return None
+
+
+def _discover_counterexample_tightening(specs: list[dict[str, Any]]) -> dict[str, Any]:
+    """通道 D：反例驱动收紧。只采信回执可核对（摘要+内容绑定）的精确有理数反例点。
+
+    收紧后的区间只是“排除了已核验反例”的**猜想性收紧**（conjectured_tightening），并未证明新区间成立。
+    """
+    proposals: list[dict[str, Any]] = []
+    tightenings: list[dict[str, Any]] = []
+    for spec in specs:
+        claim_id = str(spec.get("claim_id") or "").strip()
+        param = str(spec.get("parameter") or "theta").strip()
+        statement = str(spec.get("statement") or "").strip()
+        lo_s, hi_s = spec["claimed_interval"]
+        lo = Fraction(str(lo_s))
+        hi = Fraction(str(hi_s))
+        if not claim_id or not statement or lo > hi:
+            raise ValueError("counterexample spec requires claim_id, statement and lo <= hi")
+        anchor = Fraction(str(spec.get("anchor", lo_s)))
+        if not lo <= anchor <= hi:
+            raise ValueError("anchor must lie in claimed_interval")
+        used: list[dict[str, Any]] = []
+        ignored: list[dict[str, Any]] = []
+        for ce in spec.get("counterexamples") or []:
+            val = Fraction(str(ce["value"]))
+            cid = str(ce.get("id") or "")
+            reason = counterexample_receipt_check(ce, claim_id=claim_id, parameter=param)
+            if reason is not None:
+                ignored.append({"id": cid, "reason": reason})
+                continue
+            if not lo <= val <= hi:
+                ignored.append({"id": cid, "reason": "outside_claimed_interval"})
+                continue
+            used.append({"id": cid, "value": val, "receipt": ce.get("verifier_receipt_sha256")})
+        if not used:
+            tightenings.append({"claim_id": claim_id, "status": "no_effective_counterexample", "ignored": ignored})
+            continue
+        if any(u["value"] == anchor for u in used):
+            new_lo = new_hi = None
+            status = "anchor_refuted"
+        else:
+            below = [u["value"] for u in used if u["value"] < anchor]
+            above = [u["value"] for u in used if u["value"] > anchor]
+            new_lo = max(below) if below else lo
+            new_hi = min(above) if above else hi
+            status = "conjectured_tightening"
+        lo_open = new_lo is not None and any(u["value"] == new_lo for u in used)
+        hi_open = new_hi is not None and any(u["value"] == new_hi for u in used)
+        ce_text = ", ".join(f"{param}={u['value']}({u['id']})" for u in sorted(used, key=lambda x: x["value"]))
+        if status == "conjectured_tightening":
+            new_text = f"{'(' if lo_open else '['}{new_lo}, {new_hi}{')' if hi_open else ']'}"
+            delta = (
+                f"猜想性收紧：将 {claim_id} 的 {param} 适用区间由 [{lo}, {hi}] 收紧为 {new_text}，"
+                f"排除已核验反例 {ce_text}（新区间成立性未证明）"
+            )
+        else:
+            new_text = "∅"
+            delta = f"锚点 {param}={anchor} 本身为已核验反例（{ce_text}），撤回 {claim_id} 的原表述"
+        rec = {
+            "claim_id": claim_id,
+            "status": status,
+            "parameter": param,
+            "original_interval": [str(lo), str(hi)],
+            "tightened_interval": None if status != "conjectured_tightening" else [str(new_lo), str(new_hi)],
+            "tightening_kind": "conjectured_not_proved" if status == "conjectured_tightening" else "retraction",
+            "open_lower": lo_open,
+            "open_upper": hi_open,
+            "counterexamples_used": [{"id": u["id"], "value": str(u["value"]), "receipt": u["receipt"]} for u in used],
+            "ignored": ignored,
+        }
+        tightenings.append(rec)
+        proposals.append(
+            build_proposal_ir(
+                title=f"反例驱动收紧：{claim_id}",
+                natural_summary=f"原命题：{statement}。已核验反例 {ce_text} 落在原区间内；新区间 {new_text}。",
+                tactic_tag="CUSTOM",
+                assumptions=[f"{param} in {new_text}"],
+                candidate_refs=[claim_id] + [u["id"] for u in used if u["id"]],
+                delta_claim=delta,
+                autonomy_level="L2",
+            )
+        )
+    return {"channel": "counterexample_driven_tightening", "tightenings": tightenings, "proposals": proposals}
+
+
+def _binary_resolution_source(explicit: str | None) -> str:
+    if explicit:
+        return "explicit_binary_arg"
+    if os.environ.get("PM_MATH_CORE_BIN"):
+        return "env_PM_MATH_CORE_BIN"
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or Path(__file__).resolve().parents[2] / "rust" / "target")
+    if (target / "release" / ("pm-math-core.exe" if os.name == "nt" else "pm-math-core")).is_file():
+        return "cargo_target_dir"
+    if shutil.which("pm-math-core"):
+        return "path_lookup"
+    return "unresolved"
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _discover_math_core_probe(
+    probe_spec: dict[str, Any],
+    *,
+    binary: str | None = None,
+    budget: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """通道 E：L2 硬预算内运行真实 `pm-math-core` 并绑定 `verifier_receipt`。"""
+    dispatch = load_contract("math_engine_v2_dispatch")
+    bud = dict(DEFAULT_L2_PROBE_BUDGET)
+    bud.update(budget or {})
+    jobs = list(probe_spec.get("jobs") or [])
+    verify = bool(probe_spec.get("verify", True))
+    total_timeout = sum(int(j.get("timeout_secs", 0)) * (2 if verify else 1) for j in jobs)
+    base = {"channel": "math_core_probe", "l2_budget": bud, "requested_jobs": len(jobs)}
+    if len(jobs) > bud["max_jobs"] or total_timeout > bud["max_total_timeout_secs"]:
+        return {
+            **base,
+            "status": "paused_budget_exceeded",
+            "requested_total_timeout_secs": total_timeout,
+            "receipts": [],
+            "proposals": [],
+        }
+    for j in jobs:
+        errs = dispatch.validate_job(j)
+        if errs:
+            raise ValueError("invalid math-core job: " + "; ".join(errs))
+    source = _binary_resolution_source(binary)
+    exe = dispatch.resolve_binary(Path(binary) if binary else None)
+    if exe is None:
+        return {**base, "status": "binary_unavailable", "binary_resolution": source, "receipts": [], "proposals": []}
+    bin_sha = _file_sha256(exe)
+    receipts: list[dict[str, Any]] = []
+    proposals: list[dict[str, Any]] = []
+    for job in jobs:
+        res = dispatch.run_job(job, binary=exe)
+        summary = res.get("summary") or {}
+        verified = False
+        verify_errs: list[str] = []
+        if verify and res.get("ok"):
+            verified, verify_errs = dispatch.verify_receipt(job, res, binary=exe)
+        legacy = job["runner_kind"] in LEGACY_PROXY_RUNNER_KINDS
+        v3_eligible = False if legacy else summary.get("v3_eligible")
+        receipt = {
+            "job_id": job["job_id"],
+            "runner_kind": job["runner_kind"],
+            "config_sha256": res["config_sha256"],
+            "result_sha256": res["result_sha256"],
+            "verdict": res["verdict"],
+            "ok": bool(res.get("ok")),
+            "evidence_level": res.get("evidence_level"),
+            "trusted_execution": res.get("trusted_execution"),
+            "binary_sha256": bin_sha,
+            "binary_resolution": source,
+            "rerun_verified": verified,
+            "rerun_errors": verify_errs,
+            "v3_eligible": v3_eligible,
+            "legacy_proxy_only": legacy,
+            "duration_ms": (res.get("metrics") or {}).get("duration_ms"),
+        }
+        receipts.append(receipt)
+        if not res.get("ok") or legacy or v3_eligible is False or (verify and not verified):
+            continue
+        proposals.append(
+            build_proposal_ir(
+                title=f"pm-math-core 数值探针：{job['runner_kind']}",
+                natural_summary=(
+                    f"在 L2 硬预算内执行真实 pm-math-core（{job['runner_kind']}），verdict={res['verdict']}；"
+                    "仅为数值证据（evidence_level=numerical），不构成定理。"
+                ),
+                tactic_tag="CUSTOM",
+                assumptions=[],
+                candidate_refs=[f"verifier_receipt:{res['result_sha256'][:16]}"],
+                delta_claim=(
+                    f"数值探针 {job['runner_kind']} verdict={res['verdict']}，"
+                    f"result_sha256={res['result_sha256'][:16]} 经独立重跑复核一致"
+                ),
+                autonomy_level="L2",
+            )
+        )
+    return {
+        **base,
+        "status": "executed",
+        "binary_resolution": source,
+        "binary_sha256": bin_sha,
+        "receipts": receipts,
+        "proposals": proposals,
+    }
+
+
 def discover_new_tools(
     *,
     arbiter_decision: dict[str, Any],
@@ -236,6 +478,10 @@ def discover_new_tools(
     candidate_operators: list[dict[str, Any]] | None = None,
     dual_rep_spec: dict[str, Any] | None = None,
     transfer_notes: list[dict[str, Any]] | None = None,
+    counterexample_specs: list[dict[str, Any]] | None = None,
+    math_core_probe: dict[str, Any] | None = None,
+    math_core_binary: str | None = None,
+    l2_probe_budget: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """`Mathematical Tool Discovery` 入口（受四态判决硬门禁保护）。"""
     if arbiter_decision.get("arbiter_state") != "STRUCTURAL_LIMIT_EVIDENCED" or not arbiter_decision.get(
@@ -263,6 +509,14 @@ def discover_new_tools(
         ch_c = _discover_cross_domain_transfer(transfer_notes)
         channels.append(ch_c)
         all_proposals.extend(ch_c["proposals"])
+    if counterexample_specs:
+        ch_d = _discover_counterexample_tightening(counterexample_specs)
+        channels.append(ch_d)
+        all_proposals.extend(ch_d["proposals"])
+    if math_core_probe is not None:
+        ch_e = _discover_math_core_probe(math_core_probe, binary=math_core_binary, budget=l2_probe_budget)
+        channels.append(ch_e)
+        all_proposals.extend(ch_e["proposals"])
 
     return {
         "status": "ok",

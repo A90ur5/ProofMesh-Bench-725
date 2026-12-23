@@ -206,7 +206,8 @@ class TestM1AtlasAndAmplifier(unittest.TestCase):
                             "rel_path": "OAI/NumberTheory/ABC/Main.lean",
                             "qualified_name": "OAI.NumberTheory.ABC.quality_bound",
                             "expected_assumptions": ["ERH"],
-                            "expected_primitive_only": True,
+                            # #26 M3 复审 P1-2：原语层改为严格白名单，未知符号（含作用域假设 ERH）一律非原语。
+                            "expected_primitive_only": False,
                         },
                         {
                             "slot_id": "openai_math_v4.34.1",

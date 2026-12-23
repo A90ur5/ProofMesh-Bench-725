@@ -4,6 +4,9 @@
 //! - 将 CRLF/CR 归一化为 LF，保留原始行号映射；
 //! - 屏蔽 `-- ...` 行注释、嵌套 `/- ... -/` 块注释、字符串字面量与字符字面量；
 //! - 正确识别法式引号标识符 `«...»`，防止其中的 `--` / `/-` 误触发注释状态；
+//! - 识别原始字符串 `r"..."` / `r#"..."#`，防止其中的引号与伪关键字污染后续扫描；
+//! - 被屏蔽字符按其 UTF-8 字节长度替换为等长空格，保证 `masked` 与 `normalized`
+//!   逐行字节偏移完全对齐（下游按列切片时不会落在多字节字符中间而 panic）；
 //! - 遇到未闭合注释、字符串或法式引号时记录诊断标志，绝不 panic。
 
 /// 词法清理结果。
@@ -55,6 +58,33 @@ pub fn normalize_crlf(source: &str) -> String {
     out
 }
 
+/// 以等字节长度空格屏蔽单个字符（换行保留）。
+fn push_masked(out: &mut String, ch: char) {
+    if ch == '\n' {
+        out.push('\n');
+    } else {
+        for _ in 0..ch.len_utf8() {
+            out.push(' ');
+        }
+    }
+}
+
+/// 若 `i` 处为原始字符串起点 `r"` / `r#..#"`，返回 `#` 个数。
+fn raw_string_hashes(chars: &[char], i: usize) -> Option<usize> {
+    if chars[i] != 'r' || (i > 0 && is_ident_prev(chars[i - 1])) {
+        return None;
+    }
+    let mut j = i + 1;
+    while j < chars.len() && chars[j] == '#' {
+        j += 1;
+    }
+    if j < chars.len() && chars[j] == '"' {
+        Some(j - i - 1)
+    } else {
+        None
+    }
+}
+
 fn is_ident_prev(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_' || ch == '\'' || ch == '»'
 }
@@ -77,7 +107,7 @@ pub fn strip_lean_comments_and_strings(source: &str) -> LexResult {
             masked.push(' ');
             i += 2;
             while i < n && chars[i] != '\n' {
-                masked.push(' ');
+                push_masked(&mut masked, chars[i]);
                 i += 1;
             }
         } else if c == '/' && i + 1 < n && chars[i + 1] == '-' {
@@ -97,12 +127,35 @@ pub fn strip_lean_comments_and_strings(source: &str) -> LexResult {
                     masked.push(' ');
                     i += 2;
                 } else {
-                    masked.push(if chars[i] == '\n' { '\n' } else { ' ' });
+                    push_masked(&mut masked, chars[i]);
                     i += 1;
                 }
             }
             if depth > 0 {
                 unterminated_block_comment = true;
+            }
+        } else if let Some(hashes) = raw_string_hashes(&chars, i) {
+            // 原始字符串：无转义，直到 `"` 后紧跟同样数量的 `#`。
+            let head = 2 + hashes;
+            for _ in 0..head {
+                masked.push(' ');
+            }
+            i += head;
+            let mut closed = false;
+            while i < n {
+                if chars[i] == '"' && (1..=hashes).all(|k| i + k < n && chars[i + k] == '#') {
+                    for _ in 0..=hashes {
+                        masked.push(' ');
+                    }
+                    i += 1 + hashes;
+                    closed = true;
+                    break;
+                }
+                push_masked(&mut masked, chars[i]);
+                i += 1;
+            }
+            if !closed {
+                unterminated_string = true;
             }
         } else if c == '«' {
             masked.push(c);
@@ -128,22 +181,22 @@ pub fn strip_lean_comments_and_strings(source: &str) -> LexResult {
             if !prev_is_ident {
                 if i + 3 < n && chars[i + 1] == '\\' && chars[i + 2] != '\n' {
                     if chars[i + 2] == 'x' && i + 5 < n && chars[i + 5] == '\'' {
-                        for _ in 0..6 {
-                            masked.push(' ');
+                        for &ch in &chars[i..i + 6] {
+                            push_masked(&mut masked, ch);
                         }
                         i += 6;
                         continue;
                     }
                     if chars[i + 2] == 'u' && i + 7 < n && chars[i + 7] == '\'' {
-                        for _ in 0..8 {
-                            masked.push(' ');
+                        for &ch in &chars[i..i + 8] {
+                            push_masked(&mut masked, ch);
                         }
                         i += 8;
                         continue;
                     }
                     if chars[i + 3] == '\'' {
-                        for _ in 0..4 {
-                            masked.push(' ');
+                        for &ch in &chars[i..i + 4] {
+                            push_masked(&mut masked, ch);
                         }
                         i += 4;
                         continue;
@@ -154,9 +207,9 @@ pub fn strip_lean_comments_and_strings(source: &str) -> LexResult {
                     && chars[i + 1] != '\n'
                     && chars[i + 2] == '\''
                 {
-                    masked.push(' ');
-                    masked.push(' ');
-                    masked.push(' ');
+                    for &ch in &chars[i..i + 3] {
+                        push_masked(&mut masked, ch);
+                    }
                     i += 3;
                     continue;
                 }
@@ -170,7 +223,7 @@ pub fn strip_lean_comments_and_strings(source: &str) -> LexResult {
             while i < n {
                 if chars[i] == '\\' && i + 1 < n {
                     masked.push(' ');
-                    masked.push(if chars[i + 1] == '\n' { '\n' } else { ' ' });
+                    push_masked(&mut masked, chars[i + 1]);
                     i += 2;
                 } else if chars[i] == '"' {
                     masked.push(' ');
@@ -178,7 +231,7 @@ pub fn strip_lean_comments_and_strings(source: &str) -> LexResult {
                     closed = true;
                     break;
                 } else {
-                    masked.push(if chars[i] == '\n' { '\n' } else { ' ' });
+                    push_masked(&mut masked, chars[i]);
                     i += 1;
                 }
             }
@@ -224,6 +277,45 @@ mod tests {
         assert!(!res.masked.contains("sorry"));
         assert!(res.masked.contains("def c :="));
         assert!(res.masked.contains("def s :="));
+    }
+
+    #[test]
+    fn masked_lines_keep_byte_offsets_aligned() {
+        let src = "theorem «αβ» (h : \"ℕ∑\") : True := -- ζ注释\n  trivial /- 中文 -/\n";
+        let res = strip_lean_comments_and_strings(src);
+        let m: Vec<&str> = res.masked.split('\n').collect();
+        let o: Vec<&str> = res.normalized.split('\n').collect();
+        assert_eq!(m.len(), o.len());
+        for (a, b) in m.iter().zip(o.iter()) {
+            assert_eq!(a.len(), b.len());
+        }
+        let col = m[0].find(":=").unwrap();
+        assert!(o[0].is_char_boundary(col));
+        assert_eq!(&o[0][col..col + 2], ":=");
+    }
+
+    #[test]
+    fn masks_raw_strings_and_pseudo_keywords_in_strings() {
+        let src = "def a := r#\"quote \" inside\nend Foo\"#\ndef b := \"\nnamespace X\n\"\ndef c := r\"plain\"\n";
+        let res = strip_lean_comments_and_strings(src);
+        assert!(!res.has_lexical_warning());
+        assert!(!res.masked.contains("end Foo"));
+        assert!(!res.masked.contains("namespace X"));
+        assert!(!res.masked.contains("plain"));
+        assert!(res.masked.contains("def c :="));
+        // 标识符尾部的 `r` 不应被误判为原始字符串前缀。
+        let res2 = strip_lean_comments_and_strings("def xr := 1\ndef s := \"ok\"\n");
+        assert!(res2.masked.contains("def xr := 1"));
+    }
+
+    #[test]
+    fn nested_and_doc_comment_boundaries() {
+        let src = "/-- doc /- nested -/ still doc --/\ntheorem t : True := trivial\n/-! module doc -/\nend\n";
+        let res = strip_lean_comments_and_strings(src);
+        assert!(!res.has_lexical_warning());
+        assert!(!res.masked.contains("doc"));
+        assert!(res.masked.contains("theorem t : True"));
+        assert!(res.masked.contains("\nend"));
     }
 
     #[test]
