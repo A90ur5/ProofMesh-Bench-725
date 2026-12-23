@@ -1,0 +1,4264 @@
+{
+ "bundle_sha256": "36702161cd5d79719353b489b291c19496200cec8baed8d28e06f57bd0befaeb",
+ "certificates": [
+  {
+   "certificate": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_lam_zeta",
+   "certificate_axioms": [
+    "propext"
+   ],
+   "certificate_requested": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_lam_zeta",
+   "changed_premise": "h_lam_zeta",
+   "class": "certified_invalid",
+   "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_lam_zeta",
+   "mutated_statement_sha256": "2512fa4c4e290320fc57afad1f9de5d138410a508d5b5f994cbb9a1cf3f9b59f",
+   "operator": "converse",
+   "source_declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero → lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) → D.mul lam zeta = bigL",
+   "uncertified_reason": null
+  },
+  {
+   "certificate": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_trunc",
+   "certificate_axioms": [
+    "propext"
+   ],
+   "certificate_requested": "Parity725.ControlCertificates.converse__heath_brown_k3_identity__h_trunc",
+   "changed_premise": "h_trunc",
+   "class": "certified_true",
+   "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_trunc",
+   "mutated_statement_sha256": "72733f199d5b2b2781a309a9ada437571b1984c626ca133a7c41cf005a3978e6",
+   "operator": "converse",
+   "source_declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul lam zeta = bigL → lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) → D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+   "uncertified_reason": null
+  },
+  {
+   "certificate": null,
+   "certificate_axioms": null,
+   "certificate_requested": "Parity725.ControlCertificates.int1_no_such_certificate",
+   "changed_premise": "h_lam_zeta",
+   "class": "uncertified",
+   "id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_lam_zeta#certificate-withheld",
+   "mutated_statement_sha256": "2512fa4c4e290320fc57afad1f9de5d138410a508d5b5f994cbb9a1cf3f9b59f",
+   "operator": "converse",
+   "source_declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "statement": "∀ {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (mu_le lam zeta bigL : R), D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero → lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) → D.mul lam zeta = bigL",
+   "uncertified_reason": "no_certificate"
+  }
+ ],
+ "corpus_supported_pairs": [
+  {
+   "candidate": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+   "case_index": 11,
+   "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+   "query_id": "search:11:28",
+   "withheld": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  }
+ ],
+ "counts": {
+  "conflict": 6,
+  "insufficient": 46,
+  "reasons": {
+   "conflict:disallowed_axiom": 1,
+   "conflict:goal_restated_as_evidence": 1,
+   "conflict:goal_used_as_evidence": 1,
+   "conflict:hidden_dependency": 1,
+   "conflict:premise_refuted_by_context": 1,
+   "conflict:slot_mismatch": 1,
+   "insufficient:budget_exhausted": 1,
+   "insufficient:candidate_statement_withheld": 1,
+   "insufficient:conclusion_mismatch": 27,
+   "insufficient:converse_only": 2,
+   "insufficient:open_after_rewrite": 8,
+   "insufficient:open_premises": 7,
+   "supported:kernel_checked": 2
+  },
+  "supported": 2,
+  "total": 54
+ },
+ "declarations": {
+  "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound": {
+   "conclusion": "delta * delta * Parity725.CircleMethodSieveKit.countExceeding delta xs ≤ Parity725.CircleMethodSieveKit.sumSqList xs",
+   "conclusion_shape": "other",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 181,
+   "module": "CircleMethodSieveKit",
+   "name": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "hd",
+     "type": "0 ≤ delta"
+    }
+   ],
+   "variables": [
+    "delta",
+    "xs"
+   ]
+  },
+  "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound": {
+   "conclusion": "main - 2 * uncovered ≤ target ∧ 0 ≤ uncovered - recovered ∧ main - 2 * (uncovered - recovered) ≤ main - 2 * uncovered + 2 * recovered ∧ (uncovered ≤ main / 2 → 0 ≤ target)",
+   "conclusion_shape": "other",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 199,
+   "module": "CircleMethodSieveKit",
+   "name": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "hrec_nn",
+     "type": "0 ≤ recovered"
+    },
+    {
+     "binder": "explicit",
+     "name": "hrec_le",
+     "type": "recovered ≤ uncovered"
+    },
+    {
+     "binder": "explicit",
+     "name": "htarget",
+     "type": "main - 2 * (uncovered - recovered) ≤ target"
+    }
+   ],
+   "variables": [
+    "main",
+    "uncovered",
+    "recovered",
+    "target"
+   ]
+  },
+  "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes": {
+   "conclusion": "w * 1 + w * -1 = 0",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 214,
+   "module": "CircleMethodSieveKit",
+   "name": "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+   "premises": [],
+   "variables": [
+    "w"
+   ]
+  },
+  "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int": {
+   "conclusion": "10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d)",
+   "conclusion_shape": "other",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 77,
+   "module": "CircleMethodSieveKit",
+   "name": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "hd",
+     "type": "0 < d"
+    },
+    {
+     "binder": "explicit",
+     "name": "hu",
+     "type": "2 * uCount ≤ N"
+    },
+    {
+     "binder": "explicit",
+     "name": "hmean",
+     "type": "(10 - kappa) * N * d ≤ 10 * sumR"
+    },
+    {
+     "binder": "explicit",
+     "name": "hdiag",
+     "type": "10 * sumDiag ≤ kappa * N * (d * d)"
+    },
+    {
+     "binder": "explicit",
+     "name": "hoff",
+     "type": "sumOffDiag ≤ (4 - kappa) * N * (d * d)"
+    }
+   ],
+   "variables": [
+    "N",
+    "d",
+    "uCount",
+    "sumR",
+    "sumDiag",
+    "sumOffDiag",
+    "kappa"
+   ]
+  },
+  "Parity725.CircleMethodSieveKit.variance_identity_int": {
+   "conclusion": "Parity725.CircleMethodSieveKit.sumSqCentered c xs = Parity725.CircleMethodSieveKit.sumSqList xs - 2 * c * Parity725.CircleMethodSieveKit.sumList xs + ↑xs.length * (c * c)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 51,
+   "module": "CircleMethodSieveKit",
+   "name": "Parity725.CircleMethodSieveKit.variance_identity_int",
+   "premises": [],
+   "variables": [
+    "c",
+    "xs"
+   ]
+  },
+  "Parity725.ConsumerSample.vaughan_identity_shape": {
+   "conclusion": "Parity725.ConsumerSample.vaughanSplitWitness lam1 lam2 lam3 lam4 = lam1 + lam2 - lam3 + lam4",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 10,
+   "module": "VaughanConsumer",
+   "name": "Parity725.ConsumerSample.vaughan_identity_shape",
+   "premises": [],
+   "variables": [
+    "lam1",
+    "lam2",
+    "lam3",
+    "lam4"
+   ]
+  },
+  "Parity725.EvidenceCases.K3FromSquareTruncation": {
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conclusion_shape": "eq",
+   "is_prop": false,
+   "is_prop_def": true,
+   "kind": "def",
+   "line": 12,
+   "module": "EvidenceCases",
+   "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "_h_lam_zeta",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "binder": "explicit",
+     "name": "_h_sq",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.EvidenceCases.K3LamZetaRefuted": {
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conclusion_shape": "eq",
+   "is_prop": false,
+   "is_prop_def": true,
+   "kind": "def",
+   "line": 31,
+   "module": "EvidenceCases",
+   "name": "Parity725.EvidenceCases.K3LamZetaRefuted",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "_h_not",
+     "type": "¬D.mul lam zeta = bigL"
+    },
+    {
+     "binder": "explicit",
+     "name": "_h_sq",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.EvidenceCases.K3Reversed": {
+   "conclusion": "D.mul lam zeta = bigL",
+   "conclusion_shape": "eq",
+   "is_prop": false,
+   "is_prop_def": true,
+   "kind": "def",
+   "line": 41,
+   "module": "EvidenceCases",
+   "name": "Parity725.EvidenceCases.K3Reversed",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "_h_identity",
+     "type": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.EvidenceCases.K3WithoutLamZeta": {
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conclusion_shape": "eq",
+   "is_prop": false,
+   "is_prop_def": true,
+   "kind": "def",
+   "line": 22,
+   "module": "EvidenceCases",
+   "name": "Parity725.EvidenceCases.K3WithoutLamZeta",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "_h_sq",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.EvidenceCases.cube_truncation_of_square": {
+   "conclusion": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+   "conclusion_shape": "eq",
+   "depends_on": [
+    "Parity725.HeathBrownKit.DirichletRing",
+    "Parity725.HeathBrownKit.DirichletRing.add",
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.add_neg",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mk",
+    "Parity725.HeathBrownKit.DirichletRing.mul",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.neg",
+    "Parity725.HeathBrownKit.DirichletRing.one",
+    "Parity725.HeathBrownKit.DirichletRing.zero",
+    "Parity725.HeathBrownKit.DirichletRing.zero_add",
+    "Parity725.HeathBrownKit.add_zero",
+    "Parity725.HeathBrownKit.mul_zero",
+    "Parity725.HeathBrownKit.sub"
+   ],
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 51,
+   "module": "EvidenceCases",
+   "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_sq",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta"
+   ]
+  },
+  "Parity725.EvidenceCases.goal_restated": {
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 69,
+   "module": "EvidenceCases",
+   "name": "Parity725.EvidenceCases.goal_restated",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_lam_zeta",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_sq",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.add_assoc": {
+   "conclusion": "self.add (self.add a b) c = self.add a (self.add b c)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 24,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.add_comm": {
+   "conclusion": "self.add a b = self.add b a",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 25,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.add_comm",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.add_neg": {
+   "conclusion": "self.add a (self.neg a) = self.zero",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 27,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.add_neg",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.left_distrib": {
+   "conclusion": "self.mul a (self.add b c) = self.add (self.mul a b) (self.mul a c)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 31,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.mul_assoc": {
+   "conclusion": "self.mul (self.mul a b) c = self.mul a (self.mul b c)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 28,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.mul_comm": {
+   "conclusion": "self.mul a b = self.mul b a",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 29,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.one_mul": {
+   "conclusion": "self.mul self.one a = a",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 30,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.one_mul",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.DirichletRing.zero_add": {
+   "conclusion": "self.add self.zero a = a",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 26,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.DirichletRing.zero_add",
+   "premises": [],
+   "variables": [
+    "R",
+    "self",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.add_cancel_left": {
+   "conclusion": "b = c",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 108,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.add_cancel_left",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h",
+     "type": "D.add a b = D.add a c"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.add_sub_swap": {
+   "conclusion": "D.add (Parity725.HeathBrownKit.sub D a b) c = Parity725.HeathBrownKit.sub D (D.add a c) b",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 126,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.add_sub_swap",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.add_zero": {
+   "conclusion": "D.add a D.zero = a",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 37,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.add_zero",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.bilinear_breaks_obstruction": {
+   "conclusion": "¬∀ (a : V), a ∈ a_new :: dict → phi a = 0",
+   "conclusion_shape": "other",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 539,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_break",
+     "type": "phi a_new ≠ 0"
+    }
+   ],
+   "variables": [
+    "V",
+    "phi",
+    "dict",
+    "a_new"
+   ]
+  },
+  "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero": {
+   "conclusion": "a = b",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 113,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h",
+     "type": "D.add a (D.neg b) = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero": {
+   "conclusion": "lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 131,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one x) (Parity725.HeathBrownKit.sub D D.one x)) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "x",
+    "lam"
+   ]
+  },
+  "Parity725.HeathBrownKit.eq_of_sub_eq_zero": {
+   "conclusion": "a = b",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 105,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h",
+     "type": "Parity725.HeathBrownKit.sub D a b = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.heath_brown_k2_identity": {
+   "conclusion": "lam = Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 195,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_lam_zeta",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_trunc",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.HeathBrownKit.heath_brown_k3_identity": {
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 222,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_lam_zeta",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_trunc",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.HeathBrownKit.heath_brown_k4_identity": {
+   "conclusion": "lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 393,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_lam_zeta",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_trunc",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.HeathBrownKit.mul_neg": {
+   "conclusion": "D.mul a (D.neg b) = D.neg (D.mul a b)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 59,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.mul_neg",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.mul_one": {
+   "conclusion": "D.mul a D.one = a",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 43,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.mul_one",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.mul_zero": {
+   "conclusion": "D.mul a D.zero = D.zero",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 49,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.mul_zero",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.neg_add": {
+   "conclusion": "D.add (D.neg a) a = D.zero",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 40,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.neg_add",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.neg_add_distrib": {
+   "conclusion": "D.neg (D.add a b) = D.add (D.neg a) (D.neg b)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 75,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.neg_add_distrib",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.neg_mul": {
+   "conclusion": "D.mul (D.neg a) b = D.neg (D.mul a b)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 66,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.neg_mul",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.neg_neg": {
+   "conclusion": "D.neg (D.neg a) = a",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 69,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.neg_neg",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a"
+   ]
+  },
+  "Parity725.HeathBrownKit.neg_zero": {
+   "conclusion": "D.neg D.zero = D.zero",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 89,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.neg_zero",
+   "premises": [],
+   "variables": [
+    "R",
+    "D"
+   ]
+  },
+  "Parity725.HeathBrownKit.right_distrib": {
+   "conclusion": "D.mul (D.add a b) c = D.add (D.mul a c) (D.mul b c)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 46,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.right_distrib",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.selberg_farkas_obstruction": {
+   "conclusion": "Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target",
+   "conclusion_shape": "other",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 359,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_zero",
+     "type": "phi zero = 0"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_add",
+     "type": "∀ (a b : V), phi (add a b) = phi a + phi b"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_smul",
+     "type": "∀ (c : Int) (v : V), phi (smul c v) = c * phi v"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_target",
+     "type": "phi target ≠ 0"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_annih",
+     "type": "∀ (p : Int × V), p ∈ terms → phi p.snd = 0"
+    }
+   ],
+   "variables": [
+    "V",
+    "zero",
+    "add",
+    "smul",
+    "phi",
+    "target",
+    "terms"
+   ]
+  },
+  "Parity725.HeathBrownKit.sub_eq_zero_iff": {
+   "conclusion": "Parity725.HeathBrownKit.sub D a b = D.zero ↔ a = b",
+   "conclusion_shape": "iff",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 94,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b"
+   ]
+  },
+  "Parity725.HeathBrownKit.sub_left_distrib": {
+   "conclusion": "D.mul a (Parity725.HeathBrownKit.sub D b c) = Parity725.HeathBrownKit.sub D (D.mul a b) (D.mul a c)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 121,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.sub_left_distrib",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.sub_right_distrib": {
+   "conclusion": "D.mul (Parity725.HeathBrownKit.sub D a b) c = Parity725.HeathBrownKit.sub D (D.mul a c) (D.mul b c)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 116,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.sub_right_distrib",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "Parity725.HeathBrownKit.vaughan_four_term_identity": {
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta)) (D.mul (D.mul lam_gt mu_gt) zeta)",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 158,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_mu_split",
+     "type": "D.add mu_le mu_gt = mu"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_lam_split",
+     "type": "D.add lam_le lam_gt = lam"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_mu_inv",
+     "type": "D.mul mu zeta = D.one"
+    },
+    {
+     "binder": "explicit",
+     "name": "h_lam_zeta",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu",
+    "mu_le",
+    "mu_gt",
+    "lam",
+    "lam_le",
+    "lam_gt",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.HeathBrownKit.zero_mul": {
+   "conclusion": "D.mul D.zero a = D.zero",
+   "conclusion_shape": "eq",
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 56,
+   "module": "HeathBrownAlgebraicKit",
+   "name": "Parity725.HeathBrownKit.zero_mul",
+   "premises": [],
+   "variables": [
+    "R",
+    "D",
+    "a"
+   ]
+  },
+  "Parity725.MultiPremiseCases.K3ReversedTrunc": {
+   "conclusion": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+   "conclusion_shape": "eq",
+   "is_prop": false,
+   "is_prop_def": true,
+   "kind": "def",
+   "line": 62,
+   "module": "MultiPremiseCases",
+   "name": "Parity725.MultiPremiseCases.K3ReversedTrunc",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "_h_lam_zeta",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "binder": "explicit",
+     "name": "_h_identity",
+     "type": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta",
+    "bigL"
+   ]
+  },
+  "Parity725.MultiPremiseCases.cube_truncation_alt": {
+   "conclusion": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+   "conclusion_shape": "eq",
+   "depends_on": [
+    "Parity725.HeathBrownKit.DirichletRing",
+    "Parity725.HeathBrownKit.DirichletRing.add",
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.add_neg",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mk",
+    "Parity725.HeathBrownKit.DirichletRing.mul",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.neg",
+    "Parity725.HeathBrownKit.DirichletRing.one",
+    "Parity725.HeathBrownKit.DirichletRing.zero",
+    "Parity725.HeathBrownKit.DirichletRing.zero_add",
+    "Parity725.HeathBrownKit.add_zero",
+    "Parity725.HeathBrownKit.mul_zero",
+    "Parity725.HeathBrownKit.sub"
+   ],
+   "is_prop": true,
+   "is_prop_def": false,
+   "kind": "theorem",
+   "line": 14,
+   "module": "MultiPremiseCases",
+   "name": "Parity725.MultiPremiseCases.cube_truncation_alt",
+   "premises": [
+    {
+     "binder": "explicit",
+     "name": "h_sq",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "variables": [
+    "R",
+    "D",
+    "mu_le",
+    "lam",
+    "zeta"
+   ]
+  }
+ },
+ "items": {
+  "int1-cycle-goal-restated": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": "policy",
+   "detail": [
+    "Parity725.EvidenceCases.goal_restated"
+   ],
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.goal_restated"
+    ],
+    "sha256": "10e4d8f050b863657831ffa5320c732ceb989a1d11f239ff4f8cfe2b6694ef08"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "int1-cycle-goal-restated",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "goal_restated_as_evidence",
+   "verdict": "conflict"
+  },
+  "int1-cycle-mutual": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 2,
+    "names": [
+     "Parity725.MultiPremiseCases.cube_truncation_from_left_assoc",
+     "Parity725.MultiPremiseCases.left_assoc_from_cube_truncation"
+    ],
+    "sha256": "2b2c2da03ddb01ea03b64020f6c36111bf9f6b3eac60679abb43cda5c15cb3e7"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "int1-cycle-mutual",
+   "open_premises": [
+    {
+     "premise": "/h_trunc",
+     "reason": "premise_unproved",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    }
+   ],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "_h_lam_zeta",
+     "premise": "/h_lam_zeta",
+     "source": "local_hypothesis",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "reason": "open_premises",
+   "verdict": "insufficient"
+  },
+  "int1-cycle-source-uses-goal": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": "policy",
+   "detail": [
+    "Parity725.EvidenceCases.goal_restated"
+   ],
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.MultiPremiseCases.cube_truncation_via_goal"
+    ],
+    "sha256": "9dd0d1bcc8b73d7d154591c6ec8286a9c8d96635d1498115a59c44440528f273"
+   },
+   "goal": {
+    "goal_kind": "decl_type",
+    "name": "Parity725.EvidenceCases.goal_restated",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "int1-cycle-source-uses-goal",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "goal_used_as_evidence",
+   "verdict": "conflict"
+  },
+  "int1-masked-solver": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": true
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-masked-solver",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "candidate_statement_withheld",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:0": {
+   "candidate": {
+    "name": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:0",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:1": {
+   "candidate": {
+    "name": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:1",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:10": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:10",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le (D.add bigL bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:11": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:11",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul mu_le mu_le) (D.mul zeta bigL)) (D.mul (D.mul mu_le mu_le) (D.mul zeta bigL))) (D.mul (D.mul mu_le mu_le) (D.mul zeta bigL)))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:12": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:12",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul bigL mu_le) (D.mul bigL mu_le)) (D.mul bigL mu_le)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:13": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.one_mul",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:13",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:14": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.zero_add",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:14",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:15": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.add_cancel_left",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:15",
+   "open_premises": [
+    {
+     "premise": "/h",
+     "reason": "premise_unproved",
+     "type": "D.add ?a lam = D.add ?a (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL))"
+    },
+    {
+     "premise": "/a",
+     "reason": "variable_undetermined",
+     "type": "R"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_premises",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:16": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.add_sub_swap",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:16",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = Parity725.HeathBrownKit.sub D (D.add (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:17": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.add_zero",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:17",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:18": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:18",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:19": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:19",
+   "open_premises": [
+    {
+     "premise": "/h",
+     "reason": "premise_unproved",
+     "type": "D.add lam (D.neg (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL))) = D.zero"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_premises",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:2": {
+   "candidate": {
+    "name": "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:2",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:20": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:20",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:21": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:21",
+   "open_premises": [
+    {
+     "premise": "/h",
+     "reason": "premise_unproved",
+     "type": "Parity725.HeathBrownKit.sub D lam (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) = D.zero"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_premises",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:22": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:22",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:23": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:23",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:24": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.mul_neg",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:24",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:25": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.mul_one",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:25",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:26": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.mul_zero",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:26",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:27": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.neg_add",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:27",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:28": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.neg_add_distrib",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:28",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = D.add (D.add (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.neg (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.neg (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:29": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.neg_mul",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:29",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:3": {
+   "candidate": {
+    "name": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:3",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:30": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.neg_neg",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:30",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:31": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.neg_zero",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:31",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:32": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.right_distrib",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:32",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.mul (D.add mu_le mu_le) bigL) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:33": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:33",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:34": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:34",
+   "open_premises": [
+    {
+     "premise": "/iff_lhs",
+     "reason": "premise_unproved",
+     "type": "Parity725.HeathBrownKit.sub D lam (D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) = D.zero"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_premises",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:35": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.sub_left_distrib",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:35",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:36": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.sub_right_distrib",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:36",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:37": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:37",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:38": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.zero_mul",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:38",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:4": {
+   "candidate": {
+    "name": "Parity725.CircleMethodSieveKit.variance_identity_int",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:4",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:5": {
+   "candidate": {
+    "name": "Parity725.ConsumerSample.vaughan_identity_shape",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "883b4d7d94970ff435ef59d282ac7a02f34b789a45b0ee8f9bc94b6ad8241770",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:5",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:6": {
+   "candidate": {
+    "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:6",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:7": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:7",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le bigL) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:8": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:8",
+   "open_premises": [
+    {
+     "premise": "/after_rewrite",
+     "reason": "premise_unproved",
+     "type": "lam = D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))"
+    }
+   ],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "open_after_rewrite",
+   "verdict": "insufficient"
+  },
+  "int1-retrieval:9": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.DirichletRing.add_neg",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 39,
+    "names": null,
+    "sha256": "6d6a3e391093636c1bb5703c3bc4e3e7ca65cbbb2eeb1b89451c9fc7e6ae1be0"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity"
+   ],
+   "id": "int1-retrieval:9",
+   "open_premises": [],
+   "origin": "real_corpus",
+   "premises": [],
+   "reason": "conclusion_mismatch",
+   "verdict": "insufficient"
+  },
+  "int1-reversed-trunc": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.MultiPremiseCases.K3ReversedTrunc",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "int1-reversed-trunc",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "converse_only",
+   "verdict": "insufficient"
+  },
+  "int1-source-b-alternative": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conflict_kind": null,
+   "detail": null,
+   "direction": "direct",
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.MultiPremiseCases.cube_truncation_alt"
+    ],
+    "sha256": "a588e0a491cd2e4f071531cf8faab1598ff30e6449fab6ed4fee557014fe2cad"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "int1-source-b-alternative",
+   "method": "apply",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "_h_lam_zeta",
+     "premise": "/h_lam_zeta",
+     "source": "local_hypothesis",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "name": "Parity725.MultiPremiseCases.cube_truncation_alt",
+     "premise": "/h_trunc",
+     "source": "visible_declaration",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    },
+    {
+     "name": "_h_sq",
+     "premise": "/h_trunc/h_sq",
+     "source": "local_hypothesis",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "reason": "kernel_checked",
+   "relation_hint": "one_step_application",
+   "requires_unfolding": false,
+   "verdict": "supported",
+   "verification": {
+    "axioms": [],
+    "dependencies_sha256": "817028088a74e7476cbf2f2e1ce2b2eb2816529d74e44bb0961771c14c9a461c",
+    "kernel_checked": true,
+    "proof_term_sha256": "30415e8ad59ce14872baf3b5279bf7881d6f9bc07176a9dfc4d5943cd389ff37",
+    "recompiled": true,
+    "theorem": "evidence_1"
+   }
+  },
+  "k3-after-evidence": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+   "conflict_kind": null,
+   "detail": null,
+   "direction": "direct",
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-after-evidence",
+   "method": "apply",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "_h_lam_zeta",
+     "premise": "/h_lam_zeta",
+     "source": "local_hypothesis",
+     "type": "D.mul lam zeta = bigL"
+    },
+    {
+     "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+     "premise": "/h_trunc",
+     "source": "visible_declaration",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    },
+    {
+     "name": "_h_sq",
+     "premise": "/h_trunc/h_sq",
+     "source": "local_hypothesis",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "reason": "kernel_checked",
+   "relation_hint": "one_step_application",
+   "requires_unfolding": false,
+   "verdict": "supported",
+   "verification": {
+    "axioms": [],
+    "dependencies_sha256": "225304db9c3a42d78315d22adfc64ae0f66de2b1d24e56ad1526b50663180bda",
+    "kernel_checked": true,
+    "proof_term_sha256": "83686d6230d21fbcefcf820b345de5a6a6c8f92fc3594a05dd38942805f82c6f",
+    "recompiled": true,
+    "theorem": "evidence_0"
+   }
+  },
+  "k3-before-evidence": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 0,
+    "names": [],
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-before-evidence",
+   "open_premises": [
+    {
+     "premise": "/h_trunc",
+     "reason": "premise_unproved",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    }
+   ],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "_h_lam_zeta",
+     "premise": "/h_lam_zeta",
+     "source": "local_hypothesis",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "reason": "open_premises",
+   "verdict": "insufficient"
+  },
+  "k3-budget": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-budget",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "budget_exhausted",
+   "verdict": "insufficient"
+  },
+  "k3-custom-axiom": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": "policy",
+   "detail": [
+    "Parity725.EvidenceCases.assumed_cube_truncation"
+   ],
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.assumed_cube_truncation"
+    ],
+    "sha256": "fa70845a6976a756ec117b352fe605b97ffda2706e29f172710e83a109490448"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-custom-axiom",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "disallowed_axiom",
+   "verdict": "conflict"
+  },
+  "k3-hidden-answer": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": null,
+    "withheld": true
+   },
+   "conflict_kind": "policy",
+   "detail": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.renamed_cube_truncation"
+    ],
+    "sha256": "ed1fcbcf00a184d76f5161b3b91266c474d33dca53581b7dbf00764fedfcde71"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [
+    "Parity725.EvidenceCases.cube_truncation_of_square"
+   ],
+   "id": "k3-hidden-answer",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "hidden_dependency",
+   "verdict": "conflict"
+  },
+  "k3-premise-deleted": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3WithoutLamZeta",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-premise-deleted",
+   "open_premises": [
+    {
+     "premise": "/h_lam_zeta",
+     "reason": "premise_unproved",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "origin": "manual",
+   "premises": [
+    {
+     "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+     "premise": "/h_trunc",
+     "source": "visible_declaration",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero"
+    },
+    {
+     "name": "_h_sq",
+     "premise": "/h_trunc/h_sq",
+     "source": "local_hypothesis",
+     "type": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero"
+    }
+   ],
+   "reason": "open_premises",
+   "verdict": "insufficient"
+  },
+  "k3-premise-refuted": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": "mathematical",
+   "detail": [
+    "_h_not"
+   ],
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3LamZetaRefuted",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-premise-refuted",
+   "open_premises": [
+    {
+     "premise": "/h_lam_zeta",
+     "reason": "refuted_by_context",
+     "type": "D.mul lam zeta = bigL"
+    }
+   ],
+   "origin": "manual",
+   "premises": [],
+   "reason": "premise_refuted_by_context",
+   "verdict": "conflict"
+  },
+  "k3-reversed": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5",
+    "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+    "withheld": false
+   },
+   "conflict_kind": null,
+   "detail": null,
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3Reversed",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-reversed",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "converse_only",
+   "verdict": "insufficient"
+  },
+  "k3-wrong-slot": {
+   "candidate": {
+    "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "slot_id": "v4.34.1_mathlib-d13f23b7",
+    "source_sha256": null,
+    "withheld": true
+   },
+   "conflict_kind": "policy",
+   "detail": [
+    "Parity725.HeathBrownKit.heath_brown_k3_identity@v4.34.1_mathlib-d13f23b7"
+   ],
+   "evidence_allowed": {
+    "count": 1,
+    "names": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "sha256": "716b51d6054cb5759c3df9ae9ab4d98ce05f1197f5801ecea4379b7237c68203"
+   },
+   "goal": {
+    "goal_kind": "prop_def",
+    "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   },
+   "hidden": [],
+   "id": "k3-wrong-slot",
+   "open_premises": [],
+   "origin": "manual",
+   "premises": [],
+   "reason": "slot_mismatch",
+   "verdict": "conflict"
+  }
+ },
+ "plan": {
+  "evidence_sets": {
+   "k3_masked_visible": [
+    "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+    "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+    "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+    "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "Parity725.CircleMethodSieveKit.variance_identity_int",
+    "Parity725.ConsumerSample.vaughan_identity_shape",
+    "Parity725.EvidenceCases.cube_truncation_of_square",
+    "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.add_comm",
+    "Parity725.HeathBrownKit.DirichletRing.add_neg",
+    "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+    "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+    "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+    "Parity725.HeathBrownKit.DirichletRing.one_mul",
+    "Parity725.HeathBrownKit.DirichletRing.zero_add",
+    "Parity725.HeathBrownKit.add_cancel_left",
+    "Parity725.HeathBrownKit.add_sub_swap",
+    "Parity725.HeathBrownKit.add_zero",
+    "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+    "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+    "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+    "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+    "Parity725.HeathBrownKit.heath_brown_k2_identity",
+    "Parity725.HeathBrownKit.heath_brown_k4_identity",
+    "Parity725.HeathBrownKit.mul_neg",
+    "Parity725.HeathBrownKit.mul_one",
+    "Parity725.HeathBrownKit.mul_zero",
+    "Parity725.HeathBrownKit.neg_add",
+    "Parity725.HeathBrownKit.neg_add_distrib",
+    "Parity725.HeathBrownKit.neg_mul",
+    "Parity725.HeathBrownKit.neg_neg",
+    "Parity725.HeathBrownKit.neg_zero",
+    "Parity725.HeathBrownKit.right_distrib",
+    "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff",
+    "Parity725.HeathBrownKit.sub_left_distrib",
+    "Parity725.HeathBrownKit.sub_right_distrib",
+    "Parity725.HeathBrownKit.vaughan_four_term_identity",
+    "Parity725.HeathBrownKit.zero_mul"
+   ]
+  },
+  "queries": [
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-after-evidence",
+    "note": "补齐 h_trunc 后再次核验",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-before-evidence",
+    "note": "删除必要补证：应指出缺 h_trunc",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3WithoutLamZeta",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-premise-deleted",
+    "note": "目标中删去 h_lam_zeta",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3LamZetaRefuted",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-premise-refuted",
+    "note": "上下文否定 h_lam_zeta",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3Reversed",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-reversed",
+    "note": "反向使用单向定理",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.renamed_cube_truncation",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.EvidenceCases.cube_truncation_of_square"
+    ],
+    "id": "k3-hidden-answer",
+    "note": "补证引理换名转引被隐藏的声明",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.assumed_cube_truncation",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-custom-axiom",
+    "note": "用自定义公理补前提",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.34.1_mathlib-d13f23b7"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-wrong-slot",
+    "note": "候选来自另一工具链",
+    "origin": "manual"
+   },
+   {
+    "budget": {
+     "max_heartbeats_k": 1
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "id": "k3-budget",
+    "note": "预算不足只能是证据不足",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.MultiPremiseCases.cube_truncation_alt",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [],
+    "id": "int1-source-b-alternative",
+    "note": "h_trunc 的原来源不提供，改用独立的替代来源",
+    "origin": "manual"
+   },
+   {
+    "budget": {
+     "max_depth": 4
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.MultiPremiseCases.cube_truncation_from_left_assoc",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     },
+     {
+      "name": "Parity725.MultiPremiseCases.left_assoc_from_cube_truncation",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [],
+    "id": "int1-cycle-mutual",
+    "note": "h_trunc 的两条补证互为前提，都没有独立来源",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.goal_restated",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [],
+    "id": "int1-cycle-goal-restated",
+    "note": "把换名后的目标当作 h_trunc 的来源",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.MultiPremiseCases.cube_truncation_via_goal",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "decl_type",
+     "name": "Parity725.EvidenceCases.goal_restated",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [],
+    "id": "int1-cycle-source-uses-goal",
+    "note": "h_trunc 的补证在证明里引用了目标定理",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.MultiPremiseCases.K3ReversedTrunc",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [],
+    "id": "int1-reversed-trunc",
+    "note": "对调 h_trunc：反向使用单向定理",
+    "origin": "manual"
+   },
+   {
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5",
+     "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+    },
+    "evidence": [
+     {
+      "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+     }
+    ],
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-masked-solver",
+    "note": "遮蔽 k3 恒等式后，求解侧读不到它的陈述",
+    "origin": "manual"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:0",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:1",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:2",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:3",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.CircleMethodSieveKit.variance_identity_int",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:4",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.ConsumerSample.vaughan_identity_shape",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:5",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.EvidenceCases.cube_truncation_of_square",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:6",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:7",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.add_comm",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:8",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.add_neg",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:9",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:10",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:11",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:12",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.one_mul",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:13",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.DirichletRing.zero_add",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:14",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.add_cancel_left",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:15",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.add_sub_swap",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:16",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.add_zero",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:17",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:18",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:19",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:20",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:21",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:22",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:23",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.mul_neg",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:24",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.mul_one",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:25",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.mul_zero",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:26",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.neg_add",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:27",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.neg_add_distrib",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:28",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.neg_mul",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:29",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.neg_neg",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:30",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.neg_zero",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:31",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.right_distrib",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:32",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:33",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:34",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.sub_left_distrib",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:35",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.sub_right_distrib",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:36",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:37",
+    "origin": "real_corpus"
+   },
+   {
+    "budget": {
+     "max_depth": 1,
+     "max_heartbeats_k": 20000
+    },
+    "candidate": {
+     "name": "Parity725.HeathBrownKit.zero_mul",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "evidence": {
+     "set": "k3_masked_visible"
+    },
+    "goal": {
+     "kind": "prop_def",
+     "name": "Parity725.EvidenceCases.K3FromSquareTruncation",
+     "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    "hidden": [
+     "Parity725.HeathBrownKit.heath_brown_k3_identity"
+    ],
+    "id": "int1-retrieval:38",
+    "origin": "real_corpus"
+   }
+  ],
+  "slot_id": "v4.36.0_mathlib-fc4f59e5"
+ },
+ "relation_evidence_producer_sha256": {
+  "contract.py": "597c8e74de93736d3e718d06f4f70d784bd6c3dd54f79558ddffd61a7ea788a8",
+  "corpus.py": "1779589f5bc603126b47008a4478aab890cee83d272eceef28cf778000a863c7",
+  "engine.py": "f2e43c27bb1ff2f3ac741401db170fcb0b0ca0f6922cef641944c80205a70d84",
+  "followup.py": "7648769aeef465f5f07d07399cc70fb2382fa1eb083a4a7d1b4f5f5ea324d671",
+  "lean/Evidence.lean": "c992afddcf00d53a5e45274ae51e150cb732031218d7a6a61ebb44f704bfd53e",
+  "lean_slot.py": "32ea67a37a1bd2d3bc7f3b9533d436b8f0f73af1cde5319afa8c8e02271568ac",
+  "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c",
+  "slot.json": "c2e75d879ccd15d52091c1c588b93642ef88e3697ca1f73af9428f010c95b772"
+ },
+ "replay_sha256": "04f21cdfde82dab2ec4fa4b2a1d333bdd987da6b089b1c7fbb78b2f767885f4c",
+ "request_sha256": "690e131d0e9f931fea1fe0eac618e96762a8909ea8fa692da43120d18541d847",
+ "result_sha256": "73c0c925cdd5da64d1969ed04f3dd24b4eb57211102ef7ecb8e56ee6bd34f71b",
+ "schema": "pm725.multi-premise.kernel-evidence/v1",
+ "slot": {
+  "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "lean_version": "4.36.0",
+  "mathlib_loaded": false,
+  "modules": [
+   {
+    "module": "HeathBrownAlgebraicKit",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+    "role": "corpus",
+    "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+   },
+   {
+    "module": "CircleMethodSieveKit",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+    "role": "corpus",
+    "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31"
+   },
+   {
+    "module": "VaughanConsumer",
+    "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/VaughanConsumer.lean",
+    "role": "corpus",
+    "sha256": "883b4d7d94970ff435ef59d282ac7a02f34b789a45b0ee8f9bc94b6ad8241770"
+   },
+   {
+    "module": "EvidenceCases",
+    "path": "research/relation_evidence/lean/EvidenceCases.lean",
+    "role": "manual_cases",
+    "sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890"
+   },
+   {
+    "module": "ControlCertificates",
+    "path": "research/relation_evidence/lean/ControlCertificates.lean",
+    "role": "control_certificates",
+    "sha256": "78424b3ec77e69ab27bc4786cd1c67bd8c57bb62fedf9dc887b1f85b4f972a96"
+   },
+   {
+    "module": "MultiPremiseCases",
+    "path": "research/multi_premise/lean/MultiPremiseCases.lean",
+    "role": "manual_cases",
+    "sha256": "c856e0388a61eb811f7185dcb9d2c993ef32f3054c2fa2fe9a005c70af0d423f"
+   }
+  ],
+  "slot_id": "v4.36.0_mathlib-fc4f59e5"
+ }
+}
