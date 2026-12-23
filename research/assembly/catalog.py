@@ -45,6 +45,11 @@ EXPECT_K3_COUNTS = {"total": 11, "supported": 1, "conflict": 5, "insufficient": 
 CHAIN_CANDIDATE = "hb-full"  # 候选 ID 证据链用的公开样例（INT-1 的两前提正例）
 
 INT1, INT2, INT3 = "research.multi_premise", "research.ranked_replay", "research.blind_three_arm"
+# 判断模块是否在本 SHA 上时看的入口源文件（即各步命令行 `-m` 实际执行的那个文件）。
+ENTRY_FILES = {INT1: "cli.py", INT2: "__main__.py", INT3: "cli.py"}
+# INT-2 在冻结摘要或保管方答案摘要对不上时的拒绝方式（PR #63 @ 353b662：未捕获的 ValueError，退出码 1）。
+# 合入版本若改了退出码或文字，先以单独提交改这里，再执行总装。
+INT2_REFUSAL = {"exit_code": 1, "stderr_contains": "changed freeze or custodian key"}
 
 KINDS = {
     "public_positive": "公开阳性", "missing_premise": "漏前提", "restatement": "重述", "accept_all": "全收",

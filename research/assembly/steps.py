@@ -16,21 +16,46 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import catalog
-from .common import (BINARY_ENVS, FROZEN_CANDIDATES, KIT_DIR, NESTED_ENV, PKG, SLOT_ID, SLOT_JSON, Completed, digest,
+from .common import (BINARY_ENVS, FROZEN_CANDIDATES, KIT_DIR, NESTED_ENV, PKG, SLOT_ID, Completed, digest, is_sha256,
                      json_from_stdout, load_json, reason_text, run_process, sha256_file, write_text)
 
 GATED_TESTS = PKG / "gated_tests.json"
-_PARSE_ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError)
+_PARSE_ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, StopIteration)
+MIN_PYTHON = (3, 10)  # relation_evidence 与 INT-2 的命令行用到 3.10 才有的写法
 
 
 # ---------------------------------------------------------------- 运行上下文
 
 
 def default_module_available(name: str) -> bool:
+    """模块的入口源文件真的在本 SHA 上才算在。
+
+    `research/` 没有 `__init__.py`，是命名空间包：切换分支后只剩 `__pycache__` 的残留目录
+    也会让 `find_spec` 返回结果，所以还要看入口文件本身。这里不导入模块。
+    """
     try:
-        return importlib.util.find_spec(name) is not None
+        spec = importlib.util.find_spec(name)
     except (ImportError, ValueError):
         return False
+    if spec is None:
+        return False
+    entry = catalog.ENTRY_FILES.get(name, "__init__.py")
+    return any((Path(where) / entry).is_file() for where in (spec.submodule_search_locations or []))
+
+
+def default_symlink_probe(directory: Path) -> bool:
+    """本机能否创建符号链接（Windows 未开开发者模式时不能）。只在输出目录里试一次，试完删除。"""
+    link = directory / ".symlink-probe"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        os.symlink(directory / ".symlink-probe-target", link)
+    except (OSError, NotImplementedError, AttributeError):
+        return False
+    try:
+        link.unlink()
+    except OSError:
+        pass
+    return True
 
 
 def default_lean_probe() -> tuple[bool, str]:
@@ -50,11 +75,15 @@ class Context:
                  timeout: int = 1800, only: list[str] | None = None,
                  runner: Callable[..., Completed] = run_process,
                  module_available: Callable[[str], bool] = default_module_available,
-                 lean_probe: Callable[[], tuple[bool, str]] = default_lean_probe) -> None:
+                 lean_probe: Callable[[], tuple[bool, str]] = default_lean_probe,
+                 symlink_probe: Callable[[Path], bool] = default_symlink_probe,
+                 python_version: tuple[int, int] | None = None) -> None:
         self.repo_root, self.out_dir = repo_root, out_dir
         self.env = dict(os.environ if env is None else env)
         self.timeout, self.only = timeout, only
         self.runner, self.module_available, self.lean_probe = runner, module_available, lean_probe
+        self.symlink_probe = symlink_probe
+        self.python_version = tuple(sys.version_info[:2]) if python_version is None else python_version
         self.vars: dict[str, str] = {"git_base": git_base}
         self.done: dict[str, dict[str, Any]] = {}
         self.local: dict[str, dict[str, Any]] = {}
@@ -109,6 +138,12 @@ def expect(field: str, expected: Any, actual: Any) -> dict[str, Any]:
     return {"field": field, "expected": expected, "actual": actual, "ok": expected == actual}
 
 
+def expect_digest(field: str, expected: Any, actual: Any) -> dict[str, Any]:
+    """两边都是 64 位十六进制摘要且相等才算对上；两个 None 或两个空串不算。"""
+    return {"field": field, "expected": expected, "actual": actual,
+            "ok": is_sha256(expected) and is_sha256(actual) and expected == actual}
+
+
 def broken(proc: Completed) -> dict[str, Any] | None:
     """进程没启动、超时或退出码非 0：直接给出失败结论。"""
     if proc.problem:
@@ -137,16 +172,20 @@ def _test_id(name: str, where: str) -> str:
 
 
 def parse_unittest_verbose(text: str) -> dict[str, Any]:
-    """读 `python -m unittest -v` 的输出。计数以末尾的汇总行为准；逐条跳过原因是尽力解析，并标明是否齐全。"""
-    ran = _RAN.search(text)
-    verdicts = _VERDICT.findall(text)
-    if not ran or not verdicts:
+    """读 `python -m unittest -v` 写在标准错误上的输出。
+
+    以最后一行 `Ran N tests` 和紧随其后的结论行为准：用例自己打印的 `OK`、嵌套运行留下的汇总都不会被当成结论。
+    跳过数取汇总行与逐条解析两者中较大的一个；两者不等时 `skip_list_complete` 为假，调用方不得把这一步记为通过。
+    """
+    runs = list(_RAN.finditer(text))
+    verdict_match = _VERDICT.search(text, runs[-1].end()) if runs else None
+    if not runs or not verdict_match:
         raise ValueError("no unittest summary found")
-    verdict, detail = verdicts[-1]
+    ran, verdict, detail = int(runs[-1].group(1)), verdict_match.group(1), verdict_match.group(2) or ""
     counts = {k.strip().replace(" ", "_"): int(v) for k, v in (part.split("=") for part in detail.split(",") if "=" in part)}
     skipped: dict[str, str] = {}
     current = None
-    for line in text.splitlines():
+    for line in text[:runs[-1].start()].splitlines():
         header = _HEADER.match(line)
         if header:
             current = _test_id(header.group(1), header.group(2))
@@ -158,13 +197,14 @@ def parse_unittest_verbose(text: str) -> dict[str, Any]:
             except (ValueError, SyntaxError):
                 skipped[current] = raw
             current = None
-    n_skipped = counts.get("skipped", 0)
+    summary_skipped = counts.get("skipped", 0)
+    n_skipped = max(summary_skipped, len(skipped))
     return {
-        "result": verdict, "ran": int(ran.group(1)), "skipped": n_skipped,
+        "result": verdict, "ran": ran, "skipped": n_skipped,
         "failures": counts.get("failures", 0), "errors": counts.get("errors", 0),
         "expected_failures": counts.get("expected_failures", 0), "unexpected_successes": counts.get("unexpected_successes", 0),
-        "executed": int(ran.group(1)) - n_skipped,
-        "skipped_tests": sorted(skipped), "skip_list_complete": len(skipped) == n_skipped,
+        "executed": ran - n_skipped,
+        "skipped_tests": sorted(skipped), "skip_list_complete": len(skipped) == summary_skipped,
         "failed_tests": sorted({_test_id(n, w) for _, n, w in _BAD.findall(text)}),
         "skip_messages": skipped,
     }
@@ -174,44 +214,72 @@ def _strip_commit(doc: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in doc.items() if k not in ("amplifier_commit", "candidates_sha256")}
 
 
+def _duplicates(values: list[Any]) -> list[Any]:
+    seen: set[Any] = set()
+    return sorted({v for v in values if v in seen or seen.add(v)})
+
+
 def compare_candidate_sets(frozen: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
-    """冻结候选集与当前 SHA 重新导出的候选集逐条比较，给出共同样本。提交号不参与比较。"""
-    def index(doc: dict[str, Any]) -> tuple[dict[int, tuple[Any, ...]], dict[str, dict[str, Any]], dict[str, int]]:
+    """冻结候选集与当前 SHA 重新导出的候选集逐条比较，给出共同样本和每一类差异。提交号不参与比较。
+
+    候选在各例里的先后就是名次，所以顺序变了的例不进共同样本；例号重复或含有重复候选号的例也不进。
+    重复的例号、候选号和有差异的顶层字段各自单列。
+    """
+    def index(doc: dict[str, Any]) -> tuple[dict[int, tuple[Any, ...]], dict[str, dict[str, Any]], dict[str, int], dict[int, list[str]]]:
         heads = {c["case_index"]: (c["case_index"], c["hidden"], c["goal"]) for c in doc["cases"]}
         cands = {x["candidate_id"]: x for c in doc["cases"] for x in c["candidates"]}
         owner = {x["candidate_id"]: c["case_index"] for c in doc["cases"] for x in c["candidates"]}
-        return heads, cands, owner
+        order = {c["case_index"]: [x["candidate_id"] for x in c["candidates"]] for c in doc["cases"]}
+        return heads, cands, owner, order
 
-    f_heads, f_cands, f_owner = index(frozen)
-    n_heads, n_cands, n_owner = index(fresh)
+    def duplicates(doc: dict[str, Any]) -> dict[str, list[Any]]:
+        return {"case_indexes": _duplicates([c["case_index"] for c in doc["cases"]]),
+                "candidate_ids": _duplicates([x["candidate_id"] for c in doc["cases"] for x in c["candidates"]])}
+
+    f_heads, f_cands, f_owner, f_order = index(frozen)
+    n_heads, n_cands, n_owner, n_order = index(fresh)
+    f_dup, n_dup = duplicates(frozen), duplicates(fresh)
+    repeated_cands = set(f_dup["candidate_ids"]) | set(n_dup["candidate_ids"])
+    repeated_cases = set(f_dup["case_indexes"]) | set(n_dup["case_indexes"]) | {
+        c["case_index"] for doc in (frozen, fresh) for c in doc["cases"] if any(x["candidate_id"] in repeated_cands for x in c["candidates"])}
     same_head = {i for i in f_heads if n_heads.get(i) == f_heads[i]}
-    common = sorted(c for c in f_cands if c in n_cands and f_cands[c] == n_cands[c]
-                    and f_owner[c] == n_owner[c] and f_owner[c] in same_head)
+    reordered = sorted(i for i in same_head if f_order[i] != n_order[i] and sorted(f_order[i]) == sorted(n_order[i]))
+    usable = same_head - set(reordered) - repeated_cases
+    common = sorted(c for c in f_cands if c in n_cands and f_cands[c] == n_cands[c] and c not in repeated_cands
+                    and f_owner[c] == n_owner[c] and f_owner[c] in usable)
     f_by_case = {c["case_index"]: c for c in frozen["cases"]}
     n_by_case = {c["case_index"]: c for c in fresh["cases"]}
-    common_cases = sorted(i for i in same_head if f_by_case[i] == n_by_case[i])
-    identical = _strip_commit(frozen) == _strip_commit(fresh)
+    common_cases = sorted(i for i in usable if f_by_case[i] == n_by_case[i])
+    f_rest, n_rest = _strip_commit(frozen), _strip_commit(fresh)
+    other = sorted(k for k in set(f_rest) | set(n_rest) if k != "cases" and f_rest.get(k) != n_rest.get(k))
     return {
-        "identical_to_frozen": identical,
+        "identical_to_frozen": f_rest == n_rest,
         "frozen": {"totals": frozen["totals"], "candidates_sha256": frozen["candidates_sha256"],
-                   "amplifier_commit": frozen["amplifier_commit"], "content_sha256": digest(_strip_commit(frozen))},
-        "regenerated": {"totals": fresh["totals"], "content_sha256": digest(_strip_commit(fresh)),
+                   "amplifier_commit": frozen["amplifier_commit"], "content_sha256": digest(f_rest)},
+        "regenerated": {"totals": fresh["totals"], "content_sha256": digest(n_rest),
                         "graph_sha256": fresh["graph_sha256"], "atlas_entries_sha256": fresh["atlas_entries_sha256"],
                         "parameters": fresh["parameters"]},
         "common_sample": {"cases": len(common_cases), "candidates": len(common), "case_indexes": common_cases,
                           "candidates_sha256": digest([f_cands[c] for c in common])},
         "only_in_frozen": sorted(set(f_cands) - set(n_cands)),
         "only_in_regenerated": sorted(set(n_cands) - set(f_cands)),
-        "changed_candidates": sorted(c for c in f_cands if c in n_cands and c not in common),
+        "changed_candidates": sorted(c for c in f_cands if c in n_cands and (f_cands[c] != n_cands[c] or f_owner[c] != n_owner[c])),
         "changed_case_headers": sorted(set(f_heads) ^ set(n_heads) | {i for i in f_heads if i in n_heads and i not in same_head}),
+        "reordered_cases": reordered,
+        "duplicate_case_indexes": {"frozen": f_dup["case_indexes"], "regenerated": n_dup["case_indexes"]},
+        "duplicate_candidate_ids": {"frozen": f_dup["candidate_ids"], "regenerated": n_dup["candidate_ids"]},
+        "other_field_differences": other,
     }
 
 
 _EXPLICIT = re.compile(r"^(binary_missing:\w+|lean_unavailable|module_not_on_this_sha:[\w.]+|symlink_not_permitted|checkout_dirty:\w+|python_too_old)")
-_KEYWORDS = (("PM_ATLAS_BIN", "binary_missing:PM_ATLAS_BIN"), ("pm-atlas", "binary_missing:PM_ATLAS_BIN"),
+_KEYWORDS = (("不含 referenced_decls", "pm_atlas_output_outdated"),
+             ("PM_ATLAS_BIN", "binary_missing:PM_ATLAS_BIN"), ("pm-atlas", "binary_missing:PM_ATLAS_BIN"),
              ("PM_MATH_CORE_BIN", "binary_missing:PM_MATH_CORE_BIN"), ("pm-math-core", "binary_missing:PM_MATH_CORE_BIN"),
              ("PM_PARITY_LAB_BIN", "binary_missing:PM_PARITY_LAB_BIN"), ("pm-parity-lab", "binary_missing:PM_PARITY_LAB_BIN"),
-             ("符号链接", "symlink_not_permitted"), ("symlink", "symlink_not_permitted"), ("Lean", "lean_unavailable"))
+             ("符号链接", "symlink_not_permitted"), ("symlink", "symlink_not_permitted"),
+             ("research.ranked_replay 不可导入", "module_not_on_this_sha:research.ranked_replay"),
+             ("repro receipt not yet generated", "committed_file_missing"), ("Lean", "lean_unavailable"))
 
 
 def classify_test(result: dict[str, str], binaries_present: dict[str, bool]) -> tuple[str, str | None]:
@@ -219,8 +287,10 @@ def classify_test(result: dict[str, str], binaries_present: dict[str, bool]) -> 
     kind, message = result["outcome"], result.get("message", "")
     if kind == "ok":
         return "passed", None
-    if kind == "not_found":
+    if kind == "not_found":  # 测试文件不在本 SHA 上
         return "not_available", "test_not_on_this_sha"
+    if kind == "id_not_found":  # 文件在，用例不在：多半是改了名，清单需要跟着改，不能当作“模块未合入”
+        return "failed", "test_id_not_found"
     if kind == "skipped":
         explicit = _EXPLICIT.match(message)
         if explicit:
@@ -229,6 +299,15 @@ def classify_test(result: dict[str, str], binaries_present: dict[str, bool]) -> 
     if kind == "error" and "pm-atlas binary not found" in message and not binaries_present.get("PM_ATLAS_BIN"):
         return "not_available", "binary_missing:PM_ATLAS_BIN"  # 这两条用例找不到二进制时报错而不是跳过
     return "failed", "test_failure" if kind in ("failure", "unexpected_success") else "test_error"
+
+
+def silent_gate_unmet(entry: dict[str, Any], environment: dict[str, Any]) -> str | None:
+    """清单里标了 silent_gates 的用例：缺这个条件时它不跳过，而是改走替身分支或提前返回，unittest 照样报 ok。"""
+    for gate in entry.get("silent_gates", []):
+        met = environment.get("symlinks_permitted") if gate == "symlink" else environment["binaries_present"].get(gate)
+        if not met:
+            return gate
+    return None
 
 
 def summarize_tests(tests: list[dict[str, Any]]) -> dict[str, int]:
@@ -247,36 +326,35 @@ def tests_outcome(tests: list[dict[str, Any]], outputs: dict[str, Any], local: d
 
 
 def build_chain(ctx: Context) -> dict[str, Any]:
-    """候选 ID 证据链：同一条候选在各跳留下的摘要必须逐跳相接。"""
+    """候选 ID 证据链：同一条候选在各跳留下的摘要必须逐跳相接。
+
+    每一跳里参与比较的值都必须是 64 位十六进制摘要；缺失、为空或为 None 的一跳不算相接。
+    """
     run, check, recheck = ctx.outputs("int1.run"), ctx.outputs("int1.atlas_check"), ctx.outputs("int1.recheck")
     export, replay, index = ctx.outputs("int1.export_inputs"), ctx.outputs("int1.score_replay"), ctx.outputs("atlas.index")
     scored, r1, r2 = run["chain_candidate"], run["chain_candidate"]["receipts"], replay["receipts"]
 
-    def hop(name: str, digests: dict[str, Any], ok: bool) -> dict[str, Any]:
-        return {"hop": name, "digests": digests, "ok": bool(ok)}
+    def hop(name: str, groups: list[dict[str, Any]], extra: dict[str, Any], ok: bool = True) -> dict[str, Any]:
+        """groups 里每组的摘要必须彼此相等；extra 是一并记录的非摘要字段。"""
+        linked = all(all(is_sha256(v) for v in g.values()) and len(set(g.values())) == 1 for g in groups)
+        digests = {k: v for g in groups for k, v in g.items()}
+        return {"hop": name, "digests": {**digests, **extra}, "ok": bool(linked and ok)}
 
     hops = [
-        hop("1_extraction_atlas", {"claimed_by_sample": check["expected_atlas_entries_sha256"],
-                                   "reindexed": check["reindexed_atlas_entries_sha256"], "atlas_index": index["entries_sha256"]},
-            check["expected_atlas_entries_sha256"] == check["reindexed_atlas_entries_sha256"] == index["entries_sha256"]),
-        hop("2_semantic_record", {"int1_run": run["semantic_record_sha256"], "score": r1["semantic_record_sha256"],
-                                  "score_replay": r2["semantic_record_sha256"]},
-            run["semantic_record_sha256"] == r1["semantic_record_sha256"] == r2["semantic_record_sha256"]),
-        hop("3_candidate", {"score": r1["candidate_sha256"], "score_replay": r2["candidate_sha256"]},
-            r1["candidate_sha256"] == r2["candidate_sha256"]),
-        hop("4_fixed_source_recheck", {"live_receipt": recheck["receipt_sha256"], "score": r1["source_recheck_sha256"],
-                                       "score_replay": r2["source_recheck_sha256"], "kernel_card_source": recheck["kernel_card_source"]},
-            recheck["receipt_sha256"] == r1["source_recheck_sha256"] == r2["source_recheck_sha256"]
-            and recheck["kernel_card_source"] == "live_kernel"),
-        hop("5_kernel_evidence", {"bundle_live": run["bundle_sha256"], "bundle_exported_inputs": export["bundle_sha256"],
-                                  "evidence_score": r1["evidence_sha256"], "evidence_score_replay": r2["evidence_sha256"],
-                                  "evidence_mode": run["evidence_mode"]},
-            run["bundle_sha256"] == export["bundle_sha256"] and r1["evidence_sha256"] == r2["evidence_sha256"]
-            and run["evidence_mode"] == "live_kernel" and run["bundle_matches_committed"] is True),
-        hop("6_score_and_recompute", {"score": scored["score_sha256"], "expected_by_export": export["expected_score_sha256"],
-                                      "score_replay": replay["score_sha256"], "final_class": replay["final_class"]},
-            scored["score_sha256"] == export["expected_score_sha256"] == replay["score_sha256"]
-            and scored["final_class"] == replay["final_class"] == "accepted"),
+        hop("1_extraction_atlas", [{"claimed_by_sample": check["expected_atlas_entries_sha256"],
+                                    "reindexed": check["reindexed_atlas_entries_sha256"], "atlas_index": index["entries_sha256"]}], {}),
+        hop("2_semantic_record", [{"int1_run": run["semantic_record_sha256"], "score": r1["semantic_record_sha256"],
+                                   "score_replay": r2["semantic_record_sha256"]}], {}),
+        hop("3_candidate", [{"score": r1["candidate_sha256"], "score_replay": r2["candidate_sha256"]}], {}),
+        hop("4_fixed_source_recheck", [{"live_receipt": recheck["receipt_sha256"], "score": r1["source_recheck_sha256"],
+                                        "score_replay": r2["source_recheck_sha256"]}],
+            {"kernel_card_source": recheck["kernel_card_source"]}, recheck["kernel_card_source"] == "live_kernel"),
+        hop("5_kernel_evidence", [{"bundle_live": run["bundle_sha256"], "bundle_exported_inputs": export["bundle_sha256"]},
+                                  {"evidence_score": r1["evidence_sha256"], "evidence_score_replay": r2["evidence_sha256"]}],
+            {"evidence_mode": run["evidence_mode"]}, run["evidence_mode"] == "live_kernel" and run["bundle_matches_committed"] is True),
+        hop("6_score_and_recompute", [{"score": scored["score_sha256"], "expected_by_export": export["expected_score_sha256"],
+                                       "score_replay": replay["score_sha256"]}],
+            {"final_class": replay["final_class"]}, scored["final_class"] == replay["final_class"] == "accepted"),
     ]
     return {"candidate_id": catalog.CHAIN_CANDIDATE, "hops": hops,
             "counts_as_search_success": scored.get("counts_as_search_success")}
@@ -284,7 +362,10 @@ def build_chain(ctx: Context) -> dict[str, Any]:
 
 def _matrix_actual(row: dict[str, Any], ctx: Context) -> dict[str, Any] | None:
     source = row["source"]
-    if not ctx.passed(source["step"]) and source["type"] != "unittest":
+    # 供给步骤现场执行过（通过，或失败但留下了可读的输出）就读它的结论：模块自己报失败时，
+    # 这一行照样要有“实际”并能退回责任模块。没有现场执行的（缺模块、缺 Lean、只有已提交产物）不读。
+    # 来源是测试的行按逐条用例的状态读，不看 tests.matrix 整步的状态。
+    if source["type"] != "unittest" and ctx.done.get(source["step"], {}).get("status") not in ("passed", "failed"):
         return None
     out = ctx.outputs(source["step"])
     if source["type"] == "int1_calibration_row":
@@ -294,7 +375,8 @@ def _matrix_actual(row: dict[str, Any], ctx: Context) -> dict[str, Any] | None:
         got = out.get("queries", {}).get(source["ref"])
         return got and {"verdict": got["verdict"], "reason": got["reason"]}
     got = [t for t in out.get("tests", []) if t["id"] == source["ref"]]
-    return {"unittest_outcome": got[0]["unittest_outcome"]} if got and got[0]["status"] in ("passed", "failed") else None
+    ran = bool(got) and got[0]["status"] in ("passed", "failed") and got[0]["unittest_outcome"] != "id_not_found"
+    return {"unittest_outcome": got[0]["unittest_outcome"]} if ran else None
 
 
 def build_matrix(ctx: Context) -> list[dict[str, Any]]:
@@ -311,7 +393,7 @@ def build_matrix(ctx: Context) -> list[dict[str, Any]]:
             test = next((t for t in tests if t["id"] == source["ref"]), None)
             if test:
                 row["reason_code"] = test["reason_code"]
-            elif not ctx.passed(source["step"]):
+            elif ctx.done.get(source["step"], {}).get("status") not in ("passed", "failed") or not ctx.outputs(source["step"]):
                 row["reason_code"] = f"dependency_not_passed:{source['step']}"
                 row["supplier_reason_code"] = ctx.done.get(source["step"], {}).get("reason_code")
             else:
@@ -361,12 +443,14 @@ def h_unittest(ctx: Context, proc: Completed) -> dict[str, Any]:
     if proc.problem:
         return outcome("failed", proc.problem)
     try:
-        parsed = parse_unittest_verbose(proc.stderr + "\n" + proc.stdout)
+        parsed = parse_unittest_verbose(proc.stderr)  # unittest 只往标准错误写；标准输出是用例自己的打印，不参与
     except ValueError:
         return outcome("failed", f"nonzero_exit:{proc.exit_code}" if proc.exit_code else "output_unparseable")
     local = {"skip_messages": parsed.pop("skip_messages")}
-    if proc.exit_code != 0:
+    if proc.exit_code != 0 or parsed["result"] != "OK":
         return outcome("failed", f"tests_failed:{parsed['failures'] + parsed['errors']}", parsed, local=local)
+    if not parsed["skip_list_complete"]:
+        return outcome("failed", "unittest_summary_inconsistent", parsed, local=local)
     if parsed["skipped"]:
         return outcome("skipped", f"tests_skipped:{parsed['skipped']}", parsed, local=local)
     return outcome("passed", None, parsed, local=local)
@@ -493,6 +577,9 @@ def h_gated(ctx: Context, proc: Completed) -> dict[str, Any]:
     for r in results:
         status, code = classify_test(r, present)
         entry = spec[r["requested"]]
+        unmet = silent_gate_unmet(entry, ctx.environment) if status == "passed" else None
+        if unmet:
+            status, code = "not_available", f"silent_gate_unmet:{unmet}"
         tests.append({"group": entry["group"], "gate": entry["gate"], "requested": r["requested"], "id": r["id"],
                       "unittest_outcome": r["outcome"], "status": status, "reason_code": code, "reason": reason_text(code)})
         if r.get("message"):
@@ -552,10 +639,10 @@ def h_int1_atlas_check(ctx: Context, proc: Completed) -> dict[str, Any]:
         return outcome("failed", proc.problem)
     doc = json_from_stdout(proc.stdout)
     outputs = {k: doc[k] for k in ("expected_atlas_entries_sha256", "reindexed_atlas_entries_sha256", "status")}
-    if proc.exit_code == 3:
-        return outcome("not_available", "binary_missing:PM_ATLAS_BIN", outputs)
-    return broken(proc) and outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs) or settle(
-        outputs, [expect("status", "passed", doc["status"])])
+    checks = [expect("status", "passed", doc["status"]),
+              expect_digest("reindexed_atlas_entries_sha256", doc["expected_atlas_entries_sha256"], doc["reindexed_atlas_entries_sha256"])]
+    # 退出码 3 是 INT-1 的“未运行”；走到这里时二进制已确认存在，所以按失败记，不归为缺二进制
+    return broken(proc) and outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks) or settle(outputs, checks)
 
 
 def h_int1_recheck(ctx: Context, proc: Completed) -> dict[str, Any]:
@@ -575,11 +662,18 @@ def h_int1_export(ctx: Context, proc: Completed) -> dict[str, Any]:
     if broken(proc):
         return broken(proc)
     manifest = load_json(ctx.out("int1-inputs/inputs-manifest.json"))
-    entry = next(c for c in manifest["candidates"] if c["candidate_id"] == catalog.CHAIN_CANDIDATE)
+    entry = next((c for c in manifest["candidates"] if c["candidate_id"] == catalog.CHAIN_CANDIDATE), None)
+    if entry is None:
+        return outcome("failed", f"candidate_not_in_manifest:{catalog.CHAIN_CANDIDATE}",
+                       {"bundle_sha256": manifest.get("bundle_sha256"), "candidate_ids": sorted(c["candidate_id"] for c in manifest["candidates"])})
     outputs = {"bundle_sha256": manifest["bundle_sha256"], "evidence_mode": manifest["evidence_mode"],
                "candidate_id": entry["candidate_id"], "expected_final_class": entry["expected_final_class"],
                "expected_score_sha256": entry["expected_score_sha256"], "score_arguments": entry["score_arguments"]}
-    return settle(outputs, [expect("expected_final_class", "accepted", entry["expected_final_class"])])
+    checks = [expect("expected_final_class", "accepted", entry["expected_final_class"])]
+    for field in ("bundle_sha256", "expected_score_sha256"):
+        if not is_sha256(outputs[field]):
+            return outcome("failed", f"digest_missing:{field}", outputs, checks)
+    return settle(outputs, checks)
 
 
 def h_int1_score(ctx: Context, proc: Completed) -> dict[str, Any]:
@@ -589,7 +683,7 @@ def h_int1_score(ctx: Context, proc: Completed) -> dict[str, Any]:
     outputs = {k: doc[k] for k in ("candidate_id", "final_class", "reason_codes", "score_sha256", "receipts")}
     want = ctx.outputs("int1.export_inputs")
     return settle(outputs, [expect("final_class", "accepted", doc["final_class"]),
-                            expect("score_sha256", want["expected_score_sha256"], doc["score_sha256"])])
+                            expect_digest("score_sha256", want["expected_score_sha256"], doc["score_sha256"])])
 
 
 def h_chain(ctx: Context, proc: None) -> dict[str, Any]:
@@ -626,11 +720,17 @@ def h_int2_freeze(ctx: Context, proc: Completed) -> dict[str, Any]:
 
 
 def h_int2_unpinned(ctx: Context, proc: Completed) -> dict[str, Any]:
+    """反例：只有按约定的方式被拒绝才算数。别的非 0 退出（用法错误、崩在别处）不是“被拒绝”。"""
     if proc.problem:
         return outcome("failed", proc.problem)
     written = ctx.out("int2/report-unpinned.json").exists()
-    outputs = {"refused": proc.exit_code != 0, "report_written": written}
-    return outcome("failed", "unexpected_success", outputs) if proc.exit_code == 0 or written else outcome("passed", None, outputs)
+    want = catalog.INT2_REFUSAL
+    recognised = proc.exit_code == want["exit_code"] and want["stderr_contains"] in proc.stderr
+    outputs = {"refused": bool(recognised and not written), "report_written": written,
+               "refusal_signature": want["stderr_contains"] if recognised else None}
+    if proc.exit_code == 0 or written:
+        return outcome("failed", "unexpected_success", outputs)
+    return outcome("passed", None, outputs) if recognised else outcome("failed", "refusal_not_recognised", outputs)
 
 
 def h_int2_score(ctx: Context, proc: Completed) -> dict[str, Any]:
@@ -646,6 +746,8 @@ def h_int2_verify(ctx: Context, proc: Completed) -> dict[str, Any]:
         return broken(proc)
     words = proc.stdout.split()
     outputs = {"verified": words[:1] == ["verified"], "report_sha256": words[1] if len(words) > 1 else None}
+    if not is_sha256(outputs["report_sha256"]):
+        return outcome("failed", "digest_missing:report_sha256", outputs, [expect("verified", True, outputs["verified"])])
     return settle(outputs, [expect("verified", True, outputs["verified"])])
 
 
@@ -660,6 +762,9 @@ def h_int3_run(ctx: Context, proc: Completed) -> dict[str, Any]:
     checks.append(expect("status", "synthetic_offline_only", doc.get("status")))
     if proc.exit_code != 0:
         return outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks)
+    for field in ("freeze_receipt_sha256", "release_sha256", "report_sha256"):
+        if not is_sha256(doc.get(field)):
+            return outcome("failed", f"digest_missing:{field}", outputs, checks)
     ctx.vars["int3.freeze"], ctx.vars["int3.release"] = doc["freeze_receipt_sha256"], doc["release_sha256"]
     return settle(outputs, checks)
 
@@ -701,6 +806,7 @@ class Step:
     prepare: Callable[[Context], str | None] | None = None
     always: bool = False
     runs_tests: bool = False
+    needs_modern_python: bool = False
 
 
 _ROOT = f"{SLOT_ID}={KIT_DIR}"
@@ -737,12 +843,12 @@ def build_steps() -> list[Step]:
         Step("candidates.compare", "重新导出候选集并与冻结集比较（共同样本）",
              (_PY, "-m", "research.relation_evidence.export_candidates", "--amplifier-root", ".", "--amplifier-commit", "{var:head}",
               "--atlas", "{out}/kb_atlas.json", "--out", "{out}/e1-candidates.json"),
-             h_candidates, depends=("atlas.index",), prepare=p_candidates),
+             h_candidates, depends=("atlas.index",), prepare=p_candidates, needs_modern_python=True),
         Step("relation_evidence.corpus", "#49 公开语料前后对照（需要槽位 Lean）",
-             (_PY, "-m", "research.relation_evidence.cli", "corpus", "--out-dir", "{out}/re-corpus"), h_corpus),
+             (_PY, "-m", "research.relation_evidence.cli", "corpus", "--out-dir", "{out}/re-corpus"), h_corpus, needs_modern_python=True),
         Step("relation_evidence.k3", "#49 Heath-Brown k=3 人工用例（需要槽位 Lean）",
              (_PY, "-m", "research.relation_evidence.cli", "check", "--request",
-              "research/relation_evidence/examples/heath-brown-k3.request.json", "--out-dir", "{out}/re-k3"), h_k3),
+              "research/relation_evidence/examples/heath-brown-k3.request.json", "--out-dir", "{out}/re-k3"), h_k3, needs_modern_python=True),
         Step("tests.gated", "按编号补跑全部门控测试", (*_PROBE, "{out}/gated-tests.json", *gated_ids), h_gated, runs_tests=True),
         Step("int1.run", "INT-1：校准矩阵、配对追踪、遮蔽正例（现场内核重跑）",
              (*_I1, "run", "--out-dir", "{out}/int1"), h_int1_run, modules=(catalog.INT1,)),
@@ -762,19 +868,19 @@ def build_steps() -> list[Step]:
              depends=("atlas.index", "int1.run", "int1.atlas_check", "int1.recheck", "int1.export_inputs", "int1.score_replay")),
         Step("int2.prepare", "INT-2：保管方生成公开题包与答案，输出答案摘要 K",
              (*_I2, "prepare", "--seeds", "200", "--pack", "{out}/int2/pack.json", "--key", "{out}/int2/key.json"),
-             h_int2_prepare, modules=(catalog.INT2,), prepare=p_int2_dir),
+             h_int2_prepare, modules=(catalog.INT2,), prepare=p_int2_dir, needs_modern_python=True),
         Step("int2.freeze", "INT-2：只读题包，冻结有序候选，输出冻结摘要 F",
              (*_I2, "freeze", "--pack", "{out}/int2/pack.json", "--k", "2", "--frozen", "{out}/int2/frozen.json"),
-             h_int2_freeze, modules=(catalog.INT2,), depends=("int2.prepare",)),
+             h_int2_freeze, modules=(catalog.INT2,), depends=("int2.prepare",), needs_modern_python=True),
         Step("int2.score_without_freeze_pin", "INT-2 反例：不给正确的冻结摘要，计分必须被拒绝",
              (*_I2, "score", *_I2IO, "--expected-sha256", "0" * 64, "--report", "{out}/int2/report-unpinned.json"),
-             h_int2_unpinned, modules=(catalog.INT2,), depends=("int2.prepare", "int2.freeze")),
+             h_int2_unpinned, modules=(catalog.INT2,), depends=("int2.prepare", "int2.freeze"), needs_modern_python=True),
         Step("int2.score", "INT-2：凭外部持有的 K、F 计分",
              (*_I2, "score", *_I2IO, "--expected-sha256", "{var:int2.F}", "--report", "{out}/int2/report.json"),
-             h_int2_score, modules=(catalog.INT2,), depends=("int2.prepare", "int2.freeze")),
+             h_int2_score, modules=(catalog.INT2,), depends=("int2.prepare", "int2.freeze"), needs_modern_python=True),
         Step("int2.verify", "INT-2：凭同样的 K、F 复算报告",
              (*_I2, "verify", *_I2IO, "--expected-sha256", "{var:int2.F}", "--report", "{out}/int2/report.json"),
-             h_int2_verify, modules=(catalog.INT2,), depends=("int2.score",)),
+             h_int2_verify, modules=(catalog.INT2,), depends=("int2.score",), needs_modern_python=True),
         Step("int3.run", "INT-3：合成样例全流程（发布 → 隔离输入 → 冻结 → 评分 → 复算）",
              (*_I3, "run", "--out-dir", "{out}/int3"), h_int3_run, modules=(catalog.INT3,)),
         Step("int3.verify_custody", "INT-3：保管端凭外部留存的摘要独立复算",
@@ -796,6 +902,8 @@ def precheck(ctx: Context, step: Step) -> tuple[str, str] | None:
     for module in step.modules:
         if not ctx.module_available(module):
             return "not_available", f"module_not_on_this_sha:{module}"
+    if step.needs_modern_python and ctx.python_version < MIN_PYTHON:
+        return "not_available", "python_too_old"
     for name in step.binaries:
         if ctx.binary(name) is None:
             return "not_available", f"binary_missing:{name}"

@@ -4,7 +4,7 @@
 
 编号与 `python3 -m unittest discover -s tests` 的写法一致：`模块.类.方法`；只写到类则展开为该类全部用例。
 结果是 unittest 自己的结论（ok / skipped / failure / error / expected_failure / unexpected_success），
-本文件不做任何判定；找不到模块或用例时记 `not_found`。退出码恒为 0，结论只看输出文件。
+本文件不做任何判定；测试模块不存在记 `not_found`，模块在而用例不在记 `id_not_found`。退出码恒为 0，结论只看输出文件。
 """
 
 from __future__ import annotations
@@ -89,12 +89,12 @@ def run_ids(ids: list[str]) -> list[dict[str, str]]:
         except (AttributeError, ImportError):
             suite = None
         if suite is None or len(loader.errors) > known_errors:  # 较新的 unittest 不抛异常，而是返回一个占位的失败用例
-            out.append({"requested": requested, "id": requested, "outcome": "not_found", "message": "no such test"})
+            out.append({"requested": requested, "id": requested, "outcome": "id_not_found", "message": f"module {module} has no such test"})
             continue
         recorder = _Recorder()
         suite.run(recorder)
         if not recorder.records:
-            out.append({"requested": requested, "id": requested, "outcome": "not_found", "message": "no tests collected"})
+            out.append({"requested": requested, "id": requested, "outcome": "id_not_found", "message": "no tests collected"})
         for ident in sorted(recorder.records):
             out.append({"requested": requested, "id": ident, **recorder.records[ident]})
     return out

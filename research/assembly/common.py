@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -38,6 +39,14 @@ class Completed(NamedTuple):
     stderr: str
     duration_ms: int
     problem: str | None  # None | "timeout" | "launch_failed"
+
+
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def is_sha256(value: Any) -> bool:
+    """64 位小写十六进制。None、空串、别的类型都不是摘要，两个“都没有”不算相等。"""
+    return isinstance(value, str) and bool(_HEX64.match(value))
 
 
 def sha256_file(path: Path) -> str:
@@ -91,14 +100,19 @@ _REASON_TEXT = {
     "slot_source_digest_mismatch": "槽位固定的 Lean 源文件散列与 slot.json 不符",
     "timeout": "超过单步时间上限",
     "launch_failed": "命令没能启动",
-    "candidate_set_changed": "重新导出的候选集与冻结集不同；共同样本见 outputs",
+    "candidate_set_changed": "重新导出的候选集与冻结集不同；共同样本与逐项差异见 outputs",
     "unexpected_success": "这条命令本应被拒绝，却以退出码 0 结束，或写出了报告",
+    "refusal_not_recognised": "命令以非 0 退出，但不是约定的拒绝方式（退出码或报错文字不符），不能当作“被拒绝”",
+    "unittest_summary_inconsistent": "unittest 汇总行的跳过数与逐条解析到的跳过用例对不上，跳过清单不可信",
     "test_failure": "测试断言失败",
     "test_error": "测试报错",
     "test_not_on_this_sha": "该测试所在的文件不在当前检出的 SHA 上",
+    "test_id_not_found": "测试文件在当前 SHA 上，但里面没有这个编号的用例（改名或删除）",
+    "committed_file_missing": "测试依赖的已提交文件不在当前 SHA 上",
+    "pm_atlas_output_outdated": "pm-atlas 在，但它产出的图谱缺少测试需要的字段（二进制版本过旧）",
     "skip_reason_unclassified": "测试自行跳过，原因未能归类（原文见 local 段）",
     "output_unparseable": "命令的输出不是预期的格式",
-    "python_too_old": "解释器低于 3.10，仓内 relation_evidence 命令行在这个版本上跑不起来",
+    "python_too_old": "解释器低于 3.10，这一步调用的仓内命令在这个版本上跑不起来",
 }
 _REASON_PREFIX = {
     "binary_missing": "环境变量 {} 未设置或指向的文件不存在",
@@ -111,7 +125,10 @@ _REASON_PREFIX = {
     "tests_not_run": "有 {} 条测试没有执行（逐条原因见 outputs.tests）",
     "tests_failed": "有 {} 条测试失败或报错",
     "output_unreadable": "读不到或解析不了输出文件 {}",
-    "chain_broken": "证据链在 {} 这一跳对不上",
+    "chain_broken": "证据链在 {} 这一跳对不上，或这一跳的摘要缺失",
+    "candidate_not_in_manifest": "导出的输入清单里没有候选 {}",
+    "digest_missing": "{} 不是 64 位十六进制摘要（缺失或为空），无法比较",
+    "silent_gate_unmet": "用例在缺 {} 时不跳过而是改走替身分支或提前返回；本机缺它，真实分支没有执行",
     "matrix_rows_deviate": "矩阵有 {} 行与预期不符，退回对应的责任模块",
     "matrix_rows_not_available": "矩阵有 {} 行取不到实际值",
 }
@@ -139,14 +156,27 @@ def host_needles(*extra: Path | str | None) -> list[str]:
     return sorted(raw, key=len, reverse=True)
 
 
-def scrub(obj: Any, needles: list[str], path: str = "$", hits: list[str] | None = None) -> tuple[Any, list[str]]:
+def needle_pattern(needles: list[str]) -> re.Pattern[str] | None:
+    """只在路径边界上匹配：前面不是路径段里的字符，后面不是字母数字。
+
+    这样临时目录是 `/data` 的机器不会把相对路径 `research/x/data/y.json` 当成本机路径，
+    确定性段也就不随 TMPDIR、HOME 的取值变化。
+    """
+    if not needles:
+        return None
+    return re.compile(r"(?<![\w.~-])(?:" + "|".join(re.escape(n) for n in needles) + r")(?!\w)")
+
+
+def scrub(obj: Any, needles: list[str], path: str = "$", hits: list[str] | None = None,
+          _pattern: re.Pattern[str] | None = None) -> tuple[Any, list[str]]:
     """把含本机路径的字符串整条换成占位文字，并返回被替换的位置；确定性段落盘之前必须过这一遍。"""
     hits = [] if hits is None else hits
+    pattern = _pattern or needle_pattern(needles)
     if isinstance(obj, dict):
-        return {k: scrub(v, needles, f"{path}.{k}", hits)[0] for k, v in obj.items()}, hits
+        return {k: scrub(v, needles, f"{path}.{k}", hits, pattern)[0] for k, v in obj.items()}, hits
     if isinstance(obj, list):
-        return [scrub(v, needles, f"{path}[{i}]", hits)[0] for i, v in enumerate(obj)], hits
-    if isinstance(obj, str) and any(n in obj for n in needles):
+        return [scrub(v, needles, f"{path}[{i}]", hits, pattern)[0] for i, v in enumerate(obj)], hits
+    if isinstance(obj, str) and pattern is not None and pattern.search(obj):
         hits.append(path)
         return REDACTED, hits
     return obj, hits
