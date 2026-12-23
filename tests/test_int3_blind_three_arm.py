@@ -2906,11 +2906,13 @@ class TestInt2Binding(_Staged):
         cases = {
             # freeze 模块改了名（包还在，别的文件也在）
             "renamed": {"__init__.py": "", "frozen.py": standalone},
-            # 没有 __init__.py 的包目录里有别的 .py，但没有 freeze
-            "namespace_without_freeze": {"score.py": "X = 1\n"},
             # freeze 在，但它自己的导入失败
             "broken_import": {"__init__.py": "", "freeze.py": "import pm_int3_no_such_module_for_this_test\n"},
         }
+        if not int2_binding.real_package_present():
+            # 没有 __init__.py 的包目录里有别的 .py，但没有 freeze。这一种只在仓里没有真的 research/ranked_replay/ 时摆得出来：
+            # 真包（带 __init__.py）在时，导入系统取真包，不看这个没有 __init__.py 的目录。
+            cases["namespace_without_freeze"] = {"score.py": "X = 1\n"}
         for name, files in cases.items():
             with self.subTest(case=name), _extra_research_root(package(name, files)):
                 self.assertTrue(int2_binding.real_package_present())
@@ -3067,6 +3069,15 @@ class TestDetectionCodes(_Staged):
             for pattern in patterns:
                 found.update(pattern.findall(text))
         return found - {"missing", "unexpected", "changed"}  # sample.compare_with_expected 的差异标签，不是检测代码
+
+    def test_every_detection_code_is_listed_in_the_doc(self):
+        doc = (REPO_ROOT / "docs" / "INT3_BLIND_THREE_ARM.md").read_text(encoding="utf-8")
+        codes = self._static_codes() | set(self.COMPOSED) | {"blind_error"}
+        self.assertGreater(len(codes), 110)
+        for code in ("int2_unexpected_file", "frozen_unexpected_file", "arm_output_not_encodable", "arm_output_unreadable", "held_freeze_receipt_missing"):
+            self.assertIn(code, codes)  # 扫描确实看得到这几种写法
+        missing = sorted(code for code in codes if f"`{code}`" not in doc)
+        self.assertEqual(missing, [], "docs/INT3_BLIND_THREE_ARM.md 第 10.1 节缺这些检测代码")
 
     def test_custodian_side_document_errors(self):
         # anon_key_invalid：密钥文档缺键；key_kind 写的是演示密钥但密钥不是；密钥不是 64 位十六进制。
