@@ -1,0 +1,191 @@
+{
+  "schema": "proofmesh/antt-crosscheck-licenses/v1",
+  "note": "License and notice texts are copied byte-for-byte; no upstream source trees or caches are included.",
+  "files": [
+    {
+      "path": "rattle/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:LICENSE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "rattle/antt/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/LICENSE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "rattle/antt/mathlib/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/LICENSE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "rattle/antt/mathlib/NOTICE.md",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/NOTICE.md",
+      "sha256": "e68e032e80556ea346409491d52f1bb4f985440ebd6134e717da36314c5307ad"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/aesop/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/aesop/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/afp/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/afp/LICENSE",
+      "sha256": "9ac784670a1624c9b0f83f61c2c68163985cfd50f5c2fbe9699623311a5ce4bd"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/batteries/COPYRIGHT",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/batteries/COPYRIGHT",
+      "sha256": "fbf3aa2b9dab233e4ae97df63cec276010a224ece3dd98ff0aedbe8489b7844f"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/batteries/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/batteries/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/containers/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/containers/LICENSE",
+      "sha256": "7904b49880da042ab0e3125ef4da8ba2322b7b5e13de13bc6a322e5e2670bc5c"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/degski/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/degski/LICENSE",
+      "sha256": "d952696b5888693fd16c4232ca1d80e19e74d9a8a03737d221d152affe7e072a"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/ghc-bignum/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/ghc-bignum/LICENSE",
+      "sha256": "e06de4065c35a04115f989bd4922ae9446a68c6cbd7f21a8c9703ad259e374ac"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/grh-lean/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/grh-lean/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/grh-lean/NOTICE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/grh-lean/NOTICE",
+      "sha256": "addbc1704aa68328c99cae493118f6f18d8f3b83af8facdb9f150dce81e1a65c"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/haskell-base/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/haskell-base/LICENSE",
+      "sha256": "768c070bd0b7d820d169ee8153d5487acfc262cbbc10dfce18d05c0bb2d2800d"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/haskell-random/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/haskell-random/LICENSE",
+      "sha256": "e06262d9e31494d84bb3a2f3ef5805502deb7568cea6e677a81a28b69153f557"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/hol-light/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/hol-light/LICENSE",
+      "sha256": "fd1a38c49a5b6acbdf1baa9e544006be3e889cd83703745a42b36a68dc084481"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/isabelle/COPYRIGHT",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/isabelle/COPYRIGHT",
+      "sha256": "44176a9195f0d6110302ca58c302437b2d6685049d4b8a7c1117121883d4b64d"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/lean4/COPYRIGHT",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/lean4/COPYRIGHT",
+      "sha256": "cedb26fe28afa02a0889707d6ae73411a82dc3024194aaa70dbcec53af652a64"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/lean4/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/lean4/LICENSE",
+      "sha256": "8b28515ffffc5c0fe2807d8ae3735b00b324d9b7ce807dd63ff6ac8922fbce7e"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/lean4export/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/lean4export/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/lean4lean/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/lean4lean/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/lens/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/lens/LICENSE",
+      "sha256": "c40d7afbc07af51f50301617e1f9dd122a3517caab8564ad3baa4d2c85491796"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/mathlib/COPYRIGHT",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/mathlib/COPYRIGHT",
+      "sha256": "b257f305121937bce9ad8625c5b1e428fc91ca5d0931927803eb3cebaf890a25"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/mathlib/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/mathlib/LICENSE",
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/mathlib/src/Aesop/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/mathlib/src/Aesop/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/mathlib/src/Algebra/Arithmetic/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/mathlib/src/Algebra/Arithmetic/LICENSE",
+      "sha256": "8b28515ffffc5c0fe2807d8ae3735b00b324d9b7ce807dd63ff6ac8922fbce7e"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/mathlib/src/Batteries/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/mathlib/src/Batteries/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/mathlib/src/Core/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/mathlib/src/Core/LICENSE",
+      "sha256": "8b28515ffffc5c0fe2807d8ae3735b00b324d9b7ce807dd63ff6ac8922fbce7e"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/mtl/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/mtl/LICENSE",
+      "sha256": "7904b49880da042ab0e3125ef4da8ba2322b7b5e13de13bc6a322e5e2670bc5c"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/nanoda/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/nanoda/LICENSE",
+      "sha256": "c8858a5a76440bbca484e134cf7df46385d090dd18b2c58e650f939258802e5b"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/pipes/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/pipes/LICENSE",
+      "sha256": "14fd6d6aa9b1973b938748dca8b84497fc31772c9ee1a6edd5ccbae38992495f"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/qq/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/qq/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/rustc-hash/LICENSE-APACHE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/rustc-hash/LICENSE-APACHE",
+      "sha256": "95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/rustc-hash/LICENSE-MIT",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/rustc-hash/LICENSE-MIT",
+      "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652"
+    },
+    {
+      "path": "rattle/antt/mathlib/third_party/transformers/LICENSE",
+      "source": "anthropics/rattle@3237c1496bb7566637d2bacf51c67d8c984d4e56:antt/mathlib/third_party/transformers/LICENSE",
+      "sha256": "7904b49880da042ab0e3125ef4da8ba2322b7b5e13de13bc6a322e5e2670bc5c"
+    },
+    {
+      "path": "actual-input/lean4-LICENSE",
+      "source": "Lean 4.35.0 release LICENSE",
+      "sha256": "8b28515ffffc5c0fe2807d8ae3735b00b324d9b7ce807dd63ff6ac8922fbce7e"
+    },
+    {
+      "path": "actual-input/mathlib-LICENSE",
+      "source": "Mathlib 56a005855ea17e0b0958f73ec801ae140b0a1679 LICENSE",
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    }
+  ]
+}

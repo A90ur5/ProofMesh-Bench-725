@@ -13,6 +13,7 @@
 - `receipts.jsonl`、`summary.json`：包含真实 AnTT 结果的逐样本回执及确定性汇总。
 - `source_only_receipts.jsonl`、`source_only_summary.json`：仅源端 Lean 的固定对照，供干净复放逐字节比较。
 - `control_results.json`、`evidence/`：原始日志、目标语句、哈希清单和资源计量；双内核通过本身不是语义等价证明。
+- `licenses/`：固定上游及实际 Lean/Mathlib 输入的 LICENSE、COPYRIGHT、NOTICE 原文，逐字节复制并附独立 SHA-256 清单。
 
 ## 1. 校验冻结清单
 
@@ -95,6 +96,9 @@ sha256sum -c logs/SHA256SUMS.txt
 sha256sum -c logs/SHA256SUMS_PM20.txt
 sha256sum -c logs/SHA256SUMS_PM20_STATEMENTS.txt
 cd ../../../..
+cd research/antt_crosscheck/licenses
+sha256sum -c SHA256SUMS
+cd ../../..
 ```
 
 再运行适配器、复跑器、证据完整性与主流程回归：

@@ -138,6 +138,17 @@ class PublicExperimentIntegrityTests(unittest.TestCase):
         self.assertEqual(runs["run_sh_4_36_0_default_gate"]["exit_code"], 2)
         self.assertEqual(metrics["small_left_out_lines"], 0)
 
+        licenses = EXPERIMENT_ROOT / "licenses"
+        license_manifest = load_json(licenses / "license_manifest.json")
+        self.assertEqual(len(license_manifest["files"]), 37)
+        for record in license_manifest["files"]:
+            self.assertEqual(sha256(licenses / record["path"]), record["sha256"], record["path"])
+        lines = (licenses / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 38)
+        for line in lines:
+            digest, rel = line.split("  ", 1)
+            self.assertEqual(sha256(licenses / rel), digest, rel)
+
     def test_controls_match_expected_and_observed_results(self) -> None:
         controls = load_json(EXPERIMENT_ROOT / "controls.json")["controls"]
         observed = load_json(EXPERIMENT_ROOT / "control_results.json")

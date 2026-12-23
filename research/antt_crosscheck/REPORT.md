@@ -10,6 +10,7 @@
 - 主机：4 核 Debian x86_64 VPS，7.4 GiB RAM + 8 GiB swap；所有安装、构建、缓存和输出均在隔离 `/tmp` 目录。
 - 上游 `run.sh` 只暴露七个固定 target；但底层 `dump`、`tr`、`check.py` 原生接受指定模块/声明。本次未修改这些工具，20 条均用逐条独立 `dump → tr → check.py` 复核。
 - 完整版本、依赖、许可证、缓存来源、命令与信任边界见 [上游证据报告](evidence/upstream/ISSUE55_UPSTREAM_K32F_REPORT.md) 和 [环境指标](evidence/upstream/logs/summary_metrics.json)。
+- 生成语句文本涉及的许可证、版权行与 notices 原文保存在 [licenses/](licenses/)，含固定 Rattle 的第三方法律文件及实际 Lean/Mathlib 输入许可，不以摘要替代原文。
 
 **版本兼容性**：
 
@@ -86,7 +87,7 @@ Lean 4.35 解压工具链约 2.925 GiB，隔离 Rust 前缀约 588.84 MiB；这�
 ## 6. 复验与默认关闭
 
 - Lean 4.36 源端干净复放：20/20 通过，五组 stdout 与初次记录逐字节一致；[source_only_summary.json](source_only_summary.json) 的 SHA-256 为 `d6c6ea08260bab5ce029173c157139946ea2fa9e58443b992f9897f0c9f5f143`。
-- 文本证据校验：上游 67 项、本仓 20 条/对照日志 224 项、目标语句 28 项，共 **319 项 SHA-256 全部通过**。
+- 文本证据校验：上游 67 项、本仓 20 条/对照日志 224 项、目标语句 28 项，共 **319 项 SHA-256 全部通过**；许可原文及清单另有 **38 项 SHA-256 全部通过**。
 - 专项单元测试和证据完整性测试：33 项通过。
 - 全量 Python：`320` 项通过，`11` 项因未配置可选测试二进制而跳过；全量 Rust：`cargo fmt --check` 与 `cargo test --locked --workspace` 全部通过（含 `1e8` 边界回归）。
 - 未跑资源超出本机安全余量的全量 `grh/client/held/mathlib/base/library`；未做恶意缓存/敌意 `.olean` 对抗；4.34.1 运行时未测。
