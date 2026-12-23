@@ -3,20 +3,22 @@
     python3 -m research.assembly.cli list
     python3 -m research.assembly.cli run --out-dir <新目录> [--role assembler|rerunner] [--only 步骤 ...]
     python3 -m research.assembly.cli compare --a <总装报告> --b <复跑报告> [--same-binaries] [--out 文件]
-    python3 -m research.assembly.cli decide --report <总装报告> --gates research/assembly/gates.json \\
-        --decision-date YYYY-MM-DD [--comparison 文件] [--out-dir 目录]
+    python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁文件> [--rerun-report <复跑报告>] \\
+        [--same-binaries] [--decision-date YYYY-MM-DD] [--out-dir 目录]
 
 退出码：
 - `run`：0 全部步骤 passed；1 有步骤 failed；3 没有失败，但有步骤 skipped 或 not_available；2 用法或输入不符合约定。
   **0 也只表示命令都执行完且与清单固定值一致，不表示任何数学结论已验证。**
 - `compare`：0 全部确定性字段一致（结论 match 或 match_with_gaps，后者会逐条列出缺口）；1 有不一致；2 输入不可用。
-- `decide`：0 已给出四个场次的结论（结论本身看输出）；2 输入不可用。
+- `decide`：0 已给出四个场次的结论（结论本身看输出）；2 输入不可用。对齐在 `decide` 里对两份报告现做，
+  不读 `compare --out` 写出的文件。`--decision-date` 默认取本机今天的日期；给了别的日期，结论不会是 go。
 - `list`：0。
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import sys
 from pathlib import Path
@@ -51,8 +53,11 @@ def _run(args: argparse.Namespace) -> int:
     det = report["deterministic"]
     counts = {k: v for k, v in det["totals"]["steps"].items() if k != "not_passed"}
     print(json.dumps({"role": report["role"], "head_sha": det["git"]["head_sha"], "dirty": det["git"]["dirty"],
-                      "deterministic_sha256": report["deterministic_sha256"], "steps": counts,
+                      "base_ref": det["git"]["base_ref"], "base_sha": det["git"]["base_sha"], "head_on_base": det["git"]["head_on_base"],
+                      "deterministic_sha256": report["deterministic_sha256"], "report_sha256": report["report_sha256"], "steps": counts,
                       "report": "assembly-report.json"}, ensure_ascii=False))
+    if det["git"]["head_on_base"] is not True:
+        print(f"NOT AN ACCEPTANCE RUN：HEAD 不是 {det['git']['base_ref']} 上的提交（合入前的分支、临时合并，或基线解析不到）。", file=sys.stderr)
     for step in det["totals"]["steps"]["not_passed"]:
         print(f"  {step['status']:13s} {step['id']}  {step['reason_code']}")
     code = exit_code_for(report)
@@ -70,8 +75,10 @@ def _compare(args: argparse.Namespace) -> int:
 
 
 def _decide(args: argparse.Namespace) -> int:
-    comparison = load_json(args.comparison) if args.comparison else None
-    result = decide_mod.decide(load_json(args.report), load_json(args.gates), comparison, args.decision_date)
+    rerun = load_json(args.rerun_report) if args.rerun_report else None
+    today = datetime.date.today().isoformat()
+    result = decide_mod.decide(load_json(args.report), load_json(args.gates), rerun, args.decision_date or today,
+                               same_binaries=args.same_binaries, today=today)
     text = decide_mod.render_markdown(result)
     if args.out_dir:
         write_json(args.out_dir / "decision.json", result)
@@ -91,7 +98,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out-dir", type=Path, required=True, help="新的或空的目录；放在仓库之外，否则工作树会变脏")
     r.add_argument("--role", choices=("assembler", "rerunner"), default="assembler")
     r.add_argument("--only", nargs="+", metavar="STEP", default=None, help="只跑这些步骤；这样的报告不能用于判定")
-    r.add_argument("--git-base", default="origin/dev", help="KB 校验的基线（默认 origin/dev）")
+    r.add_argument("--git-base", default="origin/dev",
+                   help="KB 校验的基线，也是判断 HEAD 是否在 dev 上的引用（默认 origin/dev）；判定时它解析成的提交必须等于门禁文件确认的 dev SHA")
     r.add_argument("--timeout", type=int, default=1800, help="单步秒数上限")
     r.set_defaults(func=_run)
 
@@ -99,14 +107,15 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--a", type=Path, required=True, help="总装负责人的 assembly-report.json")
     c.add_argument("--b", type=Path, required=True, help="独立复跑者的 assembly-report.json")
     c.add_argument("--same-binaries", action="store_true", help="双方用的是同一份二进制：把二进制散列也纳入比较")
-    c.add_argument("--out", type=Path, default=None, help="把对齐结果写成 JSON，供 decide --comparison 使用")
+    c.add_argument("--out", type=Path, default=None, help="把对齐结果写成 JSON，留档用；decide 不读它，自己重新对齐")
     c.set_defaults(func=_compare)
 
     d = sub.add_parser("decide", help="由报告与门禁文件给出四个场次的 go / conditional / no_go")
     d.add_argument("--report", type=Path, required=True)
     d.add_argument("--gates", type=Path, required=True)
-    d.add_argument("--decision-date", required=True, help="判定日期 YYYY-MM-DD，用来检查门禁快照是否过期")
-    d.add_argument("--comparison", type=Path, default=None, help="compare --out 写出的文件")
+    d.add_argument("--rerun-report", type=Path, default=None, help="独立复跑者的 assembly-report.json；对齐在这里现做")
+    d.add_argument("--same-binaries", action="store_true", help="双方用的是同一份二进制：把二进制散列也纳入比较")
+    d.add_argument("--decision-date", default=None, help="判定日期 YYYY-MM-DD，默认本机今天；用来检查门禁快照是否过期")
     d.add_argument("--out-dir", type=Path, default=None)
     d.set_defaults(func=_decide)
 
@@ -116,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     except AssemblyError as exc:
         print(f"USAGE ERROR: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
         if args.command not in ("compare", "decide"):
             raise
         print(f"USAGE ERROR: cannot use the input documents ({type(exc).__name__}: {exc})", file=sys.stderr)

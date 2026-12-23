@@ -2,11 +2,11 @@
  "schema": "pm725.assembly.gates/v1",
  "snapshot": {
   "checked_on": "2026-12-23",
-  "source": "人工读取 GitHub 上的 issue 与 PR 页面。判定工具不联网，不会自己更新这份文件。",
+  "source": "按 2026-12-23 的 GitHub issue 与 PR 状态摘录整理；写入这份文件的会话没有联网复核。判定工具不联网，不会自己更新这份文件。",
   "confirmed": false,
   "confirmed_on": null,
   "max_age_days": 0,
-  "note": "这是带日期的快照，不是实时状态。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD）。未确认或过期时，任何场次都不会得到 go。"
+  "note": "这是带日期的快照，不是实时状态。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD，不早于 checked_on）。max_age_days 取 0 到 7。未确认或过期时，任何场次都不会得到 go。"
  },
  "gates": {
   "int_modules_merged_same_sha": {
@@ -20,7 +20,8 @@
    ],
    "missing": ["三个模块都还没有合入 dev"],
    "evidence": ["issue #59", "issue #60", "PR #63 open", "issue #61", "dev@dfa9ed8 上没有 research/multi_premise、research/ranked_replay、research/blind_three_arm"],
-   "needed_for_met": "三个 PR 全部合入 dev，总装与复跑在合入后的同一 SHA 上执行"
+   "needed_for_met": "三个 PR 全部合入 dev，总装与复跑在合入后的同一 SHA 上执行；确认人把这个 SHA 的完整 40 位写进 dev_sha",
+   "dev_sha": null
   },
   "issue35_semantic_export_merged": {
    "issue": 35,
@@ -38,7 +39,8 @@
    "delivered": ["总装负责人一侧已认领"],
    "missing": ["独立复跑者无人认领", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
    "evidence": ["issue #62 的认领评论：独立复跑者需要另一位同学认领，我不自跑自验"],
-   "needed_for_met": "另一位贡献者认领并在干净环境完成复跑，维护者确认两份报告出自两个人"
+   "needed_for_met": "另一位贡献者认领并在干净环境完成复跑，维护者确认两份报告出自两个人，并把复跑报告的 report_sha256 写进 rerun_report_sha256",
+   "rerun_report_sha256": null
   },
   "issue36_independent_sealing": {
    "issue": 36,
@@ -84,5 +86,7 @@
   "two_round": {"title": "两轮", "required_gates": ["issue36_independent_sealing", "issue37_recovery"]},
   "public_network": {"title": "公网", "required_gates": ["issue36_independent_sealing", "issue38_dual_identity_receipts"]}
  },
- "session_mapping_note": "场次与门禁的对应是我们对 #62 的理解，维护者可直接修改 sessions。两轮或公网若使用付费调用，应把 issue40_budget 加进对应场次。"
+ "acknowledged_module_unmet_items": [],
+ "acknowledged_module_unmet_items_note": "各模块在自己的输出里报的未过项（报告的 totals.module_unmet_items）逐条阻塞判定。维护者认为某一条不妨碍开测时，把它的 id 原样加进上面的列表；没有点名的仍然阻塞。",
+ "session_mapping_note": "场次与门禁的对应是我们对 #62 的理解。维护者可以在 sessions 里给场次加门禁（例如两轮或公网若使用付费调用，加 issue40_budget）；工具里固定了每个场次与共同门禁的最低要求，少于它的文件会被拒收，要删减需改 research/assembly/decide.py 并经过复核。"
 }

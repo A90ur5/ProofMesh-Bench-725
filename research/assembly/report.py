@@ -4,10 +4,15 @@
 - `deterministic`：第二个人必须逐字节复现的内容，附 `deterministic_sha256`；不含时间、路径、主机信息。
 - `build_dependent`：三个二进制的散列。随编译环境变化，只有双方用同一份二进制时才比较。
 - `local`：本机路径、耗时、操作系统与 Python 版本、测试跳过与报错的原文。不参与对齐。
+
+`report_sha256` 覆盖 `role`、`deterministic_sha256` 与 `build_dependent`。两个摘要都只防误改和截断，
+不防伪造：报告没有签名，改完重算摘要即可。报告是否出自第二个人，只能由维护者确认。
 """
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -21,18 +26,31 @@ REPORT_SCHEMA = "pm725.assembly.report/v1"
 STATEMENT = [
     "passed 只表示命令执行完成且与清单里的固定值一致，不表示数学结论已验证。",
     "skipped 与 not_available 的步骤没有执行，不计为通过；执行数与未执行数并列给出。",
-    "本工具不调用任何模型，报告里没有 token 用量；未实测的量不填数字。",
-    "INT-1/2/3 合入同一 dev SHA 之前的运行不是验收运行；独立复跑须由第二个人完成。",
+    "本工具自己不调用任何模型，也不产生用量数字。步骤输出里出现的 token 字段是被调用模块自己的输出，原样转录："
+    "replay.real_atlas 的 tokens_used_actual 是离线回放的值，int3.run 的 billed_tokens_total 来自 INT-3 的合成样例，都不是真实用量。",
+    "INT-1/2/3 合入同一 dev SHA 之前的运行不是验收运行；git.head_on_base 为 false 的报告不在基线分支上。独立复跑须由第二个人完成。",
 ]
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
 
 def _git(ctx: Context) -> dict[str, Any]:
+    """HEAD、工作树状态，以及 HEAD 与基线引用（默认 origin/dev）的关系。全部取自本地仓库，不联网。"""
+    base_ref = ctx.vars["git_base"]
+    blank = {"head_sha": None, "dirty": None, "dirty_paths": [], "dirty_path_count": None,
+             "base_ref": base_ref, "base_sha": None, "head_is_base": None, "head_on_base": None}
     head = ctx.run(["git", "rev-parse", "HEAD"])
     state = ctx.run(["git", "status", "--porcelain"])
-    if head.exit_code != 0 or state.exit_code != 0 or not head.stdout.strip():
-        return {"head_sha": None, "dirty": None, "dirty_paths": [], "dirty_path_count": None}
+    if head.exit_code != 0 or state.exit_code != 0 or not _HEX40.match(head.stdout.strip()):
+        return blank
     paths = sorted(line[3:] for line in state.stdout.splitlines() if line.strip())
-    return {"head_sha": head.stdout.strip(), "dirty": bool(paths), "dirty_paths": paths[:50], "dirty_path_count": len(paths)}
+    out = {**blank, "head_sha": head.stdout.strip(), "dirty": bool(paths), "dirty_paths": paths[:50], "dirty_path_count": len(paths)}
+    base = ctx.run(["git", "rev-parse", "--verify", "--quiet", base_ref + "^{commit}"])
+    if base.exit_code == 0 and _HEX40.match(base.stdout.strip()):
+        out["base_sha"] = base.stdout.strip()
+        out["head_is_base"] = out["base_sha"] == out["head_sha"]
+        ancestor = ctx.run(["git", "merge-base", "--is-ancestor", "HEAD", out["base_sha"]])
+        out["head_on_base"] = {0: True, 1: False}.get(ancestor.exit_code)  # 其它退出码：判断不了，记 None
+    return out
 
 
 def _source(root: Path) -> dict[str, Any]:
@@ -65,6 +83,7 @@ def capture_environment(ctx: Context) -> tuple[dict[str, Any], dict[str, Any], d
         "source": _source(ctx.repo_root),
         "lean": {"available": lean_ok, "reason_code": None if lean_ok else "lean_unavailable"},
         "binaries_present": {name: path is not None for name, path in binaries.items()},
+        "symlinks_permitted": bool(ctx.symlink_probe(ctx.out_dir)),
         "modules_present": {m: ctx.module_available(m) for m in (catalog.INT1, catalog.INT2, catalog.INT3)},
     }
     build = {
@@ -77,6 +96,26 @@ def capture_environment(ctx: Context) -> tuple[dict[str, Any], dict[str, Any], d
              "out_dir": str(ctx.out_dir), "binaries": {name: None if path is None else str(path) for name, path in binaries.items()},
              "lean_message": lean_message}
     return det, build, local
+
+
+def module_unmet_items(ctx: Context) -> list[dict[str, Any]]:
+    """各模块在自己的输出里明说的未过项，原样收集，不解释其它字段。
+
+    判定时逐条成为阻塞项，除非维护者在门禁文件里点名签认。
+    """
+    items: list[dict[str, Any]] = []
+    int1, int3 = ctx.outputs("int1.run"), ctx.outputs("int3.run")
+    for code in int1.get("unmet_items") or []:
+        items.append({"id": f"int1:unmet:{code}", "module": "int1", "kind": "unmet_item", "detail": str(code)})
+    for number, entry in enumerate(int1.get("issue_acceptance") or [], 1):
+        if entry.get("status") != "met":
+            items.append({"id": f"int1:issue_acceptance:{number}:{entry.get('status')}", "module": "int1",
+                          "kind": "issue_acceptance_not_met", "detail": str(entry.get("item"))})
+    for field in ("integrity_issues", "verify_issues"):
+        for issue in int3.get(field) or []:
+            code = issue.get("code") if isinstance(issue, dict) else issue
+            items.append({"id": f"int3:{field}:{code}", "module": "int3", "kind": field, "detail": json.dumps(issue, ensure_ascii=False, sort_keys=True)})
+    return items
 
 
 def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
@@ -97,7 +136,7 @@ def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
                                       "note": "6 + 1 的对应关系是推断，待维护者确认"},
         "uncatalogued_skips": uncatalogued,
         "matrix": matrix.get("counts"),
-        "module_unmet_items": {"int1": ctx.outputs("int1.run").get("unmet_items")},
+        "module_unmet_items": module_unmet_items(ctx),
     }
 
 
@@ -115,6 +154,7 @@ def run_all(ctx: Context, *, role: str) -> dict[str, Any]:
     steps = [ctx.done[s.id] for s in specs]
     end = _git(ctx)
     env["git"]["dirty_at_end"] = end["dirty"]
+    env["git"]["head_sha_at_end"] = end["head_sha"]
     det = {
         "schema": "pm725.assembly.deterministic/v1", "tool_version": TOOL_VERSION, "statement": STATEMENT,
         **env,
@@ -128,8 +168,16 @@ def run_all(ctx: Context, *, role: str) -> dict[str, Any]:
     det["redactions"] = redactions
     local["steps"] = ctx.local
     local["total_duration_ms"] = sum(v.get("duration_ms") or 0 for v in ctx.local.values())
-    return {"schema": REPORT_SCHEMA, "role": role, "deterministic": det, "deterministic_sha256": digest(det),
-            "build_dependent": build, "local": local}
+    report = {"schema": REPORT_SCHEMA, "role": role, "deterministic": det, "deterministic_sha256": digest(det),
+              "build_dependent": build, "local": local}
+    report["report_sha256"] = envelope_digest(report)
+    return report
+
+
+def envelope_digest(report: dict[str, Any]) -> str:
+    """覆盖角色、确定性段摘要与二进制散列。防误改，不防伪造。"""
+    return digest({"schema": report.get("schema"), "role": report.get("role"),
+                   "deterministic_sha256": report.get("deterministic_sha256"), "build_dependent": report.get("build_dependent")})
 
 
 def exit_code_for(report: dict[str, Any]) -> int:
@@ -153,19 +201,29 @@ def _short(value: Any) -> str:
     return f"`{value[:12]}…`" if isinstance(value, str) and len(value) == 64 else f"`{value}`"
 
 
+def _on_base_text(git: dict[str, Any]) -> str:
+    if git.get("head_is_base"):
+        return "就是这个提交"
+    return {True: "是它的祖先提交", False: "**不在这条基线上**"}.get(git.get("head_on_base"), "**与基线的关系无法判断**")
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     det, local = report["deterministic"], report["local"]
     git, tot = det["git"], det["totals"]
     steps = {s["id"]: s for s in det["steps"]}
     lines = [f"# INT-4 总装报告（{report['role']}）", "",
              f"- HEAD：`{git['head_sha']}`；工作树{'**有未提交改动**' if git['dirty'] else '干净' if git['dirty'] is False else '状态未知'}",
-             f"- `deterministic_sha256`：`{report['deterministic_sha256']}`", f"- 工具：`{det['tool_version']}`", ""]
+             f"- 基线引用 `{git['base_ref']}`：`{git['base_sha']}`；HEAD {_on_base_text(git)}",
+             f"- `deterministic_sha256`：`{report['deterministic_sha256']}`", f"- `report_sha256`：`{report['report_sha256']}`",
+             f"- 工具：`{det['tool_version']}`", ""]
     lines += [f"> {s}" for s in det["statement"]] + [""]
     warnings = []
     if not det["selection"]["complete_run"]:
         warnings.append("本次带了 `--only`，不是完整运行，不能用于判定。")
     if git["dirty"] or git.get("dirty_at_end"):
         warnings.append("工作树不干净，本报告不对应单一的 dev SHA。")
+    if git.get("head_on_base") is not True:
+        warnings.append(f"HEAD 不是基线引用 `{git['base_ref']}` 上的提交（合入前的分支、临时合并，或基线解析不到）。本报告不是验收运行。")
     missing = [m for m, ok in det["modules_present"].items() if not ok]
     if missing:
         warnings.append("以下模块不在当前 SHA 上（尚未合入），相关步骤记为 not_available：" + "、".join(f"`{m}`" for m in missing) + "。")
@@ -193,8 +251,9 @@ def render_markdown(report: dict[str, Any]) -> str:
     m = tot["matrix"]
     if m:
         lines.append(f"- 矩阵：共 {m['rows']} 行，符合预期 {m['as_expected']}，偏离 {m['deviates']}，取不到实际值 {m['not_available']}")
-    if tot["module_unmet_items"]["int1"]:
-        lines.append("- INT-1 自报的未过项：" + "、".join(f"`{x}`" for x in tot["module_unmet_items"]["int1"]))
+    if tot["module_unmet_items"]:
+        lines.append(f"- 模块自报的未过项 {len(tot['module_unmet_items'])} 条（判定时逐条成为阻塞项，除非维护者点名签认）：")
+        lines += [f"  - `{x['id']}`：{x['detail']}" for x in tot["module_unmet_items"]]
     lines.append("")
 
     lines += ["## 步骤", ""]
@@ -221,7 +280,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         info = report["build_dependent"]["binaries"][name]
         lines.append(f"- `{name}`：未提供" if info is None else f"- `{name}`：`{info['file_name']}`，{info['size_bytes']} 字节，sha256 `{info['sha256']}`（随构建变化）")
     env = local["environment"]
-    lines += [f"- 本机（不参与对齐）：{env['os_family']} {env['os_release']} {env['machine']}，{env['python_implementation']} {env['python_version']}", ""]
+    lines += [f"- 本机能否创建符号链接：{'能' if det['symlinks_permitted'] else '不能'}",
+              f"- 本机（不参与对齐）：{env['os_family']} {env['os_release']} {env['machine']}，{env['python_implementation']} {env['python_version']}", ""]
 
     e1 = steps["replay.real_atlas"]
     lines += ["## 原始 23 例 115 候选", ""]
@@ -249,7 +309,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         messages = local["steps"].get("tests.gated", {}).get("messages", {})
         lines += _table(["分组", "测试", "unittest 结论", "状态", "原因代码", "原文"],
                         [[t["group"], f"`{t['id']}`", t["unittest_outcome"], t["status"], f"`{t['reason_code']}`" if t["reason_code"] else "",
-                          messages.get(t["id"], "") if t["unittest_outcome"] == "skipped" else ""] for t in tests])
+                          messages.get(t["id"], "") if t["unittest_outcome"] != "ok" else ""] for t in tests])
     else:
         lines += [f"未执行：{steps['tests.gated']['status']}，{steps['tests.gated']['reason']}", ""]
 
