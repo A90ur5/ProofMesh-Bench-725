@@ -7,11 +7,12 @@
 `RealStepTests` 调用真实命令，按条件跳过，跳过原因以原因代码开头：
 缺 pm-atlas（binary_missing:PM_ATLAS_BIN）、缺槽位 Lean（lean_unavailable）、
 模块不在本 SHA（module_not_on_this_sha:<模块>）、research/ 有未提交改动（checkout_dirty:research）、
-解释器低于 3.10（python_too_old，仅限要调用 relation_evidence 命令行的用例）。
+解释器低于 3.10（python_too_old：要调用 relation_evidence 或 INT-2 命令行的用例，这些命令在 3.9 上跑不起来）。
 """
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import copy
 import io
@@ -23,12 +24,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 from research.assembly import catalog, cli, compare, decide, report, steps, unittest_probe  # noqa: E402
 from research.assembly.common import (  # noqa: E402
-    FROZEN_CANDIDATES, NESTED_ENV, REDACTED, AssemblyError, Completed, digest, load_json, reason_text, scrub, write_json,
+    FROZEN_CANDIDATES, NESTED_ENV, REDACTED, AssemblyError, Completed, digest, host_needles, load_json, needle_pattern,
+    reason_text, scrub, write_json,
 )
 
 PKG = REPO_ROOT / "research" / "assembly"
@@ -47,17 +50,28 @@ INT1_ROWS = {
 RECEIPTS = {"semantic_record_sha256": "1" * 64, "candidate_sha256": "2" * 64, "source_recheck_sha256": "3" * 64,
             "evidence_sha256": "4" * 64}
 UNITTEST_OK = "test_a (test_x.T.test_a) ... ok\n\n" + "-" * 70 + "\nRan 5 tests in 1.234s\n\nOK\n"
+REFUSAL = "Traceback (most recent call last):\n  ...\nValueError: changed freeze or custodian key\n"
+INT1_UNMET_IDS = ["int1:unmet:pair_49_does_not_close", "int1:issue_acceptance:1:partial"]  # FakeWorld 的 INT-1 自报的两条
 
 
 class FakeWorld:
-    """假进程。只模仿各命令的输出形状与退出码约定，不含任何判定逻辑。"""
+    """假进程。只模仿各命令的输出形状与退出码约定，不含任何判定逻辑。
+
+    `tweak["after"]` 是 {命令行片段: 钩子}：命中的命令在替身跑完之后交给钩子改退出码或输出，用来造失败。
+    片段里用 " && " 隔开的各部分都要出现在命令行里。
+    """
+
+    instances = 0
 
     def __init__(self, tmp: Path, *, binaries: bool = True, lean: bool = True, modules: bool = True, dirty: bool = False,
-                 tweak: dict | None = None) -> None:
+                 symlinks: bool = True, python: tuple = (3, 13), tweak: dict | None = None) -> None:
         self.tmp, self.lean, self.modules, self.dirty = tmp, lean, modules, dirty
+        self.symlinks, self.python = symlinks, python
         self.tweak = tweak or {}
         self.calls: list[list[str]] = []
-        self.clock = 0
+        FakeWorld.instances += 1
+        self.clock = 1000 * FakeWorld.instances  # 每个替身的耗时序列不同：两次运行的本机段不会相同
+        self.status_calls = 0
         self.env = {"PATH": os.environ.get("PATH", "")}
         if binaries:
             for name, file in (("PM_ATLAS_BIN", "pm-atlas"), ("PM_MATH_CORE_BIN", "pm-math-core"), ("PM_PARITY_LAB_BIN", "pm-parity-lab")):
@@ -73,7 +87,8 @@ class FakeWorld:
             env[NESTED_ENV] = "1"
         return steps.Context(repo_root=REPO_ROOT, out_dir=out_dir, env=env, only=only, runner=self.run,
                              module_available=lambda name: self.modules,
-                             lean_probe=lambda: (self.lean, "" if self.lean else f"elan not found under {self.tmp}"))
+                             lean_probe=lambda: (self.lean, "" if self.lean else f"elan not found under {self.tmp}"),
+                             symlink_probe=lambda directory: self.symlinks, python_version=self.python)
 
     def report(self, name: str, *, role: str = "assembler", only: list[str] | None = None, nested: bool = False) -> dict:
         out = self.tmp / name
@@ -86,6 +101,9 @@ class FakeWorld:
         self.calls.append(argv)
         self.clock += 7 + len(self.calls)  # 每次调用耗时不同：耗时不得进入确定性段
         code, out, err = self._dispatch(argv)
+        for marker, hook in self.tweak.get("after", {}).items():
+            if all(part in " ".join(argv) for part in marker.split(" && ")):
+                code, out, err = hook(argv, code, out, err)
         return Completed(code, out, err + f"\n[fake] ran in {cwd} writing under {self.tmp}\n", self.clock, None)
 
     def _dispatch(self, a: list[str]) -> tuple[int, str, str]:
@@ -94,8 +112,19 @@ class FakeWorld:
 
         if a[0] == "git":
             if a[1:3] == ["rev-parse", "HEAD"]:
-                return 0, HEAD + "\n", ""
-            return 0, " M research/assembly/steps.py\n" if self.dirty else "", ""
+                return 0, self.tweak.get("head", HEAD) + "\n", ""
+            if a[1] == "rev-parse":  # 基线引用解析成的提交；默认就是 HEAD，即“HEAD 正是 origin/dev”
+                assert a[2:4] == ["--verify", "--quiet"] and a[4].endswith("^{commit}"), a
+                base = self.tweak.get("base_sha", HEAD)
+                return (0, base + "\n", "") if base else (1, "", "")
+            if a[1] == "merge-base":
+                assert a[2:4] == ["--is-ancestor", "HEAD"], a
+                return (0 if self.tweak.get("head_on_base", True) else 1), "", ""
+            assert a[1:3] == ["status", "--porcelain"], a
+            if len(a) == 3:
+                self.status_calls += 1
+            late = self.tweak.get("dirty_at_end") and self.status_calls >= 2
+            return 0, " M research/assembly/steps.py\n" if self.dirty or late else "", ""
         if "contracts/runner-v1/adapter.py" in a:
             write_json(opt("--out"), {"job_id": "job", "ok": False, "verdict": self.tweak.get("dry_run_verdict", "not_run"),
                                       "trusted_execution": False, "config_sha256": "e" * 64, "result_sha256": "f" * 64})
@@ -173,7 +202,11 @@ class FakeWorld:
                 return {"requested": test_id, "id": test_id, "outcome": "error",
                         "message": "FileNotFoundError: pm-atlas binary not found; build it or set PM_ATLAS_BIN"}
             return {"requested": test_id, "id": test_id, "outcome": "skipped", "message": "PM_ATLAS_BIN 未设置：需要 pm-atlas"}
-        return {"requested": test_id, "id": test_id, "outcome": "ok", "message": ""}
+        if gate in ("PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN") and gate not in self.env:
+            return {"requested": test_id, "id": test_id, "outcome": "skipped", "message": f"{gate} 未设置"}
+        if gate == "symlink" and not self.symlinks:
+            return {"requested": test_id, "id": test_id, "outcome": "skipped", "message": "symlink creation not permitted on this platform"}
+        return {"requested": test_id, "id": test_id, "outcome": "ok", "message": ""}  # 静默门控的用例缺条件时也走到这里：照样报 ok
 
     def _int1(self, a: list[str], opt) -> tuple[int, str, str]:
         sub = a[a.index("research.multi_premise.cli") + 1]
@@ -224,7 +257,7 @@ class FakeWorld:
             return 0, F + "\n", ""
         pinned = a[a.index("--expected-sha256") + 1] == F and a[a.index("--key-sha256") + 1] == K
         if not pinned and not self.tweak.get("unpinned_score_accepted"):
-            return 1, "", "ValueError: changed freeze or custodian key\n"
+            return 1, "", REFUSAL
         if sub == "score":
             write_json(opt("--report"), {"primary": {}})
             summary = {"denominator": 3, "top_1_hits": 0, "top_k_hits": 1, "simple_hits": 3, "diagnostic_answer_selected_hits": 2,
@@ -240,6 +273,68 @@ class FakeWorld:
                                   "verify_issues": [], "arms": {}, "elapsed_ms_stdout_only": self.clock}), ""
         ok = a[a.index("--expected-freeze-sha256") + 1] == "3" * 64 and a[a.index("--expected-release-sha256") + 1] == "1" * 64
         return (0 if ok else 3), json.dumps({"ok": ok, "scope": "custodian_and_frozen_only", "checks": {}, "issues": [], "recomputed": {}}), ""
+
+
+_BINARY_ENVS = ("PM_ATLAS_BIN", "PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN")
+
+
+def _signs(node: ast.AST) -> set[str]:
+    """一段代码里的门控迹象：skip、symlink，或某个二进制环境变量名。"""
+    names: set[str] = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Attribute):
+            names.add(sub.attr)
+        elif isinstance(sub, ast.Name):
+            names.add(sub.id)
+        elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            names.update(env for env in _BINARY_ENVS if env in sub.value)
+    out = names & set(_BINARY_ENVS)
+    if names & {"skipTest", "SkipTest", "skipIf", "skipUnless"}:
+        out.add("skip")
+    if names & {"symlink", "symlink_to"}:
+        out.add("symlink")
+    return out
+
+
+def _called(node: ast.AST) -> set[str]:
+    return {sub.attr if isinstance(sub, ast.Attribute) else sub.id for sub in ast.walk(node) if isinstance(sub, (ast.Attribute, ast.Name))}
+
+
+def scan_gates(path: Path) -> dict[str, set[str]]:
+    """一个测试文件里带门控迹象的用例：{用例编号: 迹象}。迹象沿辅助函数、类装饰器和 setUp/setUpClass 传到用例上。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    helpers: dict[str, set[str]] = {}
+    calls: dict[str, set[str]] = {}
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    for node in [n for n in tree.body if isinstance(n, functions)] + [m for c in classes for m in c.body if isinstance(m, functions)]:
+        if not node.name.startswith("test"):
+            helpers[node.name] = helpers.get(node.name, set()) | _signs(node)
+            calls[node.name] = calls.get(node.name, set()) | _called(node)
+    changed = True
+    while changed:
+        changed = False
+        for name in helpers:
+            for callee in calls[name] & set(helpers):
+                if not helpers[callee] <= helpers[name]:
+                    helpers[name] |= helpers[callee]
+                    changed = True
+
+    def with_helpers(node: ast.AST) -> set[str]:
+        return _signs(node).union(*(helpers[c] for c in _called(node) & set(helpers)))
+
+    out: dict[str, set[str]] = {}
+    for cls in classes:
+        shared: set[str] = set().union(*(with_helpers(d) for d in cls.decorator_list))
+        for item in cls.body:
+            if isinstance(item, functions) and item.name in ("setUp", "setUpClass"):
+                shared |= with_helpers(item)
+        for item in cls.body:
+            if isinstance(item, functions) and item.name.startswith("test"):
+                found = shared | with_helpers(item)
+                if found:
+                    out[f"{path.stem}.{cls.name}.{item.name}"] = found
+    return out
 
 
 class Base(unittest.TestCase):
@@ -264,6 +359,34 @@ class Base(unittest.TestCase):
 
 
 class StatusSemanticsTests(Base):
+    BINARIES = ("PM_ATLAS_BIN", "PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN")
+
+    def test_silently_gated_tests_only_count_when_the_real_branch_could_run(self) -> None:
+        """有些用例缺二进制或符号链接权限时不跳过，而是改走替身或提前返回；unittest 报 ok，工具不能跟着算通过。"""
+        alias = "test_m2_audit_fixes.TestPR33ReviewFixes.test_out_path_conflicting_with_state_file_is_rejected"
+        full_chain = "test_m3_cluster_and_flywheel.TestFullChain.test_full_chain"
+        phase2 = "test_phase2_kits_and_ab.Phase2KitsAndAbTests.test_e6_handoff_dry_run_and_real_guard"
+        everything = {t["id"]: t for t in self.step(self.world("all").report("r"), "tests.gated")["outputs"]["tests"]}
+        self.assertEqual({everything[i]["status"] for i in (alias, full_chain, phase2)}, {"passed"})
+        no_links = self.world("nolinks", symlinks=False).report("r")
+        self.assertIs(no_links["deterministic"]["symlinks_permitted"], False)
+        got = {t["id"]: t for t in self.assert_step(no_links, "tests.gated", "skipped", "tests_not_run:8")["outputs"]["tests"]}
+        self.assertEqual((got[alias]["unittest_outcome"], got[alias]["status"], got[alias]["reason_code"]),
+                         ("ok", "not_available", "silent_gate_unmet:symlink"))
+        self.assertIn("替身", got[alias]["reason"])
+        one = no_links["deterministic"]["totals"]["issue62_inferred_6_plus_1"]["symlink_1"]
+        self.assertEqual((one["executed"], one["skipped"]), (0, 1))
+        # pm-atlas 在、pm-math-core 不在：全链路用例照样报 ok，但它的 math-core 分支没有跑
+        world = self.world("nocore")
+        del world.env["PM_MATH_CORE_BIN"]
+        got = {t["id"]: t for t in self.step(world.report("r"), "tests.gated")["outputs"]["tests"]}
+        self.assertEqual((got[full_chain]["status"], got[full_chain]["reason_code"]), ("not_available", "silent_gate_unmet:PM_MATH_CORE_BIN"))
+        self.assertEqual(got[phase2]["status"], "passed")
+        doc = load_json(PKG / "gated_tests.json")
+        silent = {t["id"]: t["silent_gates"] for t in doc["tests"] if t.get("silent_gates")}
+        self.assertEqual(len(silent), 5)
+        self.assertLessEqual({g for gates in silent.values() for g in gates}, set(self.BINARIES) | {"symlink"})
+
     def test_everything_present_gives_26_passed_steps_in_checklist_order(self) -> None:
         rep = self.world().report("run")
         self.assertEqual([s["id"] for s in rep["deterministic"]["steps"]], [s.id for s in steps.build_steps()])
@@ -292,6 +415,15 @@ class StatusSemanticsTests(Base):
         six = rep["deterministic"]["totals"]["issue62_inferred_6_plus_1"]["pm_atlas_6"]
         self.assertEqual((six["total"], six["executed"], six["skipped"]), (6, 0, 6))
         self.assertEqual(self.step(rep, "tests.gated")["status"], "skipped")
+        # 静默门控：缺二进制时这些用例照样报 ok（走了替身分支或提前返回），不能算执行过
+        silent = gated["test_runner_adapter.RunnerAdapterTests.test_math_core_dry_run_and_deterministic_execution"]
+        self.assertEqual((silent["unittest_outcome"], silent["status"], silent["reason_code"]),
+                         ("ok", "not_available", "silent_gate_unmet:PM_MATH_CORE_BIN"))
+        self.assertEqual(rep["deterministic"]["totals"]["gated_tests"]["passed"],
+                         sum(t["status"] == "passed" for t in gated.values()))
+        needs_binary = [t for t in gated.values() if t["gate"] in self.BINARIES or t["group"] in ("wider_silent", "wider_pm_atlas")]
+        self.assertEqual(sorted(t["id"] for t in needs_binary if t["status"] == "passed"),
+                         ["test_m2_audit_fixes.TestPR33ReviewFixes.test_out_path_conflicting_with_state_file_is_rejected"])  # 这一条只看符号链接
 
     def test_missing_lean_is_reported_and_committed_artifact_mode_is_not_a_pass(self) -> None:
         rep = self.world(lean=False).report("run")
@@ -402,8 +534,15 @@ class StatusSemanticsTests(Base):
              ("skipped", "module_not_on_this_sha:research.ranked_replay")),
             ({"outcome": "skipped", "message": "checkout_dirty:research：research/ 有未提交改动"}, absent, ("skipped", "checkout_dirty:research")),
             ({"outcome": "skipped", "message": "python_too_old：解释器低于 3.10"}, absent, ("skipped", "python_too_old")),
-            ({"outcome": "skipped", "message": "repro receipt not yet generated"}, absent, ("skipped", "skip_reason_unclassified")),
+            ({"outcome": "skipped", "message": "repro receipt not yet generated"}, absent, ("skipped", "committed_file_missing")),
+            ({"outcome": "skipped", "message": "别的没见过的原因"}, absent, ("skipped", "skip_reason_unclassified")),
             ({"outcome": "not_found", "message": "no test module x"}, absent, ("not_available", "test_not_on_this_sha")),
+            # 文件在、用例不在：是清单过期，不是“模块未合入”，按失败记
+            ({"outcome": "id_not_found", "message": "module test_x has no such test"}, absent, ("failed", "test_id_not_found")),
+            ({"outcome": "skipped", "message": "research.ranked_replay 不可导入：PR #63（#60）未合入 dev。"}, absent,
+             ("skipped", "module_not_on_this_sha:research.ranked_replay")),
+            ({"outcome": "skipped", "message": "PM_ATLAS_BIN 产出的图谱不含 referenced_decls（M3-1 Rust 侧未合入）"}, present,
+             ("skipped", "pm_atlas_output_outdated")),
             ({"outcome": "error", "message": "FileNotFoundError: pm-atlas binary not found; build it or set PM_ATLAS_BIN"}, absent,
              ("not_available", "binary_missing:PM_ATLAS_BIN")),
             # 二进制明明给了还报同样的错：是真失败，不能归为“不可用”
@@ -428,7 +567,7 @@ class StatusSemanticsTests(Base):
         failed = self.world("w2", tweak={"test_outcomes": {symlink: {"outcome": "failure", "message": "AssertionError"}}}).report("run")
         self.assert_step(failed, "tests.gated", "failed", "tests_failed:1")
 
-    def test_gated_catalogue_lists_the_inferred_six_plus_one_and_every_gate_seen_in_the_test_tree(self) -> None:
+    def test_gated_catalogue_lists_the_inferred_six_plus_one_and_its_ids_exist(self) -> None:
         doc = load_json(PKG / "gated_tests.json")
         by_group: dict[str, list[str]] = {}
         for test in doc["tests"]:
@@ -449,6 +588,59 @@ class StatusSemanticsTests(Base):
                 self.assertIn(f"class {parts[1]}(", source, test_id)
                 if len(parts) == 3:
                     self.assertIn(f"def {parts[2]}(", source, test_id)
+
+    # 扫描会看到、但不是门控的用例：它们自己把环境变量改掉来测解析逻辑，或只把二进制当占位参数，断言与有没有二进制无关。
+    SEEN_BUT_NOT_GATED = {
+        "test_m3_review_fixes.TestRound3Provenance.test_missing_pm_atlas_binary_is_never_verified",
+        "test_m3_review_fixes.TestRound3Provenance.test_pm_atlas_bin_never_resolved_from_path_or_cwd",
+        "test_m3_review_fixes.TestRound3Provenance.test_unsafe_rel_path_and_oversize_source_rejected",
+    }
+
+    def test_every_gate_seen_in_the_test_tree_is_in_the_catalogue(self) -> None:
+        """扫描 tests/ 的源码：凡是会跳过、会建符号链接、或读三个二进制环境变量的用例，都必须在门控清单里。
+
+        这样清单漏掉“缺条件时不跳过、改走替身”的静默门控时，本用例会失败，而不是等到运行时才发现。
+        合入 INT-1/2/3 之后，它们的测试文件也在扫描范围内。
+        """
+        doc = load_json(PKG / "gated_tests.json")
+        catalogued = [t["id"] for t in doc["tests"]]
+        seen: dict[str, set[str]] = {}
+        for path in sorted((REPO_ROOT / "tests").glob("test_*.py")):
+            if path.name != Path(__file__).name:  # 本文件的门控只在 RealStepTests，清单里按整类收录
+                seen.update(scan_gates(path))
+        missing = sorted(t for t in seen if t not in self.SEEN_BUT_NOT_GATED and not any(t == c or t.startswith(c + ".") for c in catalogued))
+        self.assertEqual(missing, [])
+        self.assertLessEqual(self.SEEN_BUT_NOT_GATED, set(seen))  # 例外清单不留已经不存在的条目
+        self.assertIn("test_int4_assembly.RealStepTests", catalogued)
+        # 不跳过却依赖二进制或符号链接的用例（静默门控），清单里必须标出 silent_gates
+        spec = {t["id"]: t for t in doc["tests"]}
+        for test_id, signs in sorted(seen.items()):
+            entry = spec.get(test_id)
+            if entry is None or test_id in self.SEEN_BUT_NOT_GATED:
+                continue
+            for sign in sorted(signs - {"skip"}):
+                declared = set(entry.get("silent_gates", [])) | {entry["gate"]}
+                self.assertIn(sign, declared, f"{test_id} touches {sign} but the catalogue entry does not declare it")
+        # 扫描器自身：对一个小样本给出预期结果
+        sample = self.tmp / "test_scan_sample_int4.py"
+        sample.write_text(
+            "import os, unittest\n\n"
+            "def helper():\n    return os.environ.get('PM_MATH_CORE_BIN')\n\n"
+            "class A(unittest.TestCase):\n"
+            "    def test_plain(self):\n        pass\n"
+            "    def test_skip(self):\n        self.skipTest('x')\n"
+            "    def test_silent(self):\n        if not helper():\n            return\n"
+            "    def test_link(self):\n        os.symlink('a', 'b')\n\n"
+            "@unittest.skipIf(True, 'x')\n"
+            "class B(unittest.TestCase):\n"
+            "    def test_one(self):\n        pass\n\n"
+            "class C(unittest.TestCase):\n"
+            "    def setUp(self):\n        self.bin = os.environ['PM_ATLAS_BIN']\n"
+            "    def test_two(self):\n        pass\n", encoding="utf-8")
+        self.assertEqual(scan_gates(sample), {
+            "test_scan_sample_int4.A.test_skip": {"skip"}, "test_scan_sample_int4.A.test_silent": {"PM_MATH_CORE_BIN"},
+            "test_scan_sample_int4.A.test_link": {"symlink"}, "test_scan_sample_int4.B.test_one": {"skip"},
+            "test_scan_sample_int4.C.test_two": {"PM_ATLAS_BIN"}})
 
     def test_changed_candidate_set_fails_and_reports_the_common_sample(self) -> None:
         rep = self.world(tweak={"drop_candidate": True}).report("run")
@@ -475,7 +667,7 @@ class StatusSemanticsTests(Base):
         self.assertFalse(got["identical_to_frozen"])
         self.assertEqual(got["only_in_regenerated"], ["e1-03-9"])
         self.assertEqual(got["changed_case_headers"], [2])
-        self.assertIn("e1-01-0", got["changed_candidates"])
+        self.assertEqual(got["changed_candidates"], ["e1-01-0"])
         self.assertEqual(got["common_sample"]["cases"], 20)
         self.assertEqual(got["common_sample"]["candidates"], 115 - 1 - 5)  # 改了 1 条；题头变了的那一例 5 条全不算共同样本
 
@@ -514,7 +706,7 @@ class StatusSemanticsTests(Base):
         self.assertEqual({r["row"] for r in rows if r["polarity"] == "positive"},
                          {"int1:hb-full", "re:k3-after-evidence", "int2:test_positive", "blind56:synthetic-correct"})
 
-    def test_candidate_chain_links_six_hops_by_digest_and_breaks_on_any_mismatch(self) -> None:
+    def test_candidate_chain_links_six_hops_by_digest_and_does_not_run_after_a_failed_upstream_step(self) -> None:
         rep = self.world().report("run")
         chain = self.assert_step(rep, "chain.candidate", "passed")["outputs"]
         self.assertEqual(chain["candidate_id"], "hb-full")
@@ -537,11 +729,26 @@ class StatusSemanticsTests(Base):
         self.assertEqual(score_argv[score_argv.index("--expected-sha256") + 1], F)  # 外部持有的冻结摘要原样进入命令行与报告
         self.assertEqual(score_argv[score_argv.index("--key-sha256") + 1], K)
         refused = self.assert_step(rep, "int2.score_without_freeze_pin", "passed")
-        self.assertEqual((refused["exit_code"], refused["outputs"]), (1, {"refused": True, "report_written": False}))
+        self.assertEqual((refused["exit_code"], refused["outputs"]),
+                         (1, {"refused": True, "report_written": False, "refusal_signature": catalog.INT2_REFUSAL["stderr_contains"]}))
         calls = [" ".join(c) for c in world.calls if "research.ranked_replay" in c]
         self.assertLess(next(i for i, c in enumerate(calls) if " freeze " in c), next(i for i, c in enumerate(calls) if " score " in c))
         lax = self.world("w2", tweak={"unpinned_score_accepted": True}).report("run")
         self.assert_step(lax, "int2.score_without_freeze_pin", "failed", "unexpected_success")
+
+    def test_a_crash_or_usage_error_is_not_counted_as_a_refusal(self) -> None:
+        """反例步骤只认约定的拒绝方式：别的非 0 退出（用法错误、崩在别处）不能让它通过。"""
+        unpinned = "--expected-sha256 " + "0" * 64
+        cases = {"usage": lambda a, code, out, err: (2, "", "usage: ... error: unrecognized arguments: --expected-sha256\n"),
+                 "other_crash": lambda a, code, out, err: (1, "", "Traceback ...\nKeyError: 'items'\n"),
+                 "right_text_wrong_code": lambda a, code, out, err: (3, "", REFUSAL)}
+        for name, hook in cases.items():
+            with self.subTest(case=name):
+                rep = self.world(name, tweak={"after": {unpinned: hook}}).report("run")
+                got = self.assert_step(rep, "int2.score_without_freeze_pin", "failed", "refusal_not_recognised")
+                self.assertEqual(got["outputs"], {"refused": False, "report_written": False, "refusal_signature": None})
+                self.assert_step(rep, "int2.score", "passed")
+                self.assertEqual(report.exit_code_for(rep), 1)
 
     def test_int3_custody_verify_receives_the_digests_printed_by_the_run(self) -> None:
         rep = self.world().report("run")
@@ -568,6 +775,393 @@ class StatusSemanticsTests(Base):
         self.assertNotIn("tokens_used", json.dumps(rep["deterministic"]["totals"]))
 
 
+def exits(code: int):
+    return lambda argv, c, out, err: (code, out, err)
+
+
+def prints(code: int, out: str = "", err: str = ""):
+    return lambda argv, c, o, e: (code, out, err)
+
+
+def edits_file(option: str, name: str | None, change):
+    """改写命令经 option 指定的输出文件（option 指向目录时 name 是其中的文件名）。"""
+    def hook(argv, code, out, err):
+        path = Path(argv[argv.index(option) + 1])
+        path = path / name if name else path
+        doc = load_json(path)
+        change(doc)
+        write_json(path, doc)
+        return code, out, err
+    return hook
+
+
+def edits_stdout(change):
+    def hook(argv, code, out, err):
+        doc = json.loads(out)
+        change(doc)
+        return code, json.dumps(doc), err
+    return hook
+
+
+def put(path: str, value):
+    """返回一个改值函数：按点号路径写入，数字段当下标。"""
+    def change(doc):
+        keys = path.split(".")
+        for key in keys[:-1]:
+            doc = doc[int(key)] if key.isdigit() else doc[key]
+        doc[int(keys[-1]) if keys[-1].isdigit() else keys[-1]] = value
+    return change
+
+
+def reseal(rep: dict) -> dict:
+    """改过报告之后把两个摘要重算一遍：模拟“改完重算”的伪造，用来验证摘要以外的检查。"""
+    rep["deterministic_sha256"] = digest(rep["deterministic"])
+    rep["report_sha256"] = report.envelope_digest(rep)
+    return rep
+
+
+INT1_CLI, INT2_CLI, INT3_CLI = "research.multi_premise.cli", "research.ranked_replay", "research.blind_three_arm.cli"
+NINES = "9" * 64
+
+
+class FailureDirectionTests(Base):
+    """失败方向：命令退出码不对、固定值对不上、摘要缺失时，步骤必须是 failed 并带原因代码，绝不 passed。"""
+
+    # (步骤, 命令行片段, 钩子, 期望状态, 期望原因代码)
+    CASES = [
+        ("selfcheck.runner_dry_run", "adapter.py", exits(1), "failed", "nonzero_exit:1"),
+        ("selfcheck.validate_kb", "validate_kb.py", exits(1), "failed", "nonzero_exit:1"),
+        ("selfcheck.validate_kb", "validate_kb.py", prints(0, "WARN 3 entries\n"), "failed", "expectation_mismatch:last_line"),
+        ("selfcheck.validate_kb", "validate_kb.py", prints(0, ""), "failed", "expectation_mismatch:last_line"),
+        ("selfcheck.unittest", "unittest discover", prints(1, "", "Ran 5 tests in 1s\n\nFAILED (errors=1)\n"), "failed", "tests_failed:1"),
+        ("selfcheck.unittest", "unittest discover", prints(1, "", "Traceback: ImportError\n"), "failed", "nonzero_exit:1"),
+        ("selfcheck.unittest", "unittest discover", prints(0, "", "no summary at all\n"), "failed", "output_unparseable"),
+        ("atlas.index", " index --root", exits(2), "failed", "nonzero_exit:2"),
+        ("atlas.index", " index --root", lambda a, c, o, e: (c, o, e.replace("e3fed6fde722", "000000000000")), "failed",
+         "expectation_mismatch:summary_sha256_prefix"),
+        ("atlas.index", " index --root", edits_file("--out", None, put("entries_sha256", NINES)), "failed", "expectation_mismatch:entries_sha256"),
+        ("atlas.index", " index --root", edits_file("--out", None, put("generator", "pm-atlas/0.2.9")), "failed", "expectation_mismatch:generator"),
+        ("atlas.index", " index --root", prints(0, "", "nothing useful\n"), "failed", "output_unparseable"),
+        ("atlas.graph", "atlas-to-graph", exits(1), "failed", "nonzero_exit:1"),
+        ("atlas.graph", "atlas-to-graph", edits_file("--out", None, put("graph_sha256", NINES)), "failed", "expectation_mismatch:graph_sha256"),
+        ("atlas.graph", "atlas-to-graph", edits_file("--out", None, put("degraded", True)), "failed", "expectation_mismatch:degraded"),
+        ("replay.real_atlas", "run-replay-bench", exits(1), "failed", "nonzero_exit:1"),
+        ("replay.real_atlas", "run-replay-bench", edits_file("--out", None, put("levels.E1_real_atlas.diagnostics.bridge_candidates_scorable", 3)),
+         "failed", "expectation_mismatch:bridge_candidates_scorable"),
+        ("candidates.compare", "export_candidates", exits(1), "failed", "nonzero_exit:1"),
+        ("candidates.compare", "export_candidates", edits_file("--out", None, put("totals.candidates", 114)), "failed", "candidate_set_changed"),
+        ("relation_evidence.corpus", "relation_evidence.cli corpus", exits(1), "failed", "nonzero_exit:1"),
+        ("relation_evidence.corpus", "relation_evidence.cli corpus", exits(3), "not_available", "lean_unavailable"),
+        ("relation_evidence.corpus", "relation_evidence.cli corpus", edits_file("--out-dir", "corpus-report.json", put("report_sha256", NINES)),
+         "failed", "expectation_mismatch:report_sha256"),
+        ("relation_evidence.corpus", "relation_evidence.cli corpus", edits_file("--out-dir", "corpus-report.json", put("reconstruction_successes", 1)),
+         "failed", "expectation_mismatch:reconstruction_successes"),
+        ("relation_evidence.k3", "relation_evidence.cli check", exits(1), "failed", "nonzero_exit:1"),
+        ("relation_evidence.k3", "relation_evidence.cli check", edits_file("--out-dir", "result.json", put("result_sha256", NINES)),
+         "failed", "expectation_mismatch:result_sha256"),
+        ("tests.gated", "gated-tests.json", exits(1), "failed", "nonzero_exit:1"),
+        ("tests.matrix", "matrix-tests.json", exits(1), "failed", "nonzero_exit:1"),
+        ("int1.run", INT1_CLI + " run", exits(1), "failed", "nonzero_exit:1"),
+        ("int1.run", INT1_CLI + " run", exits(2), "failed", "nonzero_exit:2"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("bundle_matches_committed", False)),
+         "failed", "expectation_mismatch:bundle_matches_committed"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("report_matches_committed", False)),
+         "failed", "expectation_mismatch:report_matches_committed"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("calibration_checks_met", False)),
+         "failed", "expectation_mismatch:calibration_checks_met"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("evidence_mode", "committed_artifact")),
+         "failed", "expectation_mismatch:evidence_mode"),
+        ("int1.atlas_check", INT1_CLI + " atlas-check", exits(1), "failed", "nonzero_exit:1"),
+        ("int1.atlas_check", INT1_CLI + " atlas-check", exits(3), "failed", "nonzero_exit:3"),  # 二进制在而命令自称未运行：不是“缺二进制”
+        ("int1.atlas_check", INT1_CLI + " atlas-check", edits_stdout(put("status", "failed")), "failed", "expectation_mismatch:status"),
+        ("int1.atlas_check", INT1_CLI + " atlas-check", edits_stdout(put("reindexed_atlas_entries_sha256", None)),
+         "failed", "expectation_mismatch:reindexed_atlas_entries_sha256"),
+        ("int1.recheck", INT1_CLI + " recheck", exits(1), "failed", "nonzero_exit:1"),
+        ("int1.recheck", INT1_CLI + " recheck", exits(3), "not_available", "lean_unavailable"),
+        ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("kernel_card_source", "committed_artifact")),
+         "failed", "expectation_mismatch:kernel_card_source"),
+        ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("receipt.status", "failed")), "failed", "expectation_mismatch:receipt_status"),
+        ("int1.export_inputs", INT1_CLI + " export-inputs", exits(1), "failed", "nonzero_exit:1"),
+        ("int1.export_inputs", INT1_CLI + " export-inputs", edits_file("--out-dir", "inputs-manifest.json", put("candidates.0.expected_final_class", "rejected")),
+         "failed", "expectation_mismatch:expected_final_class"),
+        ("int1.export_inputs", INT1_CLI + " export-inputs", edits_file("--out-dir", "inputs-manifest.json", put("candidates", [])),
+         "failed", "candidate_not_in_manifest:hb-full"),
+        ("int1.export_inputs", INT1_CLI + " export-inputs", edits_file("--out-dir", "inputs-manifest.json", put("candidates.0.expected_score_sha256", None)),
+         "failed", "digest_missing:expected_score_sha256"),
+        ("int1.score_replay", INT1_CLI + " score", exits(1), "failed", "nonzero_exit:1"),
+        ("int1.score_replay", INT1_CLI + " score", edits_stdout(put("final_class", "rejected")), "failed", "expectation_mismatch:final_class"),
+        ("int1.score_replay", INT1_CLI + " score", edits_stdout(put("score_sha256", "0" * 64)), "failed", "expectation_mismatch:score_sha256"),
+        ("int1.score_replay", INT1_CLI + " score", edits_stdout(put("score_sha256", None)), "failed", "expectation_mismatch:score_sha256"),
+        ("int2.prepare", INT2_CLI + " prepare", exits(1), "failed", "nonzero_exit:1"),
+        ("int2.prepare", INT2_CLI + " prepare", prints(0, "prepared ok\n"), "failed", "output_unparseable"),
+        ("int2.freeze", INT2_CLI + " freeze", exits(1), "failed", "nonzero_exit:1"),
+        ("int2.freeze", INT2_CLI + " freeze", prints(0, ""), "failed", "output_unparseable"),
+        ("int2.score", INT2_CLI + " score && --expected-sha256 " + F, exits(1), "failed", "nonzero_exit:1"),
+        ("int2.score", INT2_CLI + " score && --expected-sha256 " + F, edits_stdout(put("primary.denominator", 2)),
+         "failed", "expectation_mismatch:primary.denominator"),
+        ("int2.verify", INT2_CLI + " verify", exits(1), "failed", "nonzero_exit:1"),
+        ("int2.verify", INT2_CLI + " verify", prints(0, "junk\n"), "failed", "digest_missing:report_sha256"),
+        ("int2.verify", INT2_CLI + " verify", prints(0, "verified not-a-digest\n"), "failed", "digest_missing:report_sha256"),
+        ("int2.verify", INT2_CLI + " verify", prints(0, f"tampered {R}\n"), "failed", "expectation_mismatch:verified"),
+        ("int3.run", INT3_CLI + " run", exits(1), "failed", "nonzero_exit:1"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("ok", False)), "failed", "expectation_mismatch:ok"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("verify_ok", False)), "failed", "expectation_mismatch:verify_ok"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("matches_committed_sample", False)), "failed", "expectation_mismatch:matches_committed_sample"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("status", "real_run")), "failed", "expectation_mismatch:status"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("release_sha256", None)), "failed", "digest_missing:release_sha256"),
+        ("int3.verify_custody", INT3_CLI + " verify", exits(3), "failed", "nonzero_exit:3"),
+        ("int3.verify_custody", INT3_CLI + " verify", edits_stdout(put("ok", False)), "failed", "expectation_mismatch:ok"),
+        ("int3.verify_custody", INT3_CLI + " verify", prints(0, "not json"), "failed", "output_unparseable"),
+    ]
+
+    def test_every_command_step_fails_with_a_reason_when_its_command_or_pinned_value_is_wrong(self) -> None:
+        covered = set()
+        for number, (step_id, marker, hook, status, code) in enumerate(self.CASES):
+            with self.subTest(step=step_id, code=code):
+                rep = self.world(f"c{number}", tweak={"after": {marker: hook}}).report("r")
+                self.assert_step(rep, step_id, status, code)
+                self.assertTrue(self.step(rep, step_id)["reason"])
+                self.assertEqual(report.exit_code_for(rep), 1 if status == "failed" else 3)
+                sessions = decide.decide(rep, DecideTests.met(rep), None, DecideTests.DAY)["sessions"]
+                self.assertNotIn("go", {v["decision"] for v in sessions.values()})
+                self.assertIn(f"step_{status}:{step_id}", {b["code"] for b in sessions["offline_single_round"]["blockers"]})
+                covered.add(step_id)
+        commands = {s.id for s in steps.build_steps() if s.argv}
+        self.assertEqual(commands - covered, {"int2.score_without_freeze_pin"})  # 这一步的失败方向在另外两条用例里
+
+    def test_env_capture_fails_on_a_changed_slot_source_or_a_missing_git_head(self) -> None:
+        with mock.patch.object(report, "sha256_file", return_value="0" * 64):
+            changed = self.world("slot").report("r")
+        got = self.assert_step(changed, "env.capture", "failed", "slot_source_digest_mismatch")
+        self.assertIs(got["outputs"]["slot_sources_ok"], False)
+        no_git = self.world("nogit", tweak={"head": ""}).report("r")
+        self.assert_step(no_git, "env.capture", "failed", "git_unavailable")
+        self.assert_step(no_git, "candidates.compare", "not_available", "git_unavailable")
+        self.assertEqual(no_git["deterministic"]["git"]["head_sha"], None)
+        self.assertEqual(report.exit_code_for(no_git), 1)
+
+    def test_full_suite_summary_is_read_from_stderr_and_noise_cannot_hide_skips(self) -> None:
+        listed = "test_b (test_x.T.test_b) ... skipped 'PM_ATLAS_BIN not set'\n"
+        # 标准输出上单独一行 OK，盖不掉标准错误上的 OK (skipped=3)；逐条只解析到 1 条，清单不可信，按失败记
+        rep = self.world("a", tweak={"unittest": (0, "some tool says:\nOK\n", listed + "\nRan 5 tests in 1s\n\nOK (skipped=3)\n")}).report("r")
+        got = self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
+        self.assertEqual((got["outputs"]["ran"], got["outputs"]["executed"], got["outputs"]["skipped"], got["outputs"]["skip_list_complete"]),
+                         (5, 2, 3, False))
+        # 清单齐全时，标准输出上的噪声不影响结论与计数
+        rep = self.world("b", tweak={"unittest": (0, "OK\nFAILED (errors=9)\nRan 99 tests in 0s\n", listed + "\nRan 5 tests in 1s\n\nOK (skipped=1)\n")}).report("r")
+        got = self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:1")
+        self.assertEqual((got["outputs"]["ran"], got["outputs"]["executed"], got["outputs"]["skipped"]), (5, 4, 1))
+        # 用例把嵌套运行的汇总打到标准错误上：以最后一行 Ran 及其后的结论为准
+        nested = "Ran 1 test in 0.1s\n\nOK\n" + listed + "\nRan 3 tests in 1s\n\nOK (skipped=1)\nOK\n"
+        parsed = steps.parse_unittest_verbose(nested)
+        self.assertEqual((parsed["ran"], parsed["executed"], parsed["skipped"], parsed["skip_list_complete"]), (3, 2, 1, True))
+        # 逐条解析到的跳过比汇总行多：取较大值，并标明不齐
+        parsed = steps.parse_unittest_verbose(listed + "\nRan 2 tests in 1s\n\nOK\n")
+        self.assertEqual((parsed["skipped"], parsed["executed"], parsed["skip_list_complete"]), (1, 1, False))
+        rep = self.world("c", tweak={"unittest": (0, "", listed + "\nRan 2 tests in 1s\n\nOK\n")}).report("r")
+        self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
+        # 汇总行说 FAILED 而退出码是 0：不通过
+        rep = self.world("d", tweak={"unittest": (0, "", "Ran 2 tests in 1s\n\nFAILED (failures=1)\n")}).report("r")
+        self.assert_step(rep, "selfcheck.unittest", "failed", "tests_failed:1")
+
+    HOPS = [
+        ("1_extraction_atlas", INT1_CLI + " atlas-check",
+         lambda v: edits_stdout(lambda d: d.update(expected_atlas_entries_sha256=v, reindexed_atlas_entries_sha256=v)), "int1.atlas_check"),
+        ("2_semantic_record", INT1_CLI + " score", lambda v: edits_stdout(put("receipts.semantic_record_sha256", v)), None),
+        ("2_semantic_record", INT1_CLI + " run", lambda v: edits_file("--out-dir", "int1-report.json", put("inputs.semantic_record.record_sha256", v)), None),
+        ("3_candidate", INT1_CLI + " score", lambda v: edits_stdout(put("receipts.candidate_sha256", v)), None),
+        ("3_candidate", INT1_CLI + " run", lambda v: edits_file("--out-dir", "int1-scores.json", put("scores.hb-full.receipts.candidate_sha256", v)), None),
+        ("4_fixed_source_recheck", INT1_CLI + " recheck", lambda v: edits_stdout(put("receipt.receipt_sha256", v)), None),
+        ("4_fixed_source_recheck", INT1_CLI + " score", lambda v: edits_stdout(put("receipts.source_recheck_sha256", v)), None),
+        ("5_kernel_evidence", INT1_CLI + " export-inputs", lambda v: edits_file("--out-dir", "inputs-manifest.json", put("bundle_sha256", v)), "int1.export_inputs"),
+        ("5_kernel_evidence", INT1_CLI + " run", lambda v: edits_file("--out-dir", "run-status.json", put("bundle_sha256", v)), None),
+        ("5_kernel_evidence", INT1_CLI + " score", lambda v: edits_stdout(put("receipts.evidence_sha256", v)), None),
+        ("6_score_and_recompute", INT1_CLI + " run", lambda v: edits_file("--out-dir", "int1-scores.json", put("scores.hb-full.score_sha256", v)), None),
+    ]
+
+    def test_candidate_chain_breaks_at_the_hop_whose_digest_differs_or_is_missing(self) -> None:
+        """每一跳各改一个摘要：换成别的值、None、空串，都必须在这一跳断开；上游步骤若自己先发现，也不得通过。"""
+        number = 0
+        for hop, marker, make, upstream_when_missing in self.HOPS:
+            for label, value in (("other", NINES), ("none", None), ("empty", "")):
+                number += 1
+                with self.subTest(hop=hop, marker=marker, value=label):
+                    rep = self.world(f"h{number}", tweak={"after": {marker: make(value)}}).report("r")
+                    chain = self.step(rep, "chain.candidate")
+                    if chain["status"] == "not_available":  # 上游步骤先拦下了缺失的摘要
+                        self.assertEqual(label != "other" and chain["reason_code"], f"dependency_not_passed:{upstream_when_missing}")
+                        self.assert_step(rep, upstream_when_missing, "failed", self.step(rep, upstream_when_missing)["reason_code"])
+                    else:
+                        self.assertEqual((chain["status"], chain["reason_code"]), ("failed", f"chain_broken:{hop}"))
+                        self.assertEqual([h["hop"] for h in chain["outputs"]["hops"] if not h["ok"]], [hop])
+                    self.assertEqual(report.exit_code_for(rep), 1)
+
+    def test_hops_do_not_link_when_every_digest_in_them_is_missing(self) -> None:
+        """两个 None 相等不算相接：一跳里的摘要全缺时，这一跳是断的。"""
+        def blank(doc):
+            if isinstance(doc, dict):
+                return {k: (None if k.endswith("_sha256") and "atlas" not in k else blank(v)) for k, v in doc.items()}
+            return [blank(x) for x in doc] if isinstance(doc, list) else doc
+
+        def hook(argv, code, out, err):
+            for option in ("--out-dir", "--out"):
+                if option in argv:
+                    target = Path(argv[argv.index(option) + 1])
+                    for path in ([target] if target.is_file() else sorted(target.rglob("*.json")) if target.is_dir() else []):
+                        write_json(path, blank(load_json(path)))
+            try:
+                out = json.dumps(blank(json.loads(out)))
+            except ValueError:
+                pass
+            return code, out, err
+
+        rep = self.world(tweak={"after": {INT1_CLI: hook}}).report("r")
+        self.assert_step(rep, "int1.export_inputs", "failed", "digest_missing:bundle_sha256")
+        self.assert_step(rep, "int1.score_replay", "not_available", "dependency_not_passed:int1.export_inputs")
+        self.assert_step(rep, "chain.candidate", "not_available", "dependency_not_passed:int1.export_inputs")
+        self.assertEqual(rep["deterministic"]["totals"]["steps"]["failed"], 1)
+        # 直接喂给装配函数：六跳里除第 1 跳（图谱摘要仍在）外全部不相接
+        ctx = self.world("direct").context(self.tmp / "direct-out")
+        ctx.done = {s["id"]: copy.deepcopy(s) for s in self.world("full").report("r")["deterministic"]["steps"]}
+        for step_id in ("int1.run", "int1.recheck", "int1.export_inputs", "int1.score_replay"):
+            ctx.done[step_id]["outputs"] = blank(ctx.done[step_id]["outputs"])
+        self.assertEqual([h["ok"] for h in steps.build_chain(ctx)["hops"]], [True, False, False, False, False, False])
+        self.assertIs(steps.expect_digest("x", None, None)["ok"], False)
+        self.assertIs(steps.expect_digest("x", "", "")["ok"], False)
+        self.assertIs(steps.expect_digest("x", K, K)["ok"], True)
+        self.assertIs(steps.expect_digest("x", K, F)["ok"], False)
+
+    def test_matrix_keeps_expected_and_actual_when_the_module_itself_reports_failure(self) -> None:
+        """INT-1 自己的校准不过时以退出码 1 结束，但报告照写：矩阵要读出实际值并退回责任模块，不能只说“取不到”。"""
+        tweak = {"int1_rows": {"hb-omit-a": ("omit_premise", "accepted", "e1_full_reconstruction"),
+                               "hb-full": ("positive", "unknown", "evidence_missing")},
+                 "after": {INT1_CLI + " run": lambda a, c, o, e: edits_file("--out-dir", "run-status.json", put("calibration_checks_met", False))(a, 1, o, e)}}
+        rep = self.world(tweak=tweak).report("r")
+        self.assert_step(rep, "int1.run", "failed", "nonzero_exit:1")
+        matrix = self.assert_step(rep, "matrix.public_cases", "failed", "matrix_rows_deviate:2")
+        rows = {r["row"]: r for r in matrix["outputs"]["rows"]}
+        promoted, unscored = rows["int1:hb-omit-a"], rows["int1:hb-full"]
+        self.assertEqual((promoted["outcome"], promoted["deviation"], promoted["return_to"]), ("deviates", "false_case_promoted", catalog.RESPONSIBLE["int1"]))
+        self.assertEqual(promoted["actual"], {"final_class": "accepted", "reason_code": "e1_full_reconstruction"})
+        self.assertEqual(promoted["expected"], {"final_class": "rejected", "reason_code": "e1_partial_premise_match"})
+        self.assertEqual((unscored["outcome"], unscored["deviation"], unscored["return_to"]), ("deviates", "positive_not_scored", catalog.RESPONSIBLE["int1"]))
+        self.assertEqual(rows["int1:hb-omit-b"]["outcome"], "as_expected")
+        self.assertEqual(matrix["outputs"]["return_to"], [catalog.RESPONSIBLE["int1"]])
+        self.assertEqual(matrix["outputs"]["counts"], {"rows": 25, "as_expected": 23, "deviates": 2, "not_available": 0})
+        sessions = decide.decide(rep, DecideTests.met(rep), None, DecideTests.DAY)["sessions"]
+        codes = {b["code"]: b for b in sessions["offline_single_round"]["blockers"]}
+        self.assertEqual({v["decision"] for v in sessions.values()}, {"no_go"})
+        self.assertIn(catalog.RESPONSIBLE["int1"], codes["matrix_row_deviates:int1:hb-omit-a"]["detail"])
+        self.assertIn("positive_not_scored", codes["matrix_row_deviates:int1:hb-full"]["detail"])
+
+    def test_matrix_reads_relation_evidence_rows_when_the_k3_digest_pin_mismatches(self) -> None:
+        def promote(doc):
+            doc["result_sha256"] = NINES
+            for item in doc["results"]:
+                if item["id"] == "k3-wrong-slot":
+                    item["verdict"], item["reason"] = "supported", "kernel_checked"
+                if item["id"] == "k3-after-evidence":
+                    item["verdict"], item["reason"] = "insufficient", "open_premises"
+
+        rep = self.world(tweak={"after": {"relation_evidence.cli check": edits_file("--out-dir", "result.json", promote)}}).report("r")
+        self.assert_step(rep, "relation_evidence.k3", "failed", "expectation_mismatch:result_sha256")
+        matrix = self.assert_step(rep, "matrix.public_cases", "failed", "matrix_rows_deviate:2")
+        rows = {r["row"]: r for r in matrix["outputs"]["rows"]}
+        self.assertEqual((rows["re:k3-wrong-slot"]["deviation"], rows["re:k3-wrong-slot"]["return_to"]), ("false_case_promoted", catalog.RESPONSIBLE["re"]))
+        self.assertEqual(rows["re:k3-after-evidence"]["deviation"], "positive_not_scored")
+        self.assertEqual(rows["re:k3-premise-deleted"]["outcome"], "as_expected")
+
+    def test_matrix_rows_stay_not_available_when_the_supplier_left_nothing_readable_or_did_not_run_live(self) -> None:
+        crashed = self.world("crash", tweak={"after": {INT1_CLI + " run": exits(2)}}).report("r")
+        rows = {r["row"]: r for r in self.assert_step(crashed, "matrix.public_cases", "not_available", "matrix_rows_not_available:7")["outputs"]["rows"]}
+        self.assertEqual((rows["int1:hb-full"]["outcome"], rows["int1:hb-full"]["reason_code"], rows["int1:hb-full"]["supplier_reason_code"]),
+                         ("not_available", "dependency_not_passed:int1.run", "nonzero_exit:2"))
+        # 没有 Lean：INT-1 用已提交产物出了同样的表，但不是现场所得，矩阵不读
+        offline = self.world("offline", lean=False, tweak={"int1_rows": {"hb-omit-a": ("omit_premise", "accepted", "e1_full_reconstruction")}}).report("r")
+        rows = {r["row"]: r for r in self.step(offline, "matrix.public_cases")["outputs"]["rows"]}
+        self.assertEqual((rows["int1:hb-omit-a"]["outcome"], rows["int1:hb-omit-a"]["actual"], rows["int1:hb-omit-a"]["supplier_reason_code"]),
+                         ("not_available", None, "lean_unavailable"))
+
+    def test_candidate_set_differences_are_itemised(self) -> None:
+        frozen = load_json(REPO_ROOT / FROZEN_CANDIDATES)
+
+        def compare_with(change) -> dict:
+            fresh = copy.deepcopy(frozen)
+            change(fresh)
+            return steps.compare_candidate_sets(frozen, fresh)
+
+        # 名次变了（同一例里候选的先后）：这一例不进共同样本
+        got = compare_with(lambda d: d["cases"][0]["candidates"].reverse())
+        self.assertEqual((got["identical_to_frozen"], got["reordered_cases"], got["common_sample"]["cases"], got["common_sample"]["candidates"]),
+                         (False, [0], 22, 110))
+        self.assertEqual((got["only_in_frozen"], got["only_in_regenerated"], got["changed_candidates"]), ([], [], []))
+        # 整例重复：例号与候选号单列，这一例不进共同样本
+        got = compare_with(lambda d: (d["cases"].append(copy.deepcopy(d["cases"][0])), d["totals"].update(cases=24, candidates=120)))
+        self.assertEqual((got["identical_to_frozen"], got["duplicate_case_indexes"], got["common_sample"]["cases"], got["common_sample"]["candidates"]),
+                         (False, {"frozen": [], "regenerated": [0]}, 22, 110))
+        self.assertEqual(len(got["duplicate_candidate_ids"]["regenerated"]), 5)
+        self.assertEqual(got["other_field_differences"], ["totals"])
+        # 只改了合计：样本相同，差异落在顶层字段上
+        got = compare_with(lambda d: d["totals"].update(candidates=114))
+        self.assertEqual((got["identical_to_frozen"], got["other_field_differences"], got["common_sample"]["candidates"]), (False, ["totals"], 115))
+        # 已有的候选号又出现在另一例里
+        moved = frozen["cases"][0]["candidates"][0]["candidate_id"]
+        got = compare_with(lambda d: d["cases"][1]["candidates"].append(copy.deepcopy(d["cases"][0]["candidates"][0])))
+        self.assertEqual((got["duplicate_candidate_ids"]["regenerated"], got["changed_candidates"]), ([moved], [moved]))
+        self.assertEqual((got["common_sample"]["cases"], got["common_sample"]["candidates"]), (21, 105))  # 两例都不进共同样本
+        # 相同的集合：各差异清单都为空
+        same = compare_with(lambda d: d.update(amplifier_commit=HEAD))
+        self.assertTrue(same["identical_to_frozen"])
+        self.assertEqual((same["reordered_cases"], same["other_field_differences"], same["duplicate_case_indexes"], same["duplicate_candidate_ids"]),
+                         ([], [], {"frozen": [], "regenerated": []}, {"frozen": [], "regenerated": []}))
+        rep = self.world(tweak={"after": {"export_candidates": edits_file("--out", None, lambda d: d["cases"][0]["candidates"].reverse())}}).report("r")
+        out = self.assert_step(rep, "candidates.compare", "failed", "candidate_set_changed")["outputs"]
+        self.assertEqual((out["reordered_cases"], out["common_sample"]["cases"]), ([0], 22))
+
+    def test_old_interpreter_makes_the_affected_steps_not_available_with_a_reason(self) -> None:
+        rep = self.world(python=(3, 9)).report("r")
+        old = ("candidates.compare", "relation_evidence.corpus", "relation_evidence.k3",
+               "int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score", "int2.verify")
+        for step_id in old:
+            self.assert_step(rep, step_id, "not_available", "python_too_old")
+        self.assertEqual([s.id for s in steps.build_steps() if s.needs_modern_python], list(old))
+        self.assert_step(rep, "int1.run", "passed")
+        self.assertEqual(report.exit_code_for(rep), 3)
+        self.assert_step(self.world("new", python=(3, 10)).report("r"), "relation_evidence.k3", "passed")
+
+    def test_a_leftover_directory_is_not_mistaken_for_a_module_on_this_sha(self) -> None:
+        """research/ 是命名空间包：切换分支后只剩 __pycache__ 的目录也有 find_spec 结果，但入口源文件不在。"""
+        import importlib.util
+
+        root = self.tmp / "pkgs"
+        (root / "int4_leftover_pkg" / "__pycache__").mkdir(parents=True)
+        (root / "int4_leftover_pkg" / "__pycache__" / "cli.cpython-313.pyc").write_bytes(b"\x00")
+        (root / "int4_real_pkg").mkdir()
+        (root / "int4_real_pkg" / "cli.py").write_text("", encoding="utf-8")
+        (root / "int4_main_pkg").mkdir()
+        (root / "int4_main_pkg" / "__main__.py").write_text("", encoding="utf-8")
+        entries = {"int4_leftover_pkg": "cli.py", "int4_real_pkg": "cli.py", "int4_main_pkg": "__main__.py"}
+        sys.path.insert(0, str(root))
+        self.addCleanup(sys.path.remove, str(root))
+        importlib.invalidate_caches()
+        self.assertIsNotNone(importlib.util.find_spec("int4_leftover_pkg"))  # 这正是只看 find_spec 会错的地方
+        with mock.patch.dict(catalog.ENTRY_FILES, entries):
+            self.assertFalse(steps.default_module_available("int4_leftover_pkg"))
+            self.assertTrue(steps.default_module_available("int4_real_pkg"))
+            self.assertTrue(steps.default_module_available("int4_main_pkg"))
+        self.assertFalse(steps.default_module_available("int4_no_such_pkg"))
+        self.assertTrue(steps.default_module_available("research.assembly"))
+        self.assertEqual(set(catalog.ENTRY_FILES), {catalog.INT1, catalog.INT2, catalog.INT3})
+
+    def test_symlink_probe_reports_what_the_platform_allows_and_leaves_nothing_behind(self) -> None:
+        target = self.tmp / "probe"
+        allowed = steps.default_symlink_probe(target)
+        self.assertEqual(list(target.iterdir()), [])
+        with mock.patch.object(steps.os, "symlink", side_effect=OSError("no privilege")):
+            self.assertFalse(steps.default_symlink_probe(target))
+        self.assertIsInstance(allowed, bool)
+
+
 class DeterminismTests(Base):
     def test_two_runs_give_byte_identical_deterministic_sections(self) -> None:
         one, two = self.world("a").report("run-one"), self.world("b").report("run-two", role="rerunner")
@@ -582,9 +1176,10 @@ class DeterminismTests(Base):
         world = self.world()
         rep = world.report("run")
         text = json.dumps(rep["deterministic"], ensure_ascii=False)
-        for needle in (str(self.tmp), self.tmp.as_posix(), str(REPO_ROOT), REPO_ROOT.as_posix(), str(Path.home()), tempfile.gettempdir(),
-                       sys.executable, "duration_ms", "elapsed"):
+        for needle in (str(self.tmp), self.tmp.as_posix(), str(REPO_ROOT), REPO_ROOT.as_posix(), sys.executable, "duration_ms", "elapsed"):
             self.assertNotIn(needle, text, needle)
+        # 家目录、临时目录可能很短（/tmp、/data），按路径边界查，不按子串查
+        self.assertIsNone(needle_pattern(host_needles()).search(text))
         self.assertEqual(rep["deterministic"]["redactions"], [])
         host = socket.gethostname()
         if len(host) >= 4:
@@ -607,6 +1202,23 @@ class DeterminismTests(Base):
                          ["$.steps[1].expectations[0].actual", "$.steps[1].outputs.verdict"])
         self.assertNotIn(str(self.tmp), json.dumps(rep["deterministic"], ensure_ascii=False))
         self.assertIn("已被替换", report.render_markdown(rep))
+
+    def test_short_temp_or_home_paths_do_not_change_the_digest(self) -> None:
+        """临时目录是 /data 的机器上，相对路径 research/…/data/… 不是本机路径；确定性段不得随 TMPDIR、HOME 变化。"""
+        cases = [("research/relation_evidence/data/e1-candidates-be00a46.json", False), ("kb/entries/tmp/x.json", False),
+                 ("wrote /data/out.json", True), ("/data", True), ("see file:///data/x", True), ("path=/data/x", True),
+                 ("/database/x", False), ("a/data", False)]
+        for text, redacted in cases:
+            with self.subTest(text=text):
+                self.assertEqual(scrub({"v": text}, ["/data"])[1], ["$.v"] if redacted else [])
+        self.assertEqual(scrub({"v": "C:\\Users\\me\\out.json"}, ["C:\\Users\\me"])[1], ["$.v"])
+        normal = self.world("a").report("r")
+        with mock.patch("research.assembly.common.tempfile.gettempdir", return_value="/data"), \
+                mock.patch("research.assembly.common.Path.home", return_value=Path("/tmp")):
+            moved = self.world("b").report("r")
+        self.assertEqual(moved["deterministic"]["redactions"], [])
+        self.assertEqual(moved["deterministic_sha256"], normal["deterministic_sha256"])
+        self.assertEqual(moved["deterministic"]["source"]["frozen_candidates"]["path"], FROZEN_CANDIDATES)
 
     def test_binary_digests_live_in_the_build_dependent_section_only(self) -> None:
         rep = self.world().report("run")
@@ -689,6 +1301,48 @@ class CompareTests(Base):
         with self.assertRaises(AssemblyError):
             compare.compare_reports(a, {"schema": "something-else"})
 
+    def test_role_and_binary_digests_are_covered_by_the_report_digest(self) -> None:
+        a, b = self.pair(tweak={"binary_bytes": b"another-build:"})
+        self.assertEqual(report.envelope_digest(a), a["report_sha256"])
+        self.assertNotEqual(a["report_sha256"], b["report_sha256"])
+        flipped = copy.deepcopy(a)
+        flipped["role"] = "rerunner"
+        with self.assertRaisesRegex(AssemblyError, "report_sha256"):
+            compare.compare_reports(a, flipped)
+        # 把 A 的二进制散列贴进 B，想让 --same-binaries 判一致
+        pasted = copy.deepcopy(b)
+        pasted["build_dependent"] = copy.deepcopy(a["build_dependent"])
+        with self.assertRaisesRegex(AssemblyError, "report_sha256"):
+            compare.compare_reports(a, pasted, same_binaries=True)
+        missing = copy.deepcopy(b)
+        del missing["build_dependent"]
+        with self.assertRaises(AssemblyError):
+            compare.compare_reports(a, missing)
+        self.assertEqual(compare.compare_reports(a, b, same_binaries=True)["verdict"], "mismatch")
+
+    def test_match_requires_equal_digests_and_values_of_the_same_type(self) -> None:
+        a, b = self.pair()
+        # 步骤列表倒序：逐字段按编号对齐看不出差别，但摘要不同，不能判一致
+        reordered = copy.deepcopy(b)
+        reordered["deterministic"]["steps"].reverse()
+        got = compare.compare_reports(a, reseal(reordered))
+        self.assertEqual((got["verdict"], [m["path"] for m in got["mismatches"]]), ("mismatch", ["deterministic_sha256"]))
+        self.assertIn("顺序或结构不同", compare.render_text(got))
+        # true 写成 1、0 写成 false：Python 里相等，报告里不等
+        retyped = copy.deepcopy(b)
+        dry = next(s for s in retyped["deterministic"]["steps"] if s["id"] == "selfcheck.runner_dry_run")
+        dry["exit_code"], dry["expectations"][0]["ok"] = False, 1
+        paths = {m["path"] for m in compare.compare_reports(a, reseal(retyped))["mismatches"]}
+        self.assertEqual(paths, {"steps[selfcheck.runner_dry_run].exit_code", "steps[selfcheck.runner_dry_run].expectations[verdict].ok"})
+        # 带点的键名与嵌套键压平后同名
+        dotted = copy.deepcopy(b)
+        dotted["deterministic"]["lean"] = {"available": True, "reason_code": None, "x.y": 1}
+        nested = copy.deepcopy(a)
+        nested["deterministic"]["lean"] = {"available": True, "reason_code": None, "x": {"y": 1}}
+        got = compare.compare_reports(reseal(nested), reseal(dotted))
+        self.assertEqual((got["verdict"], [m["path"] for m in got["mismatches"]]), ("mismatch", ["deterministic_sha256"]))
+        self.assertEqual(compare.compare_reports(a, b)["a"]["report_sha256"], a["report_sha256"])
+
     def test_flatten_aligns_lists_by_their_identifying_key(self) -> None:
         flat = compare.flatten({"steps": [{"id": "x", "v": 1}, {"id": "y", "v": [1, 2]}], "plain": [{"a": 1}], "empty": [], "none": {}})
         self.assertEqual(flat, {"steps[x].id": "x", "steps[x].v": 1, "steps[y].id": "y", "steps[y].v[0]": 1, "steps[y].v[1]": 2,
@@ -724,41 +1378,124 @@ class CompareTests(Base):
 class DecideTests(Base):
     DAY = "2027-01-15"
 
+    @staticmethod
+    def met(rep: dict, rerun: dict | None = None, *, acknowledge: bool = True) -> dict:
+        """一份“人工已全部确认”的门禁文件：确认的 dev SHA 取报告的 HEAD，确认的复跑报告取给定的那一份。"""
+        gates = load_json(PKG / "gates.json")
+        for gate in gates["gates"].values():
+            gate["status"] = "met"
+        gates["gates"]["int_modules_merged_same_sha"]["dev_sha"] = rep["deterministic"]["git"]["head_sha"] or HEAD
+        gates["gates"]["independent_rerunner"]["rerun_report_sha256"] = rerun["report_sha256"] if rerun else "e" * 64
+        gates["acknowledged_module_unmet_items"] = [i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"]] if acknowledge else []
+        gates["snapshot"].update({"confirmed": True, "confirmed_on": DecideTests.DAY})
+        return gates
+
     def setUp(self) -> None:
         super().setUp()
         self.report = self.world("a").report("r")
         self.rerun = self.world("b").report("r", role="rerunner")
-        self.comparison = compare.compare_reports(self.report, self.rerun)
-        self.gates = load_json(PKG / "gates.json")
-        for gate in self.gates["gates"].values():
-            gate["status"] = "met"
-        self.gates["snapshot"].update({"confirmed": True, "confirmed_on": self.DAY})
+        self.gates = self.met(self.report, self.rerun)
 
-    def decisions(self, rep=None, gates=None, comparison="default", day=None) -> dict:
-        got = decide.decide(rep or self.report, gates or self.gates, self.comparison if comparison == "default" else comparison, day or self.DAY)
+    def pair(self, name: str, **kwargs) -> tuple[dict, dict, dict]:
+        rep = self.world(name + "-a", **kwargs).report("r")
+        rerun = self.world(name + "-b", **kwargs).report("r", role="rerunner")
+        return rep, rerun, self.met(rep, rerun)
+
+    def decisions(self, rep=None, gates=None, rerun="default", day=None, **kwargs) -> dict:
+        got = decide.decide(rep or self.report, gates or self.gates, self.rerun if rerun == "default" else rerun, day or self.DAY, **kwargs)
         return got["sessions"]
 
     def codes(self, sessions: dict, name: str = "offline_single_round") -> set[str]:
         return {b["code"] for b in sessions[name]["blockers"]}
 
     def test_go_needs_everything_at_once(self) -> None:
-        sessions = self.decisions()
-        self.assertEqual({k: v["decision"] for k, v in sessions.items()},
+        got = decide.decide(self.report, self.gates, self.rerun, self.DAY, today=self.DAY)
+        self.assertEqual({k: v["decision"] for k, v in got["sessions"].items()},
                          {"offline_single_round": "go", "paid_three_arm": "go", "two_round": "go", "public_network": "go"})
-        self.assertTrue(all(v["blockers"] == [] for v in sessions.values()))
+        self.assertTrue(all(v["blockers"] == [] for v in got["sessions"].values()))
+        # 即使是 go，模块自报的未过项也逐条写在判定文件里，并标明是谁签认放行的
+        self.assertEqual([(i["id"], i["acknowledged"]) for i in got["module_reported_unmet_items"]], [(i, True) for i in INT1_UNMET_IDS])
+        text = decide.render_markdown(got)
+        self.assertIn("## 模块自报未过项", text)
+        self.assertIn("`int1:unmet:pair_49_does_not_close`（已由维护者签认）", text)
+        self.assertIn("独立性只由人工门禁 independent_rerunner 担保", text)
+        self.assertEqual((got["report"]["head_sha"], got["report"]["base_sha"], got["report"]["head_on_base"], got["gates"]["confirmed_dev_sha"]),
+                         (HEAD, HEAD, True, HEAD))
+        self.assertEqual((got["rerun"]["report_sha256"], got["rerun"]["verdict"]), (self.rerun["report_sha256"], "match"))
+
+    def test_module_reported_unmet_items_block_until_a_maintainer_acknowledges_each_by_name(self) -> None:
+        self.assertEqual([i["id"] for i in self.report["deterministic"]["totals"]["module_unmet_items"]], INT1_UNMET_IDS)
+        gates = self.met(self.report, self.rerun, acknowledge=False)
+        got = decide.decide(self.report, gates, self.rerun, self.DAY)
+        self.assertEqual({v["decision"] for v in got["sessions"].values()}, {"conditional"})
+        self.assertEqual(self.codes(got["sessions"]), {"module_unmet_item:" + i for i in INT1_UNMET_IDS})
+        text = decide.render_markdown(got)
+        self.assertIn("`int1:unmet:pair_49_does_not_close`（**未签认，阻塞**）", text)
+        self.assertIn("`int1:issue_acceptance:1:partial`", text)
+        self.assertNotIn("没有阻塞项", text)
+        gates["acknowledged_module_unmet_items"] = [INT1_UNMET_IDS[0], "int1:unmet:some_other_item"]  # 只签了一条；签别的不算
+        sessions = self.decisions(gates=gates)
+        self.assertEqual(self.codes(sessions), {"module_unmet_item:" + INT1_UNMET_IDS[1]})
+        self.assertEqual({v["decision"] for v in sessions.values()}, {"conditional"})
+        # INT-3 运行里若带完整性问题，同样逐条列出
+        issue = {"after": {INT3_CLI + " run": edits_stdout(put("integrity_issues", [{"code": "int2_frozen_mismatch", "path": "x"}]))}}
+        rep = self.world("i3", tweak=issue).report("r")
+        self.assertIn("int3:integrity_issues:int2_frozen_mismatch", [i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"]])
+        self.assertIn("module_unmet_item:int3:integrity_issues:int2_frozen_mismatch",
+                      self.codes(self.decisions(rep=rep, gates=self.met(rep, acknowledge=False), rerun=None)))
+        self.assertIn("int3:integrity_issues:int2_frozen_mismatch", report.render_markdown(rep))
+
+    def test_report_must_be_on_the_dev_sha_a_human_confirmed(self) -> None:
+        """合入前的分支或临时合并上跑出的 26/26，与验收运行在机器上必须分得开。"""
+        merged = "int_modules_merged_same_sha"
+        # 临时合并：HEAD 不在 origin/dev 上
+        rep, rerun, gates = self.pair("scratch", tweak={"base_sha": "b" * 40, "head_on_base": False})
+        self.assertEqual({s["status"] for s in rep["deterministic"]["steps"]}, {"passed"})
+        self.assertEqual((rep["deterministic"]["git"]["base_ref"], rep["deterministic"]["git"]["base_sha"],
+                          rep["deterministic"]["git"]["head_is_base"], rep["deterministic"]["git"]["head_on_base"]), ("origin/dev", "b" * 40, False, False))
+        sessions = self.decisions(rep=rep, gates=gates, rerun=rerun)
+        self.assertEqual({v["decision"] for v in sessions.values()}, {"conditional"})
+        self.assertEqual(self.codes(sessions), {"head_not_on_git_base", "git_base_differs_from_confirmed_dev_sha"})
+        self.assertIn("不是验收运行", report.render_markdown(rep))
+        self.assertNotIn("不是基线引用", report.render_markdown(self.report))
+        # 基线引用解析不到（没有 fetch）
+        rep, rerun, gates = self.pair("nobase", tweak={"base_sha": None})
+        self.assertEqual(self.codes(self.decisions(rep=rep, gates=gates, rerun=rerun)), {"git_base_unresolved"})
+        # HEAD 在 dev 上，但不是确认人写下的那个 SHA
+        gates = copy.deepcopy(self.gates)
+        gates["gates"][merged]["dev_sha"] = "d" * 40
+        self.assertEqual(self.codes(self.decisions(gates=gates)), {"head_differs_from_confirmed_dev_sha", "git_base_differs_from_confirmed_dev_sha"})
+        # 用 --git-base HEAD 让 KB 校验与自己比：基线解析成的提交不是确认的 dev SHA
+        rep, rerun, gates = self.pair("selfbase", tweak={"head": "c" * 40, "base_sha": "c" * 40})
+        gates["gates"][merged]["dev_sha"] = HEAD
+        self.assertEqual(self.codes(self.decisions(rep=rep, gates=gates, rerun=rerun)),
+                         {"head_differs_from_confirmed_dev_sha", "git_base_differs_from_confirmed_dev_sha"})
+        # 本地 origin/dev 落后：HEAD 是确认的 SHA，基线不是
+        rep, rerun, gates = self.pair("stale", tweak={"base_sha": "f" * 40, "head_on_base": False})
+        self.assertEqual(self.codes(self.decisions(rep=rep, gates=gates, rerun=rerun)), {"head_not_on_git_base", "git_base_differs_from_confirmed_dev_sha"})
+        # 门禁标成 met 却没写 SHA：拒收
+        for bad in (None, "", "dfa9ed8", "D" * 40):
+            gates = copy.deepcopy(self.gates)
+            gates["gates"][merged]["dev_sha"] = bad
+            with self.subTest(dev_sha=bad), self.assertRaises(AssemblyError):
+                self.decisions(gates=gates)
+        # 两个人的 origin/dev 不同步时，报告对不上
+        other = self.world("unsynced", tweak={"base_sha": "f" * 40}).report("r", role="rerunner")
+        paths = {m["path"] for m in compare.compare_reports(self.report, other)["mismatches"]}
+        self.assertEqual(paths, {"git.base_sha", "git.head_is_base"})
 
     def test_shipped_gate_snapshot_is_dated_unconfirmed_and_blocks_every_session(self) -> None:
         shipped = load_json(PKG / "gates.json")
         self.assertEqual((shipped["snapshot"]["checked_on"], shipped["snapshot"]["confirmed"], shipped["snapshot"]["confirmed_on"]),
                          ("2026-12-23", False, None))
+        self.assertIn("没有联网复核", shipped["snapshot"]["source"])
         self.assertEqual({g["status"] for g in shipped["gates"].values()}, {"not_met"})
+        self.assertEqual((shipped["gates"]["int_modules_merged_same_sha"]["dev_sha"], shipped["gates"]["independent_rerunner"]["rerun_report_sha256"],
+                          shipped["acknowledged_module_unmet_items"]), (None, None, []))
         for name in ("issue36_independent_sealing", "issue40_budget", "issue37_recovery", "issue38_dual_identity_receipts"):
             self.assertTrue(shipped["gates"][name]["evidence"] and shipped["gates"][name]["missing"], name)
-        self.assertEqual({k: v["required_gates"] for k, v in shipped["sessions"].items()}, {
-            "offline_single_round": ["issue36_independent_sealing"],
-            "paid_three_arm": ["issue36_independent_sealing", "issue40_budget"],
-            "two_round": ["issue36_independent_sealing", "issue37_recovery"],
-            "public_network": ["issue36_independent_sealing", "issue38_dual_identity_receipts"]})
+        self.assertEqual({k: tuple(v["required_gates"]) for k, v in shipped["sessions"].items()}, decide.REQUIRED_BY_SESSION)
+        self.assertEqual(tuple(shipped["common_required_gates"]), decide.REQUIRED_COMMON)
         # 即使步骤全过、复跑一致，按这份快照四个场次也都是 no_go，并且写明是哪几条
         sessions = self.decisions(gates=shipped, day="2026-12-23")
         self.assertEqual({v["decision"] for v in sessions.values()}, {"no_go"})
@@ -766,11 +1503,13 @@ class DecideTests(Base):
         self.assertIn("gate_not_met:issue40_budget", self.codes(sessions, "paid_three_arm"))
         self.assertNotIn("gate_not_met:issue40_budget", self.codes(sessions, "two_round"))
         self.assertIn("gate_not_met:independent_rerunner", self.codes(sessions, "public_network"))
+        self.assertIn("module_unmet_item:" + INT1_UNMET_IDS[0], self.codes(sessions))
 
     def test_each_session_is_blocked_by_its_own_gate(self) -> None:
         for gate, blocked in (("issue36_independent_sealing", {"offline_single_round", "paid_three_arm", "two_round", "public_network"}),
                               ("issue40_budget", {"paid_three_arm"}), ("issue37_recovery", {"two_round"}),
                               ("issue38_dual_identity_receipts", {"public_network"}),
+                              ("issue35_semantic_export_merged", {"offline_single_round", "paid_three_arm", "two_round", "public_network"}),
                               ("int_modules_merged_same_sha", {"offline_single_round", "paid_three_arm", "two_round", "public_network"}),
                               ("independent_rerunner", {"offline_single_round", "paid_three_arm", "two_round", "public_network"})):
             with self.subTest(gate=gate):
@@ -794,29 +1533,66 @@ class DecideTests(Base):
         gates = copy.deepcopy(self.gates)
         gates["snapshot"].update({"confirmed_on": "2027-01-14", "max_age_days": 1})
         self.assertEqual(self.decisions(gates=gates)["two_round"]["decision"], "go")
-        gates["snapshot"]["confirmed_on"] = None
+        # 判定日期是操作者填的：命令行按系统时钟给出今天，对不上就不是 go
+        self.assertEqual(self.codes(self.decisions(today="2027-01-16")), {"decision_date_not_today"})
+        self.assertEqual(self.decisions(today=self.DAY)["two_round"]["decision"], "go")
+        self.assertEqual(self.codes(self.decisions(gates=gates, day="2027-01-20", today="2027-01-20")), {"gate_snapshot_stale"})
+
+    def test_no_or_unusable_rerun_report_is_never_go(self) -> None:
+        self.assertEqual(self.codes(self.decisions(rerun=None)), {"no_independent_rerun_report"})
+        self.assertEqual(self.decisions(rerun=None)["paid_three_arm"]["decision"], "conditional")
+        # 把总装报告自己当复跑报告交上来
+        self.assertEqual(self.codes(self.decisions(rerun=self.report)), {"rerun_is_a_copy_of_the_same_run", "rerun_report_not_the_confirmed_one"})
+        # 另一次运行，但角色也是 assembler
+        second = self.world("c").report("r")
+        self.assertEqual(self.codes(self.decisions(rerun=second)), {"rerun_not_an_independent_pair", "rerun_report_not_the_confirmed_one"})
+        # 角色对、内容一致，但二进制散列与维护者确认的那一份不同：不是确认过的报告
+        third = self.world("d", tweak={"binary_bytes": b"third-build:"}).report("r", role="rerunner")
+        self.assertEqual(self.codes(self.decisions(rerun=third)), {"rerun_report_not_the_confirmed_one"})
+        # 局限：角色、确定性段、二进制散列都相同的两份报告，report_sha256 也相同，工具分不出是哪一次运行
+        twin = self.world("d2").report("r", role="rerunner")
+        self.assertEqual((twin["report_sha256"], self.decisions(rerun=twin)["two_round"]["decision"]), (self.rerun["report_sha256"], "go"))
+        # 复跑不一致：负面事实
+        differs = self.world("e", tweak={"e1": {"total_cases": 22}}).report("r", role="rerunner")
+        sessions = self.decisions(rerun=differs, gates=self.met(self.report, differs))
+        self.assertEqual((sessions["two_round"]["decision"], self.codes(sessions)), ("no_go", {"rerun_comparison_mismatch"}))
+        # 两边用同一份二进制的说法：散列不同即不一致
+        rebuilt = self.world("f", tweak={"binary_bytes": b"another-build:"}).report("r", role="rerunner")
+        gates = self.met(self.report, rebuilt)
+        self.assertEqual(self.decisions(rerun=rebuilt, gates=gates)["two_round"]["decision"], "go")
+        self.assertEqual(self.codes(self.decisions(rerun=rebuilt, gates=gates, same_binaries=True)), {"rerun_comparison_mismatch"})
+        # 门禁标成 met 却没写确认的复跑报告：拒收
+        gates = copy.deepcopy(self.gates)
+        gates["gates"]["independent_rerunner"]["rerun_report_sha256"] = None
         with self.assertRaises(AssemblyError):
             self.decisions(gates=gates)
 
-    def test_no_or_unusable_rerun_comparison_is_never_go(self) -> None:
-        self.assertEqual(self.codes(self.decisions(comparison=None)), {"no_independent_rerun_comparison"})
-        self.assertEqual(self.decisions(comparison=None)["paid_three_arm"]["decision"], "conditional")
-        same_role = compare.compare_reports(self.report, self.report)
-        self.assertEqual(self.codes(self.decisions(comparison=same_role)), {"rerun_not_an_independent_pair"})
-        other = self.world("c", tweak={"e1": {"total_cases": 22}}).report("r")
-        foreign = compare.compare_reports(other, self.rerun)
-        self.assertEqual(self.codes(self.decisions(comparison=foreign)), {"rerun_comparison_for_other_report", "rerun_comparison_mismatch"})
-        mismatch = compare.compare_reports(self.report, self.world("d", tweak={"e1": {"total_cases": 22}}).report("r", role="rerunner"))
-        sessions = self.decisions(comparison=mismatch)
-        self.assertEqual((sessions["two_round"]["decision"], self.codes(sessions)), ("no_go", {"rerun_comparison_mismatch"}))
-        forged = dict(self.comparison, verdict="match", mismatches=[], gaps=[{"step": "x"}])
+    def test_a_copied_report_with_the_role_changed_is_not_an_independent_rerun(self) -> None:
+        """摘要只防误改：改角色不重算会被拒收；改完重算也骗不过“同一次运行”的检查。独立性最终只靠人工门禁。"""
+        flipped = copy.deepcopy(self.report)
+        flipped["role"] = "rerunner"
         with self.assertRaises(AssemblyError):
-            self.decisions(comparison=forged)
+            compare.compare_reports(self.report, flipped)
+        with self.assertRaises(AssemblyError):
+            self.decisions(rerun=flipped)
+        reseal(flipped)
+        got = compare.compare_reports(self.report, flipped)
+        self.assertEqual((got["verdict"], got["same_run_suspected"], got["independent_pair_claimed"]), ("match", True, False))
+        self.assertIn("同一次运行的副本", compare.render_text(got))
+        sessions = self.decisions(rerun=flipped, gates=self.met(self.report, flipped))
+        self.assertEqual(self.codes(sessions), {"rerun_is_a_copy_of_the_same_run"})
+        self.assertEqual({v["decision"] for v in sessions.values()}, {"conditional"})
+        # 同一个人跑两遍、第二遍自称 rerunner：工具分不出来，只剩人工门禁这一道
+        gates = self.met(self.report, self.rerun)
+        gates["gates"]["independent_rerunner"]["status"] = "not_met"
+        sessions = self.decisions(gates=gates)
+        self.assertEqual(self.codes(sessions), {"gate_not_met:independent_rerunner"})
+        self.assertEqual({v["decision"] for v in sessions.values()}, {"no_go"})
+        self.assertIn("无法证明两份报告出自两个人", decide.decide(self.report, self.gates, self.rerun, self.DAY)["independence_note"])
 
     def test_steps_that_failed_or_did_not_run_block_with_their_reason(self) -> None:
-        absent = self.world("c", modules=False).report("r")
-        matching = compare.compare_reports(absent, self.world("d", modules=False).report("r", role="rerunner"))
-        sessions = self.decisions(rep=absent, comparison=matching)
+        absent, rerun, gates = self.pair("absent", modules=False)
+        sessions = self.decisions(rep=absent, gates=gates, rerun=rerun)
         self.assertEqual({v["decision"] for v in sessions.values()}, {"conditional"})
         codes = self.codes(sessions)
         self.assertIn("step_not_available:int1.run", codes)
@@ -825,16 +1601,14 @@ class DecideTests(Base):
         self.assertIn("rerun_comparison_has_gaps", codes)
         detail = next(b["detail"] for b in sessions["two_round"]["blockers"] if b["code"] == "step_not_available:int2.freeze")
         self.assertIn("module_not_on_this_sha:research.ranked_replay", detail)
-        failed = self.world("e", tweak={"e1": {"total_cases": 22}}).report("r")
-        sessions = self.decisions(rep=failed, comparison=compare.compare_reports(failed, self.world("f", tweak={"e1": {"total_cases": 22}}).report("r", role="rerunner")))
+        failed, rerun, gates = self.pair("failed", tweak={"e1": {"total_cases": 22}})
+        sessions = self.decisions(rep=failed, gates=gates, rerun=rerun)
         self.assertEqual(sessions["offline_single_round"]["decision"], "no_go")
-        self.assertIn("step_failed:replay.real_atlas", self.codes(sessions))
+        self.assertEqual(self.codes(sessions), {"step_failed:replay.real_atlas", "rerun_comparison_has_gaps"})
 
     def test_a_promoted_false_case_or_unscored_positive_is_no_go_and_names_the_module(self) -> None:
-        tweak = {"int1_rows": {"hb-omit-a": ("omit_premise", "accepted", "e1_full_reconstruction")}}
-        bad = self.world("c", tweak=tweak).report("r")
-        comparison = compare.compare_reports(bad, self.world("d", tweak=tweak).report("r", role="rerunner"))
-        sessions = self.decisions(rep=bad, comparison=comparison)
+        bad, rerun, gates = self.pair("bad", tweak={"int1_rows": {"hb-omit-a": ("omit_premise", "accepted", "e1_full_reconstruction")}})
+        sessions = self.decisions(rep=bad, gates=gates, rerun=rerun)
         self.assertEqual({v["decision"] for v in sessions.values()}, {"no_go"})
         blocker = next(b for b in sessions["public_network"]["blockers"] if b["code"] == "matrix_row_deviates:int1:hb-omit-a")
         self.assertEqual(blocker["class"], "negative")
@@ -843,47 +1617,105 @@ class DecideTests(Base):
 
     def test_partial_dirty_rerunner_or_nested_reports_cannot_carry_a_decision(self) -> None:
         def only_codes(rep: dict) -> set[str]:
-            return {c for c in self.codes(self.decisions(rep=rep, comparison=None)) if not c.startswith(("step_", "matrix_row_"))}
+            got = self.codes(self.decisions(rep=rep, gates=self.met(rep), rerun=None))
+            return {c for c in got if not c.startswith(("step_", "matrix_row_"))}
 
         partial = self.world("c").report("r", only=["atlas.index"])
-        self.assertEqual(only_codes(partial), {"partial_run", "no_independent_rerun_comparison"})
+        self.assertEqual(only_codes(partial), {"partial_run", "no_independent_rerun_report"})
         dirty = self.world("d", dirty=True).report("r")
-        self.assertEqual(only_codes(dirty), {"worktree_dirty", "no_independent_rerun_comparison"})
-        self.assertEqual(only_codes(self.rerun), {"report_not_from_assembler", "no_independent_rerun_comparison"})
+        self.assertEqual(only_codes(dirty), {"worktree_dirty", "no_independent_rerun_report"})
+        self.assertEqual(only_codes(self.rerun), {"report_not_from_assembler", "no_independent_rerun_report"})
         nested = self.world("e").report("r", nested=True)
-        self.assertEqual(only_codes(nested), {"nested_run", "no_independent_rerun_comparison"})
+        self.assertEqual(only_codes(nested), {"nested_run", "no_independent_rerun_report"})
         skips = self.world("f", tweak={"unittest": (0, "", "test_c (test_new.T.test_c) ... skipped 'x'\n\nRan 1 test in 0.1s\n\nOK (skipped=1)\n")}).report("r")
-        self.assertIn("uncatalogued_skip:test_new.T.test_c", self.codes(self.decisions(rep=skips, comparison=None)))
+        self.assertIn("uncatalogued_skip:test_new.T.test_c", only_codes(skips))
+        # 运行过程中工作树变脏（例如把输出目录放进了仓库）
+        late = self.world("g", tweak={"dirty_at_end": True}).report("r")
+        self.assertEqual((late["deterministic"]["git"]["dirty"], late["deterministic"]["git"]["dirty_at_end"]), (False, True))
+        self.assertEqual(only_codes(late), {"worktree_dirty", "no_independent_rerun_report"})
+        self.assertIn("工作树不干净", report.render_markdown(late))
+
+    def test_reports_with_redactions_missing_steps_or_no_head_cannot_carry_a_decision(self) -> None:
+        def blockers(rep: dict) -> set[str]:
+            return self.codes(self.decisions(rep=rep, gates=self.met(rep), rerun=None))
+
+        redacted = self.world("r", tweak={"dry_run_verdict": f"not_run (see {self.tmp})"}).report("r")
+        self.assertIn("deterministic_section_redacted", blockers(redacted))
+        shortened = copy.deepcopy(self.report)
+        shortened["deterministic"]["steps"] = [s for s in shortened["deterministic"]["steps"] if s["id"] != "int2.verify"]
+        self.assertEqual(blockers(reseal(shortened)), {"step_missing:int2.verify", "no_independent_rerun_report"})
+        headless = self.world("h", tweak={"head": ""}).report("r")
+        self.assertLessEqual({"no_git_head", "worktree_dirty", "git_base_unresolved", "step_failed:env.capture"}, blockers(headless))
+        moved = copy.deepcopy(self.report)
+        moved["deterministic"]["git"]["head_sha_at_end"] = "c" * 40
+        self.assertEqual(blockers(reseal(moved)), {"head_moved_during_run", "no_independent_rerun_report"})
 
     def test_never_go_with_any_single_gap(self) -> None:
         """逐个破坏 go 所需的条件：每破坏一个，受影响的场次都不再是 go。"""
         mutations = {
-            "gate": lambda r, g, c: g["gates"]["issue36_independent_sealing"].update(status="not_met"),
-            "unconfirmed": lambda r, g, c: g["snapshot"].update(confirmed=False),
-            "stale": lambda r, g, c: g["snapshot"].update(confirmed_on="2026-12-23"),
+            "gate": lambda g: g["gates"]["issue36_independent_sealing"].update(status="not_met"),
+            "unconfirmed": lambda g: g["snapshot"].update(confirmed=False),
+            "stale": lambda g: g["snapshot"].update(confirmed_on="2027-01-01"),
+            "other_dev_sha": lambda g: g["gates"]["int_modules_merged_same_sha"].update(dev_sha="d" * 40),
+            "other_rerun_report": lambda g: g["gates"]["independent_rerunner"].update(rerun_report_sha256="d" * 64),
+            "unacknowledged": lambda g: g.update(acknowledged_module_unmet_items=[]),
         }
         for name, mutate in mutations.items():
             with self.subTest(mutation=name):
-                rep, gates, comparison = copy.deepcopy((self.report, self.gates, self.comparison))
-                mutate(rep, gates, comparison)
-                self.assertNotIn("go", {v["decision"] for v in self.decisions(rep=rep, gates=gates, comparison=comparison).values()})
-        for kwargs in ({"binaries": False}, {"lean": False}, {"modules": False}, {"dirty": True},
-                       {"tweak": {"drop_candidate": True}}, {"tweak": {"unpinned_score_accepted": True}}):
+                gates = copy.deepcopy(self.gates)
+                mutate(gates)
+                self.assertNotIn("go", {v["decision"] for v in self.decisions(gates=gates).values()})
+        worlds = ({"binaries": False}, {"lean": False}, {"modules": False}, {"dirty": True}, {"symlinks": False}, {"python": (3, 9)},
+                  {"tweak": {"drop_candidate": True}}, {"tweak": {"unpinned_score_accepted": True}}, {"tweak": {"head_on_base": False}},
+                  {"tweak": {"base_sha": None}}, {"tweak": {"dirty_at_end": True}},
+                  {"tweak": {"after": {INT1_CLI + " run": exits(1)}}}, {"tweak": {"after": {INT1_CLI + " score": edits_stdout(put("receipts.candidate_sha256", None))}}})
+        for number, kwargs in enumerate(worlds):
             with self.subTest(world=kwargs):
-                rep = self.world(f"m{len(list(self.tmp.iterdir()))}", **kwargs).report("r")
-                self.assertNotIn("go", {v["decision"] for v in self.decisions(rep=rep, comparison=None).values()})
+                rep, rerun, gates = self.pair(f"m{number}", **kwargs)
+                self.assertNotIn("go", {v["decision"] for v in self.decisions(rep=rep, gates=gates, rerun=rerun).values()})
 
-    def test_bad_gates_documents_and_edited_reports_are_refused(self) -> None:
-        with self.assertRaises(AssemblyError):
-            self.decisions(gates={"schema": "x"})
-        gates = copy.deepcopy(self.gates)
-        gates["gates"]["issue40_budget"]["status"] = "partial"
-        with self.assertRaises(AssemblyError):
-            self.decisions(gates=gates)
-        gates = copy.deepcopy(self.gates)
-        gates["sessions"]["two_round"]["required_gates"].append("undefined_gate")
-        with self.assertRaises(AssemblyError):
-            self.decisions(gates=gates)
+    def test_gates_documents_that_drop_sessions_gates_or_bounds_are_refused(self) -> None:
+        def broken(change) -> dict:
+            gates = copy.deepcopy(self.gates)
+            change(gates)
+            return gates
+
+        bad = {
+            "wrong schema": lambda g: g.update(schema="x"),
+            "no sessions": lambda g: g.update(sessions={}),
+            "two sessions dropped": lambda g: [g["sessions"].pop(k) for k in ("public_network", "paid_three_arm")],
+            "extra session": lambda g: g["sessions"].update(dry={"title": "x", "required_gates": []}),
+            "sessions is a list": lambda g: g.update(sessions=[]),
+            "gates is a list": lambda g: g.update(gates=[]),
+            "gate is a string": lambda g: g["gates"].update(issue40_budget="met"),
+            "snapshot is a string": lambda g: g.update(snapshot="2027-01-15"),
+            "common gates emptied": lambda g: g.update(common_required_gates=[]),
+            "common gate dropped": lambda g: g["common_required_gates"].remove("independent_rerunner"),
+            "session gates emptied": lambda g: g["sessions"]["paid_three_arm"].update(required_gates=[]),
+            "budget gate dropped": lambda g: g["sessions"]["paid_three_arm"]["required_gates"].remove("issue40_budget"),
+            "sealing gate dropped": lambda g: g["sessions"]["two_round"]["required_gates"].remove("issue36_independent_sealing"),
+            "undefined gate": lambda g: g["sessions"]["two_round"]["required_gates"].append("undefined_gate"),
+            "status partial": lambda g: g["gates"]["issue40_budget"].update(status="partial"),
+            "gate without title": lambda g: g["gates"]["issue40_budget"].pop("title"),
+            "huge max age": lambda g: g["snapshot"].update(max_age_days=100000, confirmed_on="2027-01-01"),
+            "negative max age": lambda g: g["snapshot"].update(max_age_days=-1),
+            "max age not an integer": lambda g: g["snapshot"].update(max_age_days="3"),
+            "max age boolean": lambda g: g["snapshot"].update(max_age_days=True),
+            "confirmed before checked": lambda g: g["snapshot"].update(confirmed_on="2026-12-22"),
+            "confirmed without date": lambda g: g["snapshot"].update(confirmed_on=None),
+            "confirmed is a string": lambda g: g["snapshot"].update(confirmed="yes"),
+            "bad checked_on": lambda g: g["snapshot"].update(checked_on="23/12/2026"),
+            "acknowledgements not a list": lambda g: g.update(acknowledged_module_unmet_items="all"),
+        }
+        for name, change in bad.items():
+            with self.subTest(case=name), self.assertRaises(AssemblyError):
+                self.decisions(gates=broken(change))
+        # 加门禁是允许的：两轮若用付费调用，加上预算门禁
+        stricter = broken(lambda g: g["sessions"]["two_round"]["required_gates"].append("issue40_budget"))
+        stricter["gates"]["issue40_budget"]["status"] = "not_met"
+        sessions = self.decisions(gates=stricter)
+        self.assertEqual({k: v["decision"] for k, v in sessions.items()},
+                         {"offline_single_round": "go", "paid_three_arm": "no_go", "two_round": "no_go", "public_network": "go"})
         edited = copy.deepcopy(self.report)
         edited["deterministic"]["git"]["dirty"] = True
         with self.assertRaises(AssemblyError):
@@ -898,25 +1730,50 @@ class DecideTests(Base):
         self.assertEqual(digest(body), got["decision_sha256"])
         self.assertEqual(got, decide.decide(self.report, shipped, None, "2026-12-24"))
         text = decide.render_markdown(got)
-        for phrase in ("不是授权", "不启动付费调用", "离线单轮", "付费三组", "两轮", "公网", "**no_go**", "未经人工确认", "gate_not_met:issue38_dual_identity_receipts"):
+        for phrase in ("不是授权", "不启动付费调用", "离线单轮", "付费三组", "两轮", "公网", "**no_go**", "未经人工确认", "未提供复跑报告",
+                       "gate_not_met:issue38_dual_identity_receipts", "模块自报未过项", "未签认，阻塞"):
             self.assertIn(phrase, text)
         for session in got["sessions"].values():
             self.assertEqual(sum(session["blocker_counts"].values()), len(session["blockers"]))
+        # 对应模块的步骤没跑时，不把“没有列出未过项”写成“没有未过项”
+        absent = self.world("c", modules=False).report("r")
+        text = decide.render_markdown(decide.decide(absent, shipped, None, "2026-12-24"))
+        self.assertIn("这不代表模块没有未过项", text)
 
-    def test_cli_decide_writes_json_and_markdown(self) -> None:
+    def test_cli_decide_aligns_the_two_reports_itself_and_writes_json_and_markdown(self) -> None:
         write_json(self.tmp / "report.json", self.report)
-        write_json(self.tmp / "comparison.json", self.comparison)
-        buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer):
-            code = cli.main(["decide", "--report", str(self.tmp / "report.json"), "--gates", str(PKG / "gates.json"),
-                             "--comparison", str(self.tmp / "comparison.json"), "--decision-date", "2026-12-24", "--out-dir", str(self.tmp / "d")])
-        self.assertEqual(code, 0)
-        self.assertEqual({v["decision"] for v in load_json(self.tmp / "d" / "decision.json")["sessions"].values()}, {"no_go"})
+        write_json(self.tmp / "rerun.json", self.rerun)
+        write_json(self.tmp / "gates-met.json", self.gates)
+
+        def run(*argv: str) -> tuple[int, str]:
+            buffer, errors = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(errors):
+                code = cli.main(["decide", *argv])
+            return code, buffer.getvalue() + errors.getvalue()
+
+        code, text = run("--report", str(self.tmp / "report.json"), "--gates", str(PKG / "gates.json"),
+                         "--rerun-report", str(self.tmp / "rerun.json"), "--out-dir", str(self.tmp / "d"))
+        self.assertEqual(code, 0, text)
+        written = load_json(self.tmp / "d" / "decision.json")
+        self.assertEqual({v["decision"] for v in written["sessions"].values()}, {"no_go"})
+        self.assertEqual((written["rerun"]["verdict"], written["rerun"]["report_sha256"]), ("match", self.rerun["report_sha256"]))
         self.assertIn("no_go", (self.tmp / "d" / "decision.md").read_text(encoding="utf-8"))
-        errors = io.StringIO()
-        with contextlib.redirect_stderr(errors):
-            code = cli.main(["decide", "--report", str(self.tmp / "comparison.json"), "--gates", str(PKG / "gates.json"), "--decision-date", "2026-12-24"])
-        self.assertEqual(code, 2)
+        # 判定日期不是今天（门禁文件里确认日期是 2027-01-15）：命令行按系统时钟发现并阻塞
+        code, text = run("--report", str(self.tmp / "report.json"), "--gates", str(self.tmp / "gates-met.json"),
+                         "--rerun-report", str(self.tmp / "rerun.json"), "--decision-date", self.DAY)
+        self.assertEqual(code, 0, text)
+        self.assertIn("decision_date_not_today", text)
+        self.assertNotIn("**go**", text)
+        # 没有 --comparison 这个入口：事先算好的对齐结果不被接受
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cli.main(["decide", "--report", str(self.tmp / "report.json"), "--gates", str(PKG / "gates.json"), "--comparison", str(self.tmp / "rerun.json")])
+        # 输入不可用：退出码 2，不留回溯
+        write_json(self.tmp / "bad-gates.json", dict(self.gates, sessions=[]))
+        write_json(self.tmp / "gate-as-string.json", dict(self.gates, gates={k: "met" for k in self.gates["gates"]}))
+        for gates_file in ("bad-gates.json", "gate-as-string.json"):
+            code, text = run("--report", str(self.tmp / "report.json"), "--gates", str(self.tmp / gates_file))
+            self.assertEqual((code, "USAGE ERROR" in text), (2, True), text)
+        self.assertEqual(run("--report", str(self.tmp / "rerun.json"), "--gates", str(PKG / "gates.json"), "--rerun-report", str(self.tmp / "gates-met.json"))[0], 2)
 
 
 class CliAndProbeTests(Base):
@@ -981,7 +1838,7 @@ class CliAndProbeTests(Base):
         done = subprocess.run([sys.executable, "-m", "research.assembly.unittest_probe", "--start-dir", str(tests_dir), "--json-out", str(out),
                                "test_probe_sample_int4.T.test_ok", "test_probe_sample_int4.T.test_skip", "test_probe_sample_int4.T.test_fail",
                                "test_probe_sample_int4.T.test_error", "test_probe_sample_int4.T.test_sub", "test_probe_sample_int4.Gated",
-                               "test_probe_sample_int4.T.test_missing", "test_no_such_module_int4.T.test_x"],
+                               "test_probe_sample_int4.T.test_missing", "test_probe_sample_int4.Nope", "test_no_such_module_int4.T.test_x"],
                               cwd=REPO_ROOT, capture_output=True, encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         got = {t["id"]: (t["outcome"], t["requested"]) for t in load_json(out)["tests"]}
@@ -989,8 +1846,8 @@ class CliAndProbeTests(Base):
             "test_probe_sample_int4.T.test_ok": "ok", "test_probe_sample_int4.T.test_skip": "skipped",
             "test_probe_sample_int4.T.test_fail": "failure", "test_probe_sample_int4.T.test_error": "error",
             "test_probe_sample_int4.T.test_sub": "failure", "test_probe_sample_int4.Gated.test_a": "skipped",
-            "test_probe_sample_int4.Gated.test_b": "skipped", "test_probe_sample_int4.T.test_missing": "not_found",
-            "test_no_such_module_int4.T.test_x": "not_found"})
+            "test_probe_sample_int4.Gated.test_b": "skipped", "test_probe_sample_int4.T.test_missing": "id_not_found",
+            "test_probe_sample_int4.Nope": "id_not_found", "test_no_such_module_int4.T.test_x": "not_found"})
         self.assertEqual(got["test_probe_sample_int4.Gated.test_a"][1], "test_probe_sample_int4.Gated")
         messages = {t["id"]: t["message"] for t in load_json(out)["tests"]}
         self.assertEqual(messages["test_probe_sample_int4.T.test_skip"], "PM_ATLAS_BIN 未设置：示例")
@@ -1048,15 +1905,16 @@ class RealStepTests(Base):
         self.assertEqual(rep["deterministic"]["redactions"], [])
         return rep
 
-    def need(self, *, atlas: bool = False, lean: bool = False, module: str | None = None) -> None:
+    def need(self, *, atlas: bool = False, lean: bool = False, module: str | None = None, modern_python: bool = False) -> None:
         if module and not steps.default_module_available(module):
             self.skipTest(f"module_not_on_this_sha:{module}：对应模块尚未合入，本用例合入后才会执行")
         if atlas and not _atlas_bin():
             self.skipTest("binary_missing:PM_ATLAS_BIN：未设置或文件不存在，真实 pm-atlas 步骤未运行")
         if lean and not LEAN_OK:
             self.skipTest(f"lean_unavailable：没有槽位 Lean，{LEAN_MESSAGE}")
-        if lean and sys.version_info < (3, 10):
-            self.skipTest("python_too_old：仓内 relation_evidence 命令行用到 Python 3.10 才有的参数，本解释器上这一步会如实报 failed")
+        if modern_python and sys.version_info < steps.MIN_PYTHON:
+            self.skipTest("python_too_old：这条用例调用的仓内命令（relation_evidence、export_candidates 或 INT-2）用到 Python 3.10 才有的写法，"
+                          "总装工具在本解释器上把对应步骤记为 not_available")
 
     def test_real_pm_atlas_index_graph_and_23_case_115_candidate_replay(self) -> None:
         self.need(atlas=True)
@@ -1072,7 +1930,7 @@ class RealStepTests(Base):
         self.assertEqual(e1["graph_sha256"][:8], "cfd32dce")
 
     def test_real_candidate_export_matches_the_frozen_set(self) -> None:
-        self.need(atlas=True)
+        self.need(atlas=True, modern_python=True)
         if _research_dirty():
             self.skipTest("checkout_dirty:research：research/ 有未提交改动，export_candidates 拒绝运行")
         rep = self.run_steps("atlas.index", "candidates.compare")
@@ -1082,7 +1940,7 @@ class RealStepTests(Base):
         self.assertEqual(got["frozen"]["candidates_sha256"], catalog.EXPECT_FROZEN_CANDIDATES["candidates_sha256"])
 
     def test_real_relation_evidence_k3_supplies_five_matrix_rows(self) -> None:
-        self.need(lean=True)
+        self.need(lean=True, modern_python=True)
         rep = self.run_steps("relation_evidence.k3", "matrix.public_cases")
         self.assert_step(rep, "relation_evidence.k3", "passed")
         rows = {r["row"]: r["outcome"] for r in self.step(rep, "matrix.public_cases")["outputs"]["rows"] if r["row"].startswith("re:")}
@@ -1102,13 +1960,14 @@ class RealStepTests(Base):
         self.assertEqual(len(rows), 7)
 
     def test_real_int2_freeze_before_score(self) -> None:
-        self.need(module=catalog.INT2)
+        self.need(module=catalog.INT2, modern_python=True)
         rep = self.run_steps("int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score", "int2.verify")
         for step_id in ("int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score", "int2.verify"):
             self.assert_step(rep, step_id, "passed")
         frozen = self.step(rep, "int2.freeze")["outputs"]["printed_sha256"]
         self.assertEqual(self.step(rep, "int2.score")["outputs"]["pins"]["frozen_sha256"], frozen)
-        self.assertEqual(self.step(rep, "int2.score_without_freeze_pin")["outputs"], {"refused": True, "report_written": False})
+        self.assertEqual(self.step(rep, "int2.score_without_freeze_pin")["outputs"],
+                         {"refused": True, "report_written": False, "refusal_signature": catalog.INT2_REFUSAL["stderr_contains"]})
         self.assertEqual(self.step(rep, "int2.score")["outputs"]["primary"]["denominator"], 3)
 
     def test_real_int3_run_and_custody_verify(self) -> None:
