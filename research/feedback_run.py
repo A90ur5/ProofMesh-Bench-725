@@ -490,10 +490,14 @@ def run(spec: dict[str, Any], run_dir: Path, *, seed: int = 37,
         if rid is not None:
             receipts.add(rid)
         if gap_candidate:
+            from research.amplifier import normalize_statement_strict
             bridge = route.get("bridge_lemma") or {}
             gap_statement = bridge.get("conclusion")
+            gap_key = normalize_statement_strict(gap_statement) if isinstance(gap_statement, str) else None
             selected_refs = [node.get("node_id") for node in spec.get("candidate_library", [])
-                             if isinstance(node, dict) and node.get("conclusion") == gap_statement]
+                             if isinstance(node, dict) and isinstance(node.get("conclusion"), str)
+                             and gap_key is not None
+                             and normalize_statement_strict(node["conclusion"]) == gap_key]
             explicit_refs = rec.get("candidate_refs", []) if rec else []
             if explicit_refs and sorted(set(explicit_refs)) != sorted(set(selected_refs)):
                 status = "invalid_receipt"

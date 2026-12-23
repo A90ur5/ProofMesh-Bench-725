@@ -85,7 +85,7 @@ class TestAmplifierAdapter(unittest.TestCase):
         spec={"goal":"G","available_facts":["A"],"max_depth":3,
             "nodes":[{"node_id":"ab","slot_id":"s","premises":["A"],"conclusion":"B","relation":"implication"},
                      {"node_id":"goal","slot_id":"s","premises":["B","C"],"conclusion":"G","relation":"implication"}],
-            "candidate_library":[{"node_id":"ac","slot_id":"s","premises":["A"],"conclusion":"C","relation":"implication"}]}
+            "candidate_library":[{"node_id":"ac","slot_id":"s","premises":["A"],"conclusion":" C ","relation":"implication"}]}
         with tempfile.TemporaryDirectory() as td:
             result=run(spec,Path(td),backend="m3")  # built-in replay receipts; no candidate-ID precomputation
         self.assertEqual(result["status"],"complete")
