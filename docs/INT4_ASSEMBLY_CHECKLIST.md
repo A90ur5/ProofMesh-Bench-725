@@ -100,7 +100,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 
 - 输出目录必须是新的或空的，并且放在仓库之外（放在仓库里会让工作树变脏，报告的 `git.dirty_at_end` 会记下来，第 8 步也可能因此跑不了）。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
 - `run` 的退出码：`0` 全部步骤 `passed`；`1` 有步骤 `failed`；`3` 没有失败，但有步骤 `skipped` 或 `not_available`；`2` 用法错误（例如输出目录非空、`--only` 给了不存在的步骤）。退出码只说明步骤的状态，**不说明这是不是验收运行**：HEAD 不在基线分支上时，`run` 在标准错误上打印 `NOT AN ACCEPTANCE RUN`，Markdown 报告开头也有同样的提示，即使 26 步全过、退出码是 0。
-- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 161 秒，三个模块都在的临时合并上 335 秒，其中全量单测与门控测试占大部分。
+- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒，三个模块都在的临时合并上约 335 秒，其中全量单测与门控测试占大部分。
 - 子进程一律用 `sys.executable` 和环境变量里的二进制启动，不访问网络，不调用任何模型。
 - `--only <步骤>...` 只跑选中的步骤，其余记 `skipped`（`not_selected`）。带 `--only` 的报告不能用于判定。
 - `--git-base` 是 KB 校验的基线，也是判断 HEAD 是否在 `dev` 上的引用，默认 `origin/dev`（本地没有 `dev` 分支时 `--git-base dev` 会失败）。工具把它解析成提交写进报告的 `git.base_sha`。验收运行不要改这个参数：用 `--git-base HEAD` 会让 KB 的 append-only 检查与自己比较，判定时 `base_sha` 对不上门禁文件确认的 `dev_sha`，不会得到 `go`。
@@ -509,30 +509,30 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 ### 调试运行
 
-下面的运行**都不是验收运行**，只说明工具跑得通：它们不在合入后的 `dev` 上（每份报告的 `git.head_on_base` 都是 `false`，`run` 打印了 `NOT AN ACCEPTANCE RUN`），并且全部由同一个人在同一台 Linux x86_64 机器上执行，不构成独立复跑。运行所在的提交是本分支的 `693166ae97acb39313debee66351308df7f5ccf8`；这之后本分支只改了文档。耗时是各一次的读数。
+下面的运行**都不是验收运行**，只说明工具跑得通：它们不在合入后的 `dev` 上（每份报告的 `git.head_on_base` 都是 `false`，`run` 打印了 `NOT AN ACCEPTANCE RUN`），并且全部由同一个人在同一台 Linux x86_64 机器上执行，不构成独立复跑。运行所在的提交是本分支的 `bab759adc14ecc9e3869409006cb8405be0e6f7a`；这之后本分支只改了本文档。耗时是各一次的读数。
 
-**本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，161 秒。
+**本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
 - 26 步：9 步 `passed`，0 步 `failed`，3 步 `skipped`，14 步 `not_available`（13 步因模块不在本 SHA，另 1 步是矩阵有 17 行取不到实际值）。
-- 全量单测：共 501 条，执行 498 条，跳过 3 条，失败 0，报错 0。跳过的 3 条是本单测试里要等三个模块合入才执行的用例，原因写明 `module_not_on_this_sha:<模块>`。
+- 全量单测：共 502 条，执行 499 条，跳过 3 条，失败 0，报错 0。跳过的 3 条是本单测试里要等三个模块合入才执行的用例，原因写明 `module_not_on_this_sha:<模块>`。
 - 门控测试：共 54 条，执行并通过 43 条，跳过 3 条（同上），8 条所在的测试文件不在本 SHA 上（`test_not_on_this_sha`）。推断的 6 条 pm-atlas 用例 6/6、符号链接负例 1/1 执行并通过。
 - `tests.matrix`：12 条里 2 条执行并通过，10 条所在的测试文件不在本 SHA 上。
 - 23 例 115 候选：与第 8 节的固定值一致，结论仍是不可测；重新导出的候选集与冻结集逐条相同，共同样本 23 例 115 候选。
 - 矩阵：25 行里 8 行符合预期，17 行取不到实际值，偏离 0 行。
 
-**本分支，没有二进制、没有 Lean，Python 3.9.25（`PATH=/usr/bin:/bin`）。** 退出码 1，56 秒。
+**本分支，没有二进制、没有 Lean，Python 3.9.25（`PATH=/usr/bin:/bin`）。** 退出码 1，57 秒。
 
 - 26 步：3 步 `passed`，1 步 `failed`，2 步 `skipped`，20 步 `not_available`。
-- `failed` 的是全量单测：共 501 条，执行 468 条，跳过 33 条，报错 3 条。这 3 条在 `dev@dfa9ed8` 上原本就有：`test_m1_atlas_and_amplifier` 的两条在找不到 pm-atlas 时报错而不是跳过，`test_blind_set_36.TestIndependenceAndRepoHygiene.test_scorer_imports_only_stdlib_and_siblings` 用到 Python 3.10 才有的 `sys.stdlib_module_names`。
+- `failed` 的是全量单测：共 502 条，执行 469 条，跳过 33 条，报错 3 条。这 3 条在 `dev@dfa9ed8` 上原本就有：`test_m1_atlas_and_amplifier` 的两条在找不到 pm-atlas 时报错而不是跳过，`test_blind_set_36.TestIndependenceAndRepoHygiene.test_scorer_imports_only_stdlib_and_siblings` 用到 Python 3.10 才有的 `sys.stdlib_module_names`。
 - `not_available`：第 5、6、7 步缺 pm-atlas；第 8、9、10 步 `python_too_old`；13 步模块不在本 SHA；矩阵 23 行取不到实际值。
 - 门控测试：54 条里执行并通过 8 条，跳过 33 条，`not_available` 13 条（8 条测试文件不在本 SHA，2 条 `binary_missing:PM_ATLAS_BIN`，3 条静默门控不满足：`silent_gate_unmet:PM_MATH_CORE_BIN` 两条、`silent_gate_unmet:PM_PARITY_LAB_BIN` 一条）。推断的 6 条 pm-atlas 用例 0/6（全部跳过），符号链接负例 1/1。
 - 矩阵：2 行符合预期，23 行取不到实际值，偏离 0 行。
 
-**临时合并，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 这个合并只存在于本机，用完即删：本分支 `693166a` 加 INT-1 本地分支 `0fd5ca3`、PR #63 `353b662`、INT-3 本地分支 `d3fd510`，合并提交 `563f91e`。它不是任何人会合入的版本，各模块合入时的内容以届时为准。全部步骤跑了两遍（一遍 `--role assembler`，一遍 `--role rerunner`，**同一个人、同一台机器、同一份二进制**）。
+**临时合并，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 这个合并只存在于本机，用完即删：本分支 `bab759a` 加 INT-1 本地分支 `0fd5ca3`、PR #63 `353b662`、INT-3 本地分支 `d3fd510`，合并提交 `f7bf010`。它不是任何人会合入的版本，各模块合入时的内容以届时为准。全部步骤跑了两遍（一遍 `--role assembler`，一遍 `--role rerunner`，**同一个人、同一台机器、同一份二进制**）。
 
-- 两遍都是 26 步 `passed`，退出码 0，各约 335 秒；两遍都打印了 `NOT AN ACCEPTANCE RUN`。
-- 全量单测 705 条全部执行，跳过 0；门控测试 54 条全部执行并通过；矩阵 25 行符合预期；`hb-full` 六跳摘要相接。
-- 两份报告的 `deterministic_sha256` 相同（`e62324d9…1b5d57`）。`compare` 比较 2391 个字段，不一致 0 处，缺口 0 个；加 `--same-binaries` 结论相同。`compare` 按角色标记显示 `independent_pair_claimed = true`——这正是第 12 节说的局限：工具分不出这是同一个人跑的两遍。**这两遍不是独立复跑。**
+- 两遍都是 26 步 `passed`，退出码 0，分别 335 秒与 333 秒；两遍都打印了 `NOT AN ACCEPTANCE RUN`。
+- 全量单测 706 条全部执行，跳过 0；门控测试 54 条全部执行并通过；矩阵 25 行符合预期；`hb-full` 六跳摘要相接。
+- 两份报告的 `deterministic_sha256` 相同（`ed215abf…c21de8`）。`compare` 比较 2391 个字段，不一致 0 处，缺口 0 个；加 `--same-binaries` 结论相同。`compare` 按角色标记显示 `independent_pair_claimed = true`——这正是第 12 节说的局限：工具分不出这是同一个人跑的两遍。**这两遍不是独立复跑。**
 - INT-1 自报的未过项 5 条，原样进入报告和判定：`int1:unmet:pair_49_does_not_close`、`int1:unmet:no_autonomous_masked_positive`、`int1:unmet:planted_positive_not_pure_real_corpus`、`int1:unmet:depends_on_unmerged_pr58`、`int1:issue_acceptance:4:partial`。INT-3 没有报未过项。
 - `decide` 用随附的门禁快照：四个场次均为 `no_go`。阻塞项里有 `head_not_on_git_base`、上面 5 条 `module_unmet_item:*`、`gate_snapshot_unconfirmed`，以及各项 `gate_not_met:*`。
 - 为了检查防线，另用一份手写的、全部门禁标为 `met` 的门禁文件（`dev_sha` 填这个合并提交，复跑报告摘要填第二遍的，5 条未过项全部签认，确认日期填当天）再判一次：四个场次都是 `conditional`，阻塞项是 `head_not_on_git_base` 与 `git_base_differs_from_confirmed_dev_sha`。也就是说，合入前的运行即使门禁全填 `met` 也得不到 `go`。这份门禁文件只是测试输入，没有任何人确认过其中任何一项，用完即删。
@@ -541,7 +541,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 **同一个临时合并，没有二进制、没有 Lean，Python 3.9.25。** 退出码 1。
 
 - 26 步：6 步 `passed`，1 步 `failed`，2 步 `skipped`，17 步 `not_available`。
-- `failed` 的是全量单测：705 条里报错 18 条，其中 15 条是 INT-2 的 `test_ranked_replay`（它的实现用到 `zip(strict=True)`，3.9 上没有），3 条是上面说的原有报错。
+- `failed` 的是全量单测：706 条里执行 669 条、跳过 37 条、报错 18 条，其中 15 条是 INT-2 的 `test_ranked_replay`（它的实现用到 `zip(strict=True)`，3.9 上没有），3 条是上面说的原有报错。
 - INT-2 的五步是 `python_too_old`；INT-1 的 `export-inputs` 与 INT-3 的两步在 3.9 上能跑并通过。
 - 矩阵：3 行符合预期，22 行取不到实际值（其中 9 行是 INT-2 的测试，`python_too_old`），偏离 0 行，没有退回任何模块。
 
