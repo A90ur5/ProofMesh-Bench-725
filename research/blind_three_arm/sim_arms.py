@@ -3,7 +3,9 @@
 每个模拟臂只读自己的输入目录（`arm_pack.json`、`run_config.json`、`release.json`），用几条字符串规则
 从题面拼出有序候选，再按“呈现位置”套用固定的事件脚本（超时、报错、拒答、重试、缺用量、空答）。
 规则由看过合成母版的作者手写，目的是让各种结果类别都出现一次；命中数没有任何含义。
-用量数字是由题面长度算出来的假数，只用于演示计费与上限校验。
+用量数字是由题面长度算出来的假数，只用于演示计费与上限校验。输出格式里只有 `tokens_used`、`duration_ms`
+这些字段可填，假数就填在那里；整份输出标着 `synthetic_offline_only`，计费口径据此把这些数记成 `simulated`，
+不记成 `measured`（`billing.py`）。
 """
 
 from __future__ import annotations
@@ -131,7 +133,7 @@ def _usage(arm: str, model_id: str, task: dict[str, Any], n_candidates: int, eve
         # 超时：时间用到单题上限为止（含开销），已花掉的 token 照常计费。
         usage["duration_ms"] = run_config["per_case_time_cap_ms"] - overhead["scheduler_ms"] - overhead["review_ms"]
     elif event == "missing_usage":
-        # 模拟“计量没取到”：实测值是 null，另给一个估算值；估算值不会被当成实测。
+        # 模拟“计量没取到”：这一项是 null，另给一个估算值；估算值单列，不会被并进合计。
         usage["tokens_used"] = None
         usage["tokens_estimated"] = tokens
     return usage

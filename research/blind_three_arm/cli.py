@@ -18,6 +18,11 @@
   `--expected-freeze-sha256` 有意保持可选（PR #63 把它的预期摘要设成必填）：不给时仍是非零退出、不报通过，
   同时保管人看得到目录内自洽这一步的结果。`verify` 只有一条路给 0：做了的检查都过，而且给了的冻结摘要对上了。
 
+`freeze` 因为某一组的输出没过检查而停下时（退出码 3，什么都没冻结），输出里多一项 `arm_level_rejection`，
+写明是哪一组。`freeze --record-arm-rejections` 这时不停下：其余的组照常冻结，这一组作为“被拒收”连同检测代码
+记进回执；退出码仍是 3（`error_code = arm_rejected_at_freeze`），输出里照常有回执摘要，另有 `arm_rejections`。
+之后的 `score`、`verify` 照常出报告，被拒收的组不判分，退出码同样是 3。
+
 `freeze`、`score`、`verify`、`run` 的输出里有 `int2_validator`（这次用的是哪套 INT-2 结构校验）和
 `environment_record(s)`（同一件事写进了运行目录的哪个文件、写成没有）。那几个文件在 `environment/` 下，
 随环境而变，不进任何摘要，也没有哪个阶段读它们（见 `envrecord.py`）；`run` 最后算 `tree_sha256`、与仓内样例比对时
@@ -38,6 +43,7 @@ from typing import Any
 
 from . import envrecord, int2_binding, pipeline, sample, sim_arms
 from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_NOT_ANCHORED, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
+from .freeze import REJECTION_ISSUE
 
 
 # 旧键名：加环境记录之前 `run` / `freeze` 用它打印校验标签。INT-4（#62）的装配步骤读 `run` 输出里的这个键，
@@ -188,7 +194,16 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
 def _cmd_freeze(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
     int2_binding.real_freeze_module()  # 接口变了就在写出任何东西之前停下
-    result = pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256)
+    result = pipeline.freeze_phase(
+        args.run_dir,
+        now=args.now,
+        expected_release_sha256=args.expected_release_sha256,
+        record_arm_rejections=args.record_arm_rejections,
+    )
+    if result["arm_rejections"]:
+        # 冻结写成了，但有一组（或几组）是作为“被拒收”记进回执的：不算通过，退出码与拒收相同。
+        _emit({**result, **_validator_keys(), "ok": False, "error_code": REJECTION_ISSUE})
+        return EXIT_INTEGRITY
     _emit({**result, **_validator_keys()})
     return EXIT_OK
 
@@ -264,6 +279,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--run-dir", required=True)
     s.add_argument("--now", default=None)
     s.add_argument("--expected-release-sha256", default=None, help="保管端另行告知的发布摘要")
+    s.add_argument(
+        "--record-arm-rejections",
+        action="store_true",
+        help="一组的输出没过冻结前的检查时不整次停下：照常冻结其余的组，把这一组作为“被拒收”连同检测代码记进回执（退出码 3）",
+    )
     s.set_defaults(func=_cmd_freeze)
 
     s = sub.add_parser("score", help="保管端：按留存的冻结回执核对后，用 pm-blind 逐名次评分并出两份报告")
@@ -292,7 +312,13 @@ def main(argv: list[str] | None = None) -> int:
         _emit({"ok": False, "error_code": exc.code, "error": str(exc)})
         return EXIT_ERROR
     except Int3Error as exc:
-        _emit({"ok": False, "error_code": exc.code, "error": str(exc)})
+        doc: dict[str, Any] = {"ok": False, "error_code": exc.code, "error": str(exc)}
+        arms = getattr(exc, "rejectable_arms", None)
+        if arms:
+            # `freeze` 因为某一组（或跨组检查点名的两组）的输出而停下：什么都没有冻结。
+            # 要把其余的组做完，不要去改这一组的输出，改用下面的开关把它的拒收记进回执。
+            doc["arm_level_rejection"] = {"arms": list(arms), "nothing_frozen": True, "record_with": "freeze --record-arm-rejections"}
+        _emit(doc)
         return EXIT_INTEGRITY
     except BlindError as exc:
         _emit({"ok": False, "error_code": "blind_error", "error": str(exc)})

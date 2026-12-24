@@ -38,7 +38,7 @@
     "files_recomputed": 50,
     "freeze_receipt_sha256": "34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4",
     "release_sha256": "70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528",
-    "report_sha256": "10c283507ba95d6c18b1c19938251e8796c6b72bcdaffe995b6fee1ff3866313"
+    "report_sha256": "21143cf7b215eeb5844cf337309e3f6fa21d28ef7c56c0efc856baa931397118"
   },
   "schema": "pm-int3/verify-summary/v1",
   "scope": "custodian_frozen_public_arms",

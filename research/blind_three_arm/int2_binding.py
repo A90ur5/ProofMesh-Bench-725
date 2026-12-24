@@ -324,12 +324,13 @@ def public_binding(held_binding: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in held_binding.items() if key != "rows"}
 
 
-def public_ref(held_binding: dict[str, Any], item_id: str, rank: int) -> dict[str, Any] | None:
-    """脱敏报告里指向一条候选的写法：元组的前四项加名次，不带 `candidate_id`。
+def rank_ref(held_binding: dict[str, Any], item_id: str, rank: int) -> dict[str, Any] | None:
+    """按名次指向一条候选的写法：元组的前四项加名次，不带 `candidate_id`。用在保管端报告的逐题行里。
 
-    `candidate_id` 是候选内容的摘要。负例上答对的候选是“不可推出 + 原因代码”，内容只有几种取值，
-    公开它的摘要等于公开这道题是负例、属于哪个子类。持有快照的一方按名次（数组下标）取到
-    `candidate_id`，就得到完整元组；完整元组另在冻结回执和保管端报告里。
+    持有快照的一方按名次（数组下标）取到 `candidate_id`，就得到完整元组；完整元组另在冻结回执和保管端报告的
+    逐名次判定里。脱敏报告两种写法都不给：`candidate_id` 是候选内容的摘要，负例上答对的候选是
+    “不可推出 + 原因代码”，内容只有几种取值，摘要可以反查；而“首个正确候选是第几名”加上该组自己交的候选，
+    直接就是这道题的答案。
     """
     ref = anchored_ref(held_binding, item_id, rank)
     if ref is None:

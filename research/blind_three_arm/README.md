@@ -22,12 +22,12 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 | `custody.py` | 保管端发布：匿名题号（HMAC）、发布策略、三组可见包、发布回执 |
 | `runconfig.py` | 运行配置（预算字段名同 #47）、模型与版本摘要、缓存命名空间 |
 | `arm_io.py` | 三组输入输出的格式与隔离检查、`arms/` 目录布局、跨组缓存检查、泄漏扫描、跨组重合信号 |
-| `billing.py` | 计费口径：调度、重试、复核一并计费；缺实测值保留 `null` |
-| `freeze.py` | 冻结回执，以及与保管端留存回执的逐项比对 |
+| `billing.py` | 计费口径：调度、重试、复核一并计费；缺的数保留 `null`（`not_measured`）；合成模拟运行里数字齐全的用量记 `simulated`，不记 `measured`，与“已实测”的小计分列 |
+| `freeze.py` | 冻结回执，以及与保管端留存回执的逐项比对；冻结时被拒收的组在回执里的条目（`freeze --record-arm-rejections`，默认是整次停下） |
 | `int2_binding.py` | 与 INT-2（#60）的对接，钉在 PR #63 @ 353b662（未复核、未合入，可能再变）：题包视图、每组一份 `pm725.ranked-replay/frozen/v1` 快照、绑定元组 `(frozen_sha256, item_id, seed, slot, candidate_id)` 的生成与解析。只取冻结格式、绑定和信任锚规则，不取判分 |
 | `ranked_replay_mirror.py` | PR #63 @ 353b662 `freeze.py` 结构规则的本地镜像，只为在 #63 未合入的 dev 上能跑；`research.ranked_replay.freeze` 可导入时两套都跑。#63 合入后删除 |
 | `int2_standin.py` | #36 桥接题的 Top-1 / Top-k 暂定汇总（输入是 pm-blind 的逐名次判定）。它不是 #63 的口径：#63 的判分只对合成 E1 蕴含图有定义。见文档 9.6 |
-| `scoring.py` | 逐名次投影成 pm-blind 作答文件，调用 pm-blind 冻结、评分、复算；出两份报告 |
+| `scoring.py` | 逐名次投影成 pm-blind 作答文件，调用 pm-blind 冻结、评分、复算；出两份报告。脱敏报告逐题只有各组自己交上来的状态与用量，逐题的对错与首个正确名次只进保管端报告（文档第 8 节，含汇总数仍会透露什么） |
 | `pipeline.py` | 分阶段流程：发布（先过泄漏检查再写出）、冻结、评分、保管端复算（报告里写明对着哪些另行留存的摘要核对过、跳过了哪些检查） |
 | `envrecord.py` | 环境记录 `environment/<阶段>.json`：冻结、评分、复算各自用的是哪套 INT-2 结构校验（本地镜像，还是 #63 的 `freeze` 加镜像）。随环境而变，所以不进任何摘要；没有哪个阶段读它，算样例清单时也不打开它；是自报的，没有摘要保护。阶段重写产物之前先删掉自己上一次的记录，写不成时不留临时文件。见文档 2.1 |
 | `sim_arms.py` | 合成规则模拟臂（样例输出的生成器，不是模型） |

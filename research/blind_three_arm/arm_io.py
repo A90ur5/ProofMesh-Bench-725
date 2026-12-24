@@ -269,21 +269,36 @@ def _replay_signature(doc: dict[str, Any]) -> str:
     return digest_obj(rows)
 
 
-def check_no_replay(outputs: dict[str, dict[str, Any]]) -> None:
-    """两组的逐题候选与用量数字整份相同，按“把一组的输出改个标签当另一组交”处理。
+def replayed_pairs(outputs: dict[str, dict[str, Any]]) -> list[tuple[str, str]]:
+    """逐题候选与用量数字整份相同的每一对组。`outputs` 可以只含一部分组。
 
-    编不成 UTF-8 的输出求不了摘要：它不参加这项比较（另两组照比），由 `validate_arm_output` 点名拒收。
+    编不成 UTF-8 的输出求不了摘要：它不参加这项比较（其余的组照比），由 `validate_arm_output` 点名拒收。
     """
     digests: dict[str, str | None] = {}
     for arm in ARMS:
+        if arm not in outputs:
+            continue
         try:
             digests[arm] = _replay_signature(outputs[arm])
         except UnicodeError:
             digests[arm] = None
-    for i, a in enumerate(ARMS):
-        for b in ARMS[i + 1 :]:
-            if digests[a] is not None and digests[a] == digests[b]:
-                raise Int3Error("cross_arm_replayed_output", f"{a} and {b} carry identical per-item content")
+    present = [arm for arm in ARMS if digests.get(arm) is not None]
+    return [(a, b) for i, a in enumerate(present) for b in present[i + 1 :] if digests[a] == digests[b]]
+
+
+def replay_comparable(doc: Any) -> bool:
+    """一份没有通过格式校验的输出文档（被拒收的组留作证据的那一份）能不能参加重放比较：形状够算出逐题内容摘要才行。"""
+    try:
+        _replay_signature(doc)
+    except (KeyError, TypeError, AttributeError, IndexError, UnicodeError):
+        return False
+    return True
+
+
+def check_no_replay(outputs: dict[str, dict[str, Any]]) -> None:
+    """两组的逐题候选与用量数字整份相同，按“把一组的输出改个标签当另一组交”处理。"""
+    for a, b in replayed_pairs(outputs):
+        raise Int3Error("cross_arm_replayed_output", f"{a} and {b} carry identical per-item content")
 
 
 def _content_only(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:

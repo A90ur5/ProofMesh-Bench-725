@@ -7,8 +7,15 @@
 判分只有一处：`blindlib.score.score_run`。本模块不比较陈述，也不排序。
 INT-2（#60 / PR #63）只提供冻结格式、绑定元组和信任锚规则（`int2_binding.py`）；它的判分只对合成 E1 蕴含图有定义，
 这里没有导入也没有重写。保管端报告里逐条判定都挂着元组
-`(frozen_sha256, item_id, seed, "candidates", candidate_id)`，其中 `frozen_sha256` 取自保管端留存的冻结回执；
-脱敏报告里用同一组前四项加名次（不公开 `candidate_id`，原因见 `int2_binding.public_ref`）。
+`(frozen_sha256, item_id, seed, "candidates", candidate_id)`，其中 `frozen_sha256` 取自保管端留存的冻结回执。
+
+脱敏报告的逐题部分只有各组自己交上来的东西（状态、用量）：它是冻结输出的函数，算它时不看封存的答案
+（`public_item_row`）。逐题的对错类别、原因、首个正确名次只在保管端报告里（`arms.<组>.items`）：
+每一组都知道自己每个名次写的是什么，公开“第 r 名是对的”就等于把这道题的答案（进而题型、子类）告诉它。
+脱敏报告里关于对错的只有各组的汇总数。
+
+留存回执里记着“冻结时被拒收”的组（`freeze.py`）不判分：整组记 `tampered`，原因是回执里的检测代码；
+保管端另在留作证据的那份输出上把同样的检查重做一遍（`_rejection_review`），做不出同一个代码就另报一条。
 """
 
 from __future__ import annotations
@@ -24,16 +31,46 @@ from benchmarks.blind.blindlib.verify import verify_run
 from research.three_arm_replay import paired, summarize
 
 from . import int2_binding, int2_standin
-from .arm_io import check_no_replay, cross_arm_overlap, leak_counts, validate_arm_output
-from .billing import arm_billing
+from .arm_io import (
+    check_no_replay,
+    cross_arm_overlap,
+    leak_counts,
+    replay_comparable,
+    replayed_pairs,
+    shared_artifacts,
+    validate_arm_output,
+)
+from .billing import NOT_MEASURED, arm_billing, has_complete_usage
 from .common import ARMS, SIMULATION_STATUS, TOOL_VERSION, BlindError, Int3Error, digest_obj, issue_code, with_digest
-from .freeze import build_arm_freeze, compare_with_held, receipt_self_issues
+from .freeze import REJECTION_ISSUE, build_arm_freeze, compare_with_held, is_rejected, receipt_self_issues, rejected_arms
 
 SIMULATION_STATEMENT = (
     "本报告由冻结的规则模拟输出回放得到，没有调用任何模型。"
     "数字只说明适配链路能区分各类结果，不代表任何模型或系统的能力，也不能用来比较三组的优劣。"
 )
-SEALED_RUN_STATEMENT = "本报告只含匿名题号与汇总数，答案、题型与原题号留在保管端。"
+SEALED_RUN_STATEMENT = (
+    "本报告只含匿名题号、各组自己交上来的逐题状态与用量、以及各组的汇总数；"
+    "逐题的对错与首个正确名次、答案、题型与原题号留在保管端。汇总数本身仍是关于答案的部分信息。"
+)
+# 脱敏报告逐题部分的范围说明（写进报告）。
+PER_ITEM_SCOPE = {
+    "public_fields": "arm_reported_status_and_usage_only",
+    "outcomes_and_ranks": "custodian_report_only",
+    "reason": "一组知道自己每个名次写的是什么；逐题公开对错或首个正确名次，就等于把那道题的答案告诉它。",
+    # 汇总数没有拿掉，也拿不掉：它们仍是关于答案的部分信息，极端情形下能定位到题（文档第 8 节）。
+    "aggregates": "partial_information_about_answers",
+    "aggregates_note": "各组的命中数与类别计数由答案算出；全部命中、零命中或某个计数只有一题对得上时，能由它们定位到题。",
+}
+# 脱敏报告逐题行里允许出现的键：全部取自该组自己的冻结输出（经计费口径算出），与封存的答案无关。
+PUBLIC_ITEM_KEYS = (
+    "status",
+    "billed_tokens",
+    "billed_ms",
+    "tokens_estimated",
+    "attempts",
+    "usage_measurement_status",
+    "not_measured_fields",
+)
 _THREE_ARM_LABELS = {
     "hit": "valid_solution",
     "refused": "refusal",
@@ -56,11 +93,14 @@ def _blind_usage(item: dict[str, Any], bill: dict[str, Any]) -> dict[str, Any] |
     而单题上限同时管 token 和耗时，所以任何一项未实测（哪怕只是 `duration_ms`）都算整行未实测：
     交给 pm-blind 的 `tokens_used` 是 null，它据此判 `unmeasurable/missing_usage` 并保留内容判定。
     已实测的那部分数字仍在计费行里（`billed_tokens` / `billed_ms`），不会丢。
+
+    合成模拟运行里数字齐全的行状态是 `simulated`，不是 `measured`；它同样算“数字齐全”，照填。
+    pm-blind 的格式只有 `tokens_used` 这一个位置，分不出实测和模拟：这一点由本层的计费行和两份报告标明。
     """
     usage = item["usage"]
     if usage is None:
         return None
-    measured = bill["measurement_status"] == "measured"
+    measured = has_complete_usage(bill)
     return {
         "model_id": usage["model_id"],
         "tokens_used": bill["billed_tokens"] if measured else None,
@@ -160,8 +200,17 @@ def _score_arm(
         "int2_snapshot": None,
         "arm_freeze_recomputed_sha256": None,
         "extra_issues": [],
+        "freeze_rejection": None,
     }
     doc = frozen_arm.get("doc")
+    held_entry = held["arms"][arm]
+    if is_rejected(held_entry):
+        # 留存回执里记着这一组在冻结时被拒收：不判分，整组记 tampered，原因就是回执里的检测代码。
+        # 冻结目录里现在放着什么都不改变这一点（哪怕换上一份合规的输出）。
+        result["extra_issues"].append(f"{REJECTION_ISSUE}: {arm}")
+        if result["arm_code"] is None:
+            code = held_entry["rejection_code"]
+            result["arm_code"] = f"{code}: {arm}: rejected at freeze as recorded in the held receipt; nothing of this arm is scored"
     if result["arm_code"] is None and frozen_arm.get("load_error"):
         result["arm_code"] = frozen_arm["load_error"]
     if result["arm_code"] is None:
@@ -216,7 +265,7 @@ def _score_arm(
     if result["arm_code"] is None:
         submitted = {it["anon_id"]: [c["verdict"] for c in it["candidates"]] for it in doc["items"]}
     outcomes, three_rows, items = [], [], []
-    held_binding = held["arms"][arm]["int2_binding"]
+    held_binding = held_entry.get("int2_binding")  # 冻结时被拒收的组没有绑定，也不会有正确名次
     for anon in anon_ids:
         rank_rows = [rows_by_rank[rank].get(to_item[anon]) for rank in sorted(rows_by_rank)]
         tamper = issue_code(result["arm_code"]) if result["arm_code"] else result["item_codes"].get(anon)
@@ -228,19 +277,20 @@ def _score_arm(
         items.append(
             {
                 "anon_id": anon,
+                # 这一行只进保管端报告；脱敏报告的逐题行由 `public_item_row` 从中取各组自报的那几项。
                 "status": bill["status"] if bill else None,
                 "top1": outcome["top1"],
                 "topk": outcome["topk"],
                 "reason": outcome["reason"],
                 "first_correct_rank": first_correct,
                 # 首个正确候选在 INT-2 快照里的位置（摘要取自保管端留存的回执）；没有正确候选或该题记 tampered 时为 null。
-                # 这里不给 candidate_id（它是候选内容的摘要，见 int2_binding.public_ref）；完整元组在保管端报告里。
-                "int2_first_correct": None if first_correct is None else int2_binding.public_ref(held_binding, anon, first_correct),
+                # 这里是绑定元组的前四项加名次；带 candidate_id 的完整元组挂在同一份报告的逐名次判定上。
+                "int2_first_correct": None if first_correct is None else int2_binding.rank_ref(held_binding, anon, first_correct),
                 "billed_tokens": bill["billed_tokens"] if bill else None,
                 "billed_ms": bill["billed_ms"] if bill else None,
                 "tokens_estimated": bill["tokens_estimated"] if bill else None,
                 "attempts": bill["attempts"] if bill else None,
-                "usage_measurement_status": bill["measurement_status"] if bill else "not_measured",
+                "usage_measurement_status": bill["measurement_status"] if bill else NOT_MEASURED,
                 "not_measured_fields": bill["not_measured_fields"] if bill else ["arm_output_rejected"],
             }
         )
@@ -259,9 +309,9 @@ def _billing_totals(result: dict[str, Any]) -> dict[str, Any]:
     return {
         "billed_tokens_total": None,
         "billed_ms_total": None,
-        "tokens_measurement_status": "not_measured",
-        "ms_measurement_status": "not_measured",
-        "cap_check": "not_measured",
+        "tokens_measurement_status": NOT_MEASURED,
+        "ms_measurement_status": NOT_MEASURED,
+        "cap_check": NOT_MEASURED,
         "reason": "arm_output_rejected",
     }
 
@@ -308,6 +358,70 @@ def public_issue(text: str) -> str:
     return f"{code}: {match.group(1)}" + (f"/{match.group(2)}" if match.group(2) else "")
 
 
+def public_item_row(row: dict[str, Any]) -> dict[str, Any]:
+    """脱敏报告里一组一题的行：只取该组自己交上来的状态与用量（`PUBLIC_ITEM_KEYS`）。
+
+    对错类别、原因、首个正确名次不在其中：它们取决于封存的答案，只进保管端报告。
+    """
+    return {key: row[key] for key in PUBLIC_ITEM_KEYS}
+
+
+def _rejection_review(arm: str, custody: dict[str, Any], held: dict[str, Any], frozen: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """保管端对“冻结时被拒收”这条记录的核对：不假定评测方的拒收有道理，也不假定证据没被动过。
+
+    - 证据：冻结目录里这一组的文件清单要与回执钉住的 `output_files` 相同；没留证据的，目录应当是空的。
+    - 重做：在证据上把冻结时的检查照样做一遍（只看这一组的那几步，加上跨组的两项），看得不得出回执里的那个代码。
+      做不出（评测方记了一条站不住的拒收）另报 `freeze_rejection_not_reproduced`。
+    哪种结果都不改变“这一组不判分”：回执里的拒收一经留存就撤不掉。
+    """
+    pub, run_config = custody["publication"], custody["run_config"]
+    rejection, entry = held["arms"][arm], frozen[arm]
+    code = rejection["rejection_code"]
+    review = {"state": rejection["state"], "code": code, "evidence": "frozen_copy" if rejection["evidence_copied"] else "not_copied"}
+    issues: list[str] = []
+    if entry.get("int2_snapshot_present"):
+        issues.append(f"int2_unexpected_file: {arm}")  # 被拒收的组不建快照
+    if entry.get("files", {}) != rejection["output_files"]:
+        review["custodian_recheck"] = "not_possible_evidence_changed"
+        issues.append(f"rejection_evidence_changed_after_freeze: {arm}")
+        return {"review": review, "issues": issues}
+    if not rejection["evidence_copied"]:
+        review["custodian_recheck"] = "not_possible_evidence_not_copied"
+        return {"review": review, "issues": issues}
+    found: list[str] = []
+    own, doc = entry.get("precheck"), entry.get("doc")
+    if own is None and doc is not None:
+        try:
+            validate_arm_output(
+                doc,
+                arm,
+                run_config=run_config,
+                release=pub["release"],
+                arm_pack=pub["arm_pack"],
+                arm_input_sha256=pub["custody_record"]["arm_input_sha256"],
+            )
+            arm_billing(arm, doc, run_config)
+            build_arm_freeze(doc, run_config=run_config, release=pub["release"], output_files=entry["files"], pack_view=pub["int2_pack_view"])
+        except Int3Error as exc:
+            if exc.code == "int2_interface_drift":
+                raise
+            own = exc.code
+        except (KeyError, TypeError, AttributeError, IndexError, UnicodeError):
+            own = "malformed_document"
+    if own is not None:
+        found.append(own)
+    if any(arm in (a, b) for a, _, b, _ in shared_artifacts({x: frozen[x].get("files", {}) for x in ARMS})):
+        found.append("cross_arm_shared_artifact")
+    # 形状不够比的文档（它自己的那一步检查已经记在 found 里）不参加重放比较，其余的照比。
+    docs = {x: frozen[x]["doc"] for x in ARMS if replay_comparable(frozen[x].get("doc"))}
+    if any(arm in pair for pair in replayed_pairs(docs)):
+        found.append("cross_arm_replayed_output")
+    review["custodian_recheck"] = "reproduced" if code in found else "not_reproduced"
+    if code not in found:
+        issues.append(f"freeze_rejection_not_reproduced: {arm}")
+    return {"review": review, "issues": issues}
+
+
 def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """由保管端材料 + 留存回执 + 冻结输出重建全部评分产物。返回 `{"files": {相对路径: 文档}, "issues": [...]}`。"""
     pub = custody["publication"]
@@ -328,9 +442,15 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
     release_leaks = dict(custody.get("release_leak_counts") or {})
     for category, count in sorted(release_leaks.items()):
         issues.append(f"leak_in_arm_input: release as rebuilt from custody: {category} x{count}")
-    if global_code is None and all(frozen[arm].get("doc") is not None for arm in ARMS):
+    # 整份重放：没被拒收的组都读得出来时才比（读不出来的组另有代码）。冻结时被拒收的组留作证据的输出，
+    # 形状够比的也放进来；形状不够比的不参加，不因为它让另外的组比不成。
+    turned_away = set(rejected_arms(held))
+    if global_code is None and all(frozen[arm].get("doc") is not None for arm in ARMS if arm not in turned_away):
+        replay_docs = {
+            arm: frozen[arm]["doc"] for arm in ARMS if arm not in turned_away or replay_comparable(frozen[arm].get("doc"))
+        }
         try:
-            check_no_replay({arm: frozen[arm]["doc"] for arm in ARMS})
+            check_no_replay(replay_docs)
         except (Int3Error, KeyError, TypeError) as exc:
             issues.append(str(exc) if isinstance(exc, Int3Error) else f"frozen_output_unreadable: {exc.__class__.__name__}")
     if global_code:
@@ -341,6 +461,10 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
     files: dict[str, Any] = {}
     for arm in ARMS:
         res = results[arm]
+        if is_rejected(held["arms"][arm]):
+            reviewed = _rejection_review(arm, custody, held, frozen)
+            res["freeze_rejection"] = reviewed["review"]
+            res["extra_issues"].extend(reviewed["issues"])
         if res["arm_code"] and res["arm_code"] != global_code:
             issues.append(res["arm_code"])
         issues.extend(res["extra_issues"])
@@ -368,8 +492,12 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
             "system_id": run_config["arms"][arm]["system_id"],
             "model_version_sha256": release["arms"][arm]["model_version_sha256"],
             "arm_freeze_sha256": held["arms"][arm]["arm_freeze_sha256"],
-            "int2_binding": int2_binding.public_binding(held["arms"][arm]["int2_binding"]),
+            # 冻结时被拒收的组没有 INT-2 快照，绑定记 null。
+            "int2_binding": None if res["freeze_rejection"] else int2_binding.public_binding(held["arms"][arm]["int2_binding"]),
             "tamper_code": issue_code(res["arm_code"]) if res["arm_code"] else None,
+            # 这一组是不是在冻结时就被拒收了（留存回执里的记录）：没有就是 null；有的话给检测代码、证据留没留、
+            # 保管端在证据上重做检查的结果。被拒收的组不判分，上面的 tamper_code 就是拒收的代码。
+            "freeze_rejection": res["freeze_rejection"],
             # 这一组的冻结产出（含缓存）里有没有扫到泄漏。有的话本层不改它的计数，只在这里标出来，
             # 同时整份报告 integrity_ok = false；该组成绩作废与否由维护者决定。
             "output_leak": {
@@ -415,6 +543,7 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
             "frozen_at": held["frozen_at"],
         },
         "run_config": run_config,
+        "per_item_scope": dict(PER_ITEM_SCOPE),
         "arms": arms_public,
         "three_arm_paired_top1": {
             "source": "research.three_arm_replay.paired",
@@ -424,7 +553,7 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
             "B_vs_C": three_arm_public(paired(three_arm["B"], three_arm["C"]), release["status"]),
         },
         "items": [
-            {"anon_id": anon, "arms": {arm: _strip_anon(results[arm]["items"][i]) for arm in ARMS}}
+            {"anon_id": anon, "arms": {arm: public_item_row(results[arm]["items"][i]) for arm in ARMS}}
             for i, anon in enumerate(it["anon_id"] for it in pub["arm_pack"]["items"])
         ],
     }
@@ -449,7 +578,10 @@ def derive_scores(custody: dict[str, Any], held: dict[str, Any], frozen: dict[st
                 "arm_code": results[arm]["arm_code"],
                 "arm_freeze_recomputed_sha256": results[arm]["arm_freeze_recomputed_sha256"],
                 # 由冻结目录里现存的输出重建的快照摘要；与留存回执里的信任锚并列，二者不同说明输出在冻结后变了。
-                "int2_frozen_sha256_held": held["arms"][arm]["int2_binding"]["frozen_sha256"],
+                "int2_frozen_sha256_held": None if results[arm]["freeze_rejection"] else held["arms"][arm]["int2_binding"]["frozen_sha256"],
+                "freeze_rejection": results[arm]["freeze_rejection"],
+                # 逐题的对错类别、原因、首个正确名次（只在这里，不进脱敏报告）。
+                "items": results[arm]["items"],
                 "int2_frozen_sha256_recomputed": digest_obj(results[arm]["int2_snapshot"]) if results[arm]["int2_snapshot"] else None,
                 "three_arm_rows": results[arm]["three_arm_rows"],
                 "ranks": {
@@ -507,6 +639,8 @@ def int2_file_issues(custody: dict[str, Any], held: dict[str, Any], frozen: dict
     if pack_view is None or digest_obj(pack_view) != pack_anchor:
         found.append("int2_pack_mismatch: frozen/int2 pack view is not the one the custodian recorded at publication")
     for arm in ARMS:
+        if is_rejected(held["arms"][arm]):
+            continue  # 冻结时被拒收的组没有快照；多出来的快照由 `_rejection_review` 报
         snapshot = frozen[arm].get("int2_snapshot")
         if snapshot is None or digest_obj(snapshot) != held["arms"][arm]["int2_binding"]["frozen_sha256"]:
             found.append(f"int2_frozen_mismatch: {arm}")
@@ -519,7 +653,3 @@ def int2_file_issues(custody: dict[str, Any], held: dict[str, Any], frozen: dict
                 raise
             found.append(f"{exc.code}: {arm}")
     return found
-
-
-def _strip_anon(row: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in row.items() if k != "anon_id"}

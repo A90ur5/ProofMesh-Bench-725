@@ -6,16 +6,31 @@
 回执写两份：`frozen/freeze_receipt.json`（评测方）和 `custodian/freeze_receipt.json`（保管端留存）。
 评分与复算只认保管端那一份；它的摘要 `freeze_receipt_sha256` 会写进每一份 pm-blind 的 `run_id` 和两份报告，
 所以“先评分后冻结”或“冻结后改输出”都对不上。
+
+一组没过冻结前的检查时有两种做法。默认是整次停下，什么都不冻结。`freeze --record-arm-rejections` 则照常冻结
+过了检查的组，并在回执里给没过的那一组记一条拒收（`pm-int3/arm-freeze-rejected/v1`：检测代码，加上它当时那份
+输出的文件清单；文件本身原样留在 `frozen/arms/<组>/` 作证据）。拒收记录和别的组条目一样进回执摘要，
+评分时这一组不判分，整组记 `tampered`，原因就是那个检测代码；保管端另把同样的检查在证据上重做一遍（`scoring.py`）。
+没有一组被拒收时，两种做法写出的回执逐字节相同。
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from . import int2_binding
 from .arm_io import item_content_digests
 from .common import ARMS, digest_obj, digest_ok, files_digest, with_digest
 from .runconfig import model_version_digest
+
+# 冻结时被拒收的组在回执里的条目。它没有逐题内容和 INT-2 绑定：这一组没有进入冻结，也不会被判分。
+REJECTED_SCHEMA = "pm-int3/arm-freeze-rejected/v1"
+REJECTED_STATE = "rejected_at_freeze"
+# 回执里有拒收记录时，评分与复算各报一条这个代码（另报拒收的原因代码本身）。
+REJECTION_ISSUE = "arm_rejected_at_freeze"
+# 拒收的原因代码会进脱敏报告，所以只能是本层检测代码那种写法，不能是任意文本。
+_CODE_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 # 组级字段：任何一项与保管端留存的回执不同，这一组全部题记 tampered。
 ARM_LEVEL_FIELDS = (
@@ -76,6 +91,45 @@ def build_arm_freeze(
     return with_digest(body, "arm_freeze_sha256"), snapshot
 
 
+def is_rejected(entry: Any) -> bool:
+    """回执里这一组的条目是不是一条冻结时的拒收记录。"""
+    return isinstance(entry, dict) and entry.get("schema") == REJECTED_SCHEMA
+
+
+def rejected_arms(receipt: Any) -> tuple[str, ...]:
+    """回执里记着冻结时被拒收的组；回执形状不对时返回空（形状另由 `receipt_self_issues` 报）。"""
+    arms = receipt.get("arms") if isinstance(receipt, dict) else None
+    if not isinstance(arms, dict):
+        return ()
+    return tuple(arm for arm in ARMS if is_rejected(arms.get(arm)))
+
+
+def build_arm_rejection(
+    arm: str, code: str, *, run_config: dict[str, Any], release: dict[str, Any], output_files: dict[str, str] | None
+) -> dict[str, Any]:
+    """一组在冻结时被拒收的记录。`output_files` 是它当时那份输出目录的文件清单（证据，原样留在冻结目录里）；
+
+    目录列不出来或带符号链接时拿不到清单，传 `None`：记 `evidence_copied = false`，冻结目录里这一组是空的。
+    只记检测代码，不记报错原文：原文里可能带这一组自己起的文件名或它写在输出里的字符串。
+    """
+    files = dict(sorted((output_files or {}).items()))
+    body = {
+        "schema": REJECTED_SCHEMA,
+        "arm": arm,
+        "state": REJECTED_STATE,
+        "rejection_code": code,
+        "status": release["status"],
+        "release_sha256": release["release_sha256"],
+        "arm_pack_sha256": release["arm_pack_sha256"],
+        "run_config_sha256": release["run_config_sha256"],
+        "model_version_sha256": model_version_digest(run_config, arm),
+        "evidence_copied": output_files is not None,
+        "output_files": files,
+        "output_files_sha256": files_digest(files),
+    }
+    return with_digest(body, "arm_freeze_sha256")
+
+
 def build_receipt(arm_freezes: dict[str, dict[str, Any]], *, frozen_at: str, release: dict[str, Any]) -> dict[str, Any]:
     body = {
         "schema": "pm-int3/freeze-receipt/v1",
@@ -101,7 +155,45 @@ def receipt_self_issues(receipt: Any) -> list[str]:
         entry = receipt["arms"][arm]
         if not digest_ok(entry, "arm_freeze_sha256") or receipt.get("arm_freeze_sha256", {}).get(arm) != entry.get("arm_freeze_sha256"):
             issues.append(f"freeze_receipt_digest_mismatch: arm {arm} entry does not match its digest")
+        if is_rejected(entry) and not _rejection_entry_ok(arm, entry):
+            issues.append(f"freeze_receipt_schema: arm {arm} rejection entry is malformed")
     return issues
+
+
+_REJECTION_KEYS = frozenset(
+    {
+        "schema",
+        "arm",
+        "state",
+        "rejection_code",
+        "status",
+        "release_sha256",
+        "arm_pack_sha256",
+        "run_config_sha256",
+        "model_version_sha256",
+        "evidence_copied",
+        "output_files",
+        "output_files_sha256",
+        "arm_freeze_sha256",
+    }
+)
+
+
+def _rejection_entry_ok(arm: str, entry: dict[str, Any]) -> bool:
+    """拒收条目只能是 `build_arm_rejection` 写出的那个样子：键集合封闭（不带逐题内容、INT-2 绑定之类别的东西）。"""
+    code, files = entry.get("rejection_code"), entry.get("output_files")
+    return (
+        set(entry) == _REJECTION_KEYS
+        and entry.get("arm") == arm
+        and entry.get("state") == REJECTED_STATE
+        and isinstance(code, str)
+        and bool(_CODE_RE.match(code))
+        and isinstance(entry.get("evidence_copied"), bool)
+        and isinstance(files, dict)
+        and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items())
+        and (entry["evidence_copied"] or not files)
+        and entry.get("output_files_sha256") == files_digest(files)
+    )
 
 
 def _candidate_signature(arm_freeze: dict[str, Any]) -> str:
@@ -121,7 +213,9 @@ def compare_with_held(arm: str, recomputed: dict[str, Any], held_receipt: dict[s
     signature = _candidate_signature(recomputed)
     if signature != _candidate_signature(held):
         for other in ARMS:
-            if other != arm and signature == _candidate_signature(held_receipt["arms"][other]):
+            if other == arm or is_rejected(held_receipt["arms"][other]):
+                continue  # 冻结时被拒收的组没有冻结过候选，无从对调
+            if signature == _candidate_signature(held_receipt["arms"][other]):
                 return f"arm_outputs_swapped: slot {arm} now holds the candidates frozen for arm {other}", {}
     for field in ARM_LEVEL_FIELDS:
         if recomputed[field] != held[field]:

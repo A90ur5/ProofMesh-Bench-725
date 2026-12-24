@@ -10,12 +10,15 @@
       },
       "arm_freeze_sha256": "d818dfadd29f02fbcf6121345cc0e386871ce19cddc8f7a091613968ac21c7ee",
       "billing": {
-        "attempts_measured_subtotal": 9,
+        "attempts_measured_subtotal": null,
         "attempts_measurement_status": "not_measured",
+        "attempts_simulated_subtotal": 9,
         "attempts_total": null,
-        "billed_ms_measured_subtotal": 287,
+        "billed_ms_measured_subtotal": null,
+        "billed_ms_simulated_subtotal": 287,
         "billed_ms_total": null,
-        "billed_tokens_measured_subtotal": 364,
+        "billed_tokens_measured_subtotal": null,
+        "billed_tokens_simulated_subtotal": 364,
         "billed_tokens_total": null,
         "cap_check": "not_measured",
         "caps": {
@@ -26,16 +29,18 @@
         },
         "known_ms_lower_bound": 287,
         "known_tokens_lower_bound": 364,
-        "model_ms_measured_subtotal": 287,
-        "model_tokens_measured_subtotal": 364,
+        "model_ms_measured_subtotal": null,
+        "model_ms_simulated_subtotal": 287,
+        "model_tokens_measured_subtotal": null,
+        "model_tokens_simulated_subtotal": 364,
         "ms_measurement_status": "not_measured",
         "overhead_measured_subtotal": {
-          "retry_ms": 0,
-          "retry_tokens": 0,
-          "review_ms": 0,
-          "review_tokens": 0,
-          "scheduler_ms": 0,
-          "scheduler_tokens": 0
+          "retry_ms": null,
+          "retry_tokens": null,
+          "review_ms": null,
+          "review_tokens": null,
+          "scheduler_ms": null,
+          "scheduler_tokens": null
         },
         "overhead_not_measured_rows": {
           "retry_ms": 1,
@@ -45,18 +50,31 @@
           "scheduler_ms": 1,
           "scheduler_tokens": 1
         },
+        "overhead_simulated_subtotal": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 0,
+          "scheduler_tokens": 0
+        },
         "retried_rows_measured": 0,
+        "retried_rows_simulated": 0,
         "rows": 10,
         "rows_attempts_not_measured": 1,
-        "rows_ms_measured": 9,
+        "rows_ms_measured": 0,
         "rows_ms_not_measured": 1,
-        "rows_tokens_measured": 9,
+        "rows_ms_simulated": 9,
+        "rows_tokens_measured": 0,
         "rows_tokens_not_measured": 1,
+        "rows_tokens_simulated": 9,
         "rule": "pm-int3/billing/v1",
         "tokens_estimated_separate": null,
-        "tokens_measurement_status": "not_measured"
+        "tokens_measurement_status": "not_measured",
+        "usage_basis": "simulated_not_measured"
       },
       "content_correct_at_rank1_but_unmeasured": 0,
+      "freeze_rejection": null,
       "int2_binding": {
         "frozen_sha256": "709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c",
         "interface": "pm725.ranked-replay/frozen/v1",
@@ -178,14 +196,17 @@
       },
       "arm_freeze_sha256": "cef1b376cbc8668253b9fa84373dec90df4423135df4e36762694c926d9f515c",
       "billing": {
-        "attempts_measured_subtotal": 11,
-        "attempts_measurement_status": "measured",
+        "attempts_measured_subtotal": null,
+        "attempts_measurement_status": "simulated",
+        "attempts_simulated_subtotal": 11,
         "attempts_total": 11,
-        "billed_ms_measured_subtotal": 360,
+        "billed_ms_measured_subtotal": null,
+        "billed_ms_simulated_subtotal": 360,
         "billed_ms_total": 360,
-        "billed_tokens_measured_subtotal": 564,
+        "billed_tokens_measured_subtotal": null,
+        "billed_tokens_simulated_subtotal": 564,
         "billed_tokens_total": 564,
-        "cap_check": "within_caps",
+        "cap_check": "within_caps_simulated",
         "caps": {
           "per_case_time_cap_ms": 100,
           "per_case_token_cap": 120,
@@ -194,16 +215,18 @@
         },
         "known_ms_lower_bound": 360,
         "known_tokens_lower_bound": 564,
-        "model_ms_measured_subtotal": 308,
-        "model_tokens_measured_subtotal": 484,
-        "ms_measurement_status": "measured",
+        "model_ms_measured_subtotal": null,
+        "model_ms_simulated_subtotal": 308,
+        "model_tokens_measured_subtotal": null,
+        "model_tokens_simulated_subtotal": 484,
+        "ms_measurement_status": "simulated",
         "overhead_measured_subtotal": {
-          "retry_ms": 12,
-          "retry_tokens": 20,
-          "review_ms": 0,
-          "review_tokens": 0,
-          "scheduler_ms": 40,
-          "scheduler_tokens": 60
+          "retry_ms": null,
+          "retry_tokens": null,
+          "review_ms": null,
+          "review_tokens": null,
+          "scheduler_ms": null,
+          "scheduler_tokens": null
         },
         "overhead_not_measured_rows": {
           "retry_ms": 0,
@@ -213,18 +236,31 @@
           "scheduler_ms": 0,
           "scheduler_tokens": 0
         },
-        "retried_rows_measured": 1,
+        "overhead_simulated_subtotal": {
+          "retry_ms": 12,
+          "retry_tokens": 20,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 40,
+          "scheduler_tokens": 60
+        },
+        "retried_rows_measured": 0,
+        "retried_rows_simulated": 1,
         "rows": 10,
         "rows_attempts_not_measured": 0,
-        "rows_ms_measured": 10,
+        "rows_ms_measured": 0,
         "rows_ms_not_measured": 0,
-        "rows_tokens_measured": 10,
+        "rows_ms_simulated": 10,
+        "rows_tokens_measured": 0,
         "rows_tokens_not_measured": 0,
+        "rows_tokens_simulated": 10,
         "rule": "pm-int3/billing/v1",
         "tokens_estimated_separate": null,
-        "tokens_measurement_status": "measured"
+        "tokens_measurement_status": "simulated",
+        "usage_basis": "simulated_not_measured"
       },
       "content_correct_at_rank1_but_unmeasured": 0,
+      "freeze_rejection": null,
       "int2_binding": {
         "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
         "interface": "pm725.ranked-replay/frozen/v1",
@@ -346,12 +382,15 @@
       },
       "arm_freeze_sha256": "77d9134f565c84b40ed62a9d0dfc70259dab51c22a0140204dfae8cd0d1edb35",
       "billing": {
-        "attempts_measured_subtotal": 10,
-        "attempts_measurement_status": "measured",
+        "attempts_measured_subtotal": null,
+        "attempts_measurement_status": "simulated",
+        "attempts_simulated_subtotal": 10,
         "attempts_total": 10,
-        "billed_ms_measured_subtotal": 463,
+        "billed_ms_measured_subtotal": null,
+        "billed_ms_simulated_subtotal": 463,
         "billed_ms_total": 463,
-        "billed_tokens_measured_subtotal": 594,
+        "billed_tokens_measured_subtotal": null,
+        "billed_tokens_simulated_subtotal": 594,
         "billed_tokens_total": null,
         "cap_check": "not_measured",
         "caps": {
@@ -362,16 +401,18 @@
         },
         "known_ms_lower_bound": 463,
         "known_tokens_lower_bound": 610,
-        "model_ms_measured_subtotal": 303,
-        "model_tokens_measured_subtotal": 450,
-        "ms_measurement_status": "measured",
+        "model_ms_measured_subtotal": null,
+        "model_ms_simulated_subtotal": 303,
+        "model_tokens_measured_subtotal": null,
+        "model_tokens_simulated_subtotal": 450,
+        "ms_measurement_status": "simulated",
         "overhead_measured_subtotal": {
-          "retry_ms": 0,
-          "retry_tokens": 0,
-          "review_ms": 120,
-          "review_tokens": 100,
-          "scheduler_ms": 40,
-          "scheduler_tokens": 60
+          "retry_ms": null,
+          "retry_tokens": null,
+          "review_ms": null,
+          "review_tokens": null,
+          "scheduler_ms": null,
+          "scheduler_tokens": null
         },
         "overhead_not_measured_rows": {
           "retry_ms": 0,
@@ -381,18 +422,31 @@
           "scheduler_ms": 0,
           "scheduler_tokens": 0
         },
+        "overhead_simulated_subtotal": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 120,
+          "review_tokens": 100,
+          "scheduler_ms": 40,
+          "scheduler_tokens": 60
+        },
         "retried_rows_measured": 0,
+        "retried_rows_simulated": 0,
         "rows": 10,
         "rows_attempts_not_measured": 0,
-        "rows_ms_measured": 10,
+        "rows_ms_measured": 0,
         "rows_ms_not_measured": 0,
-        "rows_tokens_measured": 9,
+        "rows_ms_simulated": 10,
+        "rows_tokens_measured": 0,
         "rows_tokens_not_measured": 1,
+        "rows_tokens_simulated": 9,
         "rule": "pm-int3/billing/v1",
         "tokens_estimated_separate": 46,
-        "tokens_measurement_status": "not_measured"
+        "tokens_measurement_status": "not_measured",
+        "usage_basis": "simulated_not_measured"
       },
       "content_correct_at_rank1_but_unmeasured": 1,
+      "freeze_rejection": null,
       "int2_binding": {
         "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
         "interface": "pm725.ranked-replay/frozen/v1",
@@ -569,55 +623,28 @@
           "attempts": 1,
           "billed_ms": 20,
           "billed_tokens": 37,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "zero_hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 34,
           "billed_tokens": 54,
-          "first_correct_rank": 3,
-          "int2_first_correct": {
-            "candidate_rank": 3,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-277c277b5311202c00e6",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 46,
           "billed_tokens": 66,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
-            "item_id": "q-277c277b5311202c00e6",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -628,55 +655,28 @@
           "attempts": 1,
           "billed_ms": 100,
           "billed_tokens": 32,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": null,
           "status": "timeout",
           "tokens_estimated": null,
-          "top1": "timeout",
-          "topk": "timeout",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 32,
           "billed_tokens": 50,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-3948e58da70a7950d019",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 44,
           "billed_tokens": 62,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
-            "item_id": "q-3948e58da70a7950d019",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -687,56 +687,29 @@
           "attempts": 1,
           "billed_ms": 23,
           "billed_tokens": 41,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c",
-            "item_id": "q-3f57bb783db4dd58efa5",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 32,
           "billed_tokens": 50,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-3f57bb783db4dd58efa5",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 44,
           "billed_tokens": null,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [
             "tokens_used"
           ],
-          "reason": "missing_usage",
           "status": "answered",
           "tokens_estimated": 46,
-          "top1": "unmeasurable",
-          "topk": "unmeasurable",
           "usage_measurement_status": "not_measured"
         }
       }
@@ -748,55 +721,28 @@
           "attempts": 1,
           "billed_ms": 23,
           "billed_tokens": 41,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c",
-            "item_id": "q-4d354683bc00fc717bea",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 22,
           "billed_tokens": 34,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": "candidate_refused",
           "status": "refused",
           "tokens_estimated": null,
-          "top1": "refused",
-          "topk": "refused",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 44,
           "billed_tokens": 62,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
-            "item_id": "q-4d354683bc00fc717bea",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -807,55 +753,28 @@
           "attempts": 1,
           "billed_ms": 23,
           "billed_tokens": 41,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "zero_hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 37,
           "billed_tokens": 58,
-          "first_correct_rank": 2,
-          "int2_first_correct": {
-            "candidate_rank": 2,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-50f7556cf00a3d82ffe4",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 49,
           "billed_tokens": 70,
-          "first_correct_rank": 2,
-          "int2_first_correct": {
-            "candidate_rank": 2,
-            "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
-            "item_id": "q-50f7556cf00a3d82ffe4",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -866,61 +785,28 @@
           "attempts": 1,
           "billed_ms": 26,
           "billed_tokens": 45,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c",
-            "item_id": "q-7797a7d56219078a95d9",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 2,
           "billed_ms": 47,
           "billed_tokens": 74,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-7797a7d56219078a95d9",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 47,
           "billed_tokens": 66,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
-            "item_id": "q-7797a7d56219078a95d9",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -931,43 +817,28 @@
           "attempts": 1,
           "billed_ms": 23,
           "billed_tokens": 41,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": "item_unqualified",
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "unmeasurable",
-          "topk": "unmeasurable",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 37,
           "billed_tokens": 58,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": "item_unqualified",
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "unmeasurable",
-          "topk": "unmeasurable",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 49,
           "billed_tokens": 70,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": "item_unqualified",
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "unmeasurable",
-          "topk": "unmeasurable",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -978,55 +849,28 @@
           "attempts": 1,
           "billed_ms": 20,
           "billed_tokens": 37,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "zero_hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 34,
           "billed_tokens": 54,
-          "first_correct_rank": 3,
-          "int2_first_correct": {
-            "candidate_rank": 3,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-c096617423d86a0b23ad",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 46,
           "billed_tokens": 66,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
-            "item_id": "q-c096617423d86a0b23ad",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -1037,49 +881,28 @@
           "attempts": 1,
           "billed_ms": 29,
           "billed_tokens": 49,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "zero_hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 43,
           "billed_tokens": 66,
-          "first_correct_rank": 3,
-          "int2_first_correct": {
-            "candidate_rank": 3,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-e38f76f22a985b3d2677",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 40,
           "billed_tokens": 54,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "zero_hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     },
@@ -1090,68 +913,48 @@
           "attempts": null,
           "billed_ms": null,
           "billed_tokens": null,
-          "first_correct_rank": null,
-          "int2_first_correct": null,
           "not_measured_fields": [
             "usage"
           ],
-          "reason": null,
           "status": "error",
           "tokens_estimated": null,
-          "top1": "error",
-          "topk": "error",
           "usage_measurement_status": "not_measured"
         },
         "B": {
           "attempts": 1,
           "billed_ms": 42,
           "billed_tokens": 66,
-          "first_correct_rank": 4,
-          "int2_first_correct": {
-            "candidate_rank": 4,
-            "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
-            "item_id": "q-f9ec2ce55234c8487d2a",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "zero_hit",
-          "topk": "zero_hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         },
         "C": {
           "attempts": 1,
           "billed_ms": 54,
           "billed_tokens": 78,
-          "first_correct_rank": 1,
-          "int2_first_correct": {
-            "candidate_rank": 1,
-            "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
-            "item_id": "q-f9ec2ce55234c8487d2a",
-            "seed": 400725,
-            "slot": "candidates"
-          },
           "not_measured_fields": [],
-          "reason": null,
           "status": "answered",
           "tokens_estimated": null,
-          "top1": "hit",
-          "topk": "hit",
-          "usage_measurement_status": "measured"
+          "usage_measurement_status": "simulated"
         }
       }
     }
   ],
+  "per_item_scope": {
+    "aggregates": "partial_information_about_answers",
+    "aggregates_note": "各组的命中数与类别计数由答案算出；全部命中、零命中或某个计数只有一题对得上时，能由它们定位到题。",
+    "outcomes_and_ranks": "custodian_report_only",
+    "public_fields": "arm_reported_status_and_usage_only",
+    "reason": "一组知道自己每个名次写的是什么；逐题公开对错或首个正确名次，就等于把那道题的答案告诉它。"
+  },
   "question_count": 10,
   "release_leak_check": {
     "counts_by_category": {},
     "ok": true,
     "scope": "arm_inputs_rebuilt_from_custody"
   },
-  "report_sha256": "10c283507ba95d6c18b1c19938251e8796c6b72bcdaffe995b6fee1ff3866313",
+  "report_sha256": "21143cf7b215eeb5844cf337309e3f6fa21d28ef7c56c0efc856baa931397118",
   "run_config": {
     "arms": {
       "A": {

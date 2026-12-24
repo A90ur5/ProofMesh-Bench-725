@@ -37,6 +37,7 @@ from .common import (
     digest_obj,
     digest_ok,
     dump_json,
+    encodable,
     issue_code,
     json_bytes,
     read_bytes,
@@ -56,7 +57,7 @@ from .custody import (
     seal_master,
     validate_release,
 )
-from .freeze import build_arm_freeze, build_receipt, receipt_self_issues
+from .freeze import build_arm_freeze, build_arm_rejection, build_receipt, receipt_self_issues, rejected_arms
 from .runconfig import run_config_digest, validate_run_config
 from .scoring import blind_run_id, derive_scores
 
@@ -242,14 +243,43 @@ def _load_public(out: Path) -> dict[str, Any]:
     return {"raw": raw, "release": release, "arm_pack": arm_pack, "run_config": run_config}
 
 
+# 只牵涉一组（或跨组检查点名的两组）的冻结前检查会抛出的异常。带代码的是拒收；其余是读到形状不对的文档。
+_ARM_CHECK_ERRORS = (Int3Error, KeyError, TypeError, AttributeError, IndexError, UnicodeError, OSError)
+# 不是哪一组的问题、任何情况下都整次停下的代码。
+RUN_LEVEL_CODES = frozenset({"int2_interface_drift"})
+
+
+def _listing(root: Path) -> dict[str, str] | None:
+    """一组输出目录的文件清单；列不出来、带符号链接或有读不了的文件时返回 `None`。"""
+    try:
+        return tree_files(root)
+    except (Int3Error, OSError):
+        return None
+
+
 @coded
 def freeze_phase(
-    out_dir: str | Path, *, now: str | None = None, expected_release_sha256: str | None = None
+    out_dir: str | Path,
+    *,
+    now: str | None = None,
+    expected_release_sha256: str | None = None,
+    record_arm_rejections: bool = False,
 ) -> dict[str, Any]:
     """评分前冻结。不读 `custodian/` 里的任何内容；最后把回执交存到 `custodian/freeze_receipt.json`。
 
     `expected_release_sha256` 是保管端在发布时另行告知的发布摘要。不给它时，评测方只能确认
     `public/` 自洽、三组输入与 `public/` 相同；连 `public/` 一起被换掉的情况要到保管端评分时才会暴露。
+
+    一组的输出没过只看它自己的检查（输出目录、输出格式、预算上限、INT-2 快照能不能建），或者跨组检查点了它的名
+    （两组同一份字节、整份重放）时：
+
+    - 默认整次停下，什么都不冻结，三组都一样。抛出的 `Int3Error` 带 `rejectable_arms`，说明是哪一组（或哪两组）。
+    - `record_arm_rejections=True`：过了检查的组照常冻结；没过的组在回执里记一条拒收（检测代码 + 它那份输出的
+      文件清单），文件原样留在 `frozen/arms/<组>/` 作证据，不建 INT-2 快照。返回值的 `arm_rejections` 列出这些组。
+      这样要把另两组做完，不需要动没过的那一组的输出；它被拒收这件事和原因都钉在回执里。
+
+    `public/`、`arms/` 的布局、三组输入这几项检查，以及 INT-2 接口变了（`int2_interface_drift`），不属于哪一组的输出，
+    两种做法下都整次停下。没有一组被拒收时，两种做法写出的东西逐字节相同。
     """
     out = Path(out_dir)
     int2_calls_before = int2_binding.structural_check_calls()
@@ -262,21 +292,82 @@ def freeze_phase(
     arm_io.check_arms_layout(out / "arms")
     arm_input_sha256 = arm_io.check_arm_inputs(out / "arms", pub["raw"])
     roots = {arm: out / "arms" / arm / "output" for arm in ARMS}
-    manifests = arm_io.check_output_trees(roots, run_config)
-    outputs = {}
+    rejected: dict[str, dict[str, str]] = {}
+
+    def settle(arms: tuple[str, ...], exc: Exception) -> None:
+        """一项点了某一组（或某两组）名的检查没过：默认照原样抛出，整次停下；要求记录时记到这几组头上。"""
+        if isinstance(exc, Int3Error):
+            code = exc.code
+        else:
+            code = "file_unreadable" if isinstance(exc, OSError) else "malformed_document"
+        if code in RUN_LEVEL_CODES:
+            raise exc
+        if not record_arm_rejections:
+            if isinstance(exc, Int3Error):
+                exc.rejectable_arms = arms
+            raise exc  # 不带代码的异常照原样往外抛（文档形状不对的由 @coded 转成 malformed_document），与原先相同
+        detail = exc.detail if isinstance(exc, Int3Error) else exc.__class__.__name__
+        for arm in arms:
+            rejected.setdefault(arm, {"code": code, "detail": detail})  # 一组只记它第一个没过的检查
+
+    # 1. 每组的输出目录：文件种类与缓存命名空间。
+    manifests: dict[str, dict[str, str]] = {}
     for arm in ARMS:
-        doc = read_json(roots[arm] / arm_io.OUTPUT_FILE, "arm_output_unreadable")
-        outputs[arm] = arm_io.validate_arm_output(
-            doc, arm, run_config=run_config, release=release, arm_pack=pub["arm_pack"], arm_input_sha256=arm_input_sha256
-        )
-    arm_io.check_no_replay(outputs)
+        try:
+            manifests[arm] = arm_io.check_arm_output_tree(roots[arm], arm, run_config)
+        except _ARM_CHECK_ERRORS as exc:
+            settle((arm,), exc)
+    # 2. 同一份字节出现在两组的输出目录里。其中一组已经因为自己目录里的东西被点名时，这份字节算在它头上；
+    #    两组各自的目录都挑不出毛病时，无从判断是谁拿了谁的，两组都记（与保管端评分时的规矩相同）。
+    listed = {arm: manifests[arm] if arm in manifests else _listing(roots[arm]) for arm in ARMS}
+    # 被拒收的组留作证据的文件清单：列不出来，或文件名写不进回执（编不成 UTF-8）时留不了。
+    evidence = {arm: files if files is not None and encodable(files) else None for arm, files in listed.items()}
+    already = set(rejected)
+    for other_arm, other_rel, arm, rel in arm_io.shared_artifacts({a: f for a, f in listed.items() if f is not None}):
+        if other_arm not in already and arm not in already:
+            settle((other_arm, arm), Int3Error("cross_arm_shared_artifact", f"{other_arm}/{other_rel} and {arm}/{rel} are the same bytes"))
+    # 3. 每组的输出文档。
+    outputs: dict[str, dict[str, Any]] = {}
+    for arm in ARMS:
+        if arm in rejected:
+            continue
+        try:
+            doc = read_json(roots[arm] / arm_io.OUTPUT_FILE, "arm_output_unreadable")
+            outputs[arm] = arm_io.validate_arm_output(
+                doc, arm, run_config=run_config, release=release, arm_pack=pub["arm_pack"], arm_input_sha256=arm_input_sha256
+            )
+        except _ARM_CHECK_ERRORS as exc:
+            settle((arm,), exc)
+    # 4. 两组的逐题内容整份相同（改个标签重放）：分不出谁抄谁，两组都记。
+    #    前面已被拒收的组，只要它的输出留得成证据、文档的形状够比，也参加比较：一组的内容与被拒收那组整份相同，
+    #    同样分不出谁抄谁，这一组也记（已被拒收的那组保留它先记下的代码）。留不成证据的不比：不顺着它的目录去读，
+    #    保管端也没有东西可以重做这项比较。默认做法走不到这里（前面已经整次停下）。
+    comparable = {arm: doc for arm, doc in outputs.items() if arm not in rejected}
+    for arm in sorted(rejected):
+        doc = _read_or_none(roots[arm] / arm_io.OUTPUT_FILE) if evidence[arm] is not None else None
+        if doc is not None and arm_io.replay_comparable(doc):
+            comparable[arm] = doc
+    for a, b in arm_io.replayed_pairs(comparable):
+        settle((a, b), Int3Error("cross_arm_replayed_output", f"{a} and {b} carry identical per-item content"))
     # INT-2 冻结格式要的题包视图：评测方只由 public/ 算；保管端发布时已由自己的材料另算一份并记下摘要。
     pack_view = int2_binding.build_pack_view(pub["arm_pack"], run_config, release)
-    freezes, snapshots = {}, {}
+    # 5. 上限校验与冻结记录。超限在这里拒收，不进入冻结。
+    freezes: dict[str, dict[str, Any]] = {}
+    snapshots: dict[str, dict[str, Any]] = {}
     for arm in ARMS:
-        arm_billing(arm, outputs[arm], run_config)  # 只为上限校验；超限在这里拒收，不进入冻结
-        freezes[arm], snapshots[arm] = build_arm_freeze(
-            outputs[arm], run_config=run_config, release=release, output_files=manifests[arm], pack_view=pack_view
+        if arm in rejected:
+            continue
+        try:
+            arm_billing(arm, outputs[arm], run_config)
+            freezes[arm], snapshots[arm] = build_arm_freeze(
+                outputs[arm], run_config=run_config, release=release, output_files=manifests[arm], pack_view=pack_view
+            )
+        except _ARM_CHECK_ERRORS as exc:
+            freezes.pop(arm, None)
+            settle((arm,), exc)
+    for arm in rejected:
+        freezes[arm] = build_arm_rejection(
+            arm, rejected[arm]["code"], run_config=run_config, release=release, output_files=evidence[arm]
         )
     frozen_at = require_iso_utc(now, "now") if now is not None else utc_now()
     receipt = build_receipt(freezes, frozen_at=frozen_at, release=release)
@@ -286,6 +377,12 @@ def freeze_phase(
         raise Int3Error("freeze_already_deposited", "the custodian already holds a different freeze receipt for this run")
     envrecord.drop_previous(out, envrecord.STAGE_FREEZE)  # 动手写产物之前先删掉本阶段上一次的环境记录，免得它过期留着
     for arm in ARMS:
+        if arm in rejected:
+            # 被拒收的组：只把它当时的输出原样留作证据（留不了时目录是空的），不建快照。
+            (out / "frozen" / "arms" / arm).mkdir(parents=True, exist_ok=True)
+            for rel in freezes[arm]["output_files"]:
+                write_bytes(out / "frozen" / "arms" / arm / rel, read_bytes(roots[arm] / rel))
+            continue
         for rel in manifests[arm]:
             write_bytes(out / "frozen" / "arms" / arm / rel, read_bytes(roots[arm] / rel))
         dump_json(out / "frozen" / "int2" / f"{arm}.json", snapshots[arm])
@@ -301,9 +398,15 @@ def freeze_phase(
         "freeze_receipt_sha256": receipt["freeze_receipt_sha256"],
         "arm_freeze_sha256": receipt["arm_freeze_sha256"],
         "frozen_at": frozen_at,
-        # 三份快照的摘要就是 INT-2 绑定元组的第一项；它们也在保管端留存的回执里。
+        # 三份快照的摘要就是 INT-2 绑定元组的第一项；它们也在保管端留存的回执里。被拒收的组没有快照，记 null。
         "int2_pack_sha256": digest_obj(pack_view),
-        "int2_frozen_sha256": {arm: receipt["arms"][arm]["int2_binding"]["frozen_sha256"] for arm in ARMS},
+        "int2_frozen_sha256": {
+            arm: None if arm in rejected else receipt["arms"][arm]["int2_binding"]["frozen_sha256"] for arm in ARMS
+        },
+        # 冻结时被拒收的组（只有 record_arm_rejections 时才可能非空）。报错原文只在这里，不进回执。
+        "arm_rejections": {
+            arm: {**rejected[arm], "evidence_copied": receipt["arms"][arm]["evidence_copied"]} for arm in ARMS if arm in rejected
+        },
         "environment_record": environment_record,
     }
 
@@ -344,13 +447,30 @@ def load_custody(out: Path) -> dict[str, Any]:
     }
 
 
-def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, Any]:
+def _output_precheck(root: Path, arm: str, run_config: dict[str, Any]) -> str | None:
+    """评测方冻结时对一组输出目录做的头两步（目录检查、读输出文档），用同样的检测代码在冻结副本上重做。
+
+    只对留存回执里记着“冻结时被拒收”的组做，供保管端核对那条拒收记录（`scoring._rejection_review`）。
+    """
+    try:
+        arm_io.check_arm_output_tree(root, arm, run_config)
+        read_json(root / arm_io.OUTPUT_FILE, "arm_output_unreadable")
+    except Int3Error as exc:
+        return exc.code
+    except OSError:
+        return "file_unreadable"
+    return None
+
+
+def load_frozen(out: Path, custody: dict[str, Any], rejected: tuple[str, ...] = ()) -> dict[str, Any]:
     """读冻结目录里的三组输出，对每组做输出侧泄漏扫描，并重做跨组缓存隔离检查。
 
     读不了的组带上错误代码，由评分记为 tampered。隔离检查与评测方冻结时做的是同一套
     （`arm_io.check_arm_output_tree`、`shared_artifacts`）：保管端不假定评测方做过。
     `frozen/int2/` 下的快照与题包视图是待检文件，原样读进来（读不了记 `None`），由评分拿保管端留存的摘要去比。
     返回值除三组各一项外，另有 `layout_issues`：冻结目录里多出来的东西和被重写过字节的快照。
+    `rejected` 是留存回执里记着冻结时被拒收的组：它们的目录里是留作证据的原样输出（或者是空的），没有快照；
+    对它们另记 `precheck`（冻结时头两步检查在证据上重做的结果）和 `int2_snapshot_present`（不该有的快照在不在）。
     """
     frozen: dict[str, Any] = {"layout_issues": frozen_layout_issues(out / "frozen")}
     int2_pack_view = _read_or_none(out / "frozen" / "int2" / INT2_PACK_FILE)
@@ -364,7 +484,13 @@ def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, Any]:
             "leaks": [],
             "int2_snapshot": _read_or_none(out / "frozen" / "int2" / f"{arm}.json"),
             "int2_pack_view": int2_pack_view,
+            "precheck": None,
+            "int2_snapshot_present": None,
         }
+        if arm in rejected:
+            snapshot_path = out / "frozen" / "int2" / f"{arm}.json"
+            entry["int2_snapshot_present"] = snapshot_path.is_symlink() or snapshot_path.exists()
+            entry["precheck"] = _output_precheck(root, arm, custody["run_config"])
         try:
             entry["files"] = tree_files(root)
             entry["doc"] = read_json(root / arm_io.OUTPUT_FILE, "frozen_output_unreadable")
@@ -382,7 +508,11 @@ def load_frozen(out: Path, custody: dict[str, Any]) -> dict[str, Any]:
         frozen[arm] = entry
     # 同一份字节出现在两组的冻结目录里。若其中一组已经因为自己目录里的东西（别组命名空间的缓存等）
     # 被点名，这份字节就算在它头上；两组各自的目录都挑不出毛病时，无从判断是谁拿了谁的，两组都记。
+    # 冻结时已被拒收的组：这件事在冻结时就算在它头上了（回执里有记录），不再牵连和它同字节的另一组；
+    # 它的证据与别组同字节这一点，由保管端核对拒收记录时重做（`scoring._rejection_review`）。
     for other_arm, other_rel, arm, rel in arm_io.shared_artifacts({arm: frozen[arm]["files"] for arm in ARMS}):
+        if other_arm in rejected or arm in rejected:
+            continue
         if frozen[other_arm]["isolation_error"] is None and frozen[arm]["isolation_error"] is None:
             for owner in (other_arm, arm):
                 frozen[owner]["isolation_error"] = (
@@ -462,7 +592,7 @@ def score_phase(out_dir: str | Path, *, expected_freeze_sha256: str | None = Non
     anchor = anchor_state(expected_freeze_sha256, held.get("freeze_receipt_sha256") if isinstance(held, dict) else None)
     if anchor["state"] == "mismatch":
         raise Int3Error("expected_freeze_digest_mismatch", "custodian-held receipt differs from the digest given out of band; nothing was scored")
-    derived = derive_scores(custody, held, load_frozen(out, custody))
+    derived = derive_scores(custody, held, load_frozen(out, custody, rejected_arms(held)))
     envrecord.drop_previous(out, envrecord.STAGE_SCORE)  # 先删上一次的环境记录，再重写评分产物
     for rel, doc in derived["files"].items():
         dump_json(out / rel, doc)
@@ -655,7 +785,7 @@ def verify_phase(
             ["expected_freeze_digest_mismatch: custodian-held receipt differs from the digest given out of band"] if mismatch else [],
         )
 
-    frozen = load_frozen(out, custody)
+    frozen = load_frozen(out, custody, rejected_arms(held))
     derived = derive_scores(custody, held, frozen)
     isolation = [i for i in derived["issues"] if issue_code(i) in ISOLATION_CODES]
     int2_issues = [i for i in derived["issues"] if issue_code(i) in INT2_CODES]
