@@ -3108,6 +3108,17 @@ class TestInt2Binding(_Staged):
             calls = record["int2_structural_check_calls"]
             self.assertEqual(calls[int2_binding.CHECKER_REAL], calls[int2_binding.CHECKER_MIRROR], stage)
             self.assertGreater(calls[int2_binding.CHECKER_REAL], 0, stage)
+        # 命令行打印的标签，新键旧键都是带真实校验函数的那个。INT-4（#62）的装配步骤在 INT-2 可导入时，
+        # 按旧键核对的就是这个字面值。
+        from research.blind_three_arm import cli
+
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = cli.main(["run", "--out-dir", str(self.tmp / "with-real-package-cli")])
+        summary = json.loads(out.getvalue())
+        self.assertEqual((rc, summary["ok"], summary["matches_committed_sample"]), (0, True, True))
+        self.assertEqual(
+            (summary["int2_validator"], summary.get("int2_validator_stdout_only")), ("research.ranked_replay.freeze+local_mirror",) * 2
+        )
 
     def test_mirror_and_real_ranked_replay_validator_agree_on_every_tamper_case(self):
         real = self._real_freeze()
@@ -3130,7 +3141,7 @@ class TestEnvironmentRecord(_Staged):
     删掉、改掉、换成别的东西，判定、报告字节和退出码都不变。
     """
 
-    STATUS_KEYS = {"path", "written", "reason", "in_tree_sha256"}
+    STATUS_KEYS = {"path", "written", "reason", "older_record", "in_tree_sha256"}
 
     def _digests(self) -> dict:
         return {"expected_freeze_sha256": self.freeze_result["freeze_receipt_sha256"], "expected_release_sha256": self.published["release_sha256"]}
@@ -3143,7 +3154,10 @@ class TestEnvironmentRecord(_Staged):
         return rc, json.loads(out.getvalue())
 
     def _written(self, stage: str) -> dict:
-        return {"path": f"environment/{stage}.json", "written": True, "reason": None, "in_tree_sha256": False}
+        return {"path": f"environment/{stage}.json", "written": True, "reason": None, "older_record": "replaced_or_absent", "in_tree_sha256": False}
+
+    def _not_written(self, stage: str, reason: str, older_record: str) -> dict:
+        return {"path": f"environment/{stage}.json", "written": False, "reason": reason, "older_record": older_record, "in_tree_sha256": False}
 
     def test_each_stage_leaves_a_record_of_the_validator_it_ran(self):
         # 这个用例不挑环境：真包在不在都跑，按当前环境该用的那一套去核对。两条分支各自的用例在下面。
@@ -3179,7 +3193,7 @@ class TestEnvironmentRecord(_Staged):
         # 复算：不写盘时不写记录；全范围与窄范围各写各的，互不覆盖。
         run = self.copy("scored")
         dry = pipeline.verify_phase(run, write=False, **self._digests())
-        self.assertEqual(dry["environment_record"], {"path": "environment/verify.json", "written": False, "reason": "no_write_requested", "in_tree_sha256": False})
+        self.assertEqual(dry["environment_record"], self._not_written("verify", "no_write_requested", "not_touched"))
         self.assertEqual(sorted(_environment_records(run)), ["freeze", "score"])
         full = pipeline.verify_phase(run, **self._digests())
         self.assertEqual(full["environment_record"], self._written("verify"))
@@ -3272,14 +3286,15 @@ class TestEnvironmentRecord(_Staged):
             self.assertEqual((summary["tree_sha256"], summary["file_count"]), (committed["tree_sha256"], committed["file_count"]))
             self.assertEqual(summary["int2_validator"], label)
             self.assertEqual(summary["environment_records"], [self._written(stage) for stage in stages])
-            self.assertNotIn("int2_validator_stdout_only", summary)
+            # 旧键还在、值与新键相同：INT-4（#62）的装配步骤读的是 `run` 输出里的这个键。
+            self.assertEqual(summary["int2_validator_stdout_only"], label)
             self.assertEqual(rechecks[name]["int2_validator"], label)
             self.assertEqual(rechecks[name]["environment_record"], self._written("verify_custody_only"))
             written = read_json(self.tmp / f"{name}-cli" / "environment" / "verify_custody_only.json")
             self.assertEqual((written["stage"], written["int2_validator"]), ("verify_custody_only", label))
 
         def stable(doc: dict) -> dict:
-            return {k: v for k, v in doc.items() if k not in ("int2_validator", "elapsed_ms_stdout_only")}
+            return {k: v for k, v in doc.items() if k not in ("int2_validator", "int2_validator_stdout_only", "elapsed_ms_stdout_only")}
 
         self.assertEqual(stable(summaries["mirror"]), stable(summaries["real"]))
         self.assertEqual(stable(rechecks["mirror"]), stable(rechecks["real"]))
@@ -3406,7 +3421,8 @@ class TestEnvironmentRecord(_Staged):
                         self.assertEqual((record["int2_validator"], record["authenticated"]), (truthful, False))
                         self.assertNotIn("anchored", record)
                 else:
-                    self.assertEqual([(s["written"], s["reason"]) for s in statuses], [(False, reason), (False, reason)])
+                    # 路径不是普通目录、普通文件时不写，原处的东西也不碰。
+                    self.assertEqual(statuses, [self._not_written(stage, reason, "not_touched") for stage in ("score", "verify")])
                 if name == "records_become_symlinks":
                     self.assertTrue((run / env / "verify.json").is_symlink())
                 if name == "records_become_hard_links":
@@ -3426,6 +3442,265 @@ class TestEnvironmentRecord(_Staged):
         rc, doc = self._cli("verify", "--run-dir", run, "--no-write", *cli_digests)
         self.assertEqual((rc, doc["ok"], doc["conclusion"]), (3, False, pipeline.CONCLUSION_FAILED))
         self.assertEqual(self._cli("verify", "--run-dir", run, "--no-write")[0], 3)
+
+    def test_run_and_freeze_still_print_the_old_stdout_key_for_int4(self):
+        # 加环境记录之前，`run` / `freeze` 用 `int2_validator_stdout_only` 打印校验标签。INT-4（#62）的装配步骤
+        # 读的是 `run` 输出里的这个键，而且在 INT-2 可导入时要求它等于下面第二个字面值。所以旧键与新键并排保留。
+        from unittest import mock
+
+        from research.blind_three_arm import cli
+
+        self.assertEqual(cli.LEGACY_VALIDATOR_KEY, "int2_validator_stdout_only")
+        # 两个标签按字面钉住：别的分支拿字面值来比，改了要让这里先红。
+        self.assertEqual(int2_binding.MIRROR_LABEL, "local_mirror_of_pr63_at_353b662")
+        self.assertEqual(int2_binding.REAL_LABEL, "research.ranked_replay.freeze+local_mirror")
+
+        def exercise(name: str, label: str) -> None:
+            run = self.tmp / f"{name}-run"
+            rc, summary = self._cli("run", "--out-dir", run)
+            self.assertEqual(rc, 0, name)
+            # INT-4 的读法：`doc.get("int2_validator_stdout_only")`。
+            self.assertEqual(summary.get("int2_validator_stdout_only"), label, name)
+            self.assertEqual(summary["int2_validator"], label, name)
+            staged = self.tmp / f"{name}-staged"
+            shutil.copytree(self.staged, staged)
+            rc, frozen = self._cli("freeze", "--run-dir", staged, "--now", NOW, "--expected-release-sha256", self.published["release_sha256"])
+            self.assertEqual(rc, 0, name)
+            self.assertEqual((frozen["int2_validator"], frozen["int2_validator_stdout_only"]), (label, label), name)
+            self.assertEqual(frozen["freeze_receipt_sha256"], self.freeze_result["freeze_receipt_sha256"])
+            # 旧键只在原来就有它的两个子命令里；`score`、`verify` 从来没有过，只给新键。
+            rc, scored = self._cli("score", "--run-dir", staged)
+            self.assertEqual((rc, scored["int2_validator"]), (0, label), name)
+            self.assertNotIn("int2_validator_stdout_only", scored)
+            rc, verified = self._cli("verify", "--run-dir", staged, "--no-write", "--expected-freeze-sha256", frozen["freeze_receipt_sha256"])
+            self.assertEqual((rc, verified["int2_validator"]), (0, label), name)
+            self.assertNotIn("int2_validator_stdout_only", verified)
+
+        with mock.patch.object(int2_binding, "real_package_present", return_value=False):
+            exercise("mirror", int2_binding.MIRROR_LABEL)
+        with mock.patch.dict(sys.modules, _fake_ranked_replay(mirror.SCHEMA, mirror.validate)):
+            exercise("real", int2_binding.REAL_LABEL)
+
+    def test_a_failed_record_write_leaves_no_temporary_file_and_no_stale_record(self):
+        # 场景：运行目录里的记录是在只有镜像的环境里写的；后来在真包在场的环境里重跑评分和复算，产物被重写，
+        # 记录却写不成。此时旧记录若留着，就是“新产物旁边躺着一份说另一套校验的旧记录”，目录里看不出它过期。
+        import errno
+        from unittest import mock
+
+        env = envrecord.ENVIRONMENT_DIR
+        digests = self._digests()
+        cli_digests = ("--expected-freeze-sha256", digests["expected_freeze_sha256"], "--expected-release-sha256", digests["expected_release_sha256"])
+        watched = (
+            "custodian/freeze_receipt.json", "custodian/custodian_report.json", "custodian/verify_report.json",
+            "frozen/freeze_receipt.json", "report/deidentified_report.json", "report/verify_summary.json",
+        )
+        base = self.tmp / "base"
+        with mock.patch.object(int2_binding, "real_package_present", return_value=False):
+            sample.run_sample(base)
+        self.assertEqual({r["int2_validator"] for r in _environment_records(base).values()}, {int2_binding.MIRROR_LABEL})
+        real_open, real_replace, real_unlink = Path.open, os.replace, Path.unlink
+
+        def in_env(path) -> bool:
+            return Path(path).parent.name == env
+
+        def is_temporary(path) -> bool:
+            return in_env(path) and Path(path).name.endswith(".tmp")
+
+        class FailingHandle:
+            """写进去 10 个字节之后报磁盘已满。"""
+
+            def __init__(self, handle) -> None:
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                self.handle.close()
+                return False
+
+            def write(self, data) -> int:
+                self.handle.write(data[:10])
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+        def open_then_fail_on_write(path, mode="r", *args, **kwargs):
+            handle = real_open(path, mode, *args, **kwargs)
+            return FailingHandle(handle) if is_temporary(path) and mode == "xb" else handle
+
+        def open_denied(path, mode="r", *args, **kwargs):
+            if is_temporary(path) and mode == "xb":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return real_open(path, mode, *args, **kwargs)
+
+        def replace_fails(src, dst, *args, **kwargs):
+            if is_temporary(src):
+                raise OSError(errno.EIO, "Input/output error")
+            return real_replace(src, dst, *args, **kwargs)
+
+        def unlink_denied(path, *args, **kwargs):
+            if in_env(path):
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return real_unlink(path, *args, **kwargs)
+
+        def stages(run: Path):
+            """真包在场的环境里重跑评分和带摘要的复算：`{阶段: (退出码, 去掉 environment_record 的输出)}`、两份写入状态、关键产物字节。"""
+            with mock.patch.dict(sys.modules, _fake_ranked_replay(mirror.SCHEMA, mirror.validate)):
+                rc_score, score = self._cli("score", "--run-dir", run, "--expected-freeze-sha256", digests["expected_freeze_sha256"])
+                rc_verify, verify = self._cli("verify", "--run-dir", run, *cli_digests)
+            statuses = {"score": score.pop("environment_record"), "verify": verify.pop("environment_record")}
+            return {"score": (rc_score, score), "verify": (rc_verify, verify)}, statuses, {rel: (run / rel).read_bytes() for rel in watched}
+
+        def listing(run: Path) -> list[str]:
+            return sorted(p.name for p in (run / env).iterdir())
+
+        healthy = self.tmp / "healthy"
+        shutil.copytree(base, healthy)
+        want, statuses, want_bytes = stages(healthy)
+        self.assertEqual((want["score"][0], want["verify"][0]), (0, 0))
+        self.assertEqual((want["score"][1]["int2_validator"], want["verify"][1]["int2_validator"]), (int2_binding.REAL_LABEL,) * 2)
+        self.assertEqual(statuses, {"score": self._written("score"), "verify": self._written("verify")})
+        # 写得成时，重跑过的两个阶段的记录换成了新环境的；没重跑的冻结那份还是当时的。
+        self.assertEqual(
+            {stage: record["int2_validator"] for stage, record in _environment_records(healthy).items()},
+            {"freeze": int2_binding.MIRROR_LABEL, "score": int2_binding.REAL_LABEL, "verify": int2_binding.REAL_LABEL},
+        )
+
+        temporary = f".verify.json.{os.getpid()}.tmp"
+        # (注入的故障, 写入状态里的 reason, 目录里除 freeze.json 之外还剩什么)
+        cases = {
+            "disk_full_after_the_temporary_file_was_created": (mock.patch.object(Path, "open", open_then_fail_on_write), "write_failed_OSError", []),
+            "rename_into_place_fails": (mock.patch.object(os, "replace", replace_fails), "write_failed_OSError", []),
+            "temporary_file_cannot_be_created": (mock.patch.object(Path, "open", open_denied), "write_failed_PermissionError", []),
+            # 同名的临时文件已经在了（别的进程留下的）：独占创建失败。它不是本次创建的，不删。
+            "foreign_file_already_has_the_temporary_name": (None, "write_failed_FileExistsError", [temporary]),
+        }
+        for name, (fault, reason, left) in cases.items():
+            with self.subTest(case=name):
+                run = self.tmp / name
+                shutil.copytree(base, run)
+                if fault is None:
+                    (run / env / temporary).write_bytes(b"left by someone else\n")
+                    got, statuses, got_bytes = stages(run)
+                    want_status = {"score": self._written("score"), "verify": self._not_written("verify", reason, "removed_or_absent")}
+                else:
+                    with fault:
+                        got, statuses, got_bytes = stages(run)
+                    want_status = {stage: self._not_written(stage, reason, "removed_or_absent") for stage in ("score", "verify")}
+                # 退出码、整份输出、产物字节都与写得成时相同：记录写不成不改变任何结论。
+                self.assertEqual(got, want)
+                self.assertEqual(got_bytes, want_bytes)
+                self.assertEqual(statuses, want_status)
+                # 没有留下临时文件；写不成的阶段也没有留下说“只有镜像”的旧记录。
+                self.assertEqual(listing(run), sorted(["freeze.json", *left, *(f"{s}.json" for s, st in want_status.items() if st["written"])]))
+                self.assertEqual(sample.compare_with_expected(run), [f"unexpected: {env}/{rel}" for rel in left])
+                if left:
+                    self.assertEqual((run / env / temporary).read_bytes(), b"left by someone else\n")
+                    (run / env / temporary).unlink()
+                # 故障消失后同一个进程重跑，记录照常写出（此前留下的临时文件会让独占创建失败）。
+                again, statuses, again_bytes = stages(run)
+                self.assertEqual((again, again_bytes), (want, want_bytes))
+                self.assertEqual(statuses, {"score": self._written("score"), "verify": self._written("verify")})
+                self.assertEqual(listing(run), ["freeze.json", "score.json", "verify.json"])
+                self.assertEqual(_environment_records(run)["verify"]["int2_validator"], int2_binding.REAL_LABEL)
+                self.assertEqual(sample.compare_with_expected(run), [])
+
+        # 单看 `write`：前面没有 `drop_previous` 先删过，它自己写不成时也把更早的那份记录删掉。
+        with self.subTest(case="write_alone_removes_the_older_record"):
+            run = self.tmp / "write-alone"
+            shutil.copytree(base, run)
+            record = envrecord.build("verify", calls_before=int2_binding.structural_check_calls(), freeze_receipt_sha256=None)
+            with mock.patch.object(Path, "open", open_then_fail_on_write):
+                status = envrecord.write(run, "verify", record)
+            self.assertEqual(status, self._not_written("verify", "write_failed_OSError", "removed_or_absent"))
+            self.assertEqual(listing(run), ["freeze.json", "score.json"])
+            self.assertEqual(envrecord.write(run, "verify", record), self._written("verify"))
+            self.assertEqual(read_json(run / env / "verify.json"), record)
+
+        # 删不掉的情况如实报出来，不装作没事。目录里的东西一样都删不了、临时文件又写到一半失败：
+        # 旧记录还在原处（说的仍是只有镜像的那次运行），临时文件也留下了；两样都记在写入状态里。结论照旧。
+        with self.subTest(case="nothing_in_the_directory_can_be_removed"):
+            run = self.tmp / "undeletable"
+            shutil.copytree(base, run)
+            with mock.patch.object(Path, "open", open_then_fail_on_write), mock.patch.object(Path, "unlink", unlink_denied):
+                got, statuses, got_bytes = stages(run)
+            self.assertEqual((got, got_bytes), (want, want_bytes))
+            self.assertEqual(
+                statuses,
+                {stage: self._not_written(stage, "write_failed_OSError_temporary_file_left", "left_in_place") for stage in ("score", "verify")},
+            )
+            self.assertEqual(listing(run), sorted([f".score.json.{os.getpid()}.tmp", temporary, "freeze.json", "score.json", "verify.json"]))
+            self.assertEqual(_environment_records(run)["verify"]["int2_validator"], int2_binding.MIRROR_LABEL)
+
+        # 同一件事不靠替身：把 environment/ 设成只读目录（复核时的复现步骤）。目录项既加不了也删不了，旧记录留在原处。
+        with self.subTest(case="directory_is_read_only"):
+            run = self.tmp / "read-only"
+            shutil.copytree(base, run)
+            os.chmod(run / env, 0o555)
+            self.addCleanup(os.chmod, run / env, 0o755)
+            try:
+                (run / env / "probe").write_bytes(b"")
+            except OSError:
+                pass
+            else:
+                (run / env / "probe").unlink()
+                self.skipTest("本机的目录权限位挡不住写入（管理员账户或 Windows），无法用只读目录构造这一种情况；上面的替身用例已覆盖同一条路径")
+            got, statuses, got_bytes = stages(run)
+            self.assertEqual((got, got_bytes), (want, want_bytes))
+            self.assertEqual(
+                statuses, {stage: self._not_written(stage, "write_failed_PermissionError", "left_in_place") for stage in ("score", "verify")}
+            )
+            self.assertEqual(listing(run), ["freeze.json", "score.json", "verify.json"])
+            self.assertEqual({r["int2_validator"] for r in _environment_records(run).values()}, {int2_binding.MIRROR_LABEL})
+
+        # 阶段写产物写到一半就中断：上一次的记录在动手写产物之前已经删掉，留下的是“没有记录”，不是过期的记录。
+        with self.subTest(case="stage_interrupted_while_writing_its_reports"):
+            run = self.tmp / "interrupted"
+            shutil.copytree(base, run)
+            real_dump = pipeline.dump_json
+
+            def dump_then_stop(path, doc, *args, **kwargs):
+                real_dump(path, doc, *args, **kwargs)
+                if Path(path).name == "verify_report.json":
+                    raise OSError(errno.EIO, "Input/output error")
+
+            with mock.patch.object(pipeline, "dump_json", dump_then_stop), self.assertRaises(OSError):
+                pipeline.verify_phase(run, **digests)
+            self.assertEqual(listing(run), ["freeze.json", "score.json"])
+            # 没要求写盘的复算什么都不写，上一次的记录也不动。
+            dry = pipeline.verify_phase(run, write=False, custody_only=True, **digests)
+            self.assertEqual(dry["environment_record"], self._not_written("verify_custody_only", "no_write_requested", "not_touched"))
+            self.assertEqual(listing(run), ["freeze.json", "score.json"])
+            before = (run / env / "score.json").read_bytes()
+            pipeline.verify_phase(run, write=False, **digests)
+            self.assertEqual((run / env / "score.json").read_bytes(), before)
+
+        # `drop_previous` 只删普通文件：符号链接和目录原样留着，链接另一头的文件不受影响；什么情况下都不抛错。
+        with self.subTest(case="drop_previous_only_removes_plain_files"):
+            run = self.tmp / "drop"
+            shutil.copytree(base, run)
+            held = run / "custodian" / "freeze_receipt.json"
+            held_bytes = held.read_bytes()
+            (run / env / "verify.json").unlink()
+            os.link(held, run / env / "verify.json")
+            envrecord.drop_previous(run, "verify")
+            self.assertEqual((listing(run), held.read_bytes()), (["freeze.json", "score.json"], held_bytes))
+            (run / env / "score.json").unlink()
+            (run / env / "score.json").mkdir()
+            envrecord.drop_previous(run, "score")
+            self.assertTrue((run / env / "score.json").is_dir())
+            try:
+                (run / env / "verify.json").symlink_to(held)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"本机不能创建符号链接，无法构造这一种情况：{exc.__class__.__name__}")
+            envrecord.drop_previous(run, "verify")
+            self.assertTrue((run / env / "verify.json").is_symlink())
+            self.assertEqual(held.read_bytes(), held_bytes)
+            shutil.rmtree(run / env)
+            (run / env).symlink_to(run / "custodian", target_is_directory=True)
+            (run / "custodian" / "verify.json").write_bytes(b"not a record\n")
+            envrecord.drop_previous(run, "verify")
+            self.assertEqual((run / "custodian" / "verify.json").read_bytes(), b"not a record\n")
+            envrecord.drop_previous(self.tmp / "no-such-run", "verify")
 
     def test_no_stage_reads_the_environment_directory(self):
         import ast
@@ -3493,7 +3768,8 @@ class TestEnvironmentRecord(_Staged):
             called & {"read_json", "read_bytes", "read_text", "load_json", "read", "load", "loads", "tree_files", "iterdir", "glob", "rglob", "listdir", "scandir"},
             set(),
         )
-        # 包里别的模块只通过这几个名字碰它：阶段函数写入、样例清单按路径排除、命令行打印标签。别处没有写死的 environment 路径。
+        # 包里别的模块只通过这几个名字碰它：阶段函数写入（写产物前先删掉上一次的）、样例清单按路径排除、命令行打印标签。
+        # 别处没有写死的 environment 路径。
         used: dict[str, set[str]] = {}
         for path in sorted(package.glob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -3504,7 +3780,7 @@ class TestEnvironmentRecord(_Staged):
         self.assertEqual(
             used,
             {
-                "pipeline.py": {"record_stage", "STAGE_FREEZE", "STAGE_SCORE", "STAGE_VERIFY", "STAGE_VERIFY_CUSTODY_ONLY"},
+                "pipeline.py": {"drop_previous", "record_stage", "STAGE_FREEZE", "STAGE_SCORE", "STAGE_VERIFY", "STAGE_VERIFY_CUSTODY_ONLY"},
                 "sample.py": {"ENVIRONMENT_FILES", "EXCLUSION_REASON"},
                 "cli.py": {"current_validator"},
             },
