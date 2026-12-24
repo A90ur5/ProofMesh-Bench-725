@@ -110,7 +110,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 
 - 输出目录必须是新的或空的，并且放在仓库之外（放在仓库里会让工作树变脏，报告的 `git.dirty_at_end` 会记下来，第 8 步也可能因此跑不了）。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
 - `run` 的退出码：`0` 全部步骤 `passed`；`1` 有步骤 `failed`；`3` 没有失败，但有步骤 `skipped` 或 `not_available`；`2` 用法错误（例如输出目录非空、`--only` 给了不存在的步骤），或者子进程会从检出之外导入 `research`（第 3 节；这时一步都不执行，也不出报告）。退出码只说明步骤的状态，**不说明这是不是验收运行**：HEAD 不在基线分支上，或者 `--git-base` 不是默认的 `origin/dev` 时，`run` 在标准错误上打印 `NOT AN ACCEPTANCE RUN`，Markdown 报告开头也有同样的提示，即使 26 步全过、退出码是 0。
-- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒（`bab759a` 上量的）；三个模块都在的合并上，早先约 335 秒，INT-1 与 INT-3 的测试增多之后（第 16 节第二次合并预演）是 404 秒与 406 秒（`07a83ed`，工具 `0.4.0`），`0.5.0` 上重跑是 408 秒与 410 秒（`297c474`），`0.6.0` 上两遍都是 414 秒（`bbb951b`）；INT-1 `b820c9c`、INT-3 `914ae11` 合并进来、两个模块的测试又增多之后（第 16 节第三次合并预演，`3b5ac14`）是 418 秒与 419 秒；`0.7.0` 上（第四次合并预演，`189e683`）是 424 秒与 425 秒。全量单测与门控测试占大部分。
+- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒（`bab759a` 上量的）；三个模块都在的合并上，早先约 335 秒，INT-1 与 INT-3 的测试增多之后（第 16 节第二次合并预演）是 404 秒与 406 秒（`07a83ed`，工具 `0.4.0`），`0.5.0` 上重跑是 408 秒与 410 秒（`297c474`），`0.6.0` 上两遍都是 414 秒（`bbb951b`）；INT-1 `b820c9c`、INT-3 `914ae11` 合并进来、两个模块的测试又增多之后（第 16 节第三次合并预演，`3b5ac14`）是 418 秒与 419 秒；`0.7.0` 上（第四次合并预演，`189e683`）是 424 秒与 425 秒；INT-1 `4f24c2e` 合并进来、它的测试又增多之后（第五次合并预演，`cad27f2`）是 442 秒与 443 秒。全量单测与门控测试占大部分。
 - 子进程一律用 `sys.executable` 和环境变量里的二进制启动，不访问网络，不调用任何模型。`PYTHONPATH` 不要指向别的检出，也不要装着另一份 `research` 包：那样 `run` 会拒绝执行（第 3 节）。指向本检出自己没有关系。
 - `--only <步骤>...` 只跑选中的步骤，其余记 `skipped`（`not_selected`）。带 `--only` 的报告不能用于判定。
 - `--git-base` 是 KB 校验的基线，也是判断 HEAD 是否在 `dev` 上的引用，默认 `origin/dev`（本地没有 `dev` 分支时 `--git-base dev` 会失败）。工具把它解析成提交写进报告的 `git.base_sha`。验收运行不要改这个参数，它只供调试用。用 `--git-base HEAD` 会让 KB 的 append-only 检查与自己比较，HEAD 也会被读成“在基线上”（`head_on_base = true`），合入前的提交因此看上去和合入后的一样。所以只要基线引用不是默认的 `origin/dev`，`run` 就打印 `NOT AN ACCEPTANCE RUN`，判定单记一条缺项 `git_base_not_default`，不会得到 `go`。
@@ -167,7 +167,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 
 | 模块 | 版本 | 参考值 |
 | :--- | :--- | :--- |
-| INT-1 | 本地分支 `b820c9c`（此前 `ea34ef8` 上 `report_sha256 = b9b9c77b…74eac`、`hb-full` 的 `score_sha256 = 15e1b48b…95013`；更早的 `0fd5ca3` 上是 `d70aa11b…9610d`、`22c1b383…54de2`；证据包摘要一直没有变） | `report_sha256 = 55c98749…03c31`，`bundle_sha256 = a6675ceb…25936`，`hb-full` 的 `score_sha256 = 613345de…00a65` |
+| INT-1 | 本地分支 `4f24c2e`（此前 `b820c9c` 上 `report_sha256 = 55c98749…03c31`，`hb-full` 的 `score_sha256` 与现在相同；`ea34ef8` 上是 `b9b9c77b…74eac`、`15e1b48b…95013`；更早的 `0fd5ca3` 上是 `d70aa11b…9610d`、`22c1b383…54de2`；证据包摘要一直没有变） | `report_sha256 = f5a65b1d…324ae`，`bundle_sha256 = a6675ceb…25936`，`hb-full` 的 `score_sha256 = 613345de…00a65` |
 | INT-2 | PR #63 `353b662` | K `ef3e6cd8…93900`，F `7b924636…2f270`，报告 `e7ed2917…d75e8` |
 | INT-3 | 本地分支 `914ae11`（该分支在本单编写期间多次变动；发布与冻结回执两个摘要与 `493c042`、`d3fd510` 上的相同，报告与目录树两个摘要在那两个提交上是 `10c28350…66313`、`d2c84a94…d490f1`；更早的 `c2a4f24`、`028cdd3`、`29734a6` 上的值不全相同） | `release_sha256 = 70849a26…b5528`，`freeze_receipt_sha256 = 34978e44…8faf4`，`report_sha256 = 21143cf7…97118`，`tree_sha256 = 300c4a12…95790` |
 
@@ -211,9 +211,9 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 | `wider_silent` | `test_phase3_engines_and_audit.Phase3EnginesAndAuditTests.test_phase3_adapter_dry_run_and_deterministic_exec` | 静默门控 `PM_MATH_CORE_BIN` |
 | `wider_silent` | `test_runner_adapter.RunnerAdapterTests.test_math_core_dry_run_and_deterministic_execution` | 静默门控 `PM_MATH_CORE_BIN` |
 | `wider_silent` | `test_m2_audit_fixes.TestPR33ReviewFixes.test_out_path_conflicting_with_state_file_is_rejected` | 静默门控：符号链接权限 |
-| `int_modules` | INT-1（`b820c9c`）的 8 条：4 条 Lean、2 条 `PM_ATLAS_BIN`、2 条只在 POSIX 上跑（用带 `#!` 行的脚本充当 pm-atlas，Windows 上跳过）。INT-3（`914ae11`）的 8 条：2 条符号链接、2 条符号链接或硬链接、1 条目录权限位加符号链接、1 条目录权限位（管理员账户或 Windows 上挡不住，跳过）、2 条要等 INT-2 也在本 SHA 上。INT-2（PR #63 `353b662`）的测试文件没有带门控的用例。另有本单 `test_int4_assembly.RealStepTests` 整类（见 `gated_tests.json`） | Lean、`PM_ATLAS_BIN`、平台、符号链接与硬链接、目录权限位、模块 |
+| `int_modules` | INT-1（`4f24c2e`）的 10 条：6 条 Lean、2 条 `PM_ATLAS_BIN`、2 条只在 POSIX 上跑（用带 `#!` 行的脚本充当 pm-atlas，Windows 上跳过）。INT-3（`914ae11`）的 8 条：2 条符号链接、2 条符号链接或硬链接、1 条目录权限位加符号链接、1 条目录权限位（管理员账户或 Windows 上挡不住，跳过）、2 条要等 INT-2 也在本 SHA 上。INT-2（PR #63 `353b662`）的测试文件没有带门控的用例。另有本单 `test_int4_assembly.RealStepTests` 整类（见 `gated_tests.json`） | Lean、`PM_ATLAS_BIN`、平台、符号链接与硬链接、目录权限位、模块 |
 
-清单共 43 项，其中 3 项写到类；展开后是 62 条用例。INT-1 `0fd5ca3`、INT-3 `d3fd510` 那时是 35 项 54 条，INT-1 `ea34ef8`、INT-3 `493c042` 那时是 42 项 61 条；多出的 8 项是这两个模块后来新增的带门控用例（INT-1 3 条、INT-3 5 条）。其中最后 1 条是 INT-3 `914ae11` 新增的 `test_int3_blind_three_arm.TestArmRejectionAtFreeze.test_evidence_that_cannot_be_listed_is_recorded_as_not_copied`（要建符号链接，建不了时跳过）。一条用例有几个条件时，清单的 `gate` 用 `+` 连起来（例如 `symlink+hardlink`）。新增的两种跳过各有原因代码：`platform_not_supported`、`permission_bits_not_enforced`。
+清单共 45 项，其中 3 项写到类；展开后是 64 条用例。INT-1 `0fd5ca3`、INT-3 `d3fd510` 那时是 35 项 54 条，INT-1 `ea34ef8`、INT-3 `493c042` 那时是 42 项 61 条，INT-1 `b820c9c`、INT-3 `914ae11` 那时是 43 项 62 条；多出的 10 项是这两个模块后来新增的带门控用例（INT-1 5 条、INT-3 5 条）。INT-3 `914ae11` 新增的是 `test_int3_blind_three_arm.TestArmRejectionAtFreeze.test_evidence_that_cannot_be_listed_is_recorded_as_not_copied`（要建符号链接，建不了时跳过）。INT-1 `4f24c2e` 新增的 2 条都要槽位 Lean，没有 Lean 时跳过：`test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms` 与 `test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on`。一条用例有几个条件时，清单的 `gate` 用 `+` 连起来（例如 `symlink+hardlink`）。新增的两种跳过各有原因代码：`platform_not_supported`、`permission_bits_not_enforced`。
 
 **静默门控。** 有些用例缺条件时不跳过，而是改走替身分支或提前返回，unittest 照样报 `ok`。只看“有没有跳过”会把它们当成真实分支已执行。清单里用 `silent_gates` 标出这类条件（三个二进制的环境变量名，或 `symlink`）；条件不满足时，工具把这条用例记 `not_available`（`silent_gate_unmet:<条件>`），不算通过。符号链接权限由 `env.capture` 在输出目录里实测。
 
@@ -335,7 +335,7 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 
 缺 Lean 时第 4、5 跳不是现场所得，缺 pm-atlas 时第 1 跳未运行；这两种情况下整条链记 `not_available`，原因代码写明是哪个供数步骤没通过。供数步骤都通过而某一跳对不上时记 `failed`（`chain_broken:<跳>`），报告列出六跳各自的摘要和是否相接。
 
-第 4 跳比较回执摘要，要求内核导出取自现场，并记下回执的状态。同一份回执的状态，INT-1 在四处各说了一遍（现场回执、`hb-full` 的计分、导出清单的 `expected_recheck_status`、重放计分），第 15、16 步只转录后三处；有一处与现场回执不同或缺失，这一跳就不相接。INT-1 从 `ea34ef8` 起，回执不再把“必过项全过”写成整体通过：`dfa9ed8` 加 INT-1 `b820c9c` 上（回执与 `ea34ef8` 上的是同一份，摘要没有变），回执的状态是 `required_checks_passed`，回执自己列出已执行 7 项、未执行 2 项。未执行的两项是 `atlas_entries_binding = not_run`（回执本身不带 pm-atlas 的重新索引；有 pm-atlas 时 INT-1 的命令每次现场核对并在自己的输出里报告，本工具另由第 13 步 `int1.atlas_check` 执行，即第 1 跳）和 `upstream_recheck_from_source = not_available`（#58 未合入，对应 INT-1 自报的 `depends_on_unmerged_pr58`）。只要回执有未执行项，INT-1 就多报一条未过项 `fixed_source_recheck_not_fully_executed`，它和别的未过项一样进入判定（第 13 节）。此前在 INT-1 `0fd5ca3` 上，同样这两项没有执行，回执却写整体 `status = passed`；那是旧版本的读数，现在这样的回执会让第 14 步 `failed`。报告在证据链表格下面把回执状态、INT-1 列出的已执行与未执行项、工具逐项读到的条数与通过数、本次运行另外核对了什么并列写出，不把没有执行的项读成通过。
+第 4 跳比较回执摘要，要求内核导出取自现场，并记下回执的状态。同一份回执的状态，INT-1 在四处各说了一遍（现场回执、`hb-full` 的计分、导出清单的 `expected_recheck_status`、重放计分），第 15、16 步只转录后三处；有一处与现场回执不同或缺失，这一跳就不相接。INT-1 从 `ea34ef8` 起，回执不再把“必过项全过”写成整体通过：`dfa9ed8` 加 INT-1 `4f24c2e` 上（回执与 `ea34ef8`、`b820c9c` 上的是同一份，摘要没有变），回执的状态是 `required_checks_passed`，回执自己列出已执行 7 项、未执行 2 项。未执行的两项是 `atlas_entries_binding = not_run`（回执本身不带 pm-atlas 的重新索引；有 pm-atlas 时 INT-1 的命令每次现场核对并在自己的输出里报告，本工具另由第 13 步 `int1.atlas_check` 执行，即第 1 跳）和 `upstream_recheck_from_source = not_available`（#58 未合入，对应 INT-1 自报的 `depends_on_unmerged_pr58`）。只要回执有未执行项，INT-1 就多报一条未过项 `fixed_source_recheck_not_fully_executed`，它和别的未过项一样进入判定（第 13 节）。此前在 INT-1 `0fd5ca3` 上，同样这两项没有执行，回执却写整体 `status = passed`；那是旧版本的读数，现在这样的回执会让第 14 步 `failed`。报告在证据链表格下面把回执状态、INT-1 列出的已执行与未执行项、工具逐项读到的条数与通过数、本次运行另外核对了什么并列写出，不把没有执行的项读成通过。
 
 `hb-full` 是保管方照抄隐藏引理的预置阳性（`counts_as_search_success = false`）。这条链证明的是同一条候选在各环节留下的摘要逐跳相接，不是搜索成功，也不计入任何增益。
 
@@ -454,7 +454,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 **回执不是整体通过。** “模块报几条就是几条”有一处例外，就是固定源复核回执。第 14 步 `passed` 而回执状态不是 `passed`（现在只可能是 `required_checks_passed`）时，回执里还有没执行或不适用的子项，报告里写的是“不是整体通过”。判定为此另记一条，编号 `int1:recheck_receipt:<回执状态>:<摘要>`，阻塞项代码同样是 `module_unmet_item:<编号>`，同样要维护者点名签认。
 
-- 它直接取自报告里第 14 步转录的回执状态，不在报告的 `totals.module_unmet_items` 里，也不取决于 INT-1 自己的清单：INT-1 `b820c9c` 现在会报 `fixed_source_recheck_not_fully_executed`，两条说的是同一件事，各签各的。INT-1 的 `unmet_items` 与 `issue_acceptance` 即使是空列表，回执只要还不是整体通过，这一条就在，结论不会是 `go`。
+- 它直接取自报告里第 14 步转录的回执状态，不在报告的 `totals.module_unmet_items` 里，也不取决于 INT-1 自己的清单：INT-1 `4f24c2e` 现在会报 `fixed_source_recheck_not_fully_executed`，两条说的是同一件事，各签各的。INT-1 的 `unmet_items` 与 `issue_acceptance` 即使是空列表，回执只要还不是整体通过，这一条就在，结论不会是 `go`。
 - 摘要取自报告里的回执摘要、回执状态和工具逐项读到的不是 `passed` 的子项（规范 JSON 的 SHA-256 前 16 位）。换一份回执，编号就变，早先的签认不跟过来。
 - 编号写在 Markdown 报告的回执一节（“`decide` 另记一条待签认项”那一行），也写在判定文件的“模块自报未过项”一节和阻塞项里。
 - 回执整体通过时没有这一条。第 14 步没有通过时也没有：那时已有 `step_failed:int1.recheck` 或 `step_not_available:int1.recheck`，签认不了。
@@ -549,7 +549,9 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 `0.6.0` 之后工具版本没有再升。INT-1 与 INT-3 在各自最后一轮外部复核之后又有改动（INT-1 `ea34ef8` 变为 `b820c9c`，INT-3 `493c042` 变为 `914ae11`），本分支跟着改了两处：`0da11fa` 给门控清单补上 INT-3 新增的一条符号链接用例（42 项变 43 项），并把代码注释里写的模块提交号改成新的；`aa45c04` 把一条用例里按清单数出来的条数从 11 改成 12。工具的期望、步骤和失败方向都没有改，报告也没有多出工具自己的字段，所以版本号没有动。同是 `0.6.0`，`0da11fa` 之前的门控清单是 42 项，之后是 43 项，`tests.gated` 的用例数和命令行因此不同。这之后的读数只在“第三次合并预演”里。
 
-提交之前又有一轮自动复核（第四轮，由另一个模型做，见“复核中发现并已处理的问题”里讲第四轮的那一段），之后工具版本升为 `0.7.0`。模块在不在本 SHA 上改为只看检出目录；`run` 在所有步骤之前核对子进程只从本检出导入 `research`，不是就以退出码 2 结束、不出报告（第 3 节）。报告的确定性段多了 `child_imports`（两个字段），`local` 段多了同名的一块，所以 `0.7.0` 的 `deterministic_sha256` 与 `0.6.0` 的不同。步骤、期望、门控清单和判定规则都没有改。下面各小节和前三次合并预演的读数都是在 `0.6.0` 或更早的版本上量的，没有在 `0.7.0` 上重跑；`0.7.0` 上的读数只在“第四次合并预演”里。
+提交之前又有一轮自动复核（第四轮，由另一个模型做，见“复核中发现并已处理的问题”里讲第四轮的那一段），之后工具版本升为 `0.7.0`。模块在不在本 SHA 上改为只看检出目录；`run` 在所有步骤之前核对子进程只从本检出导入 `research`，不是就以退出码 2 结束、不出报告（第 3 节）。报告的确定性段多了 `child_imports`（两个字段），`local` 段多了同名的一块，所以 `0.7.0` 的 `deterministic_sha256` 与 `0.6.0` 的不同。步骤、期望、门控清单和判定规则都没有改。下面各小节和前三次合并预演的读数都是在 `0.6.0` 或更早的版本上量的，没有在 `0.7.0` 上重跑；`0.7.0` 上的读数只在“第四次合并预演”和“第五次合并预演”里。
+
+`0.7.0` 之后工具版本没有再升。INT-1 在又一轮复核之后有改动（`b820c9c` 变为 `4f24c2e`；INT-3 仍是 `914ae11`，PR #63 仍是 `353b662`），本分支跟着改了一处：`bde09dc` 给门控清单补上 INT-1 新增的两条要槽位 Lean 的用例（43 项变 45 项，展开后 62 条变 64 条），并把代码注释里写的 INT-1 提交号改成新的。工具的期望、步骤和失败方向都没有改，测试文件没有改，报告也没有多出工具自己的字段，所以版本号没有动。同是 `0.7.0`，`bde09dc` 之前的门控清单是 43 项，之后是 45 项，`tests.gated` 的用例数和命令行因此不同，`deterministic_sha256` 也不同。这之后的读数只在“第五次合并预演”里。
 
 **本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
@@ -798,6 +800,53 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 - 第三次预演里“没有走到”的那几条模块路径，这一次同样没有走到。
 
 这一次预演里没有发现 INT-1、INT-2、INT-3 的缺陷。第三次预演记下的事项没有变化。
+
+### 第五次合并预演（2026-12-24）
+
+**这仍然是本地的合入前预演，不是验收运行，也不是独立复跑。** 两遍由同一个人在同一台 Linux x86_64 机器上执行，用的是同一份二进制（早先从 `dev@dfa9ed8` 构建的那三个，没有重新构建）；被合并的代码都没有合入 `dev`（PR #63，以及 INT-1、INT-3 的本地分支）。
+
+起因是 INT-1 在又一轮复核之后有改动：`b820c9c` 变为 `4f24c2e`（自由陈述与隐藏记录怎么比，多了两条规则和三个原因代码；报告多了 `premise_name_reference_scan` 一块）。INT-3 仍是 `914ae11`，PR #63 仍是 `353b662`。预演分支 `int/preview-assembly` 只存在于本机，不推送，在 `801e6d8`（第四次预演之后合并本分支 `ba7fd0d` 的那个只带文档改动的合并，本文没有记它上面的读数）上继续以 `--no-ff` 合并，先后两次：
+
+| 合并提交 | 合并进来的 | 在它上面读了什么 |
+| :--- | :--- | :--- |
+| `adefddf` | INT-1 `4f24c2e` | 本单的测试文件（失败 1 条，见下） |
+| `cad27f2` | 本分支 `bde09dc` | 四项检查与 26 步预演的全部读数 |
+
+两次合并都没有冲突；合并后相对 `dev` 仍然只新增 82 个文件，没有改动任何已有文件。**下面 26 步预演的读数全部出自合并提交 `cad27f2`**（本分支 `bde09dc`，工具 `0.7.0`）。这一小节连同本文这一轮的其它改动，由之后一个只改本文的提交写入；26 步预演没有在那个提交之后重跑。
+
+INT-1 改动之后，工具有一处没有跟上，在本分支改了；它不是模块的缺陷：
+
+- `adefddf` 上（INT-1 已是新提交，本分支还是 `ba7fd0d`）：本单的测试文件 98 条里失败 1 条，`test_every_gate_seen_in_the_test_tree_is_in_the_catalogue`。INT-1 `4f24c2e` 新增两条要槽位 Lean 才执行、没有 Lean 时跳过的用例，门控清单里没有它们：`test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms` 与 `test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on`。这是清单过期。`bde09dc` 把它们补进清单（`int_modules` 一组，门控 `lean`）。这个合并上没有跑全量单测。
+- 这一次不用改测试文件：两条新用例的门控是 Lean；第三次预演时要改的那两个数只数带符号链接门控的用例，没有变。`cad27f2` 上本单的测试文件全部通过（见下）。
+- 此外 `bde09dc` 把 `catalog.py`、`steps.py`、`report.py` 注释里写的 INT-1 提交号改成了 `4f24c2e`。改之前核对过：这些注释指的固定值所在的 INT-1 `recheck.py` 与 `cli.py` 在两个提交之间没有改动，INT-1 的 `unmet_items` 里仍有 `fixed_source_recheck_not_fully_executed`。固定值一个没动。
+
+预演之前先在 `cad27f2` 上跑了四项检查：本单的测试文件 98 条全部执行，失败 0、跳过 0；全量单测 776 条全部执行，失败 0、跳过 0；`runner-v1` 干跑退出码 0（`verdict = not_run`）；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`。全量单测比第四次预演多的 9 条都是 INT-1 新增的用例（它的测试文件从 102 条变为 111 条）；本单的测试文件仍是 98 条。
+
+- 第一遍在预演工作树里，`--role assembler`；第二遍在另一个路径下用 `git clone --no-hardlinks` 新克隆出来、检出同一个提交的检出里，`--role rerunner`（克隆里的 `origin/dev` 从本机取到 `dfa9ed8`，这一次在启动之前就取了）。同一个人、同一台机器、同一份二进制，它只说明工具在一台机器上换一个检出路径，结果不变。
+- 两遍都是 26 步 `passed`，`failed`、`skipped`、`not_available` 各 0 步；退出码 0；442 秒与 443 秒；都用默认的 `--git-base origin/dev`，都打印了 `NOT AN ACCEPTANCE RUN`（`git.head_on_base = false`）；两遍开始和结束时工作树都是干净的。
+- 全量单测 776 条全部执行，跳过 0。门控测试 64 条全部执行并通过（推断的 6 条 pm-atlas 用例 6/6，符号链接负例 1/1；`int_modules` 一组 24 条，新补进清单的两条执行并通过）。`tests.matrix` 12 条全部通过。矩阵 25 行符合预期，偏离 0 行，取不到实际值 0 行。`hb-full` 六跳相接。
+- 两份报告的 `deterministic_sha256` 相同（`54c1b53ff6ec005e8048bd1b49a0d85f2a1623d962e29ff8c934cf45b36263b1`）。`compare` 比较 2808 个字段，不一致 0 处，缺口 0 个；加 `--same-binaries` 结论相同。`compare` 照角色标记显示 `independent_pair_claimed = true`，这是第 12 节说的局限，**这两遍不是独立复跑**。把第一遍的报告自己当作复跑报告交给 `compare`：输出“是同一次运行的副本，不构成独立复跑”。
+- 两份报告的 `child_imports` 都是 `{"package": "research", "only_from_checkout": true}`，`modules_present` 三项都是 `true`；`local.child_imports` 里子进程读到的目录各只有一个，就是各自检出的 `research/`，没有设置任何导入路径环境变量。
+- 23 例 115 候选：与第 8 节的固定值一致，结论仍是不可测（115 个候选全部被拦截，可计分 0，`reconstruction_rate_top1 = null`）；重新导出的候选集与冻结集逐条相同，共同样本 23 例 115 候选。
+- `int1.run`：`report_sha256 = f5a65b1d8448dec25af0d805b8d7fba9e1eabafaf6eafa6992846ee22ee324ae`（`b820c9c` 上是 `55c98749…03c31`），与 INT-1 提交的报告相同（`report_matches_committed = true`）。`hb-full` 仍是 `accepted` / `e1_full_reconstruction`，`counts_as_search_success = false`，`score_sha256 = 613345de642ad7524d8362555b7ea5cf7157c044105020859c49e141cb900a65`，没有变；计分 100 条，`scores_sha256`、证据包摘要 `a6675ceb…25936`、26 条校准行的类别与原因代码都与第四次预演逐项相同。
+- `int1.recheck`：回执状态 `required_checks_passed`，不是整体通过；回执摘要 `f8b017e1…bff82942`，与前几次预演是同一份回执。12 条期望全部成立，逐项读到 9 个子项（`checks` 里 7 项全是 `passed`，顶层单列的两项是 `not_run` 与 `not_available`），读到不止一次的编号 0 个，读不出的子项 0 个。本次运行的图谱核对是 `passed`，`every_check_executed_this_run = false`。`chain.candidate` 第 4 跳：四处的回执状态同为 `required_checks_passed`。
+- INT-2 的 K、F、报告摘要与第 6 节表里的值相同，`int2.score_without_freeze_pin` 以退出码 1 被拒绝、没有写出报告；INT-3 的四个摘要与第 6 节表里的值相同，`file_count = 91`，结构校验标签 `research.ranked_replay.freeze+local_mirror`（读自 `int2_validator`），`int3.verify_custody` 的 `anchored = true`，执行检查 11 项，跳过 5 项。
+- 模块自报的未过项仍是 INT-1 的那 7 条，编号与第三、第四次预演逐条相同；`totals.module_unmet_items_unreadable` 为空。INT-1 这次改了第一条未过项的说明文字和一项验收的 `finding` 文字，代码和状态没有改；工具的编号不取这些文字，所以没有变。待签认的回执一项仍是 `int1:recheck_receipt:required_checks_passed:a81b6798d90575fe`。
+- `decide` 用随附的门禁快照，带上第二遍的报告：四个场次均为 `no_go`。离线单轮 4 条负面事实、10 条证据缺口；付费三组、两轮、公网各 5 条、10 条；阻塞项的代码与第四次预演逐条相同。不带复跑报告再判一次，证据缺口各多一条 `no_independent_rerun_report`（各 11 条），结论同样是 `no_go`。
+
+与第四次预演（`189e683`）第一遍的报告逐字段对了一遍（用一段临时脚本把两份报告的确定性段摊平了比，不属于工具，也不在仓库里）。不同的地方只有四类：HEAD（4 处：`git.head_sha`、`git.head_sha_at_end`、第 1 步输出里的 HEAD、第 8 步命令行里的提交号）；INT-1 的 `report_sha256`（1 处）；全量单测的条数从 767 变为 776（第 4 步输出和 `totals` 里各两个字段）；`tests.gated` 多两条用例（用例数 62 变 64、`int_modules` 一组 22 变 24，命令行多两个编号，清单里排在它们后面的用例位置顺延）。按用例编号对：原有的 62 条逐条相同，多出的就是那两条。各步的状态、原因代码、期望和其余读数没有一处不同。`compare` 的字段数从 2790 变为 2808，多的 18 个是两条门控用例各 8 个字段和命令行里的 2 个编号。
+
+这一遍没有做的：
+
+- 没有用手写的全 `met` 门禁文件再判一次，也没有用真实模块、整套 26 步跑一遍 `--git-base HEAD`。第四次预演里重放过的 `PYTHONPATH` 三种情形，这一次没有重放。
+- 缺二进制、缺 Lean、旧解释器这几种环境，没有在这个合并上重跑。只在本分支 `bde09dc` 的检出上（三个模块都不在；跑的时候检出里另有本文未提交的改动）跑了：Python 3.13.18、二进制与 Lean 齐备时，本单的测试文件 98 条里跳过 3 条（等三个模块合入），全量单测 518 条里跳过同样 3 条，失败 0；Python 3.9.25、空环境（`PATH=/usr/bin:/bin`，没有二进制、没有 Lean）时，本单的测试文件 98 条里跳过 6 条，失败 0。
+- INT-1 这次新增的路径，工具没有走到，也没有为它们加步骤或期望：自由陈述的三个原因代码（`free_statement_references_premise_name`、`free_statement_text_omits_a_term`、`free_statement_let_binding_not_comparable`）、计分输出里随之多出的键、报告里的 `premise_name_reference_scan` 与 `pair_trace` 新增的键。工具走的 `hb-full` 是带声明的候选，不经过这些规则。这些路径在这里只由 INT-1 自己的测试覆盖，它们在全量单测里执行并通过。第三次预演里“没有走到”的那几条模块路径，这一次同样没有走到。
+- INT-1 的改动本身没有在这里复核；工具只核对它读的那些字段。
+
+这一次预演里没有发现 INT-1、INT-2、INT-3 的缺陷。记下的事项：
+
+- INT-1 `4f24c2e` 在自己的报告（`limits`，现在 15 条）和说明文档里写明还有一类会误收的自由陈述没有处理：隐式参数与实例参数指向某条前提时，打印出来的文本不留记号，两条不同的陈述会被当成同一条。按 INT-1 的说明，已提交的语料里没有真实样例：证据包里的 48 条声明在内核里查过（隐式参数与实例参数也算在内），0 条是这种情形。这一条只写在 `limits` 里，不在 `unmet_items` 或 `issue_acceptance` 里；工具只转录后两个字段，所以它**不在**本工具的报告里，也不进判定。要不要把它算作开测之前的阻塞项，由维护者看 INT-1 的文档决定，工具不替人判断。
+- 第三次预演记下的其它事项没有变化：#58 合入之前 INT-1 的三处（`depends_on_unmerged_pr58`、回执里的 `upstream_recheck_from_source = not_available`、`fixed_source_recheck_not_fully_executed`）一直在；PR #63 仍是 `353b662`，README 里的 F 不受测试保护，拒绝方式是未捕获的 `ValueError`。
 
 ### 复核中发现并已处理的问题
 
