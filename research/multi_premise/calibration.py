@@ -32,7 +32,7 @@ from .evidence import (
 )
 from .export_intake import record_from_declaration_card
 from .recheck import recheck_fixed_source
-from .scoring import NAME_REFERENCE_CODE, score_candidate
+from .scoring import LET_BINDING_CODE, NAME_REFERENCE_CODE, OMITTED_TERM_CODE, score_candidate
 from .semantic_intake import fixture_provenance, load_pr58_sample
 
 SEED = 20261221
@@ -375,7 +375,7 @@ def _generator_candidates(ctx: Context, hidden: dict[str, Any], receipt: dict[st
     图里的事实文本全部取自内核导出：目标的假设是已知事实，人工补证引理是唯一可见节点，k3 恒等式被拿掉。
 
     生成器的 `bridge_lemma` 只有一个 `premise` 字段，所以这里包出来的自由陈述恒为单前提；前提名是这里随手起的
-    （两边的文本都不引用前提名时，评分入口对自由陈述按文本对齐，不看前提名；引用了就改按名字，
+    （两边的文本都不引用前提名、也没有没写出来的项时，评分入口对自由陈述按文本对齐，不看前提名；引用了就改按名字，
     见 `candidate.free_statement_binding`）。每条路线先交 #34 的 `audit_reasoning_trajectory` 做防泄漏审计，
     结果钉在对应的候选上，随候选一起交给评分入口：这是判据契约里 `trajectory_ok` 要的那份审计。
     """
@@ -595,17 +595,21 @@ def recheck_coverage(scores: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 
 def premise_name_reference_scan(ctx: Context) -> dict[str, Any]:
-    """已提交的输入与计分结果里，有没有哪一处走到「文本引用了前提名」这条规则（`candidate.free_statement_binding`）。
+    """已提交的输入与计分结果里，有没有哪一处走到自由陈述的三条绑定规则（`candidate.free_statement_binding`）。
 
-    现算，不是手写的结论：证据包里每条声明的前提与结论文本有没有写到它自己的前提名；计分的自由陈述有几条，
-    其中几条的逐跳记录带着 `referenced_premise_names`、几条得到了对应的原因码。
+    现算，不是手写的结论。三条规则是：文本引用了前提名；文本里有没写出来的项（`⋯`、`_`、`by …` 等）；let 绑定碰到前提。
+    证据包里每条声明的前提与结论文本有没有写到它自己的前提名、有没有没写出来的项的记号；计分的自由陈述有几条，
+    其中几条的逐跳记录带着对应的发现、几条得到了对应的原因码；#58 公开样例的记录（已提交输入里唯一带 let 绑定的）
+    自己有没有碰到前提的 let 绑定或没写出来的项。
     """
-    referencing = []
+    referencing, omitting = [], []
     for name, card in sorted(ctx.cards.items()):
         doc = {"premises": [{"name": p["name"], "text": p["type"]} for p in card["premises"]],
                "conclusion": card["conclusion"] or "", "let_bindings": []}
         if cand.referenced_premise_names(doc):
             referencing.append(name)
+        if cand.omitted_term_markers(doc):
+            omitting.append(name)
     free = sorted(cid for cid, s in ctx.scores.items() if s["candidate"]["declaration"] is None)
     hop = {cid: next((h for h in ctx.scores[cid]["hop_trace"] if h["hop"] == "relation_evidence"), {}) for cid in free}
     return {
@@ -615,6 +619,17 @@ def premise_name_reference_scan(ctx: Context) -> dict[str, Any]:
         "free_statements_referencing_a_premise_name": [cid for cid in free if hop[cid].get("referenced_premise_names")],
         "candidates_with_reason_code": sorted(cid for cid, s in ctx.scores.items() if NAME_REFERENCE_CODE in s["reason_codes"]),
         "reason_code": NAME_REFERENCE_CODE,
+        # 以下是另两条规则的同一种扫描：文本里没写出来的项，与碰到前提的 let 绑定。
+        "kernel_declarations_with_an_omitted_term_marker": omitting,
+        "free_statements_with_an_omitted_term_marker": [cid for cid in free if hop[cid].get("omitted_term_markers")],
+        "free_statements_with_a_let_binding_conflict": [cid for cid in free if hop[cid].get("let_binding_conflicts")],
+        "free_statements_carrying_let_bindings": [cid for cid in free if ctx.inputs[cid]["candidate"]["let_bindings"]],
+        "public_sample_record": {"let_bindings": len(ctx.hidden["let_bindings"]),
+                                 "let_binding_conflicts": cand.let_binding_conflicts(ctx.hidden),
+                                 "omitted_term_markers": cand.omitted_term_markers(ctx.hidden)},
+        "candidates_with_related_reason_codes": {
+            code: sorted(cid for cid, s in ctx.scores.items() if code in s["reason_codes"])
+            for code in (OMITTED_TERM_CODE, LET_BINDING_CODE)},
     }
 
 
@@ -786,11 +801,28 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
             "只要有一个前提名被写到（依赖型假设，如 h3 : P h1，或结论 Q h1），按文本比较就不成立（名字在前提之间对调后文本不变，"
             "陈述已是另一条），改按名字：候选的（前提名，文本）必须与隐藏记录逐对相同，带名字的陈述摘要也必须相同，"
             f"否则记 unknown（{NAME_REFERENCE_CODE}），不拒绝，也不晋升。记号的边界：h1 不算出现在 h10、h1'、foo.h1 里，"
-            "h1.symm、h1.1 算；不是普通标识符的前提名一律算被写到。这条规则宁可多报：绑定变量恰好与某个前提名同名也算。",
-            f"上面这条规则没有任何已提交的候选走到：证据包里 {name_scan['kernel_declarations_scanned']} 条声明中"
-            f"有 {len(name_scan['kernel_declarations_referencing_a_premise_name'])} 条的前提或结论写到自己的前提名，"
+            "h1.symm、h1.1 算；哪些字符算标识符字符照抄 Lean 4，不用 Python 正则的字母数字类（它把 ᶜ、²、λ 也算进去），"
+            "所以 h1ᶜ、h1²、λh1 也算写到 h1；"
+            "不是普通标识符的前提名一律算被写到。有意多报的几处：绑定变量恰好与某个前提名同名、h1!、h1?、(f x).h1 都算。",
+            "上面这条规则只看得见写出来的前提名，另有两种情形自由陈述一律记 unknown，名字逐对相同也不行。"
+            "一是任何一边的文本里有没写出来的项：Lean 打印器省掉的 ⋯（内核文本用缺省选项打印，不是单个名字的证明项都印成 ⋯，"
+            "h3 : P h1.symm 印出来是 h3 : P ⋯），以及 …、..、待填的 _ 与 ?m、策略块 by …、‹A›、sorry。"
+            "那一项可以指向某条前提而不出现它的名字，文本没有把陈述写全"
+            f"（{OMITTED_TERM_CODE}）。二是 let 绑定碰到前提：自由陈述自己带 let 绑定，或隐藏记录的 let 绑定名与某个前提名相同、"
+            "出现在前提文本里，或代入用的整词边界与 Lean 的记号边界不一致。let 绑定只管结论，而代入是对前提文本也做的整词替换，"
+            f"候选交来的 let 可以把前提里的名字改写掉（{LET_BINDING_CODE}）。"
+            "仍然看不见的：打印器不留任何记号的隐式参数与实例参数（{h : a = b}、[inst : Fact p]）也可以指向某条前提，"
+            "从文本里看不出来，没有处理；这样的两条不同陈述印出来的文本相同，仍会被当成同一条。",
+            f"上面三条规则没有任何已提交的候选走到：证据包里 {name_scan['kernel_declarations_scanned']} 条声明中"
+            f"有 {len(name_scan['kernel_declarations_referencing_a_premise_name'])} 条的前提或结论写到自己的前提名、"
+            f"有 {len(name_scan['kernel_declarations_with_an_omitted_term_marker'])} 条带没写出来的项的记号，"
             f"计分的 {name_scan['free_statements_scored']} 条自由陈述里有 {len(name_scan['free_statements_referencing_a_premise_name'])} 条"
-            "触发它；它只由测试里的合成陈述覆盖。按文本比较的其余缺口没有变：绑定变量换了名字、被写到的前提整体换名、"
+            f"写到前提名、{len(name_scan['free_statements_with_an_omitted_term_marker'])} 条带那些记号、"
+            f"{len(name_scan['free_statements_with_a_let_binding_conflict'])} 条碰到 let 绑定的规则"
+            f"（带 let 绑定的自由陈述 {len(name_scan['free_statements_carrying_let_bindings'])} 条）；"
+            f"#58 公开样例的记录有 {name_scan['public_sample_record']['let_bindings']} 个 let 绑定，"
+            f"其中碰到前提的 {len(name_scan['public_sample_record']['let_binding_conflicts'])} 个。"
+            "这三条规则只由测试里的合成陈述覆盖。按文本比较的其余缺口没有变：绑定变量换了名字、被写到的前提整体换名、"
             "或逻辑等价但写法不同的同一条陈述仍然对不上（拒绝或未知）。这是本评分入口的限制，不是搜索一侧的外部阻塞。",
             "#49 的支持配对「不闭合」不是单由数学决定的：按现有输入，三种读法在本入口里按构造都到不了 accepted"
             "（见 pair_trace.accepted_unreachable_because）。" if not trace["accepted_reachable"] else

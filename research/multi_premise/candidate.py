@@ -35,10 +35,45 @@ VARIANT_KEYS = {
 }
 _SOURCE_KEYS = {"rel_path", "line_no", "file_sha256", "module", "atlas_entry_id"}
 _IDENT = re.compile(r"[A-Za-z_][\w']*")
-# 能按记号核对的前提名：一个不带点的普通标识符（字母或下划线开头，后接字母、数字、下划线、撇号；`\w` 含 Unicode 字母与下标数字）。
-_PLAIN_NAME = re.compile(r"[^\W\d][\w']*")
+# Lean 4 的标识符字符，取自槽位工具链（v4.36.0）的 `Lean.isLetterLike` 与 `Lean.isSubScriptAlnum`，按码位区间逐个照抄。
+# 不用 Python 的 `\w`：它把 `ᶜ`、`ᵀ`、`ᵒᵖ`、`²`、`λ`、`Π`、`Σ` 也算成字母数字，而 Lean 不把它们当标识符字符
+# （`h1ᶜ` 是对 `h1` 取补，`λh1` 里的 `h1` 是单独的记号），按 `\w` 取边界会把这些写法漏掉。
+LEAN_LETTER_LIKE = ((0xC0, 0xD6), (0xD8, 0xF6), (0xF8, 0x17F), (0x391, 0x39F), (0x3A1, 0x3A2), (0x3A4, 0x3A9),
+                    (0x3B1, 0x3BA), (0x3BC, 0x3FB), (0x1F00, 0x1FFE), (0x2100, 0x214F), (0x1D49C, 0x1D59F))
+LEAN_SUBSCRIPT_ALNUM = ((0x1D62, 0x1D6A), (0x2080, 0x2089), (0x2090, 0x209C), (0x2C7C, 0x2C7C))
+_ASCII_ALPHA, _ASCII_DIGIT, _UNDERSCORE = ((0x41, 0x5A), (0x61, 0x7A)), ((0x30, 0x39),), ((0x5F, 0x5F),)
+# `Lean.isIdFirst` 与 `Lean.isIdRest` 的全部码位区间（后者含撇号、`!`、`?`），排好序，供与工具链对照。
+LEAN_ID_FIRST = tuple(sorted(_ASCII_ALPHA + _UNDERSCORE + LEAN_LETTER_LIKE))
+LEAN_ID_REST = tuple(sorted(LEAN_ID_FIRST + _ASCII_DIGIT + LEAN_SUBSCRIPT_ALNUM + ((0x21, 0x21), (0x27, 0x27), (0x3F, 0x3F))))
+
+
+def _char_class(ranges: tuple[tuple[int, int], ...]) -> str:
+    return "".join(f"\\U{a:08x}" if a == b else f"\\U{a:08x}-\\U{b:08x}" for a, b in ranges)
+
+
+# 取记号边界用的字符集：`isIdRest` 去掉 `!` 与 `?`。`h1!`、`h1?` 在 Lean 里是别的标识符，这里故意仍算写到 `h1`（多报）。
+_ID_FIRST = _char_class(LEAN_ID_FIRST)
+_ID_REST = _char_class(tuple(r for r in LEAN_ID_REST if r not in ((0x21, 0x21), (0x3F, 0x3F))))
+# 能按记号核对的前提名：一个不带点的普通标识符（`isIdFirst` 开头，后接上面的字符集）。
+_PLAIN_NAME = re.compile(f"[{_ID_FIRST}][{_ID_REST}]*")
+# 前面紧挨着标识符字符的不算；前面是点、而点又紧跟在标识符字符之后的（`foo.h1`）也不算。后面紧挨着标识符字符的不算。
+_TOKEN_BEFORE, _TOKEN_AFTER = f"(?<![{_ID_REST}])(?<![{_ID_REST}]\\.)", f"(?![{_ID_REST}])"
+# 文本里表示「这里有一项没有写出来」的记号，见 `omitted_term_markers`。
+_WORD_BEFORE, _WORD_AFTER = f"(?<![{_ID_REST}!?.])", f"(?![{_ID_REST}!?])"
+_OMITTED_TERM = (
+    ("⋯", re.compile("⋯")),  # Lean 的打印器省掉的项：证明项（pp.proofs 缺省为假）、过深的项、超出步数的项
+    ("…", re.compile("…")),
+    ("..", re.compile(r"\.\.")),  # 也盖住 `...`
+    ("_", re.compile(_WORD_BEFORE + "_" + _WORD_AFTER)),  # 待填的洞
+    ("?", re.compile(f"(?<![{_ID_REST}!?])\\?(?=[{_ID_FIRST}])")),  # 元变量、具名的洞：`?m.5`、`?_`、`?a`
+    ("by", re.compile(_WORD_BEFORE + "by" + _WORD_AFTER)),  # 策略块：`by assumption`、`by simp [*]`
+    ("sorry", re.compile(_WORD_BEFORE + "sorry" + _WORD_AFTER)),
+    ("‹›", re.compile("[‹›]")),  # `‹A›`：按类型在上下文里找一条假设
+)
 # 自由陈述与隐藏记录的三种绑定方式，见 `free_statement_binding`。前两个也是逐跳记录里 `aligned_by` 的取值。
 BINDING_BY_TEXT, BINDING_BY_NAME, BINDING_NONE = "normalized_premise_text", "premise_name", "not_aligned"
+# 绑定不了（`not_aligned`）时是哪一条规则拦下的，见 `free_statement_binding` 的 `blocked_by`。
+BLOCKED_BY_LET, BLOCKED_BY_OMITTED_TERM, BLOCKED_BY_NAME = "let_binding", "omitted_term", "premise_name_reference"
 _SPACE = re.compile(r"\s+")
 _CANDIDATE_KEYS = {
     "schema", "candidate_id", "origin", "generator", "declaration", "slot_id", "text_form", "version", "source",
@@ -65,10 +100,15 @@ def premise_texts(record: dict[str, Any]) -> list[str]:
     return [p["text"] for p in record["premises"]]
 
 
+def _whole_word(name: str) -> str:
+    """`inline_lets` 认出绑定名的整词边界（Python 的 `\\w`）。与 Lean 的记号边界不完全一致，见 `let_binding_conflicts`。"""
+    return r"(?<![\w.'])" + re.escape(name) + r"(?![\w'])"
+
+
 def inline_lets(text: str, let_bindings: list[dict[str, str]]) -> str:
     """把 let 绑定名整词替换为 `(取值)`，后声明的先替换，再压缩空白。结果不再依赖记录外的任何绑定。"""
     for b in reversed(let_bindings):
-        text = re.sub(r"(?<![\w.'])" + re.escape(b["name"]) + r"(?![\w'])", lambda _m, v=b["value_text"]: f"({v})", text)
+        text = re.sub(_whole_word(b["name"]), lambda _m, v=b["value_text"]: f"({v})", text)
     return _SPACE.sub(" ", text).strip()
 
 
@@ -99,10 +139,10 @@ def statement_sha256(doc: dict[str, Any]) -> str:
 def unnamed_statement_sha256(doc: dict[str, Any]) -> str:
     """不看前提名、也不看前提顺序的陈述摘要：文本形态、前提键的多重集（代入 let 后严格归一化）、结论。
 
-    只用于没有声明的自由陈述，并且只在两边的文本都不引用任何前提名时才说明问题（`free_statement_binding` 判断这一点；
-    不要绕过它直接比较这个摘要）。陈述里没有哪一处写到前提名时，前提名（binder 名）没有逻辑含义，自由陈述也没有哪份源码
-    可以给它定名，所以它与隐藏记录是不是同一条陈述按这个摘要判断。一旦某条前提或结论的文本写到了前提名
-    （依赖型假设，如 `h3 : P h1`，或结论 `Q h1`），把名字在前提之间对调就得到另一条陈述，而这个摘要不变。
+    只用于没有声明的自由陈述，并且只在两边的文本都不引用任何前提名、没有省掉的项、let 绑定也不碰前提时才说明问题
+    （`free_statement_binding` 判断这几点；不要绕过它直接比较这个摘要）。陈述里没有哪一处写到前提名时，前提名（binder 名）
+    没有逻辑含义，自由陈述也没有哪份源码可以给它定名，所以它与隐藏记录是不是同一条陈述按这个摘要判断。一旦某条前提或结论的
+    文本写到了前提名（依赖型假设，如 `h3 : P h1`，或结论 `Q h1`），把名字在前提之间对调就得到另一条陈述，而这个摘要不变。
     带声明的候选仍按 `statement_sha256` 与回执逐项绑定。
     口径与 `check_full_reconstruction` 相同：前提按集合比较。文本相同的两条前提在这里不合并（多重集），
     那种情形评分入口另按 `premise_text_collision` 记未知。
@@ -115,21 +155,40 @@ def unnamed_statement_sha256(doc: dict[str, Any]) -> str:
     })
 
 
+def _unquoted(text: str) -> str:
+    return text.replace("«", "").replace("»", "")
+
+
 def mentions_identifier(text: str, name: str) -> bool:
-    """`name` 是否作为一个完整的标识符记号出现在 `text` 里。宁可多报：多报的代价只是一个 `unknown`。
+    """`name` 是否作为一个完整的标识符记号出现在 `text` 里。
 
-    Lean 的标识符可以带点、撇号、下划线与 Unicode 字母，所以边界这样取：
+    哪些字符算标识符字符，照抄 Lean 4（`LEAN_ID_REST`），不用 Python 的 `\\w`。边界这样取：
 
-    - 前面紧挨着字母、数字、下划线、撇号或点的不算：`h10` 里没有 `h1`，`foo.h1` 是 `foo` 的字段或别的命名空间里的名字；
-    - 后面紧挨着字母、数字、下划线或撇号的不算：`h10`、`h1'`、`h₁₀` 都是别的标识符；
+    - 前面紧挨着标识符字符的不算：`h10`、`xh1`、`αh1` 里没有 `h1`；
+    - 前面是点、而点紧跟在标识符字符之后的不算：`foo.h1` 是 `foo` 的字段或别的命名空间里的名字。
+      点前面不是标识符字符的仍算（`(f x).h1`、`.h1`、`a...h1`）：那里说不准，多报；
+    - 后面紧挨着标识符字符的不算：`h10`、`h1'`、`h₁₀` 都是别的标识符；
     - 后面是点的算：`h1.symm`、`h1.1` 是对 `h1` 取字段，引用的就是 `h1`；
+    - 后面是 Lean 不当作标识符字符的记号的算：`h1ᶜ`、`h1ᵀ`、`h1²`、`h1⁻¹`、`λh1`；
     - `«h1»` 与 `h1` 是同一个标识符，比较前把两边的 `«»` 去掉；
     - `h1!`、`h1?` 在 Lean 里是别的标识符，这里仍算引用（多报）。
+
+    只看得见写出来的记号。文本里省掉的项（`⋯`、`_`、`by …`）可以指向某条前提而不写它的名字，
+    那由 `omitted_term_markers` 另行处理；打印器不留任何记号的隐式参数与实例参数，这里和那里都看不见。
     """
-    plain = name.replace("«", "").replace("»", "")
+    plain = _unquoted(name)
     if not plain:
         return True
-    return re.search(r"(?<![\w.'])" + re.escape(plain) + r"(?![\w'])", text.replace("«", "").replace("»", "")) is not None
+    return re.search(_TOKEN_BEFORE + re.escape(plain) + _TOKEN_AFTER, _unquoted(text)) is not None
+
+
+def _statement_texts(docs: tuple[dict[str, Any], ...]) -> list[str]:
+    """这几条陈述的全部前提文本与结论文本，let 绑定代入之前与之后两种写法都要。"""
+    texts: list[str] = []
+    for doc in docs:
+        flat = self_contained(doc)
+        texts += [p["text"] for p in doc["premises"]] + [doc["conclusion"]] + flat["premises"] + [flat["conclusion"]]
+    return texts
 
 
 def referenced_premise_names(*docs: dict[str, Any]) -> list[str]:
@@ -137,37 +196,103 @@ def referenced_premise_names(*docs: dict[str, Any]) -> list[str]:
 
     文本取 let 绑定代入之前与之后两种写法，各条陈述的名字与各条陈述的文本交叉比较：候选的前提名出现在隐藏记录的
     文本里（例如拿陈述里的自由变量名当前提名，在 Lean 里会遮住那个变量），同样算被引用。
-    不是普通标识符的前提名（带点、空白、`!`、`✝` 等）没法可靠地按记号核对，一律算被引用。
+    不是普通标识符的前提名（带点、空白、`!`、`✝`、上标等）没法可靠地按记号核对，一律算被引用。
     """
     names = sorted({p["name"] for doc in docs for p in doc["premises"]})
-    texts: list[str] = []
-    for doc in docs:
-        flat = self_contained(doc)
-        texts += [p["text"] for p in doc["premises"]] + [doc["conclusion"]] + flat["premises"] + [flat["conclusion"]]
-    return [n for n in names
-            if not _PLAIN_NAME.fullmatch(n.replace("«", "").replace("»", "")) or any(mentions_identifier(t, n) for t in texts)]
+    texts = _statement_texts(docs)
+    return [n for n in names if not _PLAIN_NAME.fullmatch(_unquoted(n)) or any(mentions_identifier(t, n) for t in texts)]
+
+
+def omitted_term_markers(*docs: dict[str, Any]) -> list[str]:
+    """这几条陈述的前提或结论文本里，有哪些表示「这里有一项没有写出来」的记号。返回 `_OMITTED_TERM` 里的记号名。
+
+    没写出来的那一项可以指向某条前提而不出现它的名字，按记号查前提名（`mentions_identifier`）查不到：
+
+    - `⋯`：Lean 的打印器省掉的项。内核文本（`kernel_pp`）用缺省选项打印，`pp.proofs` 为假，凡不是单个名字的证明项
+      都印成 `⋯`：`h3 : P h1.symm` 印出来是 `h3 : P ⋯`。过深的项、超出步数的项也印成 `⋯`。`…`、`..`（含 `...`）同样当作省略；
+    - `_`、`?m.5`、`?_`：待填的洞与元变量，由合一或上下文填上；
+    - `by …`、`‹A›`：策略块与按类型找假设，取到哪一条前提由上下文里前提的类型与顺序决定；
+    - `sorry`：没有给出的项。
+
+    有这些记号时，文本没有把陈述写全：文本与前提名都相同的两段文本也可以是两条不同的陈述（`P ⋯` 里省掉的可以是
+    `h1.symm`，也可以是 `h2.symm`）。所以自由陈述遇到它们一律绑定不了，不退回按名字比较。
+    只按记号判断，有意多报的有：`fun _ => 0` 里的 `_`、区间记法 `a...b`。
+    """
+    texts = _statement_texts(docs)
+    return [label for label, pattern in _OMITTED_TERM if any(pattern.search(t) for t in texts)]
+
+
+def let_binding_conflicts(hidden: dict[str, Any], candidate: dict[str, Any] | None = None) -> list[str]:
+    """自由陈述与隐藏记录相比时，哪些 let 绑定会让按文本的比较不可靠。返回排序后的说明，格式为 `<情形>:<绑定名>`。
+
+    let 绑定写在陈述的冒号之后，只管结论，管不到前提；而 `self_contained` 是整词文本替换，对前提文本也照样替换。
+    候选的 let 绑定是候选自己交来的改写规则：前提 `h3 : P h1` 加上 `let h1 := h2`，代入后成了 `P (h2)`，
+    与隐藏记录的 `h3 : P h2` 逐字相同，而它本来说的是 `P h1`。所以：
+
+    - `candidate_let`：自由陈述带了 let 绑定（任何一条）。自由陈述应当把陈述写全，不带 let；
+    - `hidden_let_named_like_a_premise`：隐藏记录的 let 绑定名与某个前提名（两边的都算）相同；
+    - `hidden_let_in_premise_text`：隐藏记录的 let 绑定名出现在它自己的前提文本里（按 Lean 的记号边界），
+      或代入确实改动了某条前提的文本；
+    - `hidden_let_token_boundary_unclear`：隐藏记录的结论或 let 取值里，`inline_lets` 的整词边界（Python 的 `\\w`）认出的
+      绑定名位置，与按 Lean 的记号边界认出的不一致。`tᶜ` 不会被替换，而 Lean 里它是对 `t` 取补；`t?` 会被替换，
+      而 Lean 里它是另一个标识符；`«t»` 替换后引号还留着。两种边界一致时代入才没有疑义。
+
+    `candidate` 为 None 时只查隐藏记录一侧的三种（用来扫描单条记录）。
+    """
+    docs = [hidden] if candidate is None else [hidden, candidate]
+    found = [] if candidate is None else [f"candidate_let:{b['name']}" for b in candidate["let_bindings"]]
+    names = {_unquoted(p["name"]) for doc in docs for p in doc["premises"]}
+    scoped = [hidden["conclusion"]] + [b["value_text"] for b in hidden["let_bindings"]]
+    for b in hidden["let_bindings"]:
+        name = b["name"]
+        if name in names:
+            found.append(f"hidden_let_named_like_a_premise:{name}")
+        if any(mentions_identifier(p["text"], name) or inline_lets(p["text"], [b]) != inline_lets(p["text"], [])
+               for p in hidden["premises"]):
+            found.append(f"hidden_let_in_premise_text:{name}")
+        lean_token = f"(?<![{_ID_REST}!?.«])" + re.escape(name) + f"(?![{_ID_REST}!?»])"
+        if any([m.span() for m in re.finditer(_whole_word(name), t)] != [m.span() for m in re.finditer(lean_token, t)] for t in scoped):
+            found.append(f"hidden_let_token_boundary_unclear:{name}")
+    return sorted(found)
 
 
 def free_statement_binding(hidden: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
     """没有声明的自由陈述与隐藏记录按什么绑定。回执绑定与轨迹对齐都只认这里的结论，免得两处口径不同。
 
+    先看两种一律绑定不了的情形（`mode` 为 `not_aligned`，评分入口记 `unknown`）：
+
+    - `blocked_by: let_binding`：let 绑定碰到前提（`let_binding_conflicts`），包括自由陈述自己带 let 绑定。
+      原因码 `free_statement_let_binding_not_comparable`；
+    - `blocked_by: omitted_term`：任何一边的文本里有没写出来的项（`omitted_term_markers`，如 `⋯`、`_`、`by …`）。
+      文本没有把陈述写全，名字逐对相同也不说明是同一条。原因码 `free_statement_text_omits_a_term`。
+
+    两者都没有时，按文本有没有写到前提名分三种：
+
     - `normalized_premise_text`：两边的文本都不引用任何前提名。此时前提名没有逻辑含义，按不看前提名与顺序的摘要
       `unnamed_statement_sha256` 比较，轨迹按前提文本对齐。`same_statement` 是这个摘要相同与否。
     - `premise_name`：有前提名被引用，而候选的（前提名，归一化文本）与隐藏记录逐对相同、带名字的摘要
       `statement_sha256` 也相同（含顺序）。这时它与带声明的候选一样按名字绑定、按名字对齐。
-    - `not_aligned`：有前提名被引用，而名字对不上。按文本比较在这里不成立（名字对调后文本不变、所指已变），
-      按名字又对不上：不下结论，评分入口记 `unknown`（`free_statement_references_premise_name`）。
+    - `not_aligned`，`blocked_by: premise_name_reference`：有前提名被引用，而名字对不上。按文本比较在这里不成立
+      （名字对调后文本不变、所指已变），按名字又对不上：不下结论（`free_statement_references_premise_name`）。
+
+    三份清单（`referenced_premise_names`、`omitted_term_markers`、`let_binding_conflicts`）每次都给全，不管是哪一条拦下的。
     """
-    referenced = referenced_premise_names(hidden, candidate)
-    if not referenced:
-        return {"mode": BINDING_BY_TEXT, "referenced_premise_names": [],
-                "same_statement": unnamed_statement_sha256(candidate) == unnamed_statement_sha256(hidden)}
+    found = {"referenced_premise_names": referenced_premise_names(hidden, candidate),
+             "omitted_term_markers": omitted_term_markers(hidden, candidate),
+             "let_binding_conflicts": let_binding_conflicts(hidden, candidate)}
+    if found["let_binding_conflicts"] or found["omitted_term_markers"]:
+        blocked = BLOCKED_BY_LET if found["let_binding_conflicts"] else BLOCKED_BY_OMITTED_TERM
+        return {"mode": BINDING_NONE, "same_statement": False, "blocked_by": blocked, **found}
+    if not found["referenced_premise_names"]:
+        same = unnamed_statement_sha256(candidate) == unnamed_statement_sha256(hidden)
+        return {"mode": BINDING_BY_TEXT, "same_statement": same, "blocked_by": None, **found}
 
     def pairs(doc: dict[str, Any]) -> list[tuple[str, str]]:
         return sorted((p["name"], normalize_statement_strict(t)) for p, t in zip(doc["premises"], self_contained(doc)["premises"]))
 
     exact = pairs(candidate) == pairs(hidden) and statement_sha256(candidate) == statement_sha256(hidden)
-    return {"mode": BINDING_BY_NAME if exact else BINDING_NONE, "referenced_premise_names": referenced, "same_statement": exact}
+    return {"mode": BINDING_BY_NAME if exact else BINDING_NONE, "same_statement": exact,
+            "blocked_by": None if exact else BLOCKED_BY_NAME, **found}
 
 
 def version_for(toolchain: dict[str, Any], record_origin: str | None, record_version: dict[str, Any] | None) -> dict[str, Any]:
@@ -480,7 +605,11 @@ def free_statement(
     *, candidate_id: str, origin: str, generator: str, slot: dict[str, Any], text_form: str,
     premises: list[tuple[str, str]], conclusion: str, relation: str = "unknown",
 ) -> dict[str, Any]:
-    """没有对应声明的自由陈述候选（例如生成器给出的桥接引理）。没有来源，也就没有固定源回执。"""
+    """没有对应声明的自由陈述候选（例如生成器给出的桥接引理）。没有来源，也就没有固定源回执。
+
+    不带 let 绑定：陈述要写全。经别的途径交来、带着 let 绑定的自由陈述通得过形状检查，但评分入口不拿它与隐藏记录比较
+    （`let_binding_conflicts`）。
+    """
     body = {
         "schema": CANDIDATE_SCHEMA, "candidate_id": candidate_id, "origin": origin, "generator": generator,
         "declaration": None, "slot_id": slot["slot_id"], "text_form": text_form,
