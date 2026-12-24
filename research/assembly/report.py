@@ -142,6 +142,33 @@ def module_unmet_items(ctx: Context) -> tuple[list[dict[str, Any]], list[str]]:
     return items, unreadable
 
 
+RECHECK_STEP = "int1.recheck"
+
+
+def recheck_receipt_item(step: dict[str, Any] | None) -> dict[str, Any] | None:
+    """固定源复核回执不是整体通过时，判定要逐条挡住的那一项；回执整体通过、或第 14 步没有通过时返回 None。
+
+    第 14 步 `passed` 而回执状态不是 `passed`，说明回执里还有没执行或不适用的子项（报告里写的是“不是整体通过”）。
+    INT-1 `ea34ef8` 会为此在自己的 `unmet_items` 里报一条，但那是它另一条命令的另一个字段；判定若只看那份清单，
+    清单是空的而回执照旧时就会放行。所以这一项直接取自报告里第 14 步转录的回执状态，不看那份清单说没说。
+    只读报告里已有的字段，不重做任何核对；编号带回执摘要、状态与逐项读到的未过子项的摘要，换一份回执就要重新签认。
+    第 14 步没有通过（`failed`、`not_available`、`skipped`）时不产生这一项：那时已有步骤自己的阻塞项，而且签认不了。
+    """
+    if not step or step.get("status") != "passed":
+        return None
+    out = step.get("outputs") or {}
+    status = out.get("receipt_status")
+    if status == catalog.INT1_RECEIPT_STATUS["all_executed"]:
+        return None
+    got = out.get("receipt_checks") if isinstance(out.get("receipt_checks"), dict) else {}
+    not_passed = got.get("not_passed") or []
+    seen = {"receipt_sha256": out.get("receipt_sha256"), "receipt_status": status, "not_passed": not_passed,
+            "unreadable": got.get("unreadable") or []}
+    parts = "、".join(f"{x.get('check')} = {x.get('status')}" for x in not_passed if isinstance(x, dict)) or "报告里没有列出"
+    return {"id": f"int1:recheck_receipt:{status}:{_content_tag(seen)}", "module": "int1", "kind": "recheck_receipt_not_fully_passed",
+            "detail": f"固定源复核回执（{RECHECK_STEP}）的状态是 {status}，不是整体通过；逐项读到不是 passed 的子项：{parts}"}
+
+
 def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
     count = {s: sum(x["status"] == s for x in steps) for s in ("passed", "failed", "skipped", "not_available")}
     full, gated, matrix = ctx.outputs("selfcheck.unittest"), ctx.outputs("tests.gated"), ctx.outputs("matrix.public_cases")
@@ -252,9 +279,11 @@ def _receipt_lines(recheck: dict[str, Any]) -> list[str]:
     if not got or not coverage:
         return []
     status = o.get("receipt_status")
-    unreadable = got.get("unreadable") or []
+    unreadable, duplicated = got.get("unreadable") or [], got.get("duplicated") or []
     # “每一项都执行并通过”这句话只在工具逐项读到的确实如此时才写；回执自己写 `passed` 不够。
-    every = "回执里每一项都执行并通过" if not got["not_passed"] and not unreadable else "**回执自己这样写，但工具逐项读到的不是每一项都执行并通过**"
+    # 同一个编号读到两次（`checks` 里一份、顶层单列一份）时也不写：哪一份算数，工具不替回执挑。
+    every = ("回执里每一项都执行并通过" if not got["not_passed"] and not unreadable and not duplicated
+             else "**回执自己这样写，但工具逐项读到的不是每一项都执行并通过**")
     meaning = {catalog.INT1_RECEIPT_STATUS["required_only"]: "只说必过项全过，**不是整体通过**",
                catalog.INT1_RECEIPT_STATUS["all_executed"]: every}.get(status, "**不是可以支持晋升的状态**")
     lines = [f"固定源复核回执（`int1.recheck`，{recheck['status']}）：回执状态 `{status}`（{meaning}）。",
@@ -266,12 +295,19 @@ def _receipt_lines(recheck: dict[str, Any]) -> list[str]:
              + ("：" + "；".join(f"`{x['check']}` = `{x['status']}`" for x in got["not_passed"]) if got["not_passed"] else "")]
     if unreadable:
         lines.append(f"- **点了名却读不出状态的子项 {len(unreadable)} 个**（回执里没有、不是对象，或状态不是字符串）：{_names(unreadable)}")
+    if duplicated:
+        lines.append(f"- **读到不止一次的编号 {len(duplicated)} 个**（`checks` 里写了两遍，或 `checks` 里一份、顶层又单列一份；"
+                     f"两处的状态都算进去了）：{_names(duplicated)}")
     scope = o.get("fixed_source_recheck")
     if isinstance(scope, dict):
         atlas = scope.get("atlas_entries_binding_this_run") or {}
         lines.append(f"- 本次运行（INT-1 输出的 `fixed_source_recheck`，不写进回执，随有没有 pm-atlas 而变）：`atlas_entries_binding` 现场核对 "
                      f"`{atlas.get('status')}`；本次运行仍未执行：{_unexecuted(scope.get('unexecuted_this_run'))}；"
                      f"`every_check_executed_this_run = {scope.get('every_check_executed_this_run')}`")
+    pending = recheck_receipt_item(recheck)
+    if pending:
+        lines.append(f"- 判定时：这份回执不是整体通过，`decide` 另记一条待签认项 `{pending['id']}`；"
+                     "它不取决于 INT-1 自己的未过项清单里有没有对应的一条，维护者不点名签认就一直是阻塞项（清单第 13 节）。")
     lines.append("- 以上原样转录，总装不改判；没有执行的项不读成通过。回执里 `atlas_entries_binding` 对应的核对另由 `int1.atlas_check` 一步执行。")
     return lines + [""]
 

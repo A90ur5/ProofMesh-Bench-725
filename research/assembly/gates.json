@@ -87,6 +87,6 @@
   "public_network": {"title": "公网", "required_gates": ["issue36_independent_sealing", "issue38_dual_identity_receipts"]}
  },
  "acknowledged_module_unmet_items": [],
- "acknowledged_module_unmet_items_note": "各模块在自己的输出里报的未过项（报告的 totals.module_unmet_items）逐条阻塞判定。维护者认为某一条不妨碍开测时，把它的 id 原样加进上面的列表；没有点名的仍然阻塞。",
+ "acknowledged_module_unmet_items_note": "各模块在自己的输出里报的未过项（报告的 totals.module_unmet_items）逐条阻塞判定；固定源复核回执不是整体通过时，判定另记一条 int1:recheck_receipt:<状态>:<摘要>（编号写在总装报告的回执一节和判定文件里），同样阻塞。维护者认为某一条不妨碍开测时，把它的 id 原样加进上面的列表；没有点名的仍然阻塞。",
  "session_mapping_note": "场次与门禁的对应是我们对 #62 的理解。维护者可以在 sessions 里给场次加门禁（例如两轮或公网若使用付费调用，加 issue40_budget）；工具里固定了每个场次与共同门禁的最低要求，少于它的文件会被拒收，要删减需改 research/assembly/decide.py 并经过复核。"
 }

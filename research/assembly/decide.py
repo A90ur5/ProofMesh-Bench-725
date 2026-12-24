@@ -5,7 +5,7 @@
 
 - no_go：至少有一条负面事实（步骤失败、矩阵偏离、复跑不一致、所需门禁未满足）。
 - conditional：没有负面事实，但证据不全（步骤没跑、没有复跑报告、报告不在确认过的 dev SHA 上、基线引用不是默认值、
-  模块自报的未过项没有签认或读不出、门禁快照未确认或过期等）。
+  模块自报的未过项没有签认或读不出、固定源复核回执不是整体通过而没有签认、门禁快照未确认或过期等）。
 - go：没有任何阻塞项。
 
 工具核对不了的事有两件，都只能靠门禁文件里的人工确认：两份报告是否出自两个人（`independent_rerunner`），
@@ -20,6 +20,7 @@ from typing import Any
 
 from .common import DEFAULT_GIT_BASE, AssemblyError, digest, is_sha256
 from .compare import check_report, compare_reports
+from .report import RECHECK_STEP, recheck_receipt_item
 from .steps import build_steps
 
 GATES_SCHEMA = "pm725.assembly.gates/v1"
@@ -101,10 +102,17 @@ def _blocker(code: str, kind: str, detail: str) -> dict[str, str]:
 
 
 def unmet_items(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[str, Any]]:
-    """报告里的模块自报未过项，各带是否已签认。报告里这一项不是列表时返回空，由 `unmet_item_blockers` 记成缺项。"""
+    """要维护者逐条签认的未过项，各带是否已签认：报告里的模块自报未过项，加上回执不是整体通过时的那一项。
+
+    前者取自报告的 `totals.module_unmet_items`；它不是列表时这一部分为空，由 `unmet_item_blockers` 记成缺项。
+    后者取自报告里第 14 步转录的回执状态（`report.recheck_receipt_item`），与模块自己的清单里有没有对应的一条无关：
+    模块把清单清空、或以后的版本不再报那一条，回执只要还不是整体通过，这一项就在。
+    """
     acknowledged = set(gates.get("acknowledged_module_unmet_items", []))
     listed = report["deterministic"]["totals"].get("module_unmet_items")
-    return [{**item, "acknowledged": item["id"] in acknowledged} for item in (listed if isinstance(listed, list) else [])]
+    items = list(listed) if isinstance(listed, list) else []
+    receipt = recheck_receipt_item(next((s for s in report["deterministic"]["steps"] if s["id"] == RECHECK_STEP), None))
+    return [{**item, "acknowledged": item["id"] in acknowledged} for item in items + ([receipt] if receipt else [])]
 
 
 def unmet_item_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[str, str]]:
@@ -130,8 +138,9 @@ def unmet_item_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[d
                             f"报告里有编号相同的未过项，一次签认会盖住不止一条：{repeated}"))
     for item in items:
         if not item["acknowledged"]:
+            what = "回执不是整体通过" if item.get("kind") == "recheck_receipt_not_fully_passed" else "模块自报的未过项"
             out.append(_blocker(f"module_unmet_item:{item['id']}", MISSING,
-                                f"模块自报的未过项，尚未由维护者在门禁文件的 acknowledged_module_unmet_items 里签认：{item['detail']}"))
+                                f"{what}，尚未由维护者在门禁文件的 acknowledged_module_unmet_items 里签认：{item['detail']}"))
     return out
 
 

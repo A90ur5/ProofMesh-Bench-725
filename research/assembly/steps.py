@@ -714,6 +714,11 @@ def receipt_items(receipt: dict[str, Any]) -> tuple[list[dict[str, Any]], list[s
     清单固定的附加项（`catalog.INT1_ADDITIONAL_CHECKS`）、回执顶层四份清单里出现的编号、回执顶层任何带 `status` 的对象。
     点了名而回执里没有、不是对象、或状态不是字符串的，记进第二个返回值；`checks` 里不成形的条目也记在那里。
     读不出的不猜它的状态，也不当它不存在。
+
+    两种写法各读各的：一个编号在 `checks` 里已经读到，顶层那一份照样读、照样算一项，不因为前面读到过就略过。
+    这样同一个编号写了两处时，两处的状态都进入期望状态的推算，并由 `receipt_items_duplicated` 指出；
+    `checks` 里写 `passed` 盖不住顶层写的 `not_run` 或 `failed`。顶层有这个名字却不是带状态的对象时，同样记为读不出。
+    只在 `checks` 里出现、顶层没有这个名字的编号（必过项平时就是这样），读一次。
     """
     items: list[dict[str, Any]] = []
     unreadable: list[str] = []
@@ -729,17 +734,19 @@ def receipt_items(receipt: dict[str, Any]) -> tuple[list[dict[str, Any]], list[s
             name = entry.get("id") if isinstance(entry, dict) else entry
             if isinstance(name, str):
                 named.add(name)
-    for name in sorted(named - {x["check"] for x in items}):
+    in_checks = {x["check"] for x in items}
+    for name in sorted(named):
         part = receipt.get(name)
         if isinstance(part, dict) and isinstance(part.get("status"), str):
             items.append({"check": name, "status": part["status"], "reason": part.get("detail") or part.get("reason")})
-        else:
+        elif name in receipt or name not in in_checks:
             unreadable.append(name)
     return items, unreadable
 
 
 def receipt_sub_checks(receipt: dict[str, Any]) -> dict[str, Any]:
-    """回执里逐项检查的执行数、逐项读到的状态不是 `passed` 的子项，以及点了名却读不出状态的子项（原样转录，不改判）。
+    """回执里逐项检查的执行数、逐项读到的状态不是 `passed` 的子项、点了名却读不出状态的子项，
+    以及读到不止一次的编号（原样转录，不改判）。
 
     这是工具自己逐项读出来的一份；INT-1 在回执顶层另有它自己列的 `executed_checks` / `unexecuted_checks`，
     两份并列记进报告，由 `receipt_expectations` 核对它们说的是同一件事。
@@ -747,7 +754,8 @@ def receipt_sub_checks(receipt: dict[str, Any]) -> dict[str, Any]:
     items, unreadable = receipt_items(receipt)
     listed = [c for c in receipt.get("checks") or [] if isinstance(c, dict)]
     return {"listed": len(listed), "passed": sum(c.get("status") == "passed" for c in listed),
-            "not_passed": [x for x in items if x["status"] != "passed"], "unreadable": unreadable}
+            "not_passed": [x for x in items if x["status"] != "passed"], "unreadable": unreadable,
+            "duplicated": _duplicates([x["check"] for x in items])}
 
 
 def receipt_coverage(receipt: dict[str, Any]) -> dict[str, Any]:
@@ -767,7 +775,8 @@ def receipt_expectations(receipt: dict[str, Any]) -> list[dict[str, Any]]:
     - `receipt_items_failed`：逐项里不得有 `failed`。
     - `receipt_items_unknown_status`：逐项的状态只能是清单里的那几个词；`error`、`skipped`、`timeout` 之类不猜它算哪一类。
     - `receipt_items_unreadable`：点了名的子项都要读得出状态；清单固定的两个附加项必须在。
-    - `receipt_items_duplicated`：同一个编号不得读到两次。
+    - `receipt_items_duplicated`：同一个编号不得读到两次。`checks` 里写两遍算，`checks` 里一份、顶层单列一份也算：
+      一个子项只能用两种写法中的一种。
     - `unexecuted_checks_listed` / `not_applicable_checks_listed` / `executed_checks_listed`：逐项读到的没有执行（连同状态）、
       不适用、已执行（通过或失败）的子项，要分别与回执顶层的 `unexecuted_checks`、`not_applicable_checks`、`executed_checks` 是同一批。
     """
