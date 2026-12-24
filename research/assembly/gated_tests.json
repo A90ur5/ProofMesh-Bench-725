@@ -40,6 +40,8 @@
   {"group": "wider_silent", "gate": "none", "silent_gates": ["PM_MATH_CORE_BIN"], "id": "test_runner_adapter.RunnerAdapterTests.test_math_core_dry_run_and_deterministic_execution"},
   {"group": "wider_silent", "gate": "none", "silent_gates": ["symlink"], "id": "test_m2_audit_fixes.TestPR33ReviewFixes.test_out_path_conflicting_with_state_file_is_rejected"},
   {"group": "wider_other", "gate": "committed_file", "id": "test_math_engine_v2_boundary.MathEngineV2BoundaryTests.test_committed_repro_receipt_integrity_if_present"},
+  {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms"},
+  {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on"},
   {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.CommittedArtifactTests.test_live_kernel_run_reproduces_the_committed_bundle"},
   {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.CliTests.test_live_recheck_exits_0_and_gives_the_same_receipt"},
   {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.CliTests.test_evidence_subcommand_reproduces_the_committed_bundle"},

@@ -44,24 +44,24 @@ EXPECT_K3_COUNTS = {"total": 11, "supported": 1, "conflict": 5, "insufficient": 
 
 CHAIN_CANDIDATE = "hb-full"  # 候选 ID 证据链用的公开样例（INT-1 的两前提正例）
 
-# INT-1 固定源复核回执的状态（INT-1 @ b820c9c 的 `recheck.RECEIPT_STATUSES`）。期望的状态由工具逐项读到的内容推出：
+# INT-1 固定源复核回执的状态（INT-1 @ 4f24c2e 的 `recheck.RECEIPT_STATUSES`）。期望的状态由工具逐项读到的内容推出：
 # 读到的每一项都是 `passed`，才是 all_executed 这个值；只要有一项不是（没有执行、不适用、读不出），就只能是 required_only 这个值。
 # 别的状态（`failed`、`not_run`）或两者对不上，`int1.recheck` 一律记失败。
 INT1_RECEIPT_STATUS = {"all_executed": "passed", "required_only": "required_checks_passed"}
-# 必过项（INT-1 @ b820c9c 的 `recheck.REQUIRED_CHECKS`）。回执可以多列，不能少：这里每一项都要在回执里逐项通过。
+# 必过项（INT-1 @ 4f24c2e 的 `recheck.REQUIRED_CHECKS`）。回执可以多列，不能少：这里每一项都要在回执里逐项通过。
 INT1_REQUIRED_CHECKS = ("slot_binding", "source_file_sha256", "slot_pin", "declaration_header_line",
                         "kernel_declaration", "kernel_premise_names", "kernel_text_bridge")
-# 必过项之外、回执顶层按名字单列的附加项（INT-1 @ b820c9c 的 `recheck.ADDITIONAL_CHECKS`）。
+# 必过项之外、回执顶层按名字单列的附加项（INT-1 @ 4f24c2e 的 `recheck.ADDITIONAL_CHECKS`）。
 # 回执里必须有这两项，各是一个带字符串状态的对象；拿掉、换成别的形状，都算读不出，`int1.recheck` 记失败。
 INT1_ADDITIONAL_CHECKS = ("atlas_entries_binding", "upstream_recheck_from_source")
-# 子项状态的全部取值（INT-1 @ b820c9c）。“执行了”只有前两个；后面依次是没有执行、不适用。
+# 子项状态的全部取值（INT-1 @ 4f24c2e）。“执行了”只有前两个；后面依次是没有执行、不适用。
 # 不在这几个词里的状态（`error`、`skipped`、`timeout`……）工具不猜它算哪一类，`int1.recheck` 记失败。
 # `not_applicable` 既不算执行，也不算通过：带不适用项的回执在这里不能是整体通过。公开样例的记录带图谱摘要，
-# INT-1 @ b820c9c 对它不会给出不适用项；将来若有，先以单独提交改这里并复核。
+# INT-1 @ 4f24c2e 对它不会给出不适用项；将来若有，先以单独提交改这里并复核。
 INT1_EXECUTED_STATUSES = ("passed", "failed")
 INT1_UNEXECUTED_STATUSES = ("not_run", "not_available")
 INT1_NOT_APPLICABLE_STATUS = "not_applicable"
-# INT-1 在输出的 `fixed_source_recheck.atlas_entries_binding_this_run` 里报的本次运行图谱核对（INT-1 @ b820c9c 的
+# INT-1 在输出的 `fixed_source_recheck.atlas_entries_binding_this_run` 里报的本次运行图谱核对（INT-1 @ 4f24c2e 的
 # `cli._atlas_binding`）：有 pm-atlas 且对上是 `passed`，没有 pm-atlas 或重新索引没跑成是 `not_run`。
 # 它自己报 `failed`（或别的词）时，转录它的那一步不能算通过。
 INT1_ATLAS_THIS_RUN_STATUSES = ("passed", "not_run")

@@ -702,7 +702,7 @@ def scope_expectations(scope: Any, receipt_status: Any) -> list[dict[str, Any]]:
     - `fixed_source_recheck.receipt_status`：这一块转述的回执状态，要与回执本身（`run` 里是这条候选的计分所依据的回执）的状态是同一个词。
     - `fixed_source_recheck.atlas_entries_binding_this_run.status`：本次运行的图谱核对只能是通过或没有执行。
       INT-1 自己报 `failed`（或别的词）而命令仍以 0 退出时，转录它的这一步不能算通过。
-    这一块缺失时两条都对不上：INT-1 @ b820c9c 的 `run` 与 `recheck` 每次都写它。
+    这一块缺失时两条都对不上：INT-1 @ 4f24c2e 的 `run` 与 `recheck` 每次都写它。
     """
     scope = scope if isinstance(scope, dict) else {}
     atlas = scope.get("atlas_entries_binding_this_run")
