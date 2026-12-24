@@ -28,7 +28,7 @@ from research.multi_premise import calibration, candidate as cand, cli, evidence
 from research.multi_premise import scoring, semantic_intake  # noqa: E402
 from research.multi_premise.common import ContractError, HopError, digest, file_sha256, load_json, seal, sealed  # noqa: E402
 from research.relation_evidence import contract  # noqa: E402
-from research.relation_evidence.lean_slot import DEFAULT_SLOT, LeanUnavailable, lean_command  # noqa: E402
+from research.relation_evidence.lean_slot import DEFAULT_SLOT, LeanSlot, LeanUnavailable, lean_command  # noqa: E402
 
 PKG = REPO_ROOT / "research" / "multi_premise"
 DATA = PKG / "data"
@@ -73,6 +73,11 @@ EXPECTED = {
 }
 
 
+# `candidate.free_statement_binding` 在“三条规则都没有发现、按文本比较且相同”时的结论。用例里也拿它冒充“没有把关”的结论。
+BY_TEXT_UNGUARDED = {"mode": "normalized_premise_text", "same_statement": True, "blocked_by": None,
+                     "referenced_premise_names": [], "omitted_term_markers": [], "let_binding_conflicts": []}
+
+
 def reseal(doc: dict, key: str, **changes) -> dict:
     """改动字段并重算自摘要：模拟“连摘要一起改”的篡改，看下游是否仍能发现。"""
     return seal({k: v for k, v in doc.items() if k != key} | changes, key)
@@ -115,6 +120,28 @@ class Shared(unittest.TestCase):
         return cand.trajectory_audit_record(
             candidate, auditor="test", valid=valid, trajectory={"synthetic": candidate["candidate_id"]},
             findings={"unknown_node_ids": [], "leaked_terms": []} | findings)
+
+    def dependent(self, premises=(("h1", "A"), ("h2", "B"), ("h3", "P h1")), conclusion="Q h1", lets=()) -> tuple[dict, dict, dict]:
+        """合成的隐藏记录、回执与补证：前提或结论的文本写到了前提名（依赖型假设）。真实语料里没有这样的声明。
+
+        回执与补证是保管方的受信输入，这里连摘要一起改成关于这条合成陈述的，其余各关都放行，
+        所以下面的结论只取决于自由陈述与隐藏记录怎么绑定。`lets` 是这条合成陈述的 let 绑定（缺省没有）。
+        """
+        listed = [{"index": i, "name": n, "text": t} for i, (n, t) in enumerate(premises)]
+        statement = {"text_form": self.hidden["text_form"], "premises": listed, "conclusion": conclusion, "let_bindings": list(lets)}
+        receipt = reseal(self.receipt, "receipt_sha256", premise_names=[n for n, _ in premises],
+                         binding=self.receipt["binding"] | {"statement_sha256": cand.statement_sha256(statement)})
+        hidden = reseal(self.hidden, "hidden_sha256", premises=listed, conclusion=conclusion, let_bindings=list(lets),
+                        receipts=self.hidden["receipts"] | {"source_recheck_sha256": receipt["receipt_sha256"]})
+        ev = edited_evidence(self.full, lambda e: e["item"].update(premises=[
+            {"premise": f"/{n}", "name": f"_{n}", "source": "local_hypothesis", "type": t} for n, t in premises]))
+        return hidden, receipt, ev
+
+    def free_like(self, candidate_id: str, premises, conclusion: str, origin: str = "planted", lets=()) -> dict:
+        """合成的自由陈述。`lets` 不为空时把 let 绑定连摘要一起写进候选：`free_statement` 自己不写，但交来的文件可以带。"""
+        free = cand.free_statement(candidate_id=candidate_id, origin=origin, generator="test", slot=self.ctx.slot,
+                                   text_form="static_source", premises=list(premises), conclusion=conclusion)
+        return cand.validate_candidate(reseal(free, "candidate_sha256", let_bindings=list(lets))) if lets else free
 
 
 class SemanticIntakeTests(Shared):
@@ -446,6 +473,12 @@ class HopByHopTests(Shared):
             "h1": True, "P h1": True, "(h1)": True, "Q h1 x": True, "¬h1": True, "@h1 x": True, "f (g h1)": True,
             "h1.symm": True, "h1.1": True, "(h1).2": True, "h1.symm ▸ rfl": True, "a ∧ h1": True, "«h1»": True,
             "h1!": True, "h1?": True,  # 在 Lean 里是别的标识符；宁可多报
+            # 回归（复核意见 F3）：Python 的 `\w` 把下面这些字符当字母数字，Lean 不把它们当标识符字符，引用的就是 `h1`。
+            "Q h1ᶜ": True, "Q h1ᵀ": True, "Q h1²": True, "Q h1ᵒᵖ": True, "Q h1ᵒᵈ": True, "Q h1ᴴ": True, "Q h1ˣ": True,
+            "Q λh1": True, "Πh1": True, "Σh1": True, "h1⁻¹": True, "h1ⁿ": True, "h1я": True, "h1✝": True,
+            # 前面是点、但点不跟在标识符字符之后：说不准，多报。
+            ".h1": True, "(f x).h1": True, "a...h1": True, "⟨a, b⟩.h1": True,
+            "h1é": False, "h1ₐ": False, "ℓh1": False, "h1ⱼ": False, "x1.h1": False,  # 这些在 Lean 里确是标识符字符
             "h10": False, "h1'": False, "h1''": False, "h1_x": False, "xh1": False, "x_h1": False, "x'h1": False,
             "foo.h1": False, "Foo.Bar.h1": False, "x.h1.symm": False, "αh1": False, "h1α": False, "h1₂": False,
             "h 1": False, "": False, "P h2": False,
@@ -473,32 +506,12 @@ class HopByHopTests(Shared):
         self.assertEqual(cand.referenced_premise_names(doc([("h1", "A")], "R t", [{"name": "t", "value_text": "g h1"}])), ["h1"])
         self.assertEqual(cand.referenced_premise_names(doc([("t", "A")], "R t", [{"name": "t", "value_text": "c"}])), ["t"])
         # 不是普通标识符的前提名没法按记号核对：一律算被引用。
-        for odd in ("h 1", "h1.symm", "h1!", "a✝", "1h", " h1", "h1 ", "«h 1»"):
+        for odd in ("h 1", "h1.symm", "h1!", "a✝", "1h", " h1", "h1 ", "«h 1»", "h1ᶜ", "h²", "λh", "hя"):
             with self.subTest(name=odd):
                 self.assertEqual(cand.referenced_premise_names(doc([(odd, "A")], "C")), [odd])
         for plain in ("h1", "h_lam_zeta", "_h", "h'", "hα", "h₁", "«h1»", "bridge_premise_0"):
             with self.subTest(name=plain):
                 self.assertEqual(cand.referenced_premise_names(doc([(plain, "A")], "C")), [])
-
-    def dependent(self, premises=(("h1", "A"), ("h2", "B"), ("h3", "P h1")), conclusion="Q h1") -> tuple[dict, dict, dict]:
-        """合成的隐藏记录、回执与补证：前提或结论的文本写到了前提名（依赖型假设）。真实语料里没有这样的声明。
-
-        回执与补证是保管方的受信输入，这里连摘要一起改成关于这条合成陈述的，其余各关都放行，
-        所以下面的结论只取决于自由陈述与隐藏记录怎么绑定。
-        """
-        listed = [{"index": i, "name": n, "text": t} for i, (n, t) in enumerate(premises)]
-        statement = {"text_form": self.hidden["text_form"], "premises": listed, "conclusion": conclusion, "let_bindings": []}
-        receipt = reseal(self.receipt, "receipt_sha256", premise_names=[n for n, _ in premises],
-                         binding=self.receipt["binding"] | {"statement_sha256": cand.statement_sha256(statement)})
-        hidden = reseal(self.hidden, "hidden_sha256", premises=listed, conclusion=conclusion, let_bindings=[],
-                        receipts=self.hidden["receipts"] | {"source_recheck_sha256": receipt["receipt_sha256"]})
-        ev = edited_evidence(self.full, lambda e: e["item"].update(premises=[
-            {"premise": f"/{n}", "name": f"_{n}", "source": "local_hypothesis", "type": t} for n, t in premises]))
-        return hidden, receipt, ev
-
-    def free_like(self, candidate_id: str, premises, conclusion: str, origin: str = "planted") -> dict:
-        return cand.free_statement(candidate_id=candidate_id, origin=origin, generator="test", slot=self.ctx.slot,
-                                   text_form="static_source", premises=list(premises), conclusion=conclusion)
 
     def test_free_statement_whose_text_refers_to_a_premise_name_is_bound_by_name(self) -> None:
         """回归：文本写到前提名时，不看前提名的比较不成立，自由陈述退回按名字的精确绑定。
@@ -530,7 +543,8 @@ class HopByHopTests(Shared):
         self.assertEqual(cand.unnamed_statement_sha256(swapped), cand.unnamed_statement_sha256(hidden))
         self.assertNotEqual(cand.statement_sha256(swapped), cand.statement_sha256(hidden))
         self.assertEqual(cand.free_statement_binding(hidden, swapped),
-                         {"mode": "not_aligned", "referenced_premise_names": ["h1"], "same_statement": False})
+                         {"mode": "not_aligned", "referenced_premise_names": ["h1"], "same_statement": False,
+                          "blocked_by": "premise_name_reference", "omitted_term_markers": [], "let_binding_conflicts": []})
         result = score(swapped)
         self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", [code]))
         self.assertEqual(result["recheck"]["blocks_promotion"], [code])
@@ -553,11 +567,10 @@ class HopByHopTests(Shared):
         gate = scoring._recheck_gate
         with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(h, c, r, cand.free_statement_binding(h, c))), \
                 mock.patch.object(scoring, "free_statement_binding",
-                                  lambda h, c: {"mode": "normalized_premise_text", "referenced_premise_names": [], "same_statement": True}):
+                                  lambda h, c: dict(BY_TEXT_UNGUARDED)):
             by_gate = score(swapped)
         self.assertEqual((by_gate["final_class"], by_gate["reason_codes"]), ("unknown", [code]))
-        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(
-                h, c, r, {"mode": "normalized_premise_text", "referenced_premise_names": [], "same_statement": True})):
+        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(h, c, r, dict(BY_TEXT_UNGUARDED))):
             by_main = score(swapped)
         self.assertEqual((by_main["final_class"], by_main["reason_codes"], by_main["recheck"]["blocks_promotion"]), ("unknown", [code], []))
 
@@ -577,9 +590,14 @@ class HopByHopTests(Shared):
         self.assertEqual((bare["final_class"], bare["reason_codes"]), ("unknown", [code, "fixed_source_recheck_missing"]))
 
         # 引用可以只出现在结论里，也可以写成取字段的样子。
+        # 后四种是回归（复核意见 F3）：`ᶜ`、`ᵀ`、`²`、`λ` 在 Python 的 `\w` 里算字母数字，原来因此看不出 `h1` 被写到，对调后的陈述会通过。
         for label, premises, conclusion in (("conclusion-only", (("h1", "A"), ("h2", "B")), "Q h1"),
                                             ("projection", (("h1", "A"), ("h2", "B"), ("h3", "P h1.symm")), "C"),
-                                            ("nested", (("h1", "A"), ("h2", "B"), ("h3", "P (f h2.1)")), "C")):
+                                            ("nested", (("h1", "A"), ("h2", "B"), ("h3", "P (f h2.1)")), "C"),
+                                            ("postfix-complement", (("h1", "A"), ("h2", "B")), "Q h1ᶜ"),
+                                            ("postfix-transpose", (("h1", "A"), ("h2", "B"), ("h3", "P h1ᵀ")), "C"),
+                                            ("superscript", (("h1", "A"), ("h2", "B")), "Q h1²"),
+                                            ("lambda", (("h1", "A"), ("h2", "B")), "Q λh1")):
             with self.subTest(reference=label):
                 h, r, e = self.dependent(premises, conclusion)
                 exact = scoring.score_candidate(h, self.free_like(f"t-dep-{label}-same", premises, conclusion), e, r)
@@ -608,8 +626,7 @@ class HopByHopTests(Shared):
                              "primed": ("h'", "h''"), "unicode": ("hα", "h₁")}.items():
             with self.subTest(names=label):
                 free = self.free(f"t-noref-{label}", premises=list(zip(names, texts)))
-                self.assertEqual(cand.free_statement_binding(self.hidden, free),
-                                 {"mode": "normalized_premise_text", "referenced_premise_names": [], "same_statement": True})
+                self.assertEqual(cand.free_statement_binding(self.hidden, free), BY_TEXT_UNGUARDED)
                 accepted = self.score(free, trajectory_audit=self.audit(free))
                 self.assertEqual((accepted["final_class"], accepted["reason_codes"], accepted["counts_as_search_success"]),
                                  ("accepted", ["e1_full_reconstruction"], True))
@@ -628,6 +645,264 @@ class HopByHopTests(Shared):
         declared = self.score()
         self.assertEqual(declared["final_class"], "accepted")
         self.assertNotIn("referenced_premise_names", {h["hop"]: h for h in declared["hop_trace"]}["relation_evidence"])
+
+    def test_free_statement_with_a_term_the_text_does_not_spell_out_is_never_bound(self) -> None:
+        """回归（复核意见 F1）：文本里有没写出来的项时，自由陈述一律不下结论，名字逐对相同也不行。
+
+        内核文本用 Lean 的缺省选项打印，不是单个名字的证明项都印成 `⋯`：`h3 : P h1.symm` 印出来是 `h3 : P ⋯`
+        （槽位工具链上的实际输出见 `test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms`）。
+        文本里没有前提名，按记号查不到引用；把名字在前提之间对调后的另一条陈述原来会被当成隐藏引理通过。全部是合成输入。
+        """
+        code = scoring.OMITTED_TERM_CODE
+        self.assertEqual(code, "free_statement_text_omits_a_term")
+        named = (("h1", "1 = 2"), ("h2", "3 = 4"), ("h3", "P ⋯"))
+        permuted = [("h1", "3 = 4"), ("h2", "1 = 2"), ("h3", "P ⋯")]
+        hidden, receipt, ev = self.dependent(named, "Q ⋯")
+
+        def score(candidate: dict, **kw) -> dict:
+            return scoring.score_candidate(hidden, candidate, ev, receipt, **kw)
+
+        def hop(result: dict) -> dict:
+            return {h["hop"]: h for h in result["hop_trace"]}["relation_evidence"]
+
+        # 按记号查，文本里确实没有任何前提名；不看前提名的摘要也相同。原来就凭这两点通过。
+        swapped = self.free_like("t-elided-permuted", permuted, "Q ⋯")
+        self.assertEqual(cand.referenced_premise_names(hidden, swapped), [])
+        self.assertEqual(cand.unnamed_statement_sha256(swapped), cand.unnamed_statement_sha256(hidden))
+        self.assertEqual(cand.free_statement_binding(hidden, swapped), {
+            "mode": "not_aligned", "same_statement": False, "blocked_by": "omitted_term", "referenced_premise_names": [],
+            "omitted_term_markers": ["⋯"], "let_binding_conflicts": []})
+        result = score(swapped)
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", [code]))
+        self.assertEqual(result["recheck"]["blocks_promotion"], [code])
+        self.assertEqual((hop(result)["aligned_by"], hop(result)["trace_paths"], hop(result)["omitted_term_markers"]),
+                         ("not_aligned", [None, None, None], ["⋯"]))
+        self.assertNotIn("referenced_premise_names", hop(result))
+        self.assertEqual([p["source"]["status"] for p in result["premise_trace"]], ["not_evaluated"] * 3)
+        searched = self.free_like("t-elided-permuted-searched", permuted, "Q ⋯", origin="autonomous_search")
+        audited = score(searched, trajectory_audit=self.audit(searched))
+        self.assertEqual((audited["final_class"], audited["reason_codes"], audited["counts_as_search_success"]), ("unknown", [code], False))
+        # 这条用例守着的就是那个误收：把“有没有没写出来的项”换成恒为没有，对调后的陈述在别的各关都通过。
+        with mock.patch.object(cand, "omitted_term_markers", lambda *_docs: []):
+            unguarded = score(swapped)
+            unguarded_searched = score(searched, trajectory_audit=self.audit(searched))
+        self.assertEqual((unguarded["final_class"], unguarded["reason_codes"]), ("accepted", ["e1_full_reconstruction"]))
+        self.assertTrue(unguarded_searched["counts_as_search_success"])
+        # 回执绑定与计分主路径各自拦得住。
+        gate = scoring._recheck_gate
+        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(h, c, r, cand.free_statement_binding(h, c))), \
+                mock.patch.object(scoring, "free_statement_binding", lambda h, c: dict(BY_TEXT_UNGUARDED)):
+            by_gate = score(swapped)
+        self.assertEqual((by_gate["final_class"], by_gate["reason_codes"]), ("unknown", [code]))
+        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(h, c, r, dict(BY_TEXT_UNGUARDED))):
+            by_main = score(swapped)
+        self.assertEqual((by_main["final_class"], by_main["reason_codes"], by_main["recheck"]["blocks_promotion"]), ("unknown", [code], []))
+
+        # 名字、文本、顺序都与隐藏记录相同也不通过：`P ⋯` 里省掉的可以是 `h1.symm`，也可以是 `h2.symm`，文本分不出来。
+        same = score(self.free_like("t-elided-same", named, "Q ⋯"))
+        self.assertEqual((same["final_class"], same["reason_codes"]), ("unknown", [code]))
+        # 只有一边带记号也一样（另一边把那一项写了出来，这时前提名也被写到；先报没写出来的项）。文本不同，但不拒绝。
+        spelled = score(self.free_like("t-elided-spelled-out", (("h1", "1 = 2"), ("h2", "3 = 4"), ("h3", "P h1.symm")), "Q h1.symm"))
+        self.assertEqual((spelled["final_class"], spelled["reason_codes"], spelled["missing_items"]), ("unknown", [code], []))
+        self.assertEqual((hop(spelled)["omitted_term_markers"], hop(spelled)["referenced_premise_names"]), (["⋯"], ["h1"]))
+        h, r, e = self.dependent((("h1", "1 = 2"), ("h2", "3 = 4"), ("h3", "P h1")), "C")
+        one_sided = scoring.score_candidate(h, self.free_like("t-elided-candidate-only", named, "C"), e, r)
+        self.assertEqual((one_sided["final_class"], one_sided["reason_codes"]), ("unknown", [code]))
+        # 没有回执时，结论仍是这个原因码，另把回执的缺口一并写出。
+        bare = scoring.score_candidate(hidden, swapped, ev, None)
+        self.assertEqual((bare["final_class"], bare["reason_codes"]), ("unknown", [code, "fixed_source_recheck_missing"]))
+
+        # 其余几种“没写出来的项”：待填的洞、元变量、策略块、按类型找假设、sorry、省略号。各自去掉把关就会误收。
+        markers = {"P …": "…", "P a ... b": "..", "{ s with .. }": "..", "P _": "_", "P ⟨_, rfl⟩": "_", "P ?m.5": "?", "P ?_": "?",
+                   "P (by assumption)": "by", "P (by simp [*])": "by", "P ‹1 = 2›": "‹›", "P sorry": "sorry"}
+        for text, marker in markers.items():
+            with self.subTest(text=text):
+                premises = (("h1", "1 = 2"), ("h2", "3 = 4"), ("h3", text))
+                h, r, e = self.dependent(premises, "C")
+                self.assertEqual((cand.omitted_term_markers(h), cand.referenced_premise_names(h)), ([marker], []))
+                crossed = self.free_like(f"t-omitted-{marker}", [("h1", "3 = 4"), ("h2", "1 = 2"), ("h3", text)], "C")
+                wrong = scoring.score_candidate(h, crossed, e, r)
+                self.assertEqual((wrong["final_class"], wrong["reason_codes"]), ("unknown", [code]))
+                with mock.patch.object(cand, "omitted_term_markers", lambda *_docs: []):
+                    self.assertEqual(scoring.score_candidate(h, crossed, e, r)["final_class"], "accepted")
+        # 没有收过头：形似这些记号的普通写法不算，换了名字与顺序的自由陈述照旧按文本通过。
+        plain = "R x_1 _y y_ (xs.get? i) xs[i]? by_parts x.by sorry_x standby (a.b c)"
+        premises = (("h1", "A"), ("h2", plain))
+        h, r, e = self.dependent(premises, "C")
+        self.assertEqual(cand.omitted_term_markers(h), [])
+        accepted = scoring.score_candidate(h, self.free_like("t-omitted-lookalike", [("q", plain), ("p", "A")], "C"), e, r)
+        self.assertEqual((accepted["final_class"], hop(accepted)["aligned_by"]), ("accepted", "normalized_premise_text"))
+        self.assertNotIn("omitted_term_markers", hop(accepted))
+        # 真实的 k3 隐藏记录与证据包里的声明都没有这些记号（报告里另有现算的扫描）。
+        self.assertEqual(cand.omitted_term_markers(self.hidden), [])
+        self.assertNotIn("⋯", json.dumps(self.bundle, ensure_ascii=False))
+
+    def test_free_statement_is_not_compared_through_let_bindings_that_touch_premises(self) -> None:
+        """回归（复核意见 F2）：自由陈述自己带的 let 绑定不参与比较；隐藏记录的 let 绑定碰到前提时也不比较。
+
+        let 绑定写在陈述的冒号之后，只管结论。`self_contained` 是整词文本替换，对前提文本也照样替换：
+        候选的前提 `h3 : P h1` 加上 `let h1 := h2`，代入后与隐藏记录的 `h3 : P h2` 逐字相同、带名字的摘要也相同，
+        原来就这样按名字绑定通过了，而它说的是 `P h1`。全部是合成输入。
+        """
+        code = scoring.LET_BINDING_CODE
+        self.assertEqual(code, "free_statement_let_binding_not_comparable")
+
+        def hop(result: dict) -> dict:
+            return {h["hop"]: h for h in result["hop_trace"]}["relation_evidence"]
+
+        def unguarded(hidden: dict, candidate: dict, ev: dict, receipt: dict) -> str:
+            with mock.patch.object(cand, "let_binding_conflicts", lambda *_docs: []):
+                return scoring.score_candidate(hidden, candidate, ev, receipt)["final_class"]
+
+        # 1. 候选的 let 绑定名与前提名相同，把前提文本里的 `h1` 改写成了 `(h2)`。
+        hidden, receipt, ev = self.dependent((("h1", "A"), ("h2", "B"), ("h3", "P h2")), "C")
+        shadow = self.free_like("t-let-shadow", [("h1", "A"), ("h2", "B"), ("h3", "P h1")], "C", lets=[{"name": "h1", "value_text": "h2"}])
+        self.assertEqual(cand.self_contained(shadow)["premises"][2], "P (h2)")
+        self.assertEqual(cand.statement_sha256(shadow), cand.statement_sha256(hidden))  # 原来凭这个通过
+        self.assertEqual(cand.free_statement_binding(hidden, shadow), {
+            "mode": "not_aligned", "same_statement": False, "blocked_by": "let_binding", "referenced_premise_names": ["h1", "h2"],
+            "omitted_term_markers": [], "let_binding_conflicts": ["candidate_let:h1"]})
+        result = scoring.score_candidate(hidden, shadow, ev, receipt)
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", [code]))
+        self.assertEqual(result["recheck"]["blocks_promotion"], [code])
+        self.assertEqual((hop(result)["aligned_by"], hop(result)["trace_paths"], hop(result)["let_binding_conflicts"]),
+                         ("not_aligned", [None, None, None], ["candidate_let:h1"]))
+        self.assertEqual(unguarded(hidden, shadow, ev, receipt), "accepted")
+        searched = self.free_like("t-let-shadow-searched", [("h1", "A"), ("h2", "B"), ("h3", "P h1")], "C",
+                                  origin="autonomous_search", lets=[{"name": "h1", "value_text": "h2"}])
+        audited = scoring.score_candidate(hidden, searched, ev, receipt, trajectory_audit=self.audit(searched))
+        self.assertEqual((audited["final_class"], audited["reason_codes"], audited["counts_as_search_success"]), ("unknown", [code], False))
+        # 回执绑定与计分主路径各自拦得住。
+        gate = scoring._recheck_gate
+        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(h, c, r, cand.free_statement_binding(h, c))), \
+                mock.patch.object(scoring, "free_statement_binding", lambda h, c: dict(BY_TEXT_UNGUARDED)):
+            by_gate = scoring.score_candidate(hidden, shadow, ev, receipt)
+        self.assertEqual((by_gate["final_class"], by_gate["reason_codes"]), ("unknown", [code]))
+        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(h, c, r, dict(BY_TEXT_UNGUARDED))):
+            by_main = scoring.score_candidate(hidden, shadow, ev, receipt)
+        self.assertEqual((by_main["final_class"], by_main["reason_codes"], by_main["recheck"]["blocks_promotion"]), ("unknown", [code], []))
+
+        # 2. 没有任何前提名被写到时也一样：候选的 let 把前提 `X t` 改写成 `X (c)`，与隐藏记录的 `X c` 归一化后相同。
+        hidden, receipt, ev = self.dependent((("p", "X c"),), "C")
+        rewritten = self.free_like("t-let-in-premise", [("p", "X t")], "C", lets=[{"name": "t", "value_text": "c"}])
+        self.assertEqual(cand.referenced_premise_names(hidden, rewritten), [])
+        self.assertEqual(cand.unnamed_statement_sha256(rewritten), cand.unnamed_statement_sha256(hidden))
+        result = scoring.score_candidate(hidden, rewritten, ev, receipt)
+        self.assertEqual((result["final_class"], result["reason_codes"], hop(result)["let_binding_conflicts"]),
+                         ("unknown", [code], ["candidate_let:t"]))
+        self.assertEqual(unguarded(hidden, rewritten, ev, receipt), "accepted")
+        # 3. 自由陈述带的 let 只碰结论、甚至根本没用上，也不比较：它是候选自己交来的改写规则，陈述应当写全。
+        hidden, receipt, ev = self.dependent((("h1", "A"), ("h2", "B")), "Q c")
+        for label, conclusion, lets in (("conclusion-only", "Q t", [{"name": "t", "value_text": "c"}]),
+                                        ("unused", "Q c", [{"name": "t", "value_text": "d"}])):
+            with self.subTest(candidate_let=label):
+                free = self.free_like(f"t-let-{label}", [("h1", "A"), ("h2", "B")], conclusion, lets=lets)
+                result = scoring.score_candidate(hidden, free, ev, receipt)
+                self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", [code]))
+        # 真实的 k3 隐藏记录，自由陈述把它的三个 let 绑定与未代入的结论原样照抄：同样不比较。写全的那一条照旧通过。
+        copied = cand.validate_candidate(reseal(self.free("t-let-copied", conclusion=self.record["conclusion"]["text"], origin="planted"),
+                                                "candidate_sha256", let_bindings=self.record["let_bindings"]))
+        self.assertEqual(cand.statement_sha256(copied), cand.statement_sha256(self.hidden))
+        self.assertEqual((self.score(copied)["final_class"], self.score(copied)["reason_codes"]), ("unknown", [code]))
+        self.assertEqual(self.score(self.free("t-let-written-out", origin="planted"))["final_class"], "accepted")
+        # `free_statement` 自己从不写 let 绑定；带 let 绑定的自由陈述仍通得过形状检查（不是契约错误，结论是未知）。
+        self.assertEqual(self.free_like("t-let-none", [("h1", "A")], "C")["let_bindings"], [])
+
+        # 4. 隐藏记录一侧：let 绑定不碰前提时照常代入后比较，自由陈述把结论写全就通过。
+        harmless = [{"name": "t", "value_text": "c"}]
+        hidden, receipt, ev = self.dependent((("h1", "A"), ("h2", "B")), "Q t", lets=harmless)
+        self.assertEqual(cand.let_binding_conflicts(hidden), [])
+        written_out = scoring.score_candidate(hidden, self.free_like("t-hidden-let-ok", [("y", "B"), ("x", "A")], "Q (c)"), ev, receipt)
+        self.assertEqual((written_out["final_class"], hop(written_out)["aligned_by"]), ("accepted", "normalized_premise_text"))
+        self.assertNotIn("let_binding_conflicts", hop(written_out))
+        self.assertEqual((cand.let_binding_conflicts(self.hidden), [b["name"] for b in self.hidden["let_bindings"]]), ([], ["t1", "t2", "t3"]))
+        #    碰到前提的三种情形都不比较。去掉把关，写成“代入后的样子”的自由陈述就会通过，而它与隐藏引理不是同一条。
+        touching = {
+            # 绑定名出现在前提文本里：隐藏引理的前提说的是 `X t`（这个 t 不是冒号后面的 let），代入却把它写成 `X (c)`。
+            "in-premise-text": ((("p", "X t"), ("q", "B")), "Q t", [("a", "X (c)"), ("b", "B")], "Q (c)",
+                                ["hidden_let_in_premise_text:t"]),
+            # 绑定名与前提名相同。
+            "named-like-a-premise": ((("t", "A"), ("q", "B")), "C", [("a", "A"), ("b", "B")], "C",
+                                     ["hidden_let_named_like_a_premise:t"]),
+            # 整词替换的边界与 Lean 的记号边界不一致。`tᶜ` 在 Lean 里是对 t 取补，整词替换却把它当成一个词没有动：
+            "postfix-not-replaced": ((("p", "A"), ("q", "B")), "Q tᶜ", [("a", "A"), ("b", "B")], "Q tᶜ",
+                                     ["hidden_let_token_boundary_unclear:t"]),
+            # `t?` 在 Lean 里是另一个标识符，整词替换却把里面的 t 换掉了：
+            "other-identifier-replaced": ((("p", "A"), ("q", "B")), "Q t? t", [("a", "A"), ("b", "B")], "Q (c)? (c)",
+                                          ["hidden_let_token_boundary_unclear:t"]),
+            # 加引号的 `«t»` 与 t 是同一个标识符，替换之后引号还留着：
+            "quoted": ((("p", "A"), ("q", "B")), "Q «t»", [("a", "A"), ("b", "B")], "Q «(c)»",
+                       ["hidden_let_token_boundary_unclear:t"]),
+        }
+        self.assertEqual(cand.let_binding_conflicts({"premises": [], "conclusion": "Q u", "let_bindings": [
+            {"name": "t", "value_text": "c"}, {"name": "u", "value_text": "g t t'"}, {"name": "v", "value_text": "h tᵀ"}]}),
+            ["hidden_let_token_boundary_unclear:t"])  # 取值里的也查：`tᵀ` 不会被替换
+        for label, (premises, conclusion, free_premises, free_conclusion, conflicts) in touching.items():
+            with self.subTest(hidden_let=label):
+                hidden, receipt, ev = self.dependent(premises, conclusion, lets=harmless)
+                free = self.free_like(f"t-hidden-let-{label}", free_premises, free_conclusion)
+                self.assertEqual(cand.let_binding_conflicts(hidden, free), conflicts)
+                self.assertEqual(cand.let_binding_conflicts(hidden), conflicts)
+                result = scoring.score_candidate(hidden, free, ev, receipt)
+                self.assertEqual((result["final_class"], result["reason_codes"], hop(result)["let_binding_conflicts"]),
+                                 ("unknown", [code], conflicts))
+                self.assertEqual(unguarded(hidden, free, ev, receipt), "accepted")
+        # 带声明的候选不走这条规则：它按声明、来源与回执逐项绑定，k3 的校准行带着三个 let 绑定照常通过。
+        declared = self.score()
+        self.assertEqual((declared["final_class"], len(self.base["let_bindings"])), ("accepted", 3))
+        self.assertNotIn("let_binding_conflicts", hop(declared))
+
+    @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，标识符字符与打印器省略的现场对照未运行：{LEAN_MISSING}")
+    def test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms(self) -> None:
+        """两条规则依据的 Lean 行为，在槽位工具链上现场核对（不读入任何模块，只用 `import Lean`）。
+
+        - `candidate.LEAN_ID_FIRST` / `LEAN_ID_REST` 与 `Lean.isIdFirst` / `Lean.isIdRest` 在全部码位上相同；
+        - 缺省选项的 `ppExpr`（内核文本就是这样打印的）把不是单个名字的证明项印成 `⋯`，单个名字照印；
+        - 隐式的证明参数不留任何记号：这是仍然看不见的那一类，文档与报告里写明没有处理。
+        """
+        source = """import Lean
+def ranges (p : Char → Bool) : String := Id.run do
+  let mut out : Array String := #[]
+  let mut start : Option Nat := none
+  for i in [0:0x110001] do
+    let ok := i < 0x110000 && !(0xD800 ≤ i && i ≤ 0xDFFF) && p (Char.ofNat i)
+    match start, ok with
+    | none, true => start := some i
+    | some s, false => out := out.push s!"{s}-{i - 1}"; start := none
+    | _, _ => pure ()
+  return " ".intercalate out.toList
+#eval IO.println s!"first: {ranges Lean.isIdFirst}"
+#eval IO.println s!"rest: {ranges Lean.isIdRest}"
+def P {a b : Nat} (_h : a = b) : Prop := True
+def R {a b : Nat} {_h : a = b} : Prop := True
+theorem probe (h1 : 1 = 2) (h2 : 3 = 4) (_h3 : P h1.symm) (_h4 : P h2) (_h5 : @R 1 2 h1) : P (Eq.trans h1 rfl) := trivial
+open Lean Meta in
+#eval show MetaM Unit from do
+  forallTelescope (← getConstInfo ``probe).type fun xs c => do
+    for x in xs do
+      IO.println s!"{(← x.fvarId!.getDecl).userName} : {(← ppExpr (← inferType x)).pretty (width := 100000)}"
+    IO.println s!"conclusion : {(← ppExpr c).pretty (width := 100000)}"
+"""
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "Probe.lean").write_text(source, encoding="utf-8")
+            done = subprocess.run([*lean_command(contract.load_slot(evidence.SLOT)), "Probe.lean"], cwd=td, capture_output=True,
+                                  encoding="utf-8", timeout=600)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        lines = dict(line.split(" : " if " : " in line else ": ", 1) for line in done.stdout.splitlines() if ": " in line)
+
+        def listed(ranges) -> str:
+            return " ".join(f"{a}-{b}" for a, b in ranges)
+
+        self.assertEqual(lines["first"], listed(cand.LEAN_ID_FIRST))
+        self.assertEqual(lines["rest"], listed(cand.LEAN_ID_REST))
+        self.assertEqual({k: lines[k] for k in ("h1", "h2", "_h3", "_h4", "_h5", "conclusion")}, {
+            "h1": "1 = 2", "h2": "3 = 4", "_h3": "P ⋯", "_h4": "P h2", "_h5": "R", "conclusion": "P ⋯"})
+        # 印出来的这几段文本交给两个检查：省掉的证明项有记号可查；隐式参数那一条没有，文本里也没有前提名。
+        doc = {"premises": [{"name": k, "text": lines[k]} for k in ("h1", "h2", "_h3", "_h5")], "conclusion": lines["conclusion"],
+               "let_bindings": []}
+        self.assertEqual((cand.omitted_term_markers(doc), cand.referenced_premise_names(doc)), (["⋯"], []))
+        implicit = {"premises": [{"name": k, "text": lines[k]} for k in ("h1", "h2", "_h5")], "conclusion": "C", "let_bindings": []}
+        self.assertEqual((cand.omitted_term_markers(implicit), cand.referenced_premise_names(implicit)), ([], []))
 
     def test_duplicate_or_changed_premise_lists_abort(self) -> None:
         with self.assertRaises(HopError):
@@ -1882,9 +2157,24 @@ class CalibrationTests(Shared):
         self.assertEqual(scan, {
             "kernel_declarations_scanned": len(self.bundle["declarations"]), "kernel_declarations_referencing_a_premise_name": [],
             "free_statements_scored": 3, "free_statements_referencing_a_premise_name": [], "candidates_with_reason_code": [],
-            "reason_code": "free_statement_references_premise_name"})
+            "reason_code": "free_statement_references_premise_name",
+            # 另两条规则的同一种扫描（新增的项）：文本里没写出来的项，与碰到前提的 let 绑定。
+            "kernel_declarations_with_an_omitted_term_marker": [], "free_statements_with_an_omitted_term_marker": [],
+            "free_statements_with_a_let_binding_conflict": [], "free_statements_carrying_let_bindings": [],
+            "public_sample_record": {"let_bindings": 3, "let_binding_conflicts": [], "omitted_term_markers": []},
+            "candidates_with_related_reason_codes": {"free_statement_text_omits_a_term": [],
+                                                     "free_statement_let_binding_not_comparable": []}})
         self.assertEqual(scan["kernel_declarations_scanned"], 48)
         self.assertTrue(any(f"证据包里 {scan['kernel_declarations_scanned']} 条声明中有 0 条" in x and "3 条自由陈述里有 0 条" in x for x in limits))
+        # 回归（复核意见 F1 至 F3）：报告不再说这条规则“宁可多报”，写明另两条规则、有意多报的几处与仍然看不见的那一类。
+        self.assertFalse([x for x in limits if "宁可多报" in x])
+        for needle in ("照抄 Lean 4", "h1ᶜ、h1²、λh1 也算写到 h1", "有意多报的几处"):
+            self.assertIn(needle, rule)
+        others = next(x for x in limits if scoring.OMITTED_TERM_CODE in x)
+        for needle in (scoring.LET_BINDING_CODE, "h3 : P h1.symm 印出来是 h3 : P ⋯", "名字逐对相同也不行", "自由陈述自己带 let 绑定",
+                       "隐式参数与实例参数", "没有处理", "仍会被当成同一条"):
+            self.assertIn(needle, others)
+        self.assertTrue(any("有 0 条带没写出来的项的记号" in x and "带 let 绑定的自由陈述 0 条" in x and "其中碰到前提的 0 个" in x for x in limits))
         # 独立再数一遍：证据包里没有哪条声明的前提或结论写到它自己的前提名；计分的自由陈述只有生成器的三条。
         for name, card in self.bundle["declarations"].items():
             texts = [p["type"] for p in card["premises"]] + [card["conclusion"] or ""]
@@ -1892,6 +2182,16 @@ class CalibrationTests(Shared):
         self.assertEqual(sorted(cid for cid, s in self.scores["scores"].items() if s["candidate"]["declaration"] is None),
                          [f"generator-k3:{k}" for k in range(3)])
         self.assertFalse([cid for cid, s in self.scores["scores"].items() if scoring.NAME_REFERENCE_CODE in s["reason_codes"]])
+        # 另两条规则同样独立再数一遍：证据包的声明里没有那些记号，三条自由陈述都不带 let 绑定，没有候选得到这两个原因码。
+        inputs = calibration.build_with_inputs(self.bundle)[2]
+        for name, card in self.bundle["declarations"].items():
+            for text in [p["type"] for p in card["premises"]] + [card["conclusion"] or ""]:
+                self.assertFalse([m for m in ("⋯", "…", "..", "?", "‹", "›", "sorry") if m in text], name)
+                self.assertFalse([w for w in text.replace("(", " ").replace(")", " ").split() if w in ("_", "by")], name)
+        self.assertEqual([inputs[f"generator-k3:{k}"]["candidate"]["let_bindings"] for k in range(3)], [[], [], []])
+        self.assertEqual([inputs[f"generator-k3:{k}"]["hidden"]["let_bindings"] for k in range(3)], [[], [], []])
+        self.assertFalse([cid for cid, s in self.scores["scores"].items()
+                          if {scoring.OMITTED_TERM_CODE, scoring.LET_BINDING_CODE} & set(s["reason_codes"])])
         # 取自 #49 语料报告的补证行：两个核验标志是本包写死的，报告里明说，条数现算。
         presumed = sorted(cid for cid, s in self.scores["scores"].items()
                           if s["evidence"] and s["evidence"].get("provider") == "relation_evidence_corpus_report" and s["evidence"]["kernel_verified"])
@@ -2250,14 +2550,71 @@ class CommittedArtifactTests(Shared):
         literal = {n.value for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
         for reason in ("premise_text_collision", "hidden_degenerate", "premise_names_differ_from_hidden", "text_form_mismatch",
                        "candidate_statement_withheld", "trajectory_not_verified", "evidence_derivation_not_verified",
-                       scoring.NAME_REFERENCE_CODE):
+                       scoring.NAME_REFERENCE_CODE, scoring.OMITTED_TERM_CODE, scoring.LET_BINDING_CODE):
             self.assertIn(reason, literal)
             self.assertIn(f"`{reason}`", table, f"the reason-code table does not list {reason}")
+        # 另两条自由陈述规则的原因码各占一行，结论一栏也是 unknown。
+        for reason in (scoring.OMITTED_TERM_CODE, scoring.LET_BINDING_CODE):
+            rows = [line for line in table.splitlines() if line.startswith(f"| `{reason}` |")]
+            self.assertEqual((len(rows), rows[0].split("|")[2].strip() if rows else None), (1, "unknown"), reason)
         # 回归：文档不再对“文本里写到前提名”的情形说不会误通过，也不再对 let 代入作这个保证；未过项里有说明书列出的各条。
         self.assertNotIn("不会误通过", doc)
         for needle in ("按构造也到不了 `accepted`", "`kernel_checked: true`、`recompiled: true`", "只对 #58 公开样例的记录有实质含义",
                        "`free_statement_references_premise_name`", "完整的标识符记号", "变量被别的绑定遮住"):
             quoted(needle, "a point of the unmet / limits list")
+        # 回归（复核意见 F1 至 F3）：文档不再说这条规则“宁可多报”；写明打印器省掉的项、候选自带的 let、标识符字符的来源，
+        # 以及仍然看不见的隐式参数与实例参数。提到的用例确实存在。
+        self.assertNotIn("宁可多报", doc)
+        for needle in ("`h3 : P h1.symm` 印出来是 `h3 : P ⋯`", "名字逐对相同也不行", "自由陈述自己带 let 绑定", "`candidate_let`",
+                       "`Lean.isIdRest`", "隐式参数与实例参数", "`omitted_term_markers`", "`let_binding_conflicts`",
+                       "test_free_statement_with_a_term_the_text_does_not_spell_out_is_never_bound",
+                       "test_free_statement_is_not_compared_through_let_bindings_that_touch_premises",
+                       "test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms"):
+            quoted(needle, "a point of the free-statement rules")
+        defined = {n.name for n in ast.walk(ast.parse(Path(__file__).read_text(encoding="utf-8"))) if isinstance(n, ast.FunctionDef)}
+        for name in ("test_free_statement_with_a_term_the_text_does_not_spell_out_is_never_bound",
+                     "test_free_statement_is_not_compared_through_let_bindings_that_touch_premises",
+                     "test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms"):
+            self.assertIn(name, defined)
+
+    @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，内核里的依赖型假设扫描未运行：{LEAN_MISSING}")
+    def test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on(self) -> None:
+        """证据包里的 48 条声明没有依赖型假设：在内核里直接查表达式，不看打印出来的文本。
+
+        报告里的扫描按文本查，查不到打印器不留记号的隐式参数与实例参数，也查不到印成 `⋯` 的证明项。
+        这里在槽位工具链里把每条声明的类型展开（与 `Evidence.lean` 的 `telescopeJson` 同样先做 zeta 约化），
+        数一数有没有哪条前提（类型是命题的 binder）出现在别的 binder 的类型或结论里。
+        """
+        cards = self.bundle["declarations"]
+        rows = ", ".join(f'("{name}", {"true" if card["is_prop_def"] and not card["is_prop"] else "false"})'
+                         for name, card in sorted(cards.items()))
+        with LeanSlot(evidence.SLOT) as slot:
+            source = "import Lean\n" + "".join(f"import {m}\n" for m in slot.modules) + f"""open Lean Meta in
+#eval show MetaM Unit from do
+  for (s, useValue) in [{rows}] do
+    let some ci := (← getEnv).find? s.toName | throwError "missing {{s}}"
+    let type ← zetaReduce (if useValue then ci.value?.get! else ci.type)
+    forallTelescope type fun xs c => do
+      let mut premises := 0
+      let mut uses := 0
+      for x in xs do
+        if ← isProp (← inferType x) then
+          premises := premises + 1
+          for y in xs do
+            if (← inferType y).containsFVar x.fvarId! then uses := uses + 1
+          if c.containsFVar x.fvarId! then uses := uses + 1
+      IO.println s!"{{s}}\\t{{premises}}\\t{{uses}}"
+"""
+            (slot.dir / "DependentScan.lean").write_text(source, encoding="utf-8")
+            done = subprocess.run([*slot.cmd, "-R", ".", "DependentScan.lean"], cwd=slot.dir, capture_output=True, encoding="utf-8",
+                                  timeout=600, env=dict(os.environ, LEAN_PATH=str(slot.dir)))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        seen = {line.split("\t")[0]: tuple(int(x) for x in line.split("\t")[1:]) for line in done.stdout.splitlines() if "\t" in line}
+        self.assertEqual(sorted(seen), sorted(cards))
+        self.assertEqual(len(seen), 48)
+        for name, card in cards.items():
+            # 数到的前提条数与证据包里的相同（看的是同一个展开），没有一条前提被别处用到。
+            self.assertEqual(seen[name], (len(card["premises"]), 0), name)
 
     @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，现场内核重跑未运行：{LEAN_MISSING}")
     def test_live_kernel_run_reproduces_the_committed_bundle(self) -> None:
@@ -3162,6 +3519,38 @@ class CliTests(Shared):
             code, _out, err = self.run_cli("score", "--hidden", str(files["hidden"]), "--candidate", str(files["candidate"]))
             self.assertEqual(code, cli.EXIT_CONTRACT)
         self.assertEqual(self.run_cli("run")[0], 2)  # 缺 --out-dir
+
+    def test_score_subcommand_does_not_accept_the_three_reviewed_free_statements(self) -> None:
+        """回归（复核意见 F1 至 F3）：三种原来会误收的自由陈述，从文件经 `score` 子命令得到的也是 unknown，与直接调用逐字相同。
+
+        候选文件是交来的输入：`free_statement` 不写 let 绑定，但文件里可以带。退出码照旧是 0（计分完成）。
+        """
+        lets = [{"name": "h1", "value_text": "h2"}]
+        cases = {
+            # 标签: (隐藏引理的前提, 结论, 自由陈述的前提, 结论, 自由陈述带的 let, 原因码)
+            "elided-proof": ((("h1", "1 = 2"), ("h2", "3 = 4"), ("h3", "P ⋯")), "Q ⋯",
+                             [("h1", "3 = 4"), ("h2", "1 = 2"), ("h3", "P ⋯")], "Q ⋯", (), scoring.OMITTED_TERM_CODE),
+            "candidate-let": ((("h1", "A"), ("h2", "B"), ("h3", "P h2")), "C",
+                              [("h1", "A"), ("h2", "B"), ("h3", "P h1")], "C", lets, scoring.LET_BINDING_CODE),
+            "candidate-let-no-name": ((("p", "X c"),), "C", [("p", "X t")], "C", [{"name": "t", "value_text": "c"}],
+                                      scoring.LET_BINDING_CODE),
+            "postfix-token": ((("h1", "A"), ("h2", "B")), "Q h1ᶜ", [("h1", "B"), ("h2", "A")], "Q h1ᶜ", (), scoring.NAME_REFERENCE_CODE),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            for label, (premises, conclusion, free_premises, free_conclusion, free_lets, code) in cases.items():
+                with self.subTest(case=label):
+                    hidden, receipt, ev = self.dependent(premises, conclusion)
+                    free = self.free_like(f"t-cli-{label}", free_premises, free_conclusion, lets=free_lets)
+                    argv = []
+                    for name, doc in (("hidden", hidden), ("candidate", free), ("evidence", ev), ("recheck", receipt)):
+                        path = Path(td) / f"{label}-{name}.json"
+                        path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+                        argv += [f"--{name}", str(path)]
+                    exit_code, out, _err = self.run_cli("score", *argv)
+                    shown = json.loads(out)
+                    self.assertEqual((exit_code, shown["final_class"], shown["reason_codes"]), (cli.EXIT_OK, "unknown", [code]))
+                    self.assertEqual(shown["recheck"]["blocks_promotion"], [code])
+                    self.assertEqual(shown, scoring.score_candidate(hidden, free, ev, receipt))
 
     @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，现场内核重跑未运行：{LEAN_MISSING}")
     def test_live_run_exits_0_and_matches_committed_files(self) -> None:
