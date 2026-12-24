@@ -3722,6 +3722,32 @@ class TestEnvironmentRecord(_Staged):
             before = (run / env / "score.json").read_bytes()
             pipeline.verify_phase(run, write=False, **digests)
             self.assertEqual((run / env / "score.json").read_bytes(), before)
+            # 评分也一样：写第一份评分产物时中断，评分上一次的记录已经不在；别的阶段的记录不动。
+            run = self.tmp / "interrupted-score"
+            shutil.copytree(base, run)
+
+            def dump_and_stop(path, doc, *args, **kwargs):
+                real_dump(path, doc, *args, **kwargs)
+                raise OSError(errno.EIO, "Input/output error")
+
+            with mock.patch.object(pipeline, "dump_json", dump_and_stop), self.assertRaises(OSError):
+                pipeline.score_phase(run, expected_freeze_sha256=digests["expected_freeze_sha256"])
+            self.assertEqual(listing(run), ["freeze.json", "verify.json"])
+            # 冻结：一轮只冻结一次，正常流程里冻结之前不会有它自己的记录。这里往还没冻结的目录里放一份
+            # （比如从别的运行目录拷来的），冻结写第一个文件时中断：那份记录同样已经不在。
+            run = self.copy("staged")
+            (run / env).mkdir()
+            (run / env / "freeze.json").write_bytes((base / env / "freeze.json").read_bytes())
+            real_write = pipeline.write_bytes
+
+            def write_and_stop(path, data, *args, **kwargs):
+                real_write(path, data, *args, **kwargs)
+                raise OSError(errno.EIO, "Input/output error")
+
+            with mock.patch.object(pipeline, "write_bytes", write_and_stop), self.assertRaises(OSError):
+                pipeline.freeze_phase(run, now=NOW, expected_release_sha256=digests["expected_release_sha256"])
+            self.assertTrue((run / "frozen").is_dir())  # 确实走到了写产物那一步
+            self.assertEqual(listing(run), [])
 
         # `drop_previous` 只删普通文件：符号链接和目录原样留着，链接另一头的文件不受影响；什么情况下都不抛错。
         with self.subTest(case="drop_previous_only_removes_plain_files"):
