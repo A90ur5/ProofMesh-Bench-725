@@ -114,8 +114,12 @@
 
 两个附加项自己的状态还要与同一份回执的其余内容相符（`recheck.validate_receipt`），否则按契约错误拒收：
 
-- `atlas_entries_binding` 记 `not_applicable`，当且仅当被复核的记录没有图谱摘要（`binding.version.atlas_entries_sha256` 为空）。
+- 被复核的记录带图谱摘要（`binding.version.atlas_entries_sha256` 不为空）时，`atlas_entries_binding` 不得记 `not_applicable`。
   记 `passed` / `failed` 时，`detail` 必须写着重新索引得到的摘要与记录的摘要，后者等于 `binding` 里的那个，两个摘要相同才是 `passed`。
+- 记录不带图谱摘要（取自内核导出的那些）时只有两种写法：`not_applicable`；或者槽位级的 `failed`，
+  `detail` 写着本次重新索引得到的摘要与同槽位的参照摘要（公开样例声称的那个），且两者不同。`passed` / `not_run` 不接受。
+  槽位级这一种只在重新索引不一致的运行里出现（见下一小节），它只会把回执变成 `failed`，放宽不了任何结论。
+  参照摘要不在这份回执的 `binding` 里，校验核对不了它是不是公开样例的那个；因为结果只能是 `failed`，这不构成放宽的途径。
 - `upstream_recheck_from_source` 只接受 `not_available`，两个摘要为空。本版本没有任何代码能执行这一项，
   声称它执行过（`passed` / `failed` / `not_run`，带不带摘要都一样）的回执不是本版本产生的。
 
@@ -134,8 +138,9 @@
 | :--- | :--- |
 | 回执 | `status`、`executed_checks`、`unexecuted_checks`、`not_applicable_checks` |
 | `score_candidate` 的结果 | `recheck.status`、`recheck.executed_checks`、`recheck.unexecuted_checks`、`recheck.not_applicable_checks`（没有回执时三张清单为 `null`） |
-| `cli recheck` 的输出、`cli run` 的输出与 `run-status.json`、`cli export-inputs` 的输出与 `inputs-manifest.json` | `fixed_source_recheck{receipt_status, executed_in_receipt, unexecuted_in_receipt, atlas_entries_binding_this_run, unexecuted_this_run, every_check_executed_this_run}`；没执行的项另外逐条打印到标准错误 |
-| `inputs-manifest.json` 的每条候选 | `expected_recheck_status`、`expected_recheck_unexecuted_checks`（没有回执时为 `null`） |
+| `cli recheck` 的输出、`cli run` 的输出与 `run-status.json`、`cli export-inputs` 的输出与 `inputs-manifest.json` | `fixed_source_recheck{describes, receipt_sha256, receipt_status, executed_in_receipt, unexecuted_in_receipt, atlas_entries_binding_this_run, unexecuted_this_run, every_check_executed_this_run}`；没执行的项另外逐条打印到标准错误。`describes` 写明这一块说的是哪一份回执，见下面「这一块说的是哪一份回执」 |
+| `inputs-manifest.json` 的每条候选 | `expected_recheck_status`、`expected_recheck_unexecuted_checks`（没有回执时为 `null`）、`recheck_receipt_sha256`（导出的 `recheck.json` 的编号，没有回执时为 `null`）、`recheck_receipt`（`public_sample_receipt` / `other_receipt` / `no_receipt`） |
+| `cli export-inputs --candidate-id` 的输出与 `inputs-manifest.json` | `exported_candidate_recheck{candidate_id, recheck_receipt, fixed_source_recheck}`：这条候选自己那份回执的同一组字段（没有回执时 `fixed_source_recheck` 为 `null`） |
 | `cli score` | 输出即 `score_candidate` 的结果；交来的回执里没执行的项另外逐条打印到标准错误，结论是 `accepted` 时也一样 |
 | 报告 `int1-report.json` / `.md` | `inputs.source_recheck`、`source_recheck_coverage`、每个候选行的 `recheck_status` 与 `recheck_unexecuted_checks`；摘要里单独一节「固定源复核的覆盖范围」 |
 
@@ -149,21 +154,63 @@
 - **执行了的附加项失败，回执整体 `failed`。** 这是收紧：原来 `atlas_entries_binding` 记 `failed` 的回执仍会被当作通过，现在不会。
   原来被拒绝或未知的候选，没有一条因此变成通过（100 个候选的结论、原因码、缺项与改动前逐条相同）。
 
+#### 这一块说的是哪一份回执
+
+一次运行里不止一份回执。100 个候选里，22 条用公开样例的回执，72 条用另一份（改过来源字段的记录、内核对照未运行的那一份、
+取自内核导出的各条记录各自的回执），6 条没有回执。`fixed_source_recheck` 只能说其中一份，所以它带一个 `describes`：
+
+| 子命令 | `describes` | 标准错误的前缀 |
+| :--- | :--- | :--- |
+| `run`、`export-inputs` | `public_sample_receipt`：公开样例的回执，也就是报告的 `inputs.source_recheck` | `NOT EXECUTED (fixed-source recheck, public sample receipt): …` |
+| `recheck` | `receipt_in_this_output`：它打印的那一份 | `NOT EXECUTED (fixed-source recheck): …` |
+| `export-inputs --candidate-id <编号>` 另加的 `exported_candidate_recheck.fixed_source_recheck` | `receipt_exported_for:<编号>`：导出目录里这条候选的 `recheck.json` | `NOT EXECUTED (fixed-source recheck, receipt exported for <编号>): …` |
+
+`export-inputs --candidate-id` 导出的候选用的不是公开样例的回执时，顶层那一块与导出目录里的 `recheck.json` 说的不是同一份。
+例如 `hb-recheck-not-run`：顶层是 `required_checks_passed`、两项没执行，导出的回执是 `not_run`、五项没执行。所以这条命令在标准错误里另说一行：
+
+- `SAME RECEIPT (fixed-source recheck, candidate <编号>)`：导出的就是公开样例的回执；
+- `OTHER RECEIPT (fixed-source recheck, candidate <编号>)`：给出那份回执的编号与状态，随后逐条列它自己没执行的项；
+- `NO RECEIPT (fixed-source recheck, candidate <编号>)`：这条候选没有回执，导出目录里没有 `recheck.json`。
+
+不带 `--candidate-id`（导出全部）时不逐条打印，标准错误给一行 `NOTE (fixed-source recheck): …`，写明三类各多少条
+（清单的 `candidates_by_recheck_receipt`），逐条的在清单每条候选的 `recheck_receipt` 与 `expected_recheck_*` 里。
+`run` 不导出单条候选，逐候选的复核状态与未执行项在报告的候选行与 `source_recheck_coverage` 里。
+测试 `test_export_inputs_says_which_receipt_each_block_describes` 覆盖以上各种情形。
+
 #### `atlas_entries_binding` 在哪里执行
 
 有 `pm-atlas`（`--pm-atlas-bin` 或环境变量 `PM_ATLAS_BIN`）时，`cli run`、`cli recheck` 与 `cli export-inputs` 每次都现场重新索引槽位根目录，
 `--offline` 也照做（`--offline` 只表示不调用 Lean）。结果写在输出的 `fixed_source_recheck.atlas_entries_binding_this_run` 里：
 
-- **不一致**：把重新索引得到的摘要交给复核，回执为 `failed`，依赖它的候选全部停在 `unknown`（`fixed_source_recheck_failed`），
-  校准自检不过，退出码 1。`cli recheck --out` 写出的、`cli export-inputs` 导出的都是这份 `failed` 的回执，
+- **不一致**：把重新索引得到的摘要交给复核，该次运行构造的回执**全部**为 `failed`，原来能晋升的候选停在 `unknown`
+  （`fixed_source_recheck_failed`），校准自检不过，退出码 1。`cli recheck --out` 写出的、`cli export-inputs` 导出的都是 `failed` 的回执，
   导出清单里的预期随之没有 `accepted`。
+  “全部”包括取自内核导出、自身不带图谱摘要的记录的回执：重新索引的对象是整个槽位根目录，对不上的是这个槽位的索引，
+  不只是公开样例那一条记录。这些回执的 `atlas_entries_binding` 记槽位级的 `failed`
+  （`detail` 为 `slot re-index <摘要>, slot reference <摘要>; the record itself carries no atlas digest`）。
+  少了这一条会漏掉一条晋升路径：自主搜索表里的自由陈述用的是 k3 取自内核导出的那份回执，它原先在不一致时仍是
+  `required_checks_passed`，一条与隐藏引理逐项相同的自由陈述照样 `accepted` 并计入搜索成功。
+  已提交的 100 个候选里没有这样一条：这一条加上前后，它们在不一致时的结论类别逐条相同（0 条通过，64 条拒绝，36 条未知）。
+  变的只有复核一栏：68 条的复核状态由 `required_checks_passed`（26 条）或 `unbound`（42 条）变为 `failed`，
+  其中 19 条本来就是未知的预置候选多出一个原因码 `fixed_source_recheck_failed`。这条路径由测试用合成的自由陈述走到
+  （`test_a_mismatching_atlas_reindex_also_blocks_receipts_of_records_without_an_atlas_digest`）。
+  按槽位一律拦，不区分记录的源码文件是否在被索引的目录里（人工对照模块不在），只会多拦。
 - **一致**：回执与报告不变，回执里这一项仍记 `not_run`；“本次运行执行了且一致”只写在该次运行的输出里，`unexecuted_this_run` 不再列它。
   标准错误另有一行 `EXECUTED IN THIS RUN ONLY (fixed-source recheck): atlas_entries_binding（passed）…`，
   说明它与同一次输出里未过项那一行（`UNMET (#59): fixed_source_recheck_not_fully_executed`，说的是报告里的回执）各指什么。
-- **没有 `pm-atlas`**：记 `not_run`，标准错误打印 `NOT EXECUTED (fixed-source recheck): atlas_entries_binding…`。
+- **没有 `pm-atlas`**：记 `not_run`，标准错误打印 `NOT EXECUTED (fixed-source recheck, public sample receipt): atlas_entries_binding…`
+  （`recheck` 的前缀不带 `public sample receipt`，见上一小节）。
+- **有 `pm-atlas` 但重新索引没有跑成**（进程退出码非零、文件不可执行、超时、输出读不了）：没有得到可比较的摘要，
+  同样记 `not_run`，原因写在 `atlas_entries_binding_this_run.error` 里并照上一条打印。它不算通过也不算失败：
+  退出码与没有 `pm-atlas` 时相同，回执与报告不变，晋升照旧。要把这种情形当作失败处理的调用方应读 `error`，不要只看退出码。
+  上游的错误文本里可能带着它的临时输出目录，写进输出前换成 `<tmp>/pm-atlas-reindex-*`，
+  所以 `run-status.json` 与 `inputs-manifest.json` 不带本机临时目录的路径，也不因此逐次不同
+  （测试 `test_a_pm_atlas_that_is_present_but_does_not_complete_is_not_run_with_a_portable_reason`）。
+  与之相对，`pm-atlas` 跑成了但索引内容不对（例如条目为空）属于上面的“不一致”。
 
 三个子命令用同一段代码处理这一项，所以同一台机器上不会出现 `run` 说“不晋升”、`export-inputs` 加 `score` 却给出 `accepted` 的情形
 （测试 `test_a_disagreeing_pm_atlas_binary_gives_the_same_answer_through_run_export_and_recheck`）。
+这句话的范围是该次运行自己构造并导出的回执。把别的环境里导出的、当时必过项全过的回执交给 `cli score`，它照那份回执计分（见下）。
 `cli score` 自己不调用 `pm-atlas`：它只读交给它的文件，不知道也不去找槽位根目录；它能说的是交来的那份回执里哪些项没执行，并且每次都说。
 
 每次运行的结果在哪里：`cli run` 写进 `run-status.json`，`cli export-inputs` 写进 `inputs-manifest.json`，
@@ -250,7 +297,7 @@
 | `inversion_certified_invalid` | 不改结论 | 倒置陈述已被证书证伪；计入数学误收分母（`math_false_accept_sample: true`） | 真实 |
 | `inversion_certified_true_not_equivalent` | 不改结论 | 倒置陈述可证；不进分母，单列，不声称与原命题等价 | 真实 |
 | `inversion_uncertified` | unknown | 倒置陈述没有证书，不下结论 | 真实 |
-| `fixed_source_recheck_missing` / `_unbound` / `_failed` / `_not_run` | unknown | 没有回执 / 回执不属于该候选或不是关于隐藏声明的 / 复核未过（含 `pm-atlas` 重新索引与记录不一致）/ 内核对照未运行 | 真实；`pm-atlas` 不一致为合成 |
+| `fixed_source_recheck_missing` / `_unbound` / `_failed` / `_not_run` | unknown | 没有回执 / 回执不属于该候选或不是关于隐藏声明的 / 复核未过（含 `pm-atlas` 重新索引与记录不一致，此时同槽位不带图谱摘要的记录的回执也算）/ 内核对照未运行 | 真实；`pm-atlas` 不一致为合成 |
 | `hidden_statement_differs_from_fixed_source` | unknown | 隐藏记录的陈述或关系标签与回执里被复核的不同（例如被截断） | 合成 |
 | `candidate_variant_not_fixed_source` | unknown | 候选带变体标签 | 合成 |
 | `candidate_premises_differ_from_fixed_source` / `candidate_statement_differs_from_fixed_source` | unknown | 候选的前提名列表 / 陈述摘要与回执里被复核的不同 | 合成 |
@@ -304,7 +351,10 @@ python3 -m unittest tests.test_int1_multi_premise -v
 它**从不调用 Lean**，本机装没装 Lean 都一样，输出里固定写 `live_kernel_run: not_run`。
 有 `pm-atlas` 时它与 `run` 一样现场执行 `atlas_entries_binding`（见「`atlas_entries_binding` 在哪里执行」）：
 一致或没有 `pm-atlas` 时，导出的回执就是报告里的那一份，导出的输入与报告逐条对应；
-不一致时导出 `failed` 的回执，清单里没有 `accepted` 的预期，退出码 1。没执行的项写进清单并打印到标准错误。
+不一致时导出的回执全部是 `failed`，清单里没有 `accepted` 的预期，退出码 1。
+清单顶层的 `fixed_source_recheck` 与标准错误里带 `public sample receipt` 的各行说的是**公开样例**的回执；
+导出的候选自己用的是哪一份、哪些项没执行，写在清单每条候选的 `recheck_receipt` / `expected_recheck_*` 里，
+带 `--candidate-id` 时另写进 `exported_candidate_recheck` 并打印到标准错误（见「这一块说的是哪一份回执」）。
 
 输出的 `evidence_mode` 按读入文件的内容标注。**“已提交的证据包”在这里指仓库目录里的文件，没有对照 git 历史。**
 参照摘要取自两个各自入库的文件，两者相同才算数：`data/kernel-evidence.json` 的自摘要，与 `data/int1-report.json` 记下的证据包摘要
@@ -333,7 +383,7 @@ Lean 进程出错（不是「不可用」）或写输出文件失败时，各子
 | `evidence` | 现场重跑且与已提交证据包一致 | 不一致 | 没有槽位 Lean |
 | `recheck` | 内核导出为现场所得，回执 `required_checks_passed` 或 `passed` | 回执 `failed`（含 `pm-atlas` 重新索引与记录不一致） | 回执 `not_run`，或内核导出取自证据包文件 |
 | `atlas-check` | 一致 | 不一致 | 没有 pm-atlas |
-| `export-inputs` | 已写出（输入由 `--bundle` 指向的证据包文件导出，不调用 Lean） | 已写出，但 `pm-atlas` 重新索引与记录不一致：导出的回执为 `failed`，清单里没有 `accepted` 的预期 | — |
+| `export-inputs` | 已写出（输入由 `--bundle` 指向的证据包文件导出，不调用 Lean） | 已写出，但 `pm-atlas` 重新索引与记录不一致：导出的回执全部为 `failed`，清单里没有 `accepted` 的预期 | — |
 | `score` | 已完成计分，结论见输出的 `final_class`（三种都可能）。只读给它的文件，不调用 Lean 与 `pm-atlas` | — | — |
 
 **`run` 的退出码 0 不表示 issue 的验收全过。** 它只说明校准自检（报告的 `calibration_checks`）全过且结果可复现。
@@ -342,8 +392,10 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 **`run`、`recheck`、`export-inputs` 与 `score` 的退出码 0 也不表示固定源复核的每一项都执行了。** `upstream_recheck_from_source` 在 `dev` 上执行不了，
 若把 0 定义成“每一项都执行了”，0 就永远到不了。所以退出码的含义不变，没执行的项改由输出说明：
 `fixed_source_recheck.unexecuted_this_run` 逐条列出，`every_check_executed_this_run` 给出是或否，
-标准错误每次都打印 `NOT EXECUTED (fixed-source recheck): <项>（<状态>）：<原因>`
-（`score` 打印的是交来的那份回执里没执行的项，前缀为 `NOT EXECUTED (fixed-source recheck, per the supplied receipt)`）。
+标准错误每次都打印 `NOT EXECUTED (fixed-source recheck…): <项>（<状态>）：<原因>`，括号里写明说的是哪一份回执：
+`run` 与 `export-inputs` 为 `fixed-source recheck, public sample receipt`，`recheck` 为 `fixed-source recheck`，
+`score` 打印的是交来的那份回执里没执行的项，为 `fixed-source recheck, per the supplied receipt`。
+有 `pm-atlas` 但重新索引没有跑成时退出码也不变（见「`atlas_entries_binding` 在哪里执行」）。
 
 取证方式有两种，**报告内容相同**，区别只写在 `run-status.json`、标准错误与退出码里：
 
@@ -361,7 +413,7 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 | 文件 | SHA-256 |
 | :--- | :--- |
 | `research/multi_premise/data/int1-report.json` | `b70137b9bd95e077e2d822bec7058bb789af215f81eafc6ae7706c8532468454` |
-| `research/multi_premise/data/int1-report.md` | `32241f6b4d9abd19f5931c9376a3c0e3e13070627f6f23d866e3376198c2a5e5` |
+| `research/multi_premise/data/int1-report.md` | `ec0fd11c821af5abad3afcc140c1440b8099899e4e2ce39e57a789ef36a2009b` |
 | `research/multi_premise/data/kernel-evidence.json` | `80d587ad4e3827725bb3ddb9e28d09b29db81071b694f84aad57d74164b5e1f2` |
 | `research/multi_premise/data/kernel-evidence.replay.lean` | `d2da15310aa79778080b6ba114bb2d9bdb4613fbd855cb479330581e6ac150db` |
 
@@ -499,6 +551,7 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 三张子表里只有生成器那一张在结构上可能出现通过：它的候选拿到了保管方对隐藏声明的补证与同一份回执，挡住它们的只是陈述本身
 （2 个 `partial_premise_match`，各缺另一条前提；1 个 `premise_mismatch`）。这条路径确实可达，测试用一条合成的自由陈述
 （与隐藏引理逐项相同）走到了 `accepted` 并计入搜索成功；那是合成检查，不是测量结果，不进任何表。
+在 `pm-atlas` 重新索引不一致的运行里，这条路径与别的晋升路径一样被拦住：它用的那份回执也是 `failed`。
 
 没有找到自主搜索的正例。阻塞（代码位置见 `data/int1-report.md`）：
 
@@ -530,6 +583,13 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 - 固定源复核的两个附加项在报告里都没有执行。`atlas_entries_binding` 只在有 `pm-atlas` 的运行里现场执行，结果不进报告；
   `pm-atlas` 重新索引不一致这条路径由两类测试走到过：替换掉二进制调用的，以及用一个只写出空索引的假可执行文件充当 `pm-atlas` 的
   （经真实的子进程调用，Windows 上跳过）。真实的 `pm-atlas` 给出不一致结果的样例没有。
+- 重新索引不一致时按槽位拦住全部回执，这是粗粒度的：不带图谱摘要的记录没有自己的图谱核对，
+  “不一致”说的是整个槽位的索引，不能指出是哪个文件、哪条声明对不上。一致时这些回执的该项仍是 `not_applicable`，
+  也就是说取自内核导出的记录从来没有被 `pm-atlas` 逐条核对过。
+- 有 `pm-atlas` 但重新索引没有跑成的三种情形（退出码非零、输出不是 JSON 对象、文件不可执行）只用假可执行文件测过
+  （Windows 上跳过）；超时没有测。这种情形记 `not_run`，退出码不变，不会自动当作失败。
+- `run` 的标准错误与 `run-status.json` 里的 `fixed_source_recheck` 只说公开样例的回执；别的候选的回执不逐条打印，
+  要看报告的候选行（`recheck_status`、`recheck_unexecuted_checks`）与 `source_recheck_coverage`。
 - `cli score` 不执行 `atlas_entries_binding`，只转述交来的回执。把别的环境里导出的输入拿到本机重放，得到的是那份回执的结论，不含本机的重新索引。
 - `evidence_mode` / `kernel_card_source` 的 `committed_artifact` 没有对照 git 历史（`checked_against_git: not_run`）：
   参照取自仓库目录里的证据包与报告两个文件，两者被一起改掉时这个标注发现不了。
