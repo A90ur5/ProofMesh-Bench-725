@@ -37,8 +37,11 @@
 
 两个附加项自己的状态还要与同一份回执的其余内容相符（`validate_receipt`）：
 
-- `atlas_entries_binding` 为 `not_applicable`，当且仅当被复核的记录没有图谱摘要（`binding.version.atlas_entries_sha256` 为空）；
+- 被复核的记录带图谱摘要（`binding.version.atlas_entries_sha256` 不为空）时，`atlas_entries_binding` 不得记 `not_applicable`；
   记 `passed` / `failed` 时，`detail` 必须写着重新索引得到的摘要与记录的摘要，后者等于 `binding` 里的那个，两者相同才是 `passed`；
+- 记录不带图谱摘要时只有两种写法：`not_applicable`；或者槽位级的 `failed`——调用方本次重新索引这个槽位得到的摘要，
+  与同槽位带图谱摘要的记录（公开样例）声称的不同，`detail` 写着这两个摘要且两者不同。`passed` / `not_run` 都不接受。
+  槽位级这一种只会把回执变成 `failed`，放宽不了任何结论；
 - `upstream_recheck_from_source` 在本版本里只接受 `not_available`（两个摘要为空）：本版本没有任何代码能执行它，
   声称它执行过的回执不是本版本产生的，按契约错误拒收。所以**本版本校验得过的回执不会是 `passed`**。
 """
@@ -76,6 +79,9 @@ _UNEXECUTED = ("not_run", "not_available")
 # 本版本执行不了 `upstream_recheck_from_source`，校验时只接受这个状态。#58 合入并接上之后再放开（见文档「#58 合入后的重新验收」）。
 UPSTREAM_STATUS_IN_THIS_VERSION = "not_available"
 _ATLAS_EXECUTED_DETAIL = re.compile(r"re-index ([0-9a-f]{64}), record ([0-9a-f]{64})")
+# 记录自身不带图谱摘要、但本次重新索引与同槽位参照摘要不一致时的写法。只可能是 failed。
+_ATLAS_SLOT_LEVEL_DETAIL = re.compile(
+    r"slot re-index ([0-9a-f]{64}), slot reference ([0-9a-f]{64}); the record itself carries no atlas digest")
 _KIT_ROOT = "kb/entries/lean_kits.d"
 _SPACE = re.compile(r"\s+")
 
@@ -134,11 +140,16 @@ def repo_path_of(record: dict[str, Any]) -> str:
 def recheck_fixed_source(
     record: dict[str, Any], *, kernel_card: dict[str, Any] | None, slot_path: Path = SLOT,
     repo_root: Path = REPO_ROOT, atlas_entries_sha256: str | None = None,
+    slot_atlas_reference_sha256: str | None = None,
 ) -> dict[str, Any]:
     """对一条固定源记录做复核，返回回执。`kernel_card` 为 None 时内核三项记 `not_run`，整体不算通过。
 
     `atlas_entries_sha256` 是调用方用 pm-atlas 重新索引得到的摘要：给了才算执行了 `atlas_entries_binding`，
     与记录不符时回执整体为 `failed`；不给则该项记 `not_run`，回执至多是 `required_checks_passed`。
+
+    `slot_atlas_reference_sha256` 只对自身不带图谱摘要的记录（取自内核导出的那些）有用：它是同一槽位里带图谱摘要的
+    记录（公开样例）声称的摘要。与 `atlas_entries_sha256` 一起给出且两者不同，说明本次重新索引与这个槽位的参照
+    对不上，回执同样为 `failed`。两者相同、或只给了其中一个时，该项仍记 `not_applicable`：这个参数只能收紧。
     """
     if not isinstance(record, dict) or record.get("schema") != SOURCE_RECORD_SCHEMA or not sealed(record, "record_sha256"):
         raise ContractError("source record: schema or self-digest mismatch")
@@ -212,6 +223,12 @@ def recheck_fixed_source(
     expected_atlas = record["version"].get("atlas_entries_sha256")
     if expected_atlas is None:
         atlas = {"status": "not_applicable", "detail": "the record carries no atlas binding"}
+        if None not in (atlas_entries_sha256, slot_atlas_reference_sha256) and atlas_entries_sha256 != slot_atlas_reference_sha256:
+            for value in (atlas_entries_sha256, slot_atlas_reference_sha256):
+                if not isinstance(value, str) or not SHA256.fullmatch(value):
+                    raise ContractError("slot-level atlas digests must be lowercase SHA-256")
+            atlas = {"status": "failed", "detail": f"slot re-index {atlas_entries_sha256}, slot reference "
+                                                   f"{slot_atlas_reference_sha256}; the record itself carries no atlas digest"}
     elif atlas_entries_sha256 is None:
         atlas = {"status": "not_run", "detail": "no pm-atlas re-index was supplied to this receipt; the command line executes "
                                                "it per run when pm-atlas is available and reports the result in its own output"}
@@ -302,10 +319,16 @@ def validate_receipt(receipt: Any) -> dict[str, Any]:
     expected_atlas = binding["version"].get("atlas_entries_sha256")
     if expected_atlas is not None and (not isinstance(expected_atlas, str) or not SHA256.fullmatch(expected_atlas)):
         raise ContractError("source recheck receipt.binding.version.atlas_entries_sha256 must be null or a lowercase SHA-256")
-    if (atlas["status"] == "not_applicable") != (expected_atlas is None):
-        raise ContractError("source recheck receipt.atlas_entries_binding: not_applicable if and only if the rechecked "
+    if expected_atlas is None:
+        # 没有图谱摘要的记录：不适用；或者槽位级的 failed（本次重新索引与同槽位的参照摘要不同）。别的写法都不接受。
+        slot_level = _ATLAS_SLOT_LEVEL_DETAIL.fullmatch(atlas["detail"]) if atlas["status"] == "failed" else None
+        if atlas["status"] != "not_applicable" and (slot_level is None or slot_level.group(1) == slot_level.group(2)):
+            raise ContractError("source recheck receipt.atlas_entries_binding: a record without atlas_entries_sha256 is "
+                                "not_applicable, or failed with a slot re-index that differs from the slot reference digest")
+    elif atlas["status"] == "not_applicable":
+        raise ContractError("source recheck receipt.atlas_entries_binding: not_applicable only if the rechecked "
                             "record carries no atlas_entries_sha256")
-    if atlas["status"] in ("passed", "failed"):
+    elif atlas["status"] in ("passed", "failed"):
         shown = _ATLAS_EXECUTED_DETAIL.fullmatch(atlas["detail"])
         if shown is None or shown.group(2) != expected_atlas or (atlas["status"] == "passed") != (shown.group(1) == shown.group(2)):
             raise ContractError("source recheck receipt.atlas_entries_binding: an executed item must state the re-indexed digest "

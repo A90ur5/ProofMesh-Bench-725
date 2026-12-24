@@ -36,7 +36,9 @@ def _recheck_scope(report: dict[str, Any]) -> list[str]:
                  "由 `cli run` / `cli recheck` / `cli export-inputs` / `cli atlas-check` 逐次执行。"
                  "`cli run` 的结果写进 `run-status.json`，`cli export-inputs` 的写进 `inputs-manifest.json`，"
                  "`cli recheck` / `cli atlas-check` 的只在各自的输出里；"
-                 "重新索引与记录不一致时回执为 `failed`，候选不晋升。")
+                 "重新索引与记录不一致时，该次运行构造的回执全部为 `failed`"
+                 "（含取自内核导出、自身不带图谱摘要的记录的回执），没有候选晋升；"
+                 "有 pm-atlas 但重新索引没有跑成时记未执行并写明原因。")
     else:
         atlas = f"`atlas_entries_binding` 在本次运行里执行了，结果 `{r['atlas_entries_binding']}`。"
     return [

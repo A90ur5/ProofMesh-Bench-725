@@ -6,7 +6,8 @@
 固定源复核回执里的 `atlas_entries_binding` 要用 pm-atlas 重新索引才能执行，有没有 pm-atlas 取决于运行环境，
 所以报告里的回执不带这一项的结果（记 `not_run`，回执状态是 `required_checks_passed` 而不是 `passed`）。
 唯一的例外只会收紧：命令行在本次运行里重新索引得到了**不一致**的摘要时，把它交给 `build`，
-回执随之为 `failed`，依赖它的候选全部不晋升。
+本次构造的回执随之全部为 `failed`，没有候选晋升。这包括取自内核导出、自身不带图谱摘要的记录的回执
+（槽位级的不一致，见 `Context.kernel_record`）：自主搜索表里的自由陈述用的就是这样一份回执。
 
 全部候选都经 `scoring.score_candidate` 这一个入口计分。预期只写在校准对照上；
 语料与搜索两类是测量，不预设结果，原始分母原样保留。
@@ -117,7 +118,7 @@ class Context:
 
     def __init__(self, bundle: dict[str, Any], atlas_mismatch_sha256: str | None = None) -> None:
         self.bundle = bundle
-        # 只在命令行本次重新索引得到与记录不一致的摘要时给出；给了，公开样例的回执即为 failed。
+        # 只在命令行本次重新索引得到与记录不一致的摘要时给出；给了，本次构造的回执全部为 failed。
         self.atlas_mismatch_sha256 = atlas_mismatch_sha256
         self.slot = load_slot(SLOT)
         self.cards = bundle["declarations"]
@@ -142,9 +143,17 @@ class Context:
         return evidence_item(self.bundle, query_id)
 
     def kernel_record(self, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        """取自内核导出的记录及其复核回执（同源，回执里已注明）。"""
+        """取自内核导出的记录及其复核回执（同源，回执里已注明）。
+
+        这些记录自身不带图谱摘要。本次重新索引与公开样例声称的摘要不一致时，不一致的是整个槽位的索引，
+        所以同一槽位的这些回执也记 `failed`：否则自由陈述（用的是 k3 的这份回执）在 `run` 报告 atlas 不一致的
+        环境里仍可晋升并计入搜索成功。按槽位一律拦，不区分记录的源码是否在被索引的目录里，只会多拦。
+        """
         record = record_from_declaration_card({k: v for k, v in self.cards[name].items()}, self.slot)
-        return record, recheck_fixed_source(record, kernel_card=self.cards[name])
+        same_slot = record["slot_id"] == self.record["slot_id"]
+        return record, recheck_fixed_source(
+            record, kernel_card=self.cards[name], atlas_entries_sha256=self.atlas_mismatch_sha256,
+            slot_atlas_reference_sha256=self.record["version"].get("atlas_entries_sha256") if same_slot else None)
 
     def score(self, hidden: dict[str, Any], candidate: dict[str, Any], evidence: dict[str, Any] | None,
               recheck: dict[str, Any] | None, **kw: Any) -> dict[str, Any]:
