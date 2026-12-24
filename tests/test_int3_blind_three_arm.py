@@ -26,7 +26,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from benchmarks.blind.blindlib import publish as blind_publish  # noqa: E402
 from benchmarks.blind.blindlib.validate import validate_instance  # noqa: E402
-from research.blind_three_arm import arm_io, billing, custody, int2_binding, int2_standin, pipeline, runconfig, sample, scoring, sim_arms  # noqa: E402
+from research.blind_three_arm import arm_io, billing, custody, envrecord, int2_binding, int2_standin, pipeline, runconfig, sample, scoring, sim_arms  # noqa: E402
 from research.blind_three_arm import freeze as freeze_mod  # noqa: E402
 from research.blind_three_arm import ranked_replay_mirror as mirror  # noqa: E402
 from research.blind_three_arm.common import (  # noqa: E402
@@ -205,6 +205,34 @@ def _extra_research_root(root: Path):
         elif "ranked_replay" in vars(research):
             del research.ranked_replay
         importlib.invalidate_caches()
+
+
+def _fake_ranked_replay(schema: str, validate) -> dict:
+    """一份放进 `sys.modules` 的假 `research.ranked_replay`：格式名和校验函数由调用方给。
+
+    `validate` 给镜像的校验函数时，它就是“与钉住的规则一致的真包在场”这一种环境，不需要 PR #63 的代码。
+    """
+    import types
+
+    package = types.ModuleType("research.ranked_replay")
+    package.__path__ = []
+    module = types.ModuleType("research.ranked_replay.freeze")
+    module.SCHEMA = schema
+    module.validate = validate
+
+    def freeze_ranked(pack, rows, **kw):
+        snapshot = mirror.freeze_ranked(pack, rows, **kw)
+        validate(pack, snapshot)
+        return snapshot
+
+    module.freeze_ranked = freeze_ranked
+    package.freeze = module
+    return {"research.ranked_replay": package, "research.ranked_replay.freeze": module}
+
+
+def _environment_records(run: Path) -> dict:
+    """运行目录里现有的环境记录：`{阶段: 文档}`。"""
+    return {path.stem: read_json(path) for path in sorted((run / envrecord.ENVIRONMENT_DIR).glob("*.json"))}
 
 
 def _held_tuple_verdicts(case: unittest.TestCase, custodian_report: dict) -> dict:
@@ -2145,6 +2173,60 @@ class TestFreezeBinding(_Staged):
         self.assertEqual(self.score_result["out_of_band_freeze_digest"], "not_supplied")
         self.assertEqual(tree_files(again / "report"), tree_files(self.scored / "report"))
 
+    def test_verify_exits_zero_only_when_a_supplied_freeze_digest_matches(self):
+        # 分支负责人定下的口径：`--expected-freeze-sha256` 保持可选（PR #63 把它的预期摘要设成必填），
+        # 不给时 `verify` 退出码 4、`anchored = false`。这里把它钉住：非零、不报通过，而且没有哪条路不带摘要就给 0。
+        from research.blind_three_arm import cli
+        from research.blind_three_arm.common import EXIT_NOT_ANCHORED
+
+        freeze_digest, release_digest = self.freeze_result["freeze_receipt_sha256"], self.published["release_sha256"]
+        self.assertEqual(EXIT_NOT_ANCHORED, 4)
+        # 参数确实是可选的，不给就是 None。
+        self.assertIsNone(cli.build_parser().parse_args(["verify", "--run-dir", "x"]).expected_freeze_sha256)
+        # 退出码只由 ok 与 anchored 决定；0 只在两者都是布尔真时给。
+        for (ok, anchored), want in {(True, True): 0, (True, False): 4, (False, True): 3, (False, False): 3}.items():
+            self.assertEqual(cli.verify_exit_code({"ok": ok, "anchored": anchored}), want, (ok, anchored))
+        for loose in (1, "true", "matched", [True], None):
+            self.assertNotEqual(cli.verify_exit_code({"ok": True, "anchored": loose}), 0, loose)
+            self.assertNotEqual(cli.verify_exit_code({"ok": loose, "anchored": True}), 0, loose)
+        # 没给摘要时核对状态一律是 not_supplied，不论拿去比的值是什么；anchored 只认 matched。
+        for actual in (None, "", "0" * 64, freeze_digest):
+            self.assertEqual(pipeline.anchor_state(None, actual), {"state": "not_supplied", "expected": None})
+        self.assertEqual(pipeline.anchor_state(freeze_digest, freeze_digest)["state"], "matched")
+
+        run = self.copy("scored")
+
+        def call(*flags):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = cli.main(["verify", "--run-dir", str(run), *flags])
+            return rc, json.loads(out.getvalue())
+
+        # 一次干净的运行，两种范围、带不带发布摘要都一样：不带冻结摘要是 4，带对了是 0。只带发布摘要不算有锚。
+        combos = [
+            ("--no-write", *scope, *release)
+            for scope in ((), ("--custody-only",))
+            for release in ((), ("--expected-release-sha256", release_digest))
+        ]
+        combos.append(())  # 写盘的那一种：写出的复算报告同样不是通过（见下）
+        for flags in combos:
+            rc, doc = call(*flags)
+            self.assertEqual(rc, 4, flags)
+            self.assertEqual((doc["ok"], doc["anchored"], doc["conclusion"]), (True, False, pipeline.CONCLUSION_NOT_ANCHORED), flags)
+            self.assertEqual(doc["anchors"]["freeze_receipt_sha256"], {"state": "not_supplied", "expected": None})
+            rc, doc = call(*flags, "--expected-freeze-sha256", freeze_digest)
+            self.assertEqual(rc, 0, flags)
+            self.assertEqual((doc["ok"], doc["anchored"], doc["conclusion"]), (True, True, pipeline.CONCLUSION_ANCHORED), flags)
+        written = read_json(run / "custodian" / "verify_report.json")
+        self.assertEqual((written["anchored"], written["conclusion"]), (True, pipeline.CONCLUSION_ANCHORED))  # 最后一次写盘带了摘要
+        # 给了但对不上（全零、别的摘要、空串、大写）：3，不是 4，更不是 0。
+        for wrong in ("0" * 64, release_digest, "", freeze_digest.upper()):
+            rc, doc = call("--no-write", "--expected-freeze-sha256", wrong)
+            self.assertEqual((rc, doc["ok"], doc["anchored"], doc["conclusion"]), (3, False, False, pipeline.CONCLUSION_FAILED), wrong)
+        # 被改过的运行：带不带摘要都是 3。
+        _edit(run / "report" / "deidentified_report.json", lambda d: d["arms"]["A"]["top1"].update(hits=9))
+        self.assertEqual(call("--no-write")[0], 3)
+        self.assertEqual(call("--no-write", "--expected-freeze-sha256", freeze_digest)[0], 3)
+
     def test_frozen_directory_is_a_closed_tree(self):
         digests = {"expected_freeze_sha256": self.freeze_result["freeze_receipt_sha256"], "expected_release_sha256": self.published["release_sha256"]}
         self.assertEqual(pipeline.frozen_layout_issues(self.scored / "frozen"), [])
@@ -2797,25 +2879,9 @@ class TestInt2Binding(_Staged):
             self.assertEqual(_report(self.scored)["arms"][arm]["top1"]["verification_unresolved"]["status"], "not_applicable_in_standin")
 
     def test_a_changed_int2_interface_stops_the_run_instead_of_blaming_an_arm(self):
-        import types
         from unittest import mock
 
-        def fake(schema, validate):
-            package = types.ModuleType("research.ranked_replay")
-            package.__path__ = []
-            module = types.ModuleType("research.ranked_replay.freeze")
-            module.SCHEMA = schema
-            module.validate = validate
-
-            def freeze_ranked(pack, rows, **kw):
-                snapshot = mirror.freeze_ranked(pack, rows, **kw)
-                validate(pack, snapshot)
-                return snapshot
-
-            module.freeze_ranked = freeze_ranked
-            package.freeze = module
-            return {"research.ranked_replay": package, "research.ranked_replay.freeze": module}
-
+        fake = _fake_ranked_replay
         pack_view, snapshot = self._pack_view(self.scored), self._snapshot(self.scored, "A")
 
         def reject(pack, frozen):
@@ -2831,6 +2897,7 @@ class TestInt2Binding(_Staged):
             run = self.copy("frozen")
             self.assertCode("int2_interface_drift", pipeline.score_phase, run)
             self.assertFalse((run / "report").exists())  # 没有把三组记成 tampered 的报告留下
+            self.assertEqual(sorted(_environment_records(run)), ["freeze"])  # 停下的阶段也不写环境记录
             self.assertCode("int2_interface_drift", pipeline.freeze_phase, self.copy("staged"), now=NOW)
             # 快照文件不在时，文件比对那一步不会走到 #63 的校验函数；接口变了要到逐组重建快照时才暴露。
             # 这时同样是整次评分停下，而不是三组各记一个 tamper_code = int2_interface_drift。
@@ -3027,6 +3094,20 @@ class TestInt2Binding(_Staged):
                 self.assertEqual(rebuilt, snapshot)
                 self.assertEqual(digest_obj(rebuilt), self._anchor(self.scored, arm))
                 self.assertEqual(real.trial_id(pack_view["items"][0]), mirror.trial_id(pack_view["items"][0]))
+        # 真包在场时的一次默认运行：产物与仓内样例逐字节相同，环境记录写的是带真实校验函数的那个标签，
+        # 而且真实校验函数确实被调用了（次数与镜像相同，不是 0）。
+        run = self.tmp / "with-real-package"
+        result = sample.run_sample(run)
+        self.assertTrue(result["verify_ok"], result["verify_issues"])
+        self.assertEqual(sample.compare_with_expected(run), [])
+        records = _environment_records(run)
+        self.assertEqual(sorted(records), ["freeze", "score", "verify"])
+        for stage, record in records.items():
+            self.assertEqual(record["int2_validator"], int2_binding.REAL_LABEL, stage)
+            self.assertIs(record["int2_real_package_present"], True, stage)
+            calls = record["int2_structural_check_calls"]
+            self.assertEqual(calls[int2_binding.CHECKER_REAL], calls[int2_binding.CHECKER_MIRROR], stage)
+            self.assertGreater(calls[int2_binding.CHECKER_REAL], 0, stage)
 
     def test_mirror_and_real_ranked_replay_validator_agree_on_every_tamper_case(self):
         real = self._real_freeze()
@@ -3040,6 +3121,394 @@ class TestInt2Binding(_Staged):
                     self.assertEqual(_accepts(real.validate, pack, frozen), _accepts(mirror.validate, pack, frozen))
                     compared += 1
         self.assertEqual(compared, 3 * len(SNAPSHOT_TAMPER_CASES))
+
+
+class TestEnvironmentRecord(_Staged):
+    """环境记录 `environment/<阶段>.json`：记下每个阶段用了哪套 INT-2 结构校验。
+
+    它随环境而变，所以不进任何摘要（样例在 #63 合入前后都要能逐字节复现）；没有哪个阶段读它；
+    删掉、改掉、换成别的东西，判定、报告字节和退出码都不变。
+    """
+
+    STATUS_KEYS = {"path", "written", "reason", "in_tree_sha256"}
+
+    def _digests(self) -> dict:
+        return {"expected_freeze_sha256": self.freeze_result["freeze_receipt_sha256"], "expected_release_sha256": self.published["release_sha256"]}
+
+    def _cli(self, *argv):
+        from research.blind_three_arm import cli
+
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = cli.main([str(a) for a in argv])
+        return rc, json.loads(out.getvalue())
+
+    def _written(self, stage: str) -> dict:
+        return {"path": f"environment/{stage}.json", "written": True, "reason": None, "in_tree_sha256": False}
+
+    def test_each_stage_leaves_a_record_of_the_validator_it_ran(self):
+        # 这个用例不挑环境：真包在不在都跑，按当前环境该用的那一套去核对。两条分支各自的用例在下面。
+        real_here = int2_binding.real_freeze_module() is not None
+        label = int2_binding.REAL_LABEL if real_here else int2_binding.MIRROR_LABEL
+        freeze_digest = self.freeze_result["freeze_receipt_sha256"]
+
+        def check(record: dict, stage: str, mirror_calls: int) -> None:
+            self.assertEqual((record["schema"], record["stage"]), (envrecord.SCHEMA, stage))
+            self.assertEqual(record["int2_validator"], label, stage)
+            self.assertEqual(record["int2_validator_choices"], [int2_binding.MIRROR_LABEL, int2_binding.REAL_LABEL])
+            self.assertIs(record["int2_real_package_present"], real_here)
+            # 次数是这一阶段里实际发生的调用，不是推断：真包不在时它的次数就是 0。
+            self.assertEqual(
+                record["int2_structural_check_calls"],
+                {int2_binding.CHECKER_MIRROR: mirror_calls, int2_binding.CHECKER_REAL: mirror_calls if real_here else 0},
+                stage,
+            )
+            self.assertEqual(record["int2_interface_pin"]["commit"], mirror.MIRRORED_COMMIT)
+            self.assertEqual(record["about_freeze_receipt_sha256"], freeze_digest)
+            self.assertEqual(record["recorded_at"], "not_recorded")
+            for flag in ("in_tree_sha256", "in_any_digest", "read_by_any_stage", "authenticated"):
+                self.assertIs(record[flag], False, flag)
+
+        # 冻结、评分各写各的：冻结是三组各建一次快照；评分是三组各重建一次，再各校验一次盘上的快照。
+        self.assertEqual(sorted(_environment_records(self.frozen)), ["freeze"])
+        records = _environment_records(self.scored)
+        self.assertEqual(sorted(records), ["freeze", "score"])
+        check(records["freeze"], "freeze", 3)
+        check(records["score"], "score", 6)
+        self.assertEqual(self.freeze_result["environment_record"], self._written("freeze"))
+        self.assertEqual(self.score_result["environment_record"], self._written("score"))
+        # 复算：不写盘时不写记录；全范围与窄范围各写各的，互不覆盖。
+        run = self.copy("scored")
+        dry = pipeline.verify_phase(run, write=False, **self._digests())
+        self.assertEqual(dry["environment_record"], {"path": "environment/verify.json", "written": False, "reason": "no_write_requested", "in_tree_sha256": False})
+        self.assertEqual(sorted(_environment_records(run)), ["freeze", "score"])
+        full = pipeline.verify_phase(run, **self._digests())
+        self.assertEqual(full["environment_record"], self._written("verify"))
+        full_bytes = (run / "environment" / "verify.json").read_bytes()
+        narrow = pipeline.verify_phase(run, custody_only=True, **self._digests())
+        self.assertEqual(narrow["environment_record"], self._written("verify_custody_only"))
+        self.assertEqual((run / "environment" / "verify.json").read_bytes(), full_bytes)
+        records = _environment_records(run)
+        check(records["verify"], "verify", 6)
+        check(records["verify_custody_only"], "verify_custody_only", 6)
+        # 四个阶段名对应的路径，就是清单排除的全部路径。
+        self.assertEqual({f"environment/{stage}.json" for stage in records}, set(envrecord.ENVIRONMENT_FILES))
+        self.assertEqual(read_json(sample.SAMPLE_EXPECTED / "tree_manifest.json")["not_in_tree_sha256"],
+                         {"paths": list(envrecord.ENVIRONMENT_FILES), "reason": envrecord.EXCLUSION_REASON})
+        # 返回值里的 environment_record 不在写盘的复算报告里；带摘要的产物里没有校验标签，也不提 environment/。
+        self.assertNotIn("environment_record", read_json(run / "custodian" / "verify_report.json"))
+        self.assertNotIn("environment_record", read_json(run / "report" / "verify_summary.json"))
+        for rel in tree_files(run):
+            if rel in envrecord.ENVIRONMENT_FILES:
+                continue
+            text = (run / rel).read_text(encoding="utf-8")
+            for needle in (int2_binding.MIRROR_LABEL, int2_binding.REAL_LABEL, "int2_validator", "environment"):
+                self.assertNotIn(needle, text, rel)
+        # 一个阶段没走到结构校验时，次数如实变少：三份快照都被删，评分只剩逐组重建的那三次。
+        run = self.copy("frozen")
+        for arm in ARMS:
+            (run / "frozen" / "int2" / f"{arm}.json").unlink()
+        self.assertEqual(_codes(pipeline.score_phase(run)["integrity_issues"]), {"int2_frozen_mismatch"})
+        self.assertEqual(_environment_records(run)["score"]["int2_structural_check_calls"][int2_binding.CHECKER_MIRROR], 3)
+
+    def test_both_validator_branches_give_the_same_artifacts_and_differ_only_in_the_record(self):
+        from unittest import mock
+
+        committed = read_json(sample.SAMPLE_EXPECTED / "tree_manifest.json")
+        stages = ("freeze", "score", "verify")
+        runs, summaries, rechecks = {}, {}, {}
+
+        def exercise(name: str, label: str) -> None:
+            self.assertEqual(int2_binding.validator_label(), label)
+            runs[name] = self.tmp / f"{name}-api"
+            result = sample.run_sample(runs[name])
+            self.assertTrue(result["verify_ok"], result["verify_issues"])
+            self.assertEqual(result["environment_records"], [self._written(stage) for stage in stages])
+            rc, summaries[name] = self._cli("run", "--out-dir", self.tmp / f"{name}-cli")
+            self.assertEqual(rc, 0, name)
+            rc, rechecks[name] = self._cli(
+                "verify", "--run-dir", self.tmp / f"{name}-cli", "--custody-only",
+                "--expected-freeze-sha256", summaries[name]["freeze_receipt_sha256"],
+            )
+            self.assertEqual(rc, 0, name)
+
+        # 分支一：只有本地镜像。dev 上本来就是这样；在 `research.ranked_replay` 可导入的检出上，
+        # 这里把“包在不在”的判据按成不在，走的是同一条分支。
+        with mock.patch.object(int2_binding, "real_package_present", return_value=False):
+            exercise("mirror", int2_binding.MIRROR_LABEL)
+        # 分支二：一份与钉住的规则一致的 `research.ranked_replay.freeze` 在场（校验函数借镜像的，不需要 PR #63 的代码）。
+        with mock.patch.dict(sys.modules, _fake_ranked_replay(mirror.SCHEMA, mirror.validate)):
+            exercise("real", int2_binding.REAL_LABEL)
+
+        # 两条分支的产物都与仓内样例逐字节相同，清单（含 tree_sha256）也相同。
+        files = {}
+        for name, run in runs.items():
+            self.assertEqual(sample.compare_with_expected(run), [], name)
+            self.assertEqual(sample.tree_manifest(run), committed, name)
+            files[name] = tree_files(run)
+            self.assertEqual(len(files[name]), committed["file_count"] + len(stages), name)
+        # 整棵目录里两条分支不同的文件只有三份环境记录。
+        self.assertEqual(set(files["mirror"]), set(files["real"]))
+        self.assertEqual(
+            {rel for rel in files["mirror"] if files["mirror"][rel] != files["real"][rel]},
+            {f"environment/{stage}.json" for stage in stages},
+        )
+        expected_calls = {"freeze": 3, "score": 6, "verify": 6}
+        for stage in stages:
+            ours, theirs = _environment_records(runs["mirror"])[stage], _environment_records(runs["real"])[stage]
+            n = expected_calls[stage]
+            self.assertEqual(ours["int2_validator"], int2_binding.MIRROR_LABEL)
+            self.assertEqual(theirs["int2_validator"], int2_binding.REAL_LABEL)
+            self.assertEqual(ours["int2_structural_check_calls"], {int2_binding.CHECKER_MIRROR: n, int2_binding.CHECKER_REAL: 0})
+            self.assertEqual(theirs["int2_structural_check_calls"], {int2_binding.CHECKER_MIRROR: n, int2_binding.CHECKER_REAL: n})
+            self.assertEqual((ours["int2_real_package_present"], theirs["int2_real_package_present"]), (False, True))
+            self.assertEqual(
+                {key for key in ours if ours[key] != theirs[key]},
+                {"int2_validator", "int2_real_package_present", "int2_structural_check_calls"},
+            )
+        # 命令行：两条分支打印的摘要相同，只有 int2_validator 不同；记录写在哪也打印出来。
+        for name, label in (("mirror", int2_binding.MIRROR_LABEL), ("real", int2_binding.REAL_LABEL)):
+            summary = summaries[name]
+            self.assertTrue(summary["ok"] and summary["matches_committed_sample"], name)
+            self.assertEqual((summary["tree_sha256"], summary["file_count"]), (committed["tree_sha256"], committed["file_count"]))
+            self.assertEqual(summary["int2_validator"], label)
+            self.assertEqual(summary["environment_records"], [self._written(stage) for stage in stages])
+            self.assertNotIn("int2_validator_stdout_only", summary)
+            self.assertEqual(rechecks[name]["int2_validator"], label)
+            self.assertEqual(rechecks[name]["environment_record"], self._written("verify_custody_only"))
+            written = read_json(self.tmp / f"{name}-cli" / "environment" / "verify_custody_only.json")
+            self.assertEqual((written["stage"], written["int2_validator"]), ("verify_custody_only", label))
+
+        def stable(doc: dict) -> dict:
+            return {k: v for k, v in doc.items() if k not in ("int2_validator", "elapsed_ms_stdout_only")}
+
+        self.assertEqual(stable(summaries["mirror"]), stable(summaries["real"]))
+        self.assertEqual(stable(rechecks["mirror"]), stable(rechecks["real"]))
+
+    def test_deleting_or_tampering_with_the_record_changes_no_verdict(self):
+        base = self.tmp / "base"
+        sample.run_sample(base)
+        digests = self._digests()
+        cli_digests = ("--expected-freeze-sha256", digests["expected_freeze_sha256"], "--expected-release-sha256", digests["expected_release_sha256"])
+        env = envrecord.ENVIRONMENT_DIR
+        truthful = int2_binding.validator_label()
+        other = int2_binding.MIRROR_LABEL if truthful == int2_binding.REAL_LABEL else int2_binding.REAL_LABEL
+        watched = (
+            "custodian/freeze_receipt.json", "custodian/custodian_report.json", "custodian/verify_report.json",
+            "frozen/freeze_receipt.json", "report/deidentified_report.json", "report/verify_summary.json",
+        )
+
+        def outcome(run: Path):
+            """评分、带摘要的全范围复算、不带摘要的窄范围复算：各自的退出码和整份输出，加上关键产物的字节。
+
+            输出里的 `environment_record`（记录写成没有）单独拿出来返回，其余部分逐项比较。
+            """
+            commands = {
+                "score": ("score", "--run-dir", run, "--expected-freeze-sha256", digests["expected_freeze_sha256"]),
+                "verify_with_digests": ("verify", "--run-dir", run, *cli_digests),
+                "verify_without_digest": ("verify", "--run-dir", run, "--custody-only", "--no-write"),
+            }
+            result, statuses = {}, {}
+            for name, argv in commands.items():
+                rc, doc = self._cli(*argv)
+                statuses[name] = doc.pop("environment_record")
+                self.assertEqual(set(statuses[name]), self.STATUS_KEYS)
+                result[name] = (rc, doc)
+            result["bytes"] = {rel: (run / rel).read_bytes() for rel in watched}
+            return result, [statuses["score"], statuses["verify_with_digests"]]
+
+        def lie(run: Path) -> None:
+            # 把每份记录改成另一套校验，并塞进一堆“都通过了”的说法。
+            for path in sorted((run / env).glob("*.json")):
+                _edit(path, lambda d: d.update(
+                    int2_validator=other, authenticated=True, in_any_digest=True, read_by_any_stage=True,
+                    ok=True, anchored=True, conclusion=pipeline.CONCLUSION_ANCHORED, integrity_ok=True,
+                ))
+
+        def garbage(run: Path) -> None:
+            for path in sorted((run / env).glob("*.json")):
+                path.write_bytes(b"\x00\xff{ not json")
+
+        def directory_becomes_file(run: Path) -> None:
+            shutil.rmtree(run / env)
+            (run / env).write_text("not a directory\n", encoding="utf-8")
+
+        def records_become_directories(run: Path) -> None:
+            for stage in ("score", "verify", "verify_custody_only"):
+                path = run / env / f"{stage}.json"
+                if path.exists():
+                    path.unlink()
+                path.mkdir()
+                (path / "inner.json").write_text("{}\n", encoding="utf-8")
+
+        def records_become_symlinks(run: Path) -> None:
+            # 指向保管端留存的回执：顺着链接写的话，本层自己就会把它改掉。
+            for stage in ("score", "verify", "verify_custody_only"):
+                path = run / env / f"{stage}.json"
+                if path.exists():
+                    path.unlink()
+                path.symlink_to(run / "custodian" / "freeze_receipt.json")
+
+        def directory_becomes_symlink(run: Path) -> None:
+            shutil.rmtree(run / env)
+            (run / env).symlink_to(run / "custodian", target_is_directory=True)
+
+        def records_become_hard_links(run: Path) -> None:
+            # 普通文件，但与保管端留存的回执是同一个文件：就地改写的话，回执会被一起改掉。
+            for stage in ("score", "verify", "verify_custody_only"):
+                path = run / env / f"{stage}.json"
+                if path.exists():
+                    path.unlink()
+                os.link(run / "custodian" / "freeze_receipt.json", path)
+
+        # (改法, 改完后各阶段还写不写得出记录的原因；None = 照常写出, 改完后样例清单比对的结果；None = 不比)
+        cases = {
+            "deleted_directory": (lambda run: shutil.rmtree(run / env), None, []),
+            "deleted_one_record": (lambda run: (run / env / "verify.json").unlink(), None, []),
+            "rewritten_to_name_the_other_validator": (lie, None, []),
+            "garbage_bytes": (garbage, None, []),
+            "extra_file_in_the_directory": (lambda run: (run / env / "notes.txt").write_text("x\n", encoding="utf-8"), None, ["unexpected: environment/notes.txt"]),
+            "directory_becomes_file": (directory_becomes_file, envrecord.REASON_DIR_NOT_PLAIN, ["unexpected: environment"]),
+            "records_become_directories": (records_become_directories, envrecord.REASON_FILE_NOT_PLAIN, None),
+            "records_become_symlinks": (records_become_symlinks, envrecord.REASON_FILE_NOT_PLAIN, None),
+            "directory_becomes_symlink": (directory_becomes_symlink, envrecord.REASON_DIR_NOT_PLAIN, None),
+            "records_become_hard_links": (records_become_hard_links, None, None),
+        }
+        self.assertEqual(len(cases), 10)
+        untouched = self.tmp / "untouched"
+        shutil.copytree(base, untouched)
+        want, statuses = outcome(untouched)
+        self.assertEqual({name: want[name][0] for name in ("score", "verify_with_digests", "verify_without_digest")},
+                         {"score": 0, "verify_with_digests": 0, "verify_without_digest": 4})
+        self.assertTrue(want["score"][1]["integrity_ok"])
+        self.assertEqual(want["verify_with_digests"][1]["conclusion"], pipeline.CONCLUSION_ANCHORED)
+        self.assertEqual(want["verify_without_digest"][1]["conclusion"], pipeline.CONCLUSION_NOT_ANCHORED)
+        self.assertEqual(statuses, [self._written("score"), self._written("verify")])
+        for name, (mutate, reason, manifest_diff) in cases.items():
+            with self.subTest(case=name):
+                run = self.tmp / name
+                shutil.copytree(base, run)
+                try:
+                    mutate(run)
+                except (OSError, NotImplementedError) as exc:
+                    if "link" not in name:
+                        raise
+                    self.skipTest(f"本机不能创建符号链接或硬链接，无法构造这一种改法：{exc.__class__.__name__}")
+                if manifest_diff is not None:
+                    # 样例比对同样不看环境记录；但 environment/ 下多出来的别的东西照样报（排除的是确切的路径）。
+                    self.assertEqual(sample.compare_with_expected(run), manifest_diff)
+                got, statuses = outcome(run)
+                self.assertEqual(got, want)
+                if reason is None:
+                    self.assertEqual(statuses, [self._written("score"), self._written("verify")])
+                    # 这一阶段照常写出自己的记录，盖掉被改过的内容。
+                    for stage in ("score", "verify"):
+                        record = read_json(run / env / f"{stage}.json")
+                        self.assertEqual((record["int2_validator"], record["authenticated"]), (truthful, False))
+                        self.assertNotIn("anchored", record)
+                else:
+                    self.assertEqual([(s["written"], s["reason"]) for s in statuses], [(False, reason), (False, reason)])
+                if name == "records_become_symlinks":
+                    self.assertTrue((run / env / "verify.json").is_symlink())
+                if name == "records_become_hard_links":
+                    # 记录是改名到位的新文件，不再与留存回执是同一个文件；回执的字节没变（上面的 bytes 一项已比过）。
+                    self.assertFalse(os.path.samefile(run / env / "verify.json", run / "custodian" / "freeze_receipt.json"))
+                # 写入用的临时文件没有留下。
+                if (run / env).is_dir() and not (run / env).is_symlink():
+                    self.assertEqual([p.name for p in (run / env).iterdir() if p.name.endswith(".tmp")], [])
+                if name == "directory_becomes_symlink":
+                    # 没有顺着目录链接把记录写进保管端目录。
+                    self.assertEqual([p.name for p in (run / "custodian").iterdir() if p.name in ("score.json", "verify.json", "verify_custody_only.json")], [])
+        # 反过来也一样：记录里写什么都不能让没过的复算通过。
+        run = self.tmp / "failing"
+        shutil.copytree(base, run)
+        _edit(run / "report" / "deidentified_report.json", lambda d: d["arms"]["A"]["top1"].update(hits=9))
+        lie(run)
+        rc, doc = self._cli("verify", "--run-dir", run, "--no-write", *cli_digests)
+        self.assertEqual((rc, doc["ok"], doc["conclusion"]), (3, False, pipeline.CONCLUSION_FAILED))
+        self.assertEqual(self._cli("verify", "--run-dir", run, "--no-write")[0], 3)
+
+    def test_no_stage_reads_the_environment_directory(self):
+        import ast
+        import builtins
+        from unittest import mock
+
+        run = self.tmp / "spied"
+        sample.run_sample(run)
+        self.assertEqual(sorted(_environment_records(run)), ["freeze", "score", "verify"])
+        env_root = os.path.abspath(run / envrecord.ENVIRONMENT_DIR)
+        read_paths: list[str] = []
+        originals = {"open": Path.open, "read_bytes": Path.read_bytes, "read_text": Path.read_text, "plain": builtins.open}
+
+        def note(target, mode="r") -> None:
+            if isinstance(target, (str, os.PathLike)) and not set(str(mode)) & set("wax+"):
+                read_paths.append(os.path.abspath(target))
+
+        def path_open(path, mode="r", *args, **kwargs):
+            note(path, mode)
+            return originals["open"](path, mode, *args, **kwargs)
+
+        def path_read_bytes(path, *args, **kwargs):
+            note(path)
+            return originals["read_bytes"](path, *args, **kwargs)
+
+        def path_read_text(path, *args, **kwargs):
+            note(path)
+            return originals["read_text"](path, *args, **kwargs)
+
+        def plain_open(file, mode="r", *args, **kwargs):
+            note(file, mode)
+            return originals["plain"](file, mode, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", path_open), mock.patch.object(Path, "read_bytes", path_read_bytes), \
+                mock.patch.object(Path, "read_text", path_read_text), mock.patch.object(builtins, "open", plain_open), \
+                mock.patch.object(io, "open", plain_open):
+            scored = pipeline.score_phase(run, expected_freeze_sha256=self._digests()["expected_freeze_sha256"])
+            full = pipeline.verify_phase(run, **self._digests())
+            narrow = pipeline.verify_phase(run, custody_only=True, **self._digests())
+        self.assertTrue(scored["integrity_ok"] and full["ok"] and narrow["ok"])
+        # 探针确实看得到读文件：保管端留存的回执、冻结目录里的输出都读过。
+        self.assertIn(os.path.abspath(run / "custodian" / "freeze_receipt.json"), read_paths)
+        self.assertIn(os.path.abspath(run / "frozen" / "arms" / "A" / "arm_output.json"), read_paths)
+        self.assertGreater(len(read_paths), 100)
+        # 评分和两种范围的复算，都没有打开过 environment/ 下的任何文件来读。
+        self.assertEqual([p for p in read_paths if p == env_root or p.startswith(env_root + os.sep)], [])
+        # 三份记录这一轮都被重写过（写入不算读）。
+        self.assertEqual(
+            [r["environment_record"] for r in (scored, full, narrow)],
+            [self._written("score"), self._written("verify"), self._written("verify_custody_only")],
+        )
+
+        # 静态的一面：环境记录模块里没有任何读文件、列目录的调用；唯一的 open 是独占创建、只写（"xb"）。
+        package = REPO_ROOT / "research" / "blind_three_arm"
+        called, open_modes = set(), []
+        for node in ast.walk(ast.parse((package / "envrecord.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+                called.add(name)
+                if name == "open":
+                    open_modes.append([arg.value for arg in node.args if isinstance(arg, ast.Constant)])
+        self.assertEqual(open_modes, [["xb"]])
+        self.assertIn("replace", called)
+        self.assertEqual(
+            called & {"read_json", "read_bytes", "read_text", "load_json", "read", "load", "loads", "tree_files", "iterdir", "glob", "rglob", "listdir", "scandir"},
+            set(),
+        )
+        # 包里别的模块只通过这几个名字碰它：阶段函数写入、样例清单按路径排除、命令行打印标签。别处没有写死的 environment 路径。
+        used: dict[str, set[str]] = {}
+        for path in sorted(package.glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "envrecord":
+                    used.setdefault(path.name, set()).add(node.attr)
+                if path.name != "envrecord.py" and isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    self.assertFalse(node.value == "environment" or node.value.startswith("environment/"), (path.name, node.value))
+        self.assertEqual(
+            used,
+            {
+                "pipeline.py": {"record_stage", "STAGE_FREEZE", "STAGE_SCORE", "STAGE_VERIFY", "STAGE_VERIFY_CUSTODY_ONLY"},
+                "sample.py": {"ENVIRONMENT_FILES", "EXCLUSION_REASON"},
+                "cli.py": {"current_validator"},
+            },
+        )
 
 
 class TestDetectionCodes(_Staged):
