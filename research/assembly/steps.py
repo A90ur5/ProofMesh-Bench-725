@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 import os
 import re
 import sys
@@ -16,8 +15,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import catalog
-from .common import (BINARY_ENVS, DEFAULT_GIT_BASE, FROZEN_CANDIDATES, KIT_DIR, NESTED_ENV, PKG, SLOT_ID, Completed, digest,
-                     is_sha256, json_from_stdout, load_json, reason_text, run_process, sha256_file, write_text)
+from .common import (BINARY_ENVS, DEFAULT_GIT_BASE, FROZEN_CANDIDATES, KIT_DIR, NESTED_ENV, PKG, REPO_ROOT, SLOT_ID, AssemblyError,
+                     Completed, digest, is_sha256, json_from_stdout, load_json, reason_text, run_process, sha256_file, write_text)
 
 GATED_TESTS = PKG / "gated_tests.json"
 _PARSE_ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, StopIteration)
@@ -27,20 +26,76 @@ MIN_PYTHON = (3, 10)  # relation_evidence 与 INT-2 的命令行用到 3.10 才�
 # ---------------------------------------------------------------- 运行上下文
 
 
-def default_module_available(name: str) -> bool:
-    """模块的入口源文件真的在本 SHA 上才算在。
+def module_entry(name: str, repo_root: Path) -> Path:
+    """模块的入口源文件在检出里应在的位置（`research.x` 对应 `<检出>/research/x/<入口文件>`）。"""
+    return repo_root.joinpath(*name.split("."), catalog.ENTRY_FILES.get(name, "__init__.py"))
 
-    `research/` 没有 `__init__.py`，是命名空间包：切换分支后只剩 `__pycache__` 的残留目录
-    也会让 `find_spec` 返回结果，所以还要看入口文件本身。这里不导入模块。
+
+def default_module_available(name: str, repo_root: Path = REPO_ROOT) -> bool:
+    """模块在不在本 SHA 上，只看检出目录：入口源文件在检出里，并且解析之后仍在检出里，才算在。
+
+    不看 `sys.path`。`research/` 没有 `__init__.py`，是命名空间包：`PYTHONPATH` 或已安装的包里另有一份
+    `research/<模块>` 时，`find_spec` 会把那一份也算进来；那一份不是本 SHA 上的内容。
+    切换分支后只剩 `__pycache__` 的残留目录没有入口文件，不算在；检出里的一个符号链接指到检出之外，也不算在。
+    这里不导入模块。子进程会不会从检出之外导入 `research`，由 `child_import_roots` 在所有步骤之前另行核对。
     """
+    entry = module_entry(name, repo_root)
+    if not entry.is_file():
+        return False
     try:
-        spec = importlib.util.find_spec(name)
-    except (ImportError, ValueError):
+        entry.resolve().relative_to(repo_root.resolve())
+    except (OSError, ValueError):
         return False
-    if spec is None:
+    return True
+
+
+ROOT_PACKAGE = "research"  # 各步命令行 `-m` 启动的仓内模块都在这个包下面
+# 会改变子进程导入路径的环境变量。只记名字（写在报告的 local 段），不记取值。
+IMPORT_PATH_ENVS = ("PYTHONHOME", "PYTHONPATH", "PYTHONSAFEPATH")
+# 在子进程里问：`research` 这个包会从哪些目录导入。只找 spec，不导入任何模块；每个目录解析成真实路径再打印。
+IMPORT_PROBE = ("import importlib.util, json, os\n"
+                f"spec = importlib.util.find_spec({ROOT_PACKAGE!r})\n"
+                "where = [os.path.realpath(p) for p in (spec.submodule_search_locations or [])] if spec else []\n"
+                f"print(json.dumps({{{ROOT_PACKAGE!r}: where}}))\n")
+
+
+def _same_directory(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
         return False
-    entry = catalog.ENTRY_FILES.get(name, "__init__.py")
-    return any((Path(where) / entry).is_file() for where in (spec.submodule_search_locations or []))
+
+
+def child_import_roots(ctx: Context) -> list[str]:
+    """核对子进程只会从本检出导入 `research`，返回它读到的目录（去重、排序）。不是这样就不执行任何步骤。
+
+    用和各步完全相同的方式（`ctx.run`：同一个解释器、同一份环境变量、工作目录是检出根目录）启动一个子进程去问。
+    `research` 是命名空间包，导入路径上每一处 `research/` 目录都会并进来：`PYTHONPATH` 指着另一份检出、
+    装过一份同名的包、`.pth` 文件，都会让检出里没有的模块从别处导入并被执行，而报告记的是本检出的 HEAD。
+    所以只要读到检出之外的目录，或者一个目录都读不到（子进程导入不到本检出，例如设置了 `PYTHONSAFEPATH`），
+    或者问不出结果，就抛 `AssemblyError`（`run` 退出码 2），不出报告：这种环境下得不到一份可信的报告。
+    """
+    proc = ctx.run([sys.executable, "-c", IMPORT_PROBE])
+    try:
+        if proc.problem or proc.exit_code != 0:
+            raise ValueError(proc.problem or f"exit code {proc.exit_code}")
+        found = json_from_stdout(proc.stdout)[ROOT_PACKAGE]
+        if not isinstance(found, list) or not all(isinstance(p, str) for p in found):
+            raise TypeError("not a list of paths")
+    except _PARSE_ERRORS as exc:
+        raise AssemblyError(f"cannot tell where child processes would import `{ROOT_PACKAGE}` from "
+                            f"({type(exc).__name__}: {exc}); nothing was run and no report was written") from exc
+    own = ctx.repo_root / ROOT_PACKAGE
+    locations = sorted(set(found))
+    outside = [p for p in locations if not _same_directory(Path(p), own)]
+    if outside:
+        raise AssemblyError(f"child processes would import `{ROOT_PACKAGE}` from outside this checkout: {outside}. "
+                            "Code from there is not on this SHA. Remove it from the import path "
+                            "(PYTHONPATH, an installed copy, a .pth file) and run again; nothing was run and no report was written")
+    if not locations:
+        raise AssemblyError(f"child processes cannot import `{ROOT_PACKAGE}` from this checkout "
+                            "(is PYTHONSAFEPATH set?); nothing was run and no report was written")
+    return locations
 
 
 def default_symlink_probe(directory: Path) -> bool:
@@ -74,14 +129,15 @@ class Context:
     def __init__(self, *, repo_root: Path, out_dir: Path, env: dict[str, str] | None = None, git_base: str = DEFAULT_GIT_BASE,
                  timeout: int = 1800, only: list[str] | None = None,
                  runner: Callable[..., Completed] = run_process,
-                 module_available: Callable[[str], bool] = default_module_available,
+                 module_available: Callable[[str], bool] | None = None,
                  lean_probe: Callable[[], tuple[bool, str]] = default_lean_probe,
                  symlink_probe: Callable[[Path], bool] = default_symlink_probe,
                  python_version: tuple[int, int] | None = None) -> None:
         self.repo_root, self.out_dir = repo_root, out_dir
         self.env = dict(os.environ if env is None else env)
         self.timeout, self.only = timeout, only
-        self.runner, self.module_available, self.lean_probe = runner, module_available, lean_probe
+        self.runner, self.lean_probe = runner, lean_probe
+        self.module_available = module_available or (lambda name: default_module_available(name, repo_root))
         self.symlink_probe = symlink_probe
         self.python_version = tuple(sys.version_info[:2]) if python_version is None else python_version
         self.vars: dict[str, str] = {"git_base": git_base}

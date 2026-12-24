@@ -145,6 +145,10 @@ class FakeWorld:
         def opt(name: str) -> Path:
             return Path(a[a.index(name) + 1])
 
+        if a[1:] == ["-c", steps.IMPORT_PROBE]:  # 子进程会从哪些目录导入 research：默认只有本检出
+            if "import_probe" in self.tweak:
+                return self.tweak["import_probe"]
+            return 0, json.dumps({"research": self.tweak.get("research_locations", [str(REPO_ROOT / "research")])}) + "\n", ""
         if a[0] == "git":
             if a[1:3] == ["rev-parse", "HEAD"]:
                 return 0, self.tweak.get("head", HEAD) + "\n", ""
@@ -2004,28 +2008,105 @@ class FailureDirectionTests(Base):
         self.assert_step(self.world("new", python=(3, 10)).report("r"), "relation_evidence.k3", "passed")
 
     def test_a_leftover_directory_is_not_mistaken_for_a_module_on_this_sha(self) -> None:
-        """research/ 是命名空间包：切换分支后只剩 __pycache__ 的目录也有 find_spec 结果，但入口源文件不在。"""
+        """切换分支后只剩 __pycache__ 的目录不算模块在本 SHA 上：要看的是检出里的入口源文件。"""
+        root = self.tmp / "checkout"
+        (root / "research" / "int4_leftover_pkg" / "__pycache__").mkdir(parents=True)
+        (root / "research" / "int4_leftover_pkg" / "__pycache__" / "cli.cpython-313.pyc").write_bytes(b"\x00")
+        (root / "research" / "int4_real_pkg").mkdir()
+        (root / "research" / "int4_real_pkg" / "cli.py").write_text("", encoding="utf-8")
+        (root / "research" / "int4_main_pkg").mkdir()
+        (root / "research" / "int4_main_pkg" / "__main__.py").write_text("", encoding="utf-8")
+        (root / "research" / "int4_dir_as_entry" / "cli.py").mkdir(parents=True)  # 入口的名字在，但是个目录
+        entries = {"research.int4_leftover_pkg": "cli.py", "research.int4_real_pkg": "cli.py", "research.int4_main_pkg": "__main__.py",
+                   "research.int4_dir_as_entry": "cli.py"}
+        with mock.patch.dict(catalog.ENTRY_FILES, entries):
+            self.assertFalse(steps.default_module_available("research.int4_leftover_pkg", root))
+            self.assertTrue(steps.default_module_available("research.int4_real_pkg", root))
+            self.assertTrue(steps.default_module_available("research.int4_main_pkg", root))
+            self.assertFalse(steps.default_module_available("research.int4_dir_as_entry", root))
+        self.assertFalse(steps.default_module_available("research.int4_no_such_pkg", root))
+        self.assertFalse(steps.default_module_available("research.int4_no_such_pkg"))
+        self.assertTrue(steps.default_module_available("research.assembly"))  # 默认看的是本检出
+        self.assertEqual(set(catalog.ENTRY_FILES), {catalog.INT1, catalog.INT2, catalog.INT3})
+
+    def test_a_module_reachable_only_through_the_import_path_is_not_on_this_sha(self) -> None:
+        """`research/` 是命名空间包：导入路径上另一处的 `research/<模块>` 能被 find_spec 找到，但它不在本检出里，不算在本 SHA 上。"""
         import importlib.util
 
-        root = self.tmp / "pkgs"
-        (root / "int4_leftover_pkg" / "__pycache__").mkdir(parents=True)
-        (root / "int4_leftover_pkg" / "__pycache__" / "cli.cpython-313.pyc").write_bytes(b"\x00")
-        (root / "int4_real_pkg").mkdir()
-        (root / "int4_real_pkg" / "cli.py").write_text("", encoding="utf-8")
-        (root / "int4_main_pkg").mkdir()
-        (root / "int4_main_pkg" / "__main__.py").write_text("", encoding="utf-8")
-        entries = {"int4_leftover_pkg": "cli.py", "int4_real_pkg": "cli.py", "int4_main_pkg": "__main__.py"}
-        sys.path.insert(0, str(root))
-        self.addCleanup(sys.path.remove, str(root))
+        checkout, foreign = self.tmp / "checkout", self.tmp / "elsewhere"
+        (checkout / "research" / "int4_local_pkg").mkdir(parents=True)
+        (checkout / "research" / "int4_local_pkg" / "cli.py").write_text("", encoding="utf-8")
+        (foreign / "research" / "int4_foreign_pkg").mkdir(parents=True)
+        (foreign / "research" / "int4_foreign_pkg" / "cli.py").write_text("", encoding="utf-8")
+        entries = {"research.int4_foreign_pkg": "cli.py", "research.int4_local_pkg": "cli.py", "research.int4_linked_pkg": "cli.py",
+                   "research.int4_linked_file": "cli.py"}
+        sys.path.append(str(foreign))
+        self.addCleanup(importlib.invalidate_caches)
+        self.addCleanup(sys.path.remove, str(foreign))
         importlib.invalidate_caches()
-        self.assertIsNotNone(importlib.util.find_spec("int4_leftover_pkg"))  # 这正是只看 find_spec 会错的地方
+        spec = importlib.util.find_spec("research.int4_foreign_pkg")  # 这正是只看导入路径会错的地方：找得到，入口文件也在
+        self.assertIsNotNone(spec)
+        self.assertTrue((Path(list(spec.submodule_search_locations)[0]) / "cli.py").is_file())
         with mock.patch.dict(catalog.ENTRY_FILES, entries):
-            self.assertFalse(steps.default_module_available("int4_leftover_pkg"))
-            self.assertTrue(steps.default_module_available("int4_real_pkg"))
-            self.assertTrue(steps.default_module_available("int4_main_pkg"))
-        self.assertFalse(steps.default_module_available("int4_no_such_pkg"))
-        self.assertTrue(steps.default_module_available("research.assembly"))
-        self.assertEqual(set(catalog.ENTRY_FILES), {catalog.INT1, catalog.INT2, catalog.INT3})
+            self.assertFalse(steps.default_module_available("research.int4_foreign_pkg"))  # 本检出里没有
+            self.assertFalse(steps.default_module_available("research.int4_foreign_pkg", checkout))
+            self.assertTrue(steps.default_module_available("research.int4_foreign_pkg", foreign))  # 把那一处当检出看时才在
+            self.assertTrue(steps.default_module_available("research.int4_local_pkg", checkout))
+            # 上下文默认用的就是这条规则，并且按它自己的检出目录看
+            there = steps.Context(repo_root=checkout, out_dir=self.tmp / "out", env={})
+            self.assertEqual([there.module_available(m) for m in ("research.int4_local_pkg", "research.int4_foreign_pkg")], [True, False])
+            if steps.default_symlink_probe(self.tmp / "links"):  # 检出里的符号链接指到检出之外：目录或入口文件，都不算
+                os.symlink(foreign / "research" / "int4_foreign_pkg", checkout / "research" / "int4_linked_pkg")
+                (checkout / "research" / "int4_linked_file").mkdir()
+                os.symlink(foreign / "research" / "int4_foreign_pkg" / "cli.py", checkout / "research" / "int4_linked_file" / "cli.py")
+                self.assertTrue((checkout / "research" / "int4_linked_pkg" / "cli.py").is_file())
+                self.assertFalse(steps.default_module_available("research.int4_linked_pkg", checkout))
+                self.assertFalse(steps.default_module_available("research.int4_linked_file", checkout))
+
+    def test_run_refuses_when_children_would_import_research_from_outside_the_checkout(self) -> None:
+        """子进程读到的 `research` 目录不全是本检出时，一步都不执行、不出报告；全是本检出（写几遍都行）才往下走。"""
+        own = str(REPO_ROOT / "research")
+        elsewhere = self.tmp / "elsewhere" / "research"
+        elsewhere.mkdir(parents=True)
+        refused = {
+            "另一处多出一份": {"research_locations": [own, str(elsewhere)]},
+            "只有另一处": {"research_locations": [str(elsewhere)]},
+            "不存在的目录": {"research_locations": [own, str(self.tmp / "gone" / "research")]},
+            "一处都没有": {"research_locations": []},
+            "探针非 0 退出": {"import_probe": (1, "", "boom")},
+            "探针输出不是 JSON": {"import_probe": (0, "not json", "")},
+            "探针输出没有这个键": {"import_probe": (0, "{}", "")},
+            "探针输出不是路径列表": {"import_probe": (0, json.dumps({"research": own}), "")},
+            "列表里不是字符串": {"import_probe": (0, json.dumps({"research": [own, None]}), "")},
+        }
+        for number, (label, tweak) in enumerate(refused.items()):
+            with self.subTest(label):
+                world = self.world(f"refused{number}", tweak=tweak)
+                with self.assertRaises(AssemblyError) as caught:
+                    world.report("r")
+                self.assertIn("no report was written", str(caught.exception))
+                self.assertEqual(world.calls, [[sys.executable, "-c", steps.IMPORT_PROBE]])  # 探针是第一条，也是唯一一条命令
+                if label in ("另一处多出一份", "只有另一处"):  # 报错里点名检出之外的那个目录，不点本检出
+                    self.assertIn(repr([str(elsewhere)]), str(caught.exception))
+        same_place = str(REPO_ROOT / "research" / ".." / "research")
+        accepted = self.world("twice", tweak={"research_locations": [own, own, same_place]})
+        rep = accepted.report("r")
+        self.assertEqual(accepted.calls[0], [sys.executable, "-c", steps.IMPORT_PROBE])
+        self.assertEqual(rep["deterministic"]["child_imports"], {"package": "research", "only_from_checkout": True})
+        self.assertEqual(rep["local"]["child_imports"], {"locations": sorted({own, same_place}), "import_path_env_set": []})
+        self.assertIn("子进程导入 `research` 的位置：只有本检出", report.render_markdown(rep))
+
+    def test_import_path_variables_are_recorded_by_name_only_and_outside_the_deterministic_section(self) -> None:
+        plain = self.world("plain").report("r")
+        world = self.world("pythonpath")
+        world.env.update({"PYTHONPATH": str(self.tmp / "somewhere"), "PYTHONSAFEPATH": "", "PYTHONHOME": "x"})
+        rep = world.report("r")
+        self.assertEqual(rep["local"]["child_imports"]["import_path_env_set"], ["PYTHONHOME", "PYTHONPATH"])  # 空值算没有设置
+        self.assertEqual(plain["local"]["child_imports"]["import_path_env_set"], [])
+        self.assertEqual(rep["deterministic"], plain["deterministic"])
+        self.assertNotIn("somewhere", json.dumps(rep["deterministic"], ensure_ascii=False))
+        self.assertIn("本机设置了的导入路径环境变量（只记名字，不参与对齐）：`PYTHONHOME`、`PYTHONPATH`", report.render_markdown(rep))
+        self.assertIn("本机设置了的导入路径环境变量（只记名字，不参与对齐）：无", report.render_markdown(plain))
 
     def test_symlink_probe_reports_what_the_platform_allows_and_leaves_nothing_behind(self) -> None:
         target = self.tmp / "probe"
@@ -2926,6 +3007,69 @@ class CliAndProbeTests(Base):
             self.assertEqual((git["head_is_base"], git["head_on_base"]), (True, True))
             self.assertEqual(done.stderr.count("NOT AN ACCEPTANCE RUN"), 1)
         self.assertIn("git_base_not_default", {b["code"] for b in decide.decide(rep, DecideTests.met(rep), None, DecideTests.DAY)["sessions"]["two_round"]["blockers"]})
+
+    def _foreign_modules(self) -> tuple[Path, Path]:
+        """在检出之外造一份 `research/<三个模块>`：入口一旦被执行就留下记号。返回（放它的目录，记号文件）。"""
+        foreign, marker = self.tmp / "elsewhere", self.tmp / "foreign-code-ran"
+        for module, entry in catalog.ENTRY_FILES.items():
+            package = foreign.joinpath(*module.split("."))
+            package.mkdir(parents=True)
+            (package / entry).write_text(f"from pathlib import Path\nPath({str(marker)!r}).write_text('ran')\nprint('{'e' * 64}')\n",
+                                         encoding="utf-8")
+        return foreign, marker
+
+    @staticmethod
+    def _env_without_import_path_variables(**extra: str) -> dict:
+        return {**{k: v for k, v in os.environ.items() if k not in steps.IMPORT_PATH_ENVS}, **extra}
+
+    def test_real_child_import_probe_sees_a_foreign_research_directory_on_pythonpath(self) -> None:
+        """真实子进程：探针读到的就是各步的子进程会用的导入位置。"""
+        foreign, marker = self._foreign_modules()
+
+        def roots(**extra: str) -> list[str]:
+            return steps.child_import_roots(steps.Context(repo_root=REPO_ROOT, out_dir=self.tmp / "out", env=self._env_without_import_path_variables(**extra)))
+
+        clean = roots()
+        self.assertEqual(len(clean), 1)
+        self.assertTrue(os.path.samefile(clean[0], REPO_ROOT / "research"))
+        self.assertEqual(roots(PYTHONPATH=str(REPO_ROOT)), clean)  # 指着本检出自己：还是同一个目录
+        with self.assertRaises(AssemblyError) as caught:
+            roots(PYTHONPATH=str(foreign))
+        self.assertIn(repr([str(foreign / "research")]), str(caught.exception))
+        with self.assertRaises(AssemblyError):
+            roots(PYTHONPATH=os.pathsep.join([str(REPO_ROOT), str(foreign)]))  # 排在本检出后面也不行：命名空间包会把两处并起来
+        self.assertFalse(marker.exists())
+
+    def test_run_refuses_modules_that_are_only_on_pythonpath_and_never_executes_them(self) -> None:
+        """真实子进程，复核给的复现：`PYTHONPATH` 上另有一份三个模块时，`run` 以 2 退出，那份代码没有被执行，也没有报告。"""
+        foreign, marker = self._foreign_modules()
+        out = self.tmp / "contaminated"
+        argv = [sys.executable, "-m", "research.assembly.cli", "run", "--out-dir", str(out), "--only", "selfcheck.runner_dry_run",
+                "int1.run", "int2.prepare", "int3.run"]
+        done = subprocess.run(argv, cwd=REPO_ROOT, capture_output=True, encoding="utf-8", timeout=300,
+                              env=self._env_without_import_path_variables(PYTHONPATH=str(foreign)))
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("USAGE ERROR: child processes would import `research` from outside this checkout", done.stderr)
+        self.assertIn(str(foreign / "research"), done.stderr)
+        self.assertEqual(done.stdout, "")
+        self.assertEqual(list(out.iterdir()), [])  # 没有报告，也没有日志
+        self.assertFalse(marker.exists())
+        # 同一份环境去掉那一处、改成指着本检出自己：照常出报告，三个模块在不在只按本检出说
+        clean = self.tmp / "clean"
+        argv[argv.index(str(out))] = str(clean)
+        done = subprocess.run(argv, cwd=REPO_ROOT, capture_output=True, encoding="utf-8", timeout=900,
+                              env=self._env_without_import_path_variables(PYTHONPATH=str(REPO_ROOT)))
+        self.assertIn(done.returncode, (0, 1, 3), done.stderr)
+        rep = load_json(clean / "assembly-report.json")
+        det = rep["deterministic"]
+        self.assertEqual(det["child_imports"], {"package": "research", "only_from_checkout": True})
+        self.assertEqual(det["modules_present"], {m: steps.module_entry(m, REPO_ROOT).is_file() for m in catalog.ENTRY_FILES})
+        self.assertEqual(rep["local"]["child_imports"]["import_path_env_set"], ["PYTHONPATH"])
+        self.assertEqual(det["redactions"], [])
+        for step_id, module in (("int1.run", catalog.INT1), ("int2.prepare", catalog.INT2), ("int3.run", catalog.INT3)):
+            if not det["modules_present"][module]:
+                self.assert_step(rep, step_id, "not_available", f"module_not_on_this_sha:{module}")
+        self.assertFalse(marker.exists())
 
     def test_probe_reports_each_test_by_id_with_unittest_own_outcome(self) -> None:
         tests_dir = self.tmp / "probe_tests"

@@ -41,7 +41,8 @@
 | :--- | :--- | :--- |
 | HEAD SHA、开始与结束时工作树是否干净（`dirty`、`dirty_at_end`）、有改动的路径、结束时的 HEAD（`head_sha_at_end`） | `deterministic.git` | 是 |
 | 基线引用（`base_ref`，即 `--git-base`）、它解析出的提交（`base_sha`）、HEAD 是否就是它（`head_is_base`）、HEAD 是否在它的历史上（`head_on_base`） | `deterministic.git` | 是 |
-| INT-1/2/3 三个模块是否在本 SHA 上（看各自的入口源文件是否存在，残留的空目录或 `__pycache__` 不算） | `deterministic.modules_present` | 是 |
+| INT-1/2/3 三个模块是否在本 SHA 上（只看检出目录里各自的入口源文件，不看导入路径；规则见表后） | `deterministic.modules_present` | 是 |
+| 各步的子进程会不会只从本检出导入 `research`（所有步骤之前起一个子进程去问；规则见表后） | `deterministic.child_imports` | 是 |
 | 槽位编号、Lean 工具链、版本、githash、是否加载 Mathlib | `deterministic.source.slot` | 是 |
 | `slot.json`、槽位内每个文件、冻结候选集文件的 SHA-256 | `deterministic.source` | 是 |
 | 槽位 Lean 是否可用 | `deterministic.lean.available` | 是 |
@@ -50,7 +51,16 @@
 | 三个二进制的文件名、字节数、SHA-256 | `build_dependent.binaries` | 仅当双方用同一份二进制（`compare --same-binaries`） |
 | 操作系统类别与版本、Python 版本 | `local.environment` | 否，只并排列出 |
 | 二进制与输出目录的本机路径、每步耗时（毫秒）、跳过与报错的原文 | `local` | 否 |
+| 子进程读到的 `research` 目录；本机设置了的导入路径环境变量的名字（`PYTHONHOME`、`PYTHONPATH`、`PYTHONSAFEPATH`，只记名字，不记取值） | `local.child_imports` | 否 |
 | 构建命令、cargo 与 rustc 版本 | 人工填入报告正文 | 否 |
+
+**模块在不在本 SHA 上，以及子进程从哪里导入。** 这两项说的都是“各步执行的代码是不是报告里那个 HEAD 上的代码”：
+
+- `modules_present` 只看检出目录：`research/multi_premise/cli.py`、`research/ranked_replay/__main__.py`、`research/blind_three_arm/cli.py`（固定在 `catalog.ENTRY_FILES`）在检出里是文件，并且解析符号链接之后仍在检出里，才算在。它不看 Python 的导入路径：`research/` 没有 `__init__.py`，是命名空间包，`PYTHONPATH` 上或已安装的包里另有一份 `research/<模块>` 时 Python 找得到它，但那不是本 SHA 上的内容。切换分支后只剩 `__pycache__` 的残留目录不算；检出里指到检出之外的符号链接也不算。
+- 这里看的是工作树里的文件，不是 Git 对象。没有提交的文件也会让模块读成“在”，但这时 `git.dirty = true`，判定记 `worktree_dirty`；仓库的 `.gitignore` 不忽略 `.py` 源文件，所以这样的文件不会漏出 `git status`。
+- `child_imports`：`run` 在所有步骤之前，用和各步相同的方式（同一个解释器、同一份环境变量、工作目录是检出根目录）起一个子进程，问它 `research` 这个包会从哪些目录导入。答案必须只有本检出的 `research/`（同一个目录写几遍不算多）。读到别的目录、一个目录都读不到、或者问不出结果，`run` 都以退出码 2 结束，在标准错误上点名那个目录，**一步都不执行，也不出报告**。所以写得出来的报告里 `child_imports.only_from_checkout` 一定是 `true`；它写在报告里，是为了读报告的人知道这项核对做过。
+- 这项核对只管 `research` 这个包。`PYTHONPATH` 上的目录排在标准库前面，理论上能顶替 `unittest`、`json` 这类模块，工具不查这个；`local.child_imports` 记下设置了哪几个变量的名字，供读报告的人留意，不参与对齐。核对在所有步骤之前做一次，运行中途往导入路径上放东西，工具看不到。这些属于第 13 节说的“挡得住误用，挡不住有意伪造”。
+- `0.6.0` 及之前，`modules_present` 是按导入路径判断的：`PYTHONPATH` 指着另一份带这三个模块的检出时，本检出里没有的模块也读成“在”，对应步骤执行的是那一份代码，报告却记着本检出的 HEAD。`0.7.0` 起按上面的规则（第 16 节“复核中发现并已处理的问题”）。
 
 报告有两个摘要：
 
@@ -99,9 +109,9 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 ```
 
 - 输出目录必须是新的或空的，并且放在仓库之外（放在仓库里会让工作树变脏，报告的 `git.dirty_at_end` 会记下来，第 8 步也可能因此跑不了）。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
-- `run` 的退出码：`0` 全部步骤 `passed`；`1` 有步骤 `failed`；`3` 没有失败，但有步骤 `skipped` 或 `not_available`；`2` 用法错误（例如输出目录非空、`--only` 给了不存在的步骤）。退出码只说明步骤的状态，**不说明这是不是验收运行**：HEAD 不在基线分支上，或者 `--git-base` 不是默认的 `origin/dev` 时，`run` 在标准错误上打印 `NOT AN ACCEPTANCE RUN`，Markdown 报告开头也有同样的提示，即使 26 步全过、退出码是 0。
+- `run` 的退出码：`0` 全部步骤 `passed`；`1` 有步骤 `failed`；`3` 没有失败，但有步骤 `skipped` 或 `not_available`；`2` 用法错误（例如输出目录非空、`--only` 给了不存在的步骤），或者子进程会从检出之外导入 `research`（第 3 节；这时一步都不执行，也不出报告）。退出码只说明步骤的状态，**不说明这是不是验收运行**：HEAD 不在基线分支上，或者 `--git-base` 不是默认的 `origin/dev` 时，`run` 在标准错误上打印 `NOT AN ACCEPTANCE RUN`，Markdown 报告开头也有同样的提示，即使 26 步全过、退出码是 0。
 - 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒（`bab759a` 上量的）；三个模块都在的合并上，早先约 335 秒，INT-1 与 INT-3 的测试增多之后（第 16 节第二次合并预演）是 404 秒与 406 秒（`07a83ed`，工具 `0.4.0`），`0.5.0` 上重跑是 408 秒与 410 秒（`297c474`），`0.6.0` 上两遍都是 414 秒（`bbb951b`）；INT-1 `b820c9c`、INT-3 `914ae11` 合并进来、两个模块的测试又增多之后（第 16 节第三次合并预演，`3b5ac14`）是 418 秒与 419 秒。全量单测与门控测试占大部分。
-- 子进程一律用 `sys.executable` 和环境变量里的二进制启动，不访问网络，不调用任何模型。
+- 子进程一律用 `sys.executable` 和环境变量里的二进制启动，不访问网络，不调用任何模型。`PYTHONPATH` 不要指向别的检出，也不要装着另一份 `research` 包：那样 `run` 会拒绝执行（第 3 节）。指向本检出自己没有关系。
 - `--only <步骤>...` 只跑选中的步骤，其余记 `skipped`（`not_selected`）。带 `--only` 的报告不能用于判定。
 - `--git-base` 是 KB 校验的基线，也是判断 HEAD 是否在 `dev` 上的引用，默认 `origin/dev`（本地没有 `dev` 分支时 `--git-base dev` 会失败）。工具把它解析成提交写进报告的 `git.base_sha`。验收运行不要改这个参数，它只供调试用。用 `--git-base HEAD` 会让 KB 的 append-only 检查与自己比较，HEAD 也会被读成“在基线上”（`head_on_base = true`），合入前的提交因此看上去和合入后的一样。所以只要基线引用不是默认的 `origin/dev`，`run` 就打印 `NOT AN ACCEPTANCE RUN`，判定单记一条缺项 `git_base_not_default`，不会得到 `go`。
 
@@ -124,7 +134,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 
 | 序 | 步骤 | 命令 | 期望（固定值） | 跑不了时 |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | `env.capture` | 进程内：`git rev-parse HEAD`、`git status --porcelain`、`git rev-parse --verify --quiet <基线>^{commit}`、`git merge-base --is-ancestor HEAD <基线提交>`、`lean_command`、逐文件散列 | 第 5 节的槽位字段；5 个固定源文件散列与 `slot.json` 一致。HEAD 是否在基线上只记录，不影响本步状态，由判定使用 | 不在 Git 检出里：`failed`（`git_unavailable`） |
+| 1 | `env.capture` | 进程内：先起一个子进程问 `research` 从哪些目录导入（不是只有本检出就不往下执行，退出码 2，见第 3 节），然后 `git rev-parse HEAD`、`git status --porcelain`、`git rev-parse --verify --quiet <基线>^{commit}`、`git merge-base --is-ancestor HEAD <基线提交>`、`lean_command`、逐文件散列 | 第 5 节的槽位字段；5 个固定源文件散列与 `slot.json` 一致。HEAD 是否在基线上只记录，不影响本步状态，由判定使用 | 不在 Git 检出里：`failed`（`git_unavailable`） |
 | 2 | `selfcheck.runner_dry_run` | `{python} contracts/runner-v1/adapter.py --job contracts/runner-v1/examples/parity725-job.json --out {out}/parity725-result.json --dry-run` | 退出码 0；`verdict = not_run`，`ok = false`，`trusted_execution = false`（干跑只校验契约） | — |
 | 3 | `selfcheck.validate_kb` | `{python} kb/scripts/validate_kb.py --git-base origin/dev` | 退出码 0，末行 `OK kb validation passed` | — |
 | 4 | `selfcheck.unittest` | `{python} -m unittest discover -s tests -p test_*.py -v` | 退出码 0、结论行是 `OK`、跳过数为 0。报告同时给出执行数、跳过数、失败数、错误数和逐条跳过原因。只读标准错误（unittest 的输出都在那里；标准输出是用例自己的打印），并且只认最后一个 `Ran N tests` 之后的结论行 | 有跳过：`skipped`（`tests_skipped:<数>`）；逐条读到的跳过数与结论行的 `skipped=N` 对不上：`failed`（`unittest_summary_inconsistent`） |
@@ -333,7 +343,7 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 
 由第二个人执行。目的只有一个：在另一套环境里得到相同的确定性字段。
 
-1. 干净环境：全新克隆，检出与总装负责人相同的 `dev` SHA，`origin/dev` 也在这个 SHA 上；不复用对方的输出目录、构建产物、`__pycache__` 或环境变量。
+1. 干净环境：全新克隆，检出与总装负责人相同的 `dev` SHA，`origin/dev` 也在这个 SHA 上；不复用对方的输出目录、构建产物、`__pycache__` 或环境变量；`PYTHONPATH` 不指向别的检出（指了的话 `run` 拒绝执行，第 3 节）。
 2. 自己构建三个二进制（第 4 节），自己装槽位 Lean（第 5 节）。
 3. 运行并把 `assembly-report.json` 原样交回，同时把运行结束时打印的 `report_sha256` 另行告诉维护者（维护者确认门禁时要用）：
 
@@ -372,6 +382,7 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 | HEAD SHA、工作树是否干净、基线引用与它解析出的提交、HEAD 是否在基线上 | `git` |
 | 槽位与 Lean 版本、`slot.json` 与槽位内各文件散列、冻结候选集散列 | `source` |
 | Lean 与三个二进制是否可用、能否创建符号链接 | `lean`、`binaries_present`、`symlinks_permitted` |
+| 三个模块是否在本检出里、子进程是否只从本检出导入 `research` | `modules_present`、`child_imports` |
 | 每步的命令行（占位符形式）、状态、原因代码、退出码 | `steps[]` |
 | 干跑的 `verdict`、`config_sha256`、`result_sha256` | `selfcheck.runner_dry_run` |
 | 全量测试的执行数、跳过数、失败数、错误数、被跳过的用例编号 | `selfcheck.unittest` |
@@ -537,6 +548,8 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 推送之前最后一轮（第三轮）自动复核之后又改过一次，工具版本升为 `0.6.0`（见“复核中发现并已处理的问题”里讲第三轮的那一段）。第 14 步对回执里同一编号的两种写法都读，报告的 `receipt_checks` 多了 `duplicated`；`decide` 在回执不是整体通过时多记一条待签认项。所以 `0.6.0` 的 `deterministic_sha256` 与 `0.5.0` 的不同，同一份报告在 `0.6.0` 的 `decide` 下也多一条证据缺口。`0.6.0` 上的读数只在“第二次合并预演”里写明 `bbb951b` 的那一小节，更早的读数都没有在 `0.6.0` 上重跑。
 
 `0.6.0` 之后工具版本没有再升。INT-1 与 INT-3 在各自最后一轮外部复核之后又有改动（INT-1 `ea34ef8` 变为 `b820c9c`，INT-3 `493c042` 变为 `914ae11`），本分支跟着改了两处：`0da11fa` 给门控清单补上 INT-3 新增的一条符号链接用例（42 项变 43 项），并把代码注释里写的模块提交号改成新的；`aa45c04` 把一条用例里按清单数出来的条数从 11 改成 12。工具的期望、步骤和失败方向都没有改，报告也没有多出工具自己的字段，所以版本号没有动。同是 `0.6.0`，`0da11fa` 之前的门控清单是 42 项，之后是 43 项，`tests.gated` 的用例数和命令行因此不同。这之后的读数只在“第三次合并预演”里。
+
+提交之前又有一轮自动复核（第四轮，由另一个模型做，见“复核中发现并已处理的问题”里讲第四轮的那一段），之后工具版本升为 `0.7.0`。模块在不在本 SHA 上改为只看检出目录；`run` 在所有步骤之前核对子进程只从本检出导入 `research`，不是就以退出码 2 结束、不出报告（第 3 节）。报告的确定性段多了 `child_imports`（两个字段），`local` 段多了同名的一块，所以 `0.7.0` 的 `deterministic_sha256` 与 `0.6.0` 的不同。步骤、期望、门控清单和判定规则都没有改。上面各小节和三次合并预演的读数都是在 `0.6.0` 或更早的版本上量的，没有在 `0.7.0` 上重跑。
 
 **本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
@@ -751,7 +764,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 ### 复核中发现并已处理的问题
 
-先说明这里的“复核”指什么。本节记的三轮复核，都是作者这一侧在同一个工作会话里启动的自动复核：由 AI 代理读代码和本文，用构造的输入去试工具，再把问题列出来；它们用的是作者这台机器和同一套检出。它们不是第二个人做的，不是第 1 节说的复核人，不能代替 AGENTS.md 第 3 节第 4 条要求的、由作者以外的人做的复核，也不算 AGENTS.md 第 2 节说的 `independent_review`，只能算作者一侧的自查。到写下这段话为止，本分支的改动还没有经过任何人的复核。本文早先的版本把第一轮写成“独立复核”，这个说法不对，已经改掉。
+先说明这里的“复核”指什么。本节记的前三轮复核，都是作者这一侧在同一个工作会话里启动的自动复核：由 AI 代理读代码和本文，用构造的输入去试工具，再把问题列出来；它们用的是作者这台机器和同一套检出。第四轮是提交之前由另一个模型（不是写这些代码的那个模型）做的自动复核；它同样是 AI 代理，从它给的复现命令看，用的也是这台机器上的检出。四轮都不是第二个人做的，不是第 1 节说的复核人，不能代替 AGENTS.md 第 3 节第 4 条要求的、由作者以外的人做的复核，也不算 AGENTS.md 第 2 节说的 `independent_review`，只能算作者一侧的自查。到写下这段话为止，本分支的改动还没有经过任何人的复核。本文早先的版本把第一轮写成“独立复核”，这个说法不对，已经改掉。
 
 第一轮自动复核指出了 24 条问题，逐条复现后处理：工具里能修的都修了并补了回归用例；属于文档与实测不符的已更正；工具做不到的（证明两份报告出自两个人）如实写成局限。与读者最相关的几条：
 
@@ -778,6 +791,13 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 这一轮之后仍然如实留着的：回执不是整体通过这件事，现在在判定里有两条说的是同一件事的阻塞项（INT-1 自己报的一条、判定从回执状态记的一条），要各签各的，工具不替维护者合并它们。工具仍然只读 INT-1 写出的回执，不重做回执里的任何一项核对；回执里的字段若被成套地、前后一致地改掉（例如把两个附加项的状态连同所有清单都改成 `passed`），工具看不出来，这属于第 12、13 节说的“挡得住误用，挡不住有意伪造”。
 
+提交之前的第四轮自动复核（另一个模型做的）指出 2 条，都是中等：
+
+- **“模块在本 SHA 上”是按导入路径判断的，不是按检出。** 此前 `default_module_available` 用 `find_spec` 找模块，再看找到的目录里有没有入口文件，没有核对那个目录是不是在检出里。`research/` 是命名空间包，所以 `PYTHONPATH` 上（或已安装的包里）另有一份 `research/multi_premise`、`ranked_replay`、`blind_three_arm` 时，检出里没有的模块也读成“在”；各步的子进程继承同一份环境变量，执行的就是那一份代码。报告却记着本检出的 HEAD，`modules_present` 全是 `true`，`redactions` 是空的，`PYTHONPATH` 在报告里没有任何痕迹。在修改前的提交 `6081f63` 上复现了：另克隆一份检出到这个提交（三个模块都不在），把 `PYTHONPATH` 指向带三个模块的预演检出，用 `--only` 选 INT-2 的五步和 INT-3 的两步，`modules_present` 三项都是 `true`，这 7 步全部 `passed`，报告的 `head_sha` 是 `6081f63…`。按复核的分析，它不至于让判定给出错误的 `go`：合入之后检出自己的那一份排在导入路径最前面，判定还要求 HEAD 在基线上并且等于确认过的 `dev_sha`；这一点是读代码得出的，没有另外做实验。但报告的确定性段里有一句不属实的话，这是工具的缺陷。现在的规则见第 3 节：模块在不在只看检出目录；`run` 在所有步骤之前核对子进程只从本检出导入 `research`，不是就以退出码 2 结束，一步都不执行，也不出报告；报告多了 `child_imports`。工具版本升为 `0.7.0`。修改后同一条命令以退出码 2 结束，标准错误点名预演检出的 `research` 目录，输出目录是空的。回归用例 5 条（原有的“残留目录”一条按新规则改写）：导入路径上找得到而检出里没有的模块不算在，检出里指到检出之外的符号链接不算在；探针读到别处的目录、读不到目录或问不出结果时 `run_all` 抛错，并且此外没有启动任何命令；导入路径环境变量只记名字、不进确定性段；两条真实子进程用例（探针本身，以及复核给的复现：`PYTHONPATH` 上放一份一执行就留记号的三个模块，`run` 以 2 退出、没有报告、记号没有出现）。把修改分三处各自退回去试过（在一份临时克隆里，用完即删）：按导入路径判断时 2 条用例失败，探针读到别处的目录而不拒绝时 5 处失败（一条用例的 3 个子用例和 2 条真实子进程用例），去掉“解析之后仍在检出里”时 1 条失败。
+- **PR 正文里的数字停在旧提交上。** 正文写的是 `6c24084` 和 `bbb951b` 上的读数，分支后来又有三个提交（门控清单 42 项变 43 项，本文补了第三次合并预演），所以正文里的新增行数、门控清单的项数与条数、INT-1 的待签认项条数和证据缺口条数、INT-1 的参考提交号都与本文不一致。这一条不涉及仓库里的文件：正文已按当前提交和最新一次预演重写。
+
+这一轮之后仍然如实留着的：对导入位置的核对只管 `research` 这个包，只在所有步骤之前做一次；`PYTHONPATH` 上的目录顶替标准库模块这类情形工具不查，只在 `local` 段记下变量的名字（第 3 节）。`modules_present` 看的是工作树里的文件，没有提交的文件要靠 `git.dirty` 和判定的 `worktree_dirty` 挡。
+
 ### 仍然开着的事
 
 1. 验收运行：等 INT-1、INT-2、INT-3 合入同一个 `dev` SHA 之后执行。合入版本的命令行、输出字段、测试编号或 INT-2 的拒绝方式若与上面记录的版本不同，先改 `research/assembly/` 里的清单并复核。
@@ -787,4 +807,4 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 5. 没有在 Windows 上实际运行过。
 6. Python 低于 3.10 时有 8 步跑不了；验收运行需要 3.10 及以上。
 7. 三个二进制没有 `--version`，cargo 与 rustc 版本要人工填。
-8. 人的复核：本节记的各轮复核都是作者一侧的自动复核。本 PR 仍然需要作者以外的人复核（AGENTS.md 第 3 节第 4 条），目前没有人做过。
+8. 人的复核：本节记的四轮复核都是自动复核（前三轮在作者一侧，第四轮由另一个模型做），没有一轮是人做的。本 PR 仍然需要作者以外的人复核（AGENTS.md 第 3 节第 4 条），目前没有人做过。

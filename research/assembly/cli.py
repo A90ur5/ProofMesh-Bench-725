@@ -7,7 +7,8 @@
         [--same-binaries] [--decision-date YYYY-MM-DD] [--out-dir 目录]
 
 退出码：
-- `run`：0 全部步骤 passed；1 有步骤 failed；3 没有失败，但有步骤 skipped 或 not_available；2 用法或输入不符合约定。
+- `run`：0 全部步骤 passed；1 有步骤 failed；3 没有失败，但有步骤 skipped 或 not_available；2 用法或输入不符合约定，
+  或者子进程会从检出之外导入 `research`（`PYTHONPATH`、已安装的同名包等）：这时一步都不执行，也不出报告。
   **0 也只表示命令都执行完且与清单固定值一致，不表示任何数学结论已验证。**
 - `compare`：0 全部确定性字段一致（结论 match 或 match_with_gaps，后者会逐条列出缺口）；1 有不一致；2 输入不可用。
 - `decide`：0 已给出四个场次的结论（结论本身看输出）；2 输入不可用。对齐在 `decide` 里对两份报告现做，

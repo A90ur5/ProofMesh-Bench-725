@@ -20,7 +20,8 @@ from typing import Any
 from . import TOOL_VERSION, catalog
 from .common import (BINARY_ENVS, DEFAULT_GIT_BASE, FROZEN_CANDIDATES, KIT_DIR, SLOT_JSON, digest, environment_summary, host_needles,
                      load_json, scrub, sha256_file)
-from .steps import INT1_UNMET_FIELDS, INT3_UNMET_FIELDS, Context, build_steps, execute, gated_catalogue
+from .steps import (IMPORT_PATH_ENVS, INT1_UNMET_FIELDS, INT3_UNMET_FIELDS, ROOT_PACKAGE, Context, build_steps, child_import_roots, execute,
+                    gated_catalogue)
 
 REPORT_SCHEMA = "pm725.assembly.report/v1"
 STATEMENT = [
@@ -77,6 +78,8 @@ def _source(root: Path) -> dict[str, Any]:
 
 
 def capture_environment(ctx: Context) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    # 最先做，不通过就抛错：子进程会从检出之外导入 `research` 时，下面的 HEAD、`modules_present` 和各步结果说的就不是同一份代码。
+    import_roots = child_import_roots(ctx)
     lean_ok, lean_message = ctx.lean_probe()
     binaries = {name: ctx.binary(name) for name in BINARY_ENVS}
     det = {
@@ -86,6 +89,8 @@ def capture_environment(ctx: Context) -> tuple[dict[str, Any], dict[str, Any], d
         "binaries_present": {name: path is not None for name, path in binaries.items()},
         "symlinks_permitted": bool(ctx.symlink_probe(ctx.out_dir)),
         "modules_present": {m: ctx.module_available(m) for m in (catalog.INT1, catalog.INT2, catalog.INT3)},
+        # 到这里一定是 True（不是的话上面已经抛错、不出报告）。写出来是为了让读报告的人不用翻代码就知道核对过。
+        "child_imports": {"package": ROOT_PACKAGE, "only_from_checkout": True},
     }
     build = {
         "note": "二进制散列随编译器与平台变化，不属于确定性字段；只有双方使用同一份二进制时才比较（compare --same-binaries）。"
@@ -95,7 +100,8 @@ def capture_environment(ctx: Context) -> tuple[dict[str, Any], dict[str, Any], d
     }
     local = {"environment": environment_summary(), "python_executable": sys.executable, "repo_root": str(ctx.repo_root),
              "out_dir": str(ctx.out_dir), "binaries": {name: None if path is None else str(path) for name, path in binaries.items()},
-             "lean_message": lean_message}
+             "lean_message": lean_message,
+             "child_imports": {"locations": import_roots, "import_path_env_set": sorted(n for n in IMPORT_PATH_ENVS if ctx.env.get(n))}}
     return det, build, local
 
 
@@ -486,6 +492,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         info = report["build_dependent"]["binaries"][name]
         lines.append(f"- `{name}`：未提供" if info is None else f"- `{name}`：`{info['file_name']}`，{info['size_bytes']} 字节，sha256 `{info['sha256']}`（随构建变化）")
     env = local["environment"]
+    imports, imports_local = det.get("child_imports") or {}, local.get("child_imports") or {}
+    lines.append(f"- 子进程导入 `{imports.get('package')}` 的位置：" + ("只有本检出（所有步骤之前核对过；不是这样时 `run` 不执行、不出报告）"
+                                                              if imports.get("only_from_checkout") is True else "**报告里没有这项核对的记录**")
+                 + "；本机设置了的导入路径环境变量（只记名字，不参与对齐）：" + _names(imports_local.get("import_path_env_set")))
     lines += [f"- 本机能否创建符号链接：{'能' if det['symlinks_permitted'] else '不能'}",
               f"- 本机（不参与对齐）：{env['os_family']} {env['os_release']} {env['machine']}，{env['python_implementation']} {env['python_version']}", ""]
 
