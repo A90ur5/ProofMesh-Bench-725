@@ -439,6 +439,196 @@ class HopByHopTests(Shared):
         with self.assertRaises(HopError):  # 两条候选前提不能对到同一条轨迹路径
             evidence.premise_sources(["p0", "p1"], self.full["item"], [A, A])
 
+    def test_identifier_matcher_finds_whole_lean_identifiers_only(self) -> None:
+        """前提名有没有被文本引用，按完整的标识符记号判断。Lean 的标识符可以带点、撇号、下划线与 Unicode 字母。"""
+        cases = {
+            # 文本 → 是不是引用了 `h1`
+            "h1": True, "P h1": True, "(h1)": True, "Q h1 x": True, "¬h1": True, "@h1 x": True, "f (g h1)": True,
+            "h1.symm": True, "h1.1": True, "(h1).2": True, "h1.symm ▸ rfl": True, "a ∧ h1": True, "«h1»": True,
+            "h1!": True, "h1?": True,  # 在 Lean 里是别的标识符；宁可多报
+            "h10": False, "h1'": False, "h1''": False, "h1_x": False, "xh1": False, "x_h1": False, "x'h1": False,
+            "foo.h1": False, "Foo.Bar.h1": False, "x.h1.symm": False, "αh1": False, "h1α": False, "h1₂": False,
+            "h 1": False, "": False, "P h2": False,
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertIs(cand.mentions_identifier(text, "h1"), expected)
+        # Unicode 名字同理：下标数字是标识符的一部分。
+        self.assertTrue(cand.mentions_identifier("P h₁ ∧ q", "h₁"))
+        self.assertFalse(cand.mentions_identifier("P h₁₀ ∧ q", "h₁"))
+        self.assertTrue(cand.mentions_identifier("f hα.le", "hα"))
+        self.assertFalse(cand.mentions_identifier("f hαβ", "hα"))
+        self.assertTrue(cand.mentions_identifier("P h1", "«h1»"))  # `«h1»` 与 `h1` 是同一个标识符
+        self.assertTrue(cand.mentions_identifier("P x", "«»"))  # 去掉引号后是空名字：没法核对，算引用
+
+        def doc(premises, conclusion, lets=()):
+            return {"premises": [{"name": n, "text": t} for n, t in premises], "conclusion": conclusion, "let_bindings": list(lets)}
+
+        # 交叉比较：一边的名字出现在另一边的文本里也算；let 绑定代入之前、之后的文本都查。
+        self.assertEqual(cand.referenced_premise_names(doc([("h1", "A"), ("h2", "B")], "C")), [])
+        self.assertEqual(cand.referenced_premise_names(doc([("h1", "A"), ("h2", "P h1")], "C")), ["h1"])
+        self.assertEqual(cand.referenced_premise_names(doc([("h1", "A"), ("h2", "B")], "Q h2.symm h1")), ["h1", "h2"])
+        self.assertEqual(cand.referenced_premise_names(doc([("h1", "A")], "C"), doc([("p", "A")], "R h1")), ["h1"])
+        self.assertEqual(cand.referenced_premise_names(doc([("h1", "A")], "C"), doc([("A", "A")], "C")), ["A"])
+        self.assertEqual(cand.referenced_premise_names(doc([("h1", "A")], "R t", [{"name": "t", "value_text": "g h1"}])), ["h1"])
+        self.assertEqual(cand.referenced_premise_names(doc([("t", "A")], "R t", [{"name": "t", "value_text": "c"}])), ["t"])
+        # 不是普通标识符的前提名没法按记号核对：一律算被引用。
+        for odd in ("h 1", "h1.symm", "h1!", "a✝", "1h", " h1", "h1 ", "«h 1»"):
+            with self.subTest(name=odd):
+                self.assertEqual(cand.referenced_premise_names(doc([(odd, "A")], "C")), [odd])
+        for plain in ("h1", "h_lam_zeta", "_h", "h'", "hα", "h₁", "«h1»", "bridge_premise_0"):
+            with self.subTest(name=plain):
+                self.assertEqual(cand.referenced_premise_names(doc([(plain, "A")], "C")), [])
+
+    def dependent(self, premises=(("h1", "A"), ("h2", "B"), ("h3", "P h1")), conclusion="Q h1") -> tuple[dict, dict, dict]:
+        """合成的隐藏记录、回执与补证：前提或结论的文本写到了前提名（依赖型假设）。真实语料里没有这样的声明。
+
+        回执与补证是保管方的受信输入，这里连摘要一起改成关于这条合成陈述的，其余各关都放行，
+        所以下面的结论只取决于自由陈述与隐藏记录怎么绑定。
+        """
+        listed = [{"index": i, "name": n, "text": t} for i, (n, t) in enumerate(premises)]
+        statement = {"text_form": self.hidden["text_form"], "premises": listed, "conclusion": conclusion, "let_bindings": []}
+        receipt = reseal(self.receipt, "receipt_sha256", premise_names=[n for n, _ in premises],
+                         binding=self.receipt["binding"] | {"statement_sha256": cand.statement_sha256(statement)})
+        hidden = reseal(self.hidden, "hidden_sha256", premises=listed, conclusion=conclusion, let_bindings=[],
+                        receipts=self.hidden["receipts"] | {"source_recheck_sha256": receipt["receipt_sha256"]})
+        ev = edited_evidence(self.full, lambda e: e["item"].update(premises=[
+            {"premise": f"/{n}", "name": f"_{n}", "source": "local_hypothesis", "type": t} for n, t in premises]))
+        return hidden, receipt, ev
+
+    def free_like(self, candidate_id: str, premises, conclusion: str, origin: str = "planted") -> dict:
+        return cand.free_statement(candidate_id=candidate_id, origin=origin, generator="test", slot=self.ctx.slot,
+                                   text_form="static_source", premises=list(premises), conclusion=conclusion)
+
+    def test_free_statement_whose_text_refers_to_a_premise_name_is_bound_by_name(self) -> None:
+        """回归：文本写到前提名时，不看前提名的比较不成立，自由陈述退回按名字的精确绑定。
+
+        隐藏引理 `(h1 : A) (h2 : B) (h3 : P h1) : Q h1` 与 `(h1 : B) (h2 : A) (h3 : P h1) : Q h1` 是两条不同的陈述，
+        而前提文本的多重集与结论文本逐字相同。原来自由陈述只按文本比较，后一条会被当成隐藏引理通过。全部是合成输入。
+        """
+        code = scoring.NAME_REFERENCE_CODE
+        self.assertEqual(code, "free_statement_references_premise_name")
+        hidden, receipt, ev = self.dependent()
+        named = [("h1", "A"), ("h2", "B"), ("h3", "P h1")]
+        permuted = [("h1", "B"), ("h2", "A"), ("h3", "P h1")]
+
+        def score(candidate: dict, **kw) -> dict:
+            return scoring.score_candidate(hidden, candidate, ev, receipt, **kw)
+
+        def hop(result: dict) -> dict:
+            return {h["hop"]: h for h in result["hop_trace"]}["relation_evidence"]
+
+        # 名字与隐藏记录逐对相同：按名字绑定、按名字对齐，照常通过。
+        same = score(self.free_like("t-dep-same", named, "Q h1"))
+        self.assertEqual((same["final_class"], same["reason_codes"]), ("accepted", ["e1_full_reconstruction"]))
+        self.assertEqual((hop(same)["aligned_by"], hop(same)["trace_paths"], hop(same)["referenced_premise_names"]),
+                         ("premise_name", ["/h1", "/h2", "/h3"], ["h1"]))
+        self.assertEqual(same["recheck"]["blocks_promotion"], [])
+
+        # 名字在前提之间对调：文本的多重集与结论不变，不看前提名的摘要相同，陈述已是另一条。不通过，原因码点明。
+        swapped = self.free_like("t-dep-permuted", permuted, "Q h1")
+        self.assertEqual(cand.unnamed_statement_sha256(swapped), cand.unnamed_statement_sha256(hidden))
+        self.assertNotEqual(cand.statement_sha256(swapped), cand.statement_sha256(hidden))
+        self.assertEqual(cand.free_statement_binding(hidden, swapped),
+                         {"mode": "not_aligned", "referenced_premise_names": ["h1"], "same_statement": False})
+        result = score(swapped)
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", [code]))
+        self.assertEqual(result["recheck"]["blocks_promotion"], [code])
+        self.assertEqual((hop(result)["aligned_by"], hop(result)["trace_paths"], hop(result)["referenced_premise_names"]),
+                         ("not_aligned", [None, None, None], ["h1"]))
+        self.assertEqual([p["source"]["status"] for p in result["premise_trace"]], ["not_evaluated"] * 3)
+        self.assertEqual(result["missing_items"], [])
+        # 标成自主搜索并带上有效的轨迹审计也一样，不计入搜索成功。
+        searched = self.free_like("t-dep-permuted-searched", permuted, "Q h1", origin="autonomous_search")
+        audited = score(searched, trajectory_audit=self.audit(searched))
+        self.assertEqual((audited["final_class"], audited["reason_codes"], audited["counts_as_search_success"]), ("unknown", [code], False))
+
+        # 这条用例守着的就是那个误收：把“有没有引用前提名”的判断换成恒为没有，对调后的陈述在别的各关都通过。
+        with mock.patch.object(cand, "referenced_premise_names", lambda *_docs: []):
+            unguarded = score(swapped)
+            unguarded_searched = score(searched, trajectory_audit=self.audit(searched))
+        self.assertEqual((unguarded["final_class"], unguarded["reason_codes"]), ("accepted", ["e1_full_reconstruction"]))
+        self.assertTrue(unguarded_searched["counts_as_search_success"])
+        # 两处各自拦得住：只去掉计分主路径上的那一处，回执绑定仍不放行；反过来也一样。
+        gate = scoring._recheck_gate
+        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(h, c, r, cand.free_statement_binding(h, c))), \
+                mock.patch.object(scoring, "free_statement_binding",
+                                  lambda h, c: {"mode": "normalized_premise_text", "referenced_premise_names": [], "same_statement": True}):
+            by_gate = score(swapped)
+        self.assertEqual((by_gate["final_class"], by_gate["reason_codes"]), ("unknown", [code]))
+        with mock.patch.object(scoring, "_recheck_gate", lambda h, c, r, _b: gate(
+                h, c, r, {"mode": "normalized_premise_text", "referenced_premise_names": [], "same_statement": True})):
+            by_main = score(swapped)
+        self.assertEqual((by_main["final_class"], by_main["reason_codes"], by_main["recheck"]["blocks_promotion"]), ("unknown", [code], []))
+
+        # 顺序也算：依赖型假设只能引用排在它前面的前提，名字与文本逐对相同而顺序不同的不是同一条。
+        reordered = score(self.free_like("t-dep-reordered", [named[1], named[0], named[2]], "Q h1"))
+        self.assertEqual((reordered["final_class"], reordered["reason_codes"]), ("unknown", [code]))
+        # 文本不同时也不拒绝：把被引用的前提整体换名，得到的是同一条陈述，写出来的文本却不同。不下结论。
+        renamed = score(self.free_like("t-dep-alpha", [("x", "A"), ("y", "B"), ("z", "P x")], "Q x"))
+        self.assertEqual((renamed["final_class"], renamed["reason_codes"], renamed["missing_items"]), ("unknown", [code], []))
+        self.assertEqual(hop(renamed)["referenced_premise_names"], ["h1", "x"])
+        shorter = score(self.free_like("t-dep-shorter", [("h1", "A"), ("h3", "P h1")], "Q h1"))
+        self.assertEqual((shorter["final_class"], shorter["reason_codes"]), ("unknown", [code]))
+        other = score(self.free_like("t-dep-other-conclusion", named, "Q h2"))
+        self.assertEqual((other["final_class"], other["reason_codes"]), ("unknown", [code]))
+        # 没有回执时，结论仍是这个原因码，另把回执的缺口一并写出。
+        bare = scoring.score_candidate(hidden, swapped, ev, None)
+        self.assertEqual((bare["final_class"], bare["reason_codes"]), ("unknown", [code, "fixed_source_recheck_missing"]))
+
+        # 引用可以只出现在结论里，也可以写成取字段的样子。
+        for label, premises, conclusion in (("conclusion-only", (("h1", "A"), ("h2", "B")), "Q h1"),
+                                            ("projection", (("h1", "A"), ("h2", "B"), ("h3", "P h1.symm")), "C"),
+                                            ("nested", (("h1", "A"), ("h2", "B"), ("h3", "P (f h2.1)")), "C")):
+            with self.subTest(reference=label):
+                h, r, e = self.dependent(premises, conclusion)
+                exact = scoring.score_candidate(h, self.free_like(f"t-dep-{label}-same", premises, conclusion), e, r)
+                self.assertEqual((exact["final_class"], hop(exact)["aligned_by"]), ("accepted", "premise_name"))
+                crossed = [(premises[1][0], premises[0][1]), (premises[0][0], premises[1][1]), *premises[2:]]
+                wrong = scoring.score_candidate(h, self.free_like(f"t-dep-{label}-crossed", crossed, conclusion), e, r)
+                self.assertEqual((wrong["final_class"], wrong["reason_codes"]), ("unknown", [code]))
+
+    def test_free_statement_without_a_name_reference_is_still_aligned_by_text(self) -> None:
+        """没有放过头，也没有收过头：文本不引用任何前提名时，前提名与顺序照旧不参与；候选自己起的名字撞上文本里的标识符时按引用处理。"""
+        code = scoring.NAME_REFERENCE_CODE
+        # 文本里只有形似前提名的别的标识符（`h10`、`h1'`、`foo.h1`）：不算引用，换了名字与顺序的自由陈述照旧通过。
+        premises = (("h1", "A"), ("h2", "R h10 h1' foo.h1"))
+        hidden, receipt, ev = self.dependent(premises, "C")
+        self.assertEqual(cand.referenced_premise_names(hidden), [])
+        result = scoring.score_candidate(hidden, self.free_like("t-lookalike", [("q", premises[1][1]), ("p", "A")], "C"), ev, receipt)
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("accepted", ["e1_full_reconstruction"]))
+        hop = {h["hop"]: h for h in result["hop_trace"]}["relation_evidence"]
+        self.assertEqual((hop["aligned_by"], hop["trace_paths"]), ("normalized_premise_text", ["/h2", "/h1"]))
+        self.assertNotIn("referenced_premise_names", hop)
+
+        # 真实的 k3 隐藏记录（文本不写前提名）：换名字、换顺序的自由陈述照旧通过，逐跳记录里没有引用这一项。
+        texts = [p["text"] for p in self.record["premises"]]
+        self.assertEqual(cand.referenced_premise_names(self.hidden), [])
+        for label, names in {"other-names": ("bridge_premise_0", "bridge_premise_1"), "hidden-names-crossed": (B, A),
+                             "primed": ("h'", "h''"), "unicode": ("hα", "h₁")}.items():
+            with self.subTest(names=label):
+                free = self.free(f"t-noref-{label}", premises=list(zip(names, texts)))
+                self.assertEqual(cand.free_statement_binding(self.hidden, free),
+                                 {"mode": "normalized_premise_text", "referenced_premise_names": [], "same_statement": True})
+                accepted = self.score(free, trajectory_audit=self.audit(free))
+                self.assertEqual((accepted["final_class"], accepted["reason_codes"], accepted["counts_as_search_success"]),
+                                 ("accepted", ["e1_full_reconstruction"], True))
+                hop = {h["hop"]: h for h in accepted["hop_trace"]}["relation_evidence"]
+                self.assertEqual(hop["aligned_by"], "normalized_premise_text")
+                self.assertNotIn("referenced_premise_names", hop)
+        # 候选拿陈述里出现的标识符当前提名（在 Lean 里这个前提会遮住后面文本里的同名变量）：按引用处理，不通过。
+        for label, name in {"free-variable": "lam", "quoted-free-variable": "«lam»", "structure-variable": "D",
+                            "not-an-identifier": "h 1", "dotted": "D.mul"}.items():
+            with self.subTest(candidate_name=label):
+                free = self.free(f"t-shadow-{label}", premises=[(name, texts[0]), ("q", texts[1])], origin="planted")
+                shadowed = self.score(free)
+                self.assertEqual((shadowed["final_class"], shadowed["reason_codes"]), ("unknown", [code]))
+                self.assertEqual(shadowed["recheck"]["blocks_promotion"], [code])
+        # 带声明的候选不走这条规则：它本来就按名字与回执逐项绑定。
+        declared = self.score()
+        self.assertEqual(declared["final_class"], "accepted")
+        self.assertNotIn("referenced_premise_names", {h["hop"]: h for h in declared["hop_trace"]}["relation_evidence"])
+
     def test_duplicate_or_changed_premise_lists_abort(self) -> None:
         with self.assertRaises(HopError):
             evidence.premise_sources([A, A], self.full["item"])
@@ -1118,6 +1308,32 @@ class ScoringTests(Shared):
         self.assertNotEqual(cand.statement_sha256(reseal(self.base, "candidate_sha256", let_bindings=changed["all set to zero"])),
                             self.receipt["binding"]["statement_sha256"])
 
+    def test_let_substitution_is_textual_and_not_scope_aware(self) -> None:
+        """写明一个没有处理的限制，不是保证：let 绑定按整词文本代入，不做作用域分析。
+
+        取值里的变量在使用处被别的绑定遮住时，代入后的文本说的不再是原来那条陈述，两条含义不同的陈述会得到同一个陈述摘要。
+        文档原先说这类情形“对不上”；这里把实际行为记下来，免得再被写成保证。已提交结果不受影响（见下）。
+        """
+        def statement(conclusion: str, lets: list) -> dict:
+            return {"text_form": "static_source", "premises": [{"index": 0, "name": "p", "text": "X"}],
+                    "conclusion": conclusion, "let_bindings": lets}
+
+        outer = statement("∀ c, f t c", [{"name": "t", "value_text": "c"}])  # `t` 指外层的 c，不是被 ∀ 绑定的那个
+        captured = statement("∀ c, f (c) c", [])
+        self.assertEqual(cand.self_contained(outer)["conclusion"], "∀ c, f (c) c")
+        self.assertEqual(cand.statement_sha256(outer), cand.statement_sha256(captured))
+        # 已提交的输入里只有 #58 样例的记录带 let 绑定；它的前提、结论与绑定取值里都没有绑定变量的写法。
+        inputs = calibration.build_with_inputs(self.bundle)[2]
+        with_lets = {digest(i["hidden"]["let_bindings"]) for i in inputs.values() if i["hidden"]["let_bindings"]}
+        with_lets |= {digest(i["candidate"]["let_bindings"]) for i in inputs.values() if i["candidate"]["let_bindings"]}
+        self.assertEqual(with_lets, {digest(self.record["let_bindings"])})
+        texts = [p["text"] for p in self.record["premises"]] + [self.record["conclusion"]["text"]]
+        texts += [b["value_text"] for b in self.record["let_bindings"]]
+        for text in texts:
+            self.assertFalse([w for w in ("∀", "∃", "fun", "λ", "Σ", "∑", "∏", "=>", "↦", "let ") if w in text], text)
+        doc = (REPO_ROOT / "docs" / "INT1_MULTI_PREMISE_E1.md").read_text(encoding="utf-8")
+        self.assertIn("test_let_substitution_is_textual_and_not_scope_aware", doc)
+
     def test_candidate_is_bound_to_the_rechecked_record_by_content(self) -> None:
         """只把候选登记的回执编号指向一份通过的回执不够：来源、版本、陈述都要与回执里被复核的那条相同。"""
         tampered = calibration._tamper(self.record, line_no=self.record["source"]["line_no"] + 1)
@@ -1526,6 +1742,33 @@ class CalibrationTests(Shared):
                          (["e1_invalid_derivation", "relation_equivalence_only"], False))
         self.assertEqual((trace["diagnostic_only"]["iff_direction_status_if_v4_flag_were_off"],
                           trace["diagnostic_only"]["assumes_trajectory_audit_passed"]), ("full_reconstruction", True))
+        # 「不闭合」不是单由数学决定的：按现有输入，三种读法在回执这一关就都被拦住，按构造到不了 accepted。报告里写明，现算。
+        self.assertIs(trace["accepted_reachable"], False)
+        self.assertEqual(list(trace["recheck_blocks_promotion"]), [r["candidate_id"] for r in trace["rows"]])
+        for row in trace["rows"]:
+            full = self.scores["scores"][row["candidate_id"]]
+            self.assertEqual(trace["recheck_blocks_promotion"][row["candidate_id"]], full["recheck"]["blocks_promotion"])
+            self.assertIn("fixed_source_recheck_unbound", full["recheck"]["blocks_promotion"])
+            self.assertEqual((row["actual"]["recheck_status"], full["evidence"]["provider"]), ("unbound", "relation_evidence_corpus_report"))
+            # 候选是带声明的可见声明，不是被隐藏的声明：它的回执是关于它自己的，绑定不到隐藏声明上。
+            self.assertEqual((full["candidate"]["declaration"], full["hidden"]["declaration"]),
+                             (trace["pair"]["candidate"], trace["pair"]["withheld"]))
+        self.assertEqual([bool(self.scores["scores"][r["candidate_id"]]["candidate"]["variant"]) for r in trace["rows"]], [False, True, True])
+        for needle in ("按构造到不了 accepted", "不是单由数学决定的", "unbound", "not_supplied", "没有源码摘要固定"):
+            self.assertIn(needle, trace["accepted_unreachable_because"])
+        unmet = {x["code"]: x["summary"] for x in self.report["unmet_items"]}
+        self.assertIn("按构造都到不了 accepted", unmet["pair_49_does_not_close"])
+        self.assertIn("不表示闭合", unmet["pair_49_does_not_close"])
+        self.assertTrue(any("pair_trace.accepted_unreachable_because" in x for x in self.report["limits"]))
+        summary = render.markdown(self.report)
+        self.assertIn("**按构造到不了通过。** " + trace["accepted_unreachable_because"], summary)
+        # 换成带声明的候选能拿到的最好的输入也一样：回执只能是它自己的，过不了“被复核的必须是隐藏声明”这一条。
+        given = calibration.build_with_inputs(self.bundle)[2]["pair-as-declared"]
+        own = scoring._recheck_gate(given["hidden"], given["candidate"], given["recheck"], None)
+        self.assertEqual(own, ("unbound", ["fixed_source_recheck_unbound"]))
+        hidden_receipt = self.ctx.kernel_record(trace["pair"]["withheld"])[1]
+        self.assertEqual(scoring._recheck_gate(given["hidden"], given["candidate"], hidden_receipt, None),
+                         ("unbound", ["fixed_source_recheck_unbound"]))
         # 与 #49 语料报告一致：该用例恰有 1 个支持配对。
         case = self.ctx.report["goal_directed_cases"][11]
         self.assertEqual([h["candidate"] for h in case["supported"]], [trace["pair"]["candidate"]])
@@ -1628,6 +1871,36 @@ class CalibrationTests(Shared):
         for blocker in auto["blockers"]:
             self.assertFalse([ref for ref in blocker["refs"] if ref.startswith("research/multi_premise/")], blocker["code"])
         self.assertTrue(any("本评分入口的限制" in x for x in self.report["limits"]))
+        # 回归：报告不再说“文本里写到前提名的陈述不会误通过”。写的是实际的规则，以及已提交结果有没有走到它（现算）。
+        limits = self.report["limits"]
+        self.assertFalse([x for x in limits if "不会误通过" in x])
+        rule = next(x for x in limits if scoring.NAME_REFERENCE_CODE in x)
+        for needle in ("完整的标识符记号", "（前提名，文本）必须与隐藏记录逐对相同", "带名字的陈述摘要也必须相同", "记 unknown",
+                       "h1 不算出现在 h10、h1'、foo.h1 里", "h1.symm、h1.1 算"):
+            self.assertIn(needle, rule)
+        scan = self.report["premise_name_reference_scan"]
+        self.assertEqual(scan, {
+            "kernel_declarations_scanned": len(self.bundle["declarations"]), "kernel_declarations_referencing_a_premise_name": [],
+            "free_statements_scored": 3, "free_statements_referencing_a_premise_name": [], "candidates_with_reason_code": [],
+            "reason_code": "free_statement_references_premise_name"})
+        self.assertEqual(scan["kernel_declarations_scanned"], 48)
+        self.assertTrue(any(f"证据包里 {scan['kernel_declarations_scanned']} 条声明中有 0 条" in x and "3 条自由陈述里有 0 条" in x for x in limits))
+        # 独立再数一遍：证据包里没有哪条声明的前提或结论写到它自己的前提名；计分的自由陈述只有生成器的三条。
+        for name, card in self.bundle["declarations"].items():
+            texts = [p["type"] for p in card["premises"]] + [card["conclusion"] or ""]
+            self.assertFalse([p["name"] for p in card["premises"] if any(cand.mentions_identifier(t, p["name"]) for t in texts)], name)
+        self.assertEqual(sorted(cid for cid, s in self.scores["scores"].items() if s["candidate"]["declaration"] is None),
+                         [f"generator-k3:{k}" for k in range(3)])
+        self.assertFalse([cid for cid, s in self.scores["scores"].items() if scoring.NAME_REFERENCE_CODE in s["reason_codes"]])
+        # 取自 #49 语料报告的补证行：两个核验标志是本包写死的，报告里明说，条数现算。
+        presumed = sorted(cid for cid, s in self.scores["scores"].items()
+                          if s["evidence"] and s["evidence"].get("provider") == "relation_evidence_corpus_report" and s["evidence"]["kernel_verified"])
+        self.assertEqual(len(presumed), 7)
+        flags = next(x for x in limits if "写死的 true" in x)
+        self.assertIn(f"{len(presumed)} 条计分因此显示 kernel_verified: true（{'、'.join(presumed)}）", flags)
+        self.assertIn("不是读出来的实测", flags)
+        row = self.ctx.report["goal_directed_cases"][11]["supported"][0]
+        self.assertFalse({"kernel_checked", "recompiled"} & set(row))
         # 预置与自主两张表没有共用的候选。
         ids = lambda rows: {r["candidate_id"] for r in rows}  # noqa: E731
         planted_ids = ids(corpus23["rows"]) | {"planted-k3"}
@@ -1681,7 +1954,9 @@ class CalibrationTests(Shared):
         self.assertTrue(report["calibration_checks_met"])
         # 回归（复核意见 F3）：第四项是“未满足”，不是“部分满足”：没有遮蔽下得到的正例，预置行不能充数。
         self.assertEqual([x["status"] for x in report["issue_acceptance"]], ["met", "met", "met", "not_met"])
-        self.assertEqual(report["issue_acceptance"][2]["finding"], "不闭合")
+        # 第三项的 met 只表示追踪并报告了；结论是不闭合，并且按现有输入按构造也到不了 accepted。
+        self.assertTrue(report["issue_acceptance"][2]["finding"].startswith("不闭合；按现有输入在本入口里按构造也到不了 accepted"))
+        self.assertIn("met 只表示追踪并报告了", report["issue_acceptance"][2]["finding"])
         self.assertIn("没有找到真实遮蔽正例", report["issue_acceptance"][3]["finding"])
         self.assertEqual([x["code"] for x in report["unmet_items"]], [
             "pair_49_does_not_close", "no_real_masked_positive", "no_autonomous_masked_positive",
@@ -1965,6 +2240,24 @@ class CommittedArtifactTests(Shared):
         # 文档列出的原因码都是评分入口实际会给出的：逐个在测试文件或已提交结果里出现过。
         for item in report["unmet_items"]:
             quoted(item["code"], "an unmet item")
+        # 原因码表里有“文本引用了前提名”这一行，结论一栏是 unknown。
+        table = doc[doc.index("## 结论与原因码"):doc.index("## 复跑")]
+        rows = [line for line in table.splitlines() if line.startswith(f"| `{scoring.NAME_REFERENCE_CODE}` |")]
+        self.assertEqual(len(rows), 1, "the reason-code table must list the name-reference code exactly once")
+        self.assertEqual(rows[0].split("|")[2].strip(), "unknown")
+        # 评分入口里写成字面量的原因码，文档的原因码表逐个提到。
+        source = (PKG / "scoring.py").read_text(encoding="utf-8")
+        literal = {n.value for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        for reason in ("premise_text_collision", "hidden_degenerate", "premise_names_differ_from_hidden", "text_form_mismatch",
+                       "candidate_statement_withheld", "trajectory_not_verified", "evidence_derivation_not_verified",
+                       scoring.NAME_REFERENCE_CODE):
+            self.assertIn(reason, literal)
+            self.assertIn(f"`{reason}`", table, f"the reason-code table does not list {reason}")
+        # 回归：文档不再对“文本里写到前提名”的情形说不会误通过，也不再对 let 代入作这个保证；未过项里有说明书列出的各条。
+        self.assertNotIn("不会误通过", doc)
+        for needle in ("按构造也到不了 `accepted`", "`kernel_checked: true`、`recompiled: true`", "只对 #58 公开样例的记录有实质含义",
+                       "`free_statement_references_premise_name`", "完整的标识符记号", "变量被别的绑定遮住"):
+            quoted(needle, "a point of the unmet / limits list")
 
     @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，现场内核重跑未运行：{LEAN_MISSING}")
     def test_live_kernel_run_reproduces_the_committed_bundle(self) -> None:
