@@ -18,18 +18,23 @@
   （含 pm-atlas 重新索引与记录不一致）；3 回执 `not_run`，或内核三项的对照对象取自证据包文件
   （回执内容照常打印，但不算现场复核）。
 - `atlas-check`：0 一致；1 不一致；3 没有 pm-atlas。
-- `export-inputs`：0 已写出。只读 `--bundle` 指向的证据包文件，从不调用 Lean。
+- `export-inputs`：0 已写出；1 已写出，但本次用 pm-atlas 重新索引得到的摘要与记录不一致（导出的回执为 `failed`，
+  清单里没有 `accepted` 的预期，与同一环境里的 `run` 结论相同）。只读 `--bundle` 指向的证据包文件，从不调用 Lean。
 - `score`：0 已完成计分（结论见输出的 `final_class`，三种都可能）；输入文件读不到或畸形为 2。
+  它只读给它的文件，不调用 Lean 也不调用 pm-atlas；交来的回执里没执行的项逐条打印到标准错误。
 
 此外，Lean 进程出错（不是“不可用”）或写输出文件失败时，各子命令以 1 结束并在标准错误说明。
 
 **`run` 与 `recheck` 的 0 也不表示固定源复核的每一项都执行了。** 回执状态 `required_checks_passed` 只说必过项全过；
 哪些项执行了、哪些没有，写在输出的 `fixed_source_recheck` 里，没执行的项每次都逐条打印到标准错误
 （`NOT EXECUTED (fixed-source recheck): …`）。`atlas_entries_binding` 在有 pm-atlas（`--pm-atlas-bin` 或
-`PM_ATLAS_BIN`）时由 `run` / `recheck` 现场执行；`upstream_recheck_from_source` 在 `dev` 上执行不了。
+`PM_ATLAS_BIN`）时由 `run` / `recheck` / `export-inputs` 现场执行；`upstream_recheck_from_source` 在 `dev` 上执行不了。
 
-证据包文件的标注：`evidence_mode` / `kernel_card_source` 为 `committed_artifact` 仅当读入的文件与已提交的
-`data/kernel-evidence.json` 内容相同；`--bundle` 指向内容不同的文件时标 `supplied_bundle_file`。
+证据包文件的标注：`evidence_mode` / `kernel_card_source` 为 `committed_artifact` 仅当读入的文件与仓库目录里的
+`data/kernel-evidence.json` 内容相同，**并且**这个摘要等于仓库目录里 `data/int1-report.json` 记下的证据包摘要；
+否则标 `supplied_bundle_file`（`--bundle` 指向内容不同的文件，或仓库目录里那两个文件彼此对不上）。
+“已提交”在这里指仓库目录里的文件，**没有对照 git 历史**（输出里写 `checked_against_git: not_run`）：
+把两个文件一起改掉并各自重算自摘要，这个标注发现不了，要靠 `git status` / `git diff`。
 """
 
 from __future__ import annotations
@@ -69,21 +74,52 @@ def _committed_match(bundle: dict[str, Any], replay: str) -> dict[str, Any]:
 
 
 _BUNDLE_WORDING = {"committed_artifact": "已提交的内核证据包",
-                   "supplied_bundle_file": "--bundle 指定的证据包文件（未能确认它与已提交的那一份内容相同）"}
+                   "supplied_bundle_file": "读入的证据包文件（未能确认它与已提交的那一份内容相同）"}
+
+
+def _sealed_in_tree(path: Path, key: str) -> dict[str, Any] | None:
+    """仓库目录里的一份产物；读不到、不是对象或自摘要不符时为 None（无从引用）。"""
+    try:
+        doc = load_json(path) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and sealed(doc, key) else None
+
+
+def _committed_reference() -> dict[str, Any]:
+    """“已提交的证据包”的摘要，取自仓库目录里两个各自入库的文件，两者一致才算数。
+
+    只拿 `data/kernel-evidence.json` 自己的摘要作参照不行：缺省的 `--bundle` 就是这个文件，读入的文件同它比较
+    等于自己比自己，文件被改过也照样“相同”。所以另取 `data/int1-report.json` 记下的证据包摘要
+    （`inputs.kernel_evidence.bundle_sha256`）对照：两个文件对不上时参照为 None，调用方不得标 `committed_artifact`。
+    两个文件都只是仓库目录里的文件，这里不对照 git 历史，如实记 `checked_against_git: not_run`。
+    """
+    in_tree = _sealed_in_tree(evidence.BUNDLE, "bundle_sha256")
+    report = _sealed_in_tree(REPORT, "report_sha256")
+    bundle_digest = in_tree["bundle_sha256"] if in_tree is not None else None
+    try:
+        recorded = report["inputs"]["kernel_evidence"]["bundle_sha256"] if report is not None else None
+    except (KeyError, TypeError):
+        recorded = None
+    agreed = bundle_digest if bundle_digest is not None and bundle_digest == recorded else None
+    return {"committed_bundle_sha256": agreed,
+            "committed_reference": {"in_tree_bundle_sha256": bundle_digest, "in_tree_report_records_bundle_sha256": recorded,
+                                    "in_tree_files_agree": None if None in (bundle_digest, recorded) else bundle_digest == recorded,
+                                    "checked_against_git": "not_run"}}
 
 
 def _bundle_file_origin(bundle: dict[str, Any]) -> dict[str, Any]:
     """读入的证据包文件是不是已提交的那一份，按内容比较。
 
     `--bundle` 可以指向任何文件（例如某次现场运行写出的 `kernel-evidence.json`），所以不能一律标成
-    `committed_artifact`：只有内容与已提交的 `data/kernel-evidence.json` 相同才这样标，否则标 `supplied_bundle_file`。
+    `committed_artifact`：只有内容等于 `_committed_reference` 给出的参照才这样标，否则标 `supplied_bundle_file`。
+    参照取不到（仓库目录里的证据包与报告对不上，或有一个读不到）时 `bundle_matches_committed` 为 None，同样不标。
     两种情形都没有调用 Lean。
     """
-    committed = load_json(evidence.BUNDLE) if evidence.BUNDLE.is_file() else None
-    digest_ = committed["bundle_sha256"] if committed is not None and sealed(committed, "bundle_sha256") else None
+    reference = _committed_reference()
+    digest_ = reference["committed_bundle_sha256"]
     same = None if digest_ is None else digest_ == bundle["bundle_sha256"]
-    return {"evidence_mode": "committed_artifact" if same else "supplied_bundle_file",
-            "committed_bundle_sha256": digest_, "bundle_matches_committed": same}
+    return {"evidence_mode": "committed_artifact" if same else "supplied_bundle_file", "bundle_matches_committed": same, **reference}
 
 
 def _atlas_binding(record: dict[str, Any], pm_atlas_bin: Path | None) -> dict[str, Any]:
@@ -133,10 +169,15 @@ def _recheck_scope(receipt: dict[str, Any], atlas: dict[str, Any]) -> dict[str, 
 
 
 def _print_unexecuted(scope: dict[str, Any]) -> None:
+    """本次运行里固定源复核没执行的项，逐条打印。`run`、`recheck`、`export-inputs` 共用。"""
     for u in scope["unexecuted_this_run"]:
         print(f"NOT EXECUTED (fixed-source recheck): {u['id']}（{u['status']}）：{u['reason']}", file=sys.stderr)
-    if scope["atlas_entries_binding_this_run"]["status"] == "failed":
-        a = scope["atlas_entries_binding_this_run"]
+    a = scope["atlas_entries_binding_this_run"]
+    if a["status"] == "passed" and any(u["id"] == "atlas_entries_binding" for u in scope["unexecuted_in_receipt"]):
+        # 回执（与报告）里这一项仍记 not_run，本次运行却执行了：两处说法不同，这里说明各指什么。
+        print("EXECUTED IN THIS RUN ONLY (fixed-source recheck): atlas_entries_binding（passed）：pm-atlas 重新索引与记录一致。"
+              "这条结果只属于本次运行，不写进回执与报告，那里这一项仍记 not_run。", file=sys.stderr)
+    if a["status"] == "failed":
         print(f"FAILED: atlas_entries_binding：pm-atlas 重新索引得到 {a['reindexed_atlas_entries_sha256']}，"
               f"记录声称 {a['expected_atlas_entries_sha256']}。回执为 failed，依赖它的候选不晋升。", file=sys.stderr)
 
@@ -197,7 +238,7 @@ def _run(args: argparse.Namespace) -> int:
         write_text(args.out_dir / "kernel-evidence.replay.lean", replay)
     write_json(args.out_dir / "run-status.json", status)
     print(json.dumps(status, ensure_ascii=False, indent=1))
-    for item in report["unmet_items"]:
+    for item in report["unmet_items"]:  # 说的是报告；本次运行另外执行了什么，由下面的 _print_unexecuted 说明
         print(f"UNMET (#59): {item['code']}：{item['summary']}", file=sys.stderr)
     _print_unexecuted(scope)
     if not report["calibration_checks_met"]:
@@ -228,13 +269,14 @@ def _recheck(args: argparse.Namespace) -> int:
             decls = slot.export()
         card = evidence.declaration_card(decls[name], with_dependencies=False) if name in decls else None
         origin = {"kernel_card_source": "live_kernel", "lean_not_run_reason": None, "bundle_sha256": None,
-                  "bundle_matches_committed": None}
+                  "bundle_matches_committed": None, "committed_reference": None}
     except LeanUnavailable as exc:
         bundle = evidence.load_bundle(args.bundle, args.slot)
         card = bundle["declarations"].get(name)
         file_origin = _bundle_file_origin(bundle)
         origin = {"kernel_card_source": file_origin["evidence_mode"], "lean_not_run_reason": str(exc),
-                  "bundle_sha256": bundle["bundle_sha256"], "bundle_matches_committed": file_origin["bundle_matches_committed"]}
+                  "bundle_sha256": bundle["bundle_sha256"], "bundle_matches_committed": file_origin["bundle_matches_committed"],
+                  "committed_reference": file_origin["committed_reference"]}
     atlas = _atlas_binding(record, args.pm_atlas_bin)
     receipt = recheck_fixed_source(record, kernel_card=card, slot_path=args.slot, atlas_entries_sha256=_atlas_mismatch(atlas))
     scope = _recheck_scope(receipt, atlas)
@@ -270,10 +312,16 @@ def _export_inputs(args: argparse.Namespace) -> int:
 
     只读 `--bundle` 指向的证据包文件（缺省为已提交的 `data/kernel-evidence.json`），从不调用 Lean，本机有没有 Lean 都一样。
     输出里的 `evidence_mode` 按读入文件的内容标注：与已提交证据包相同才是 `committed_artifact`，否则是 `supplied_bundle_file`。
-    回执取报告里的同一份（不带 pm-atlas 的运行结果），所以导出的输入与报告逐条对应。
+
+    固定源复核的处理与 `run` 相同，免得同一环境里 `run` 说“不晋升”而这里导出一份可晋升的回执：
+    有 pm-atlas 时现场执行 atlas 核对。一致或没有 pm-atlas：导出的回执就是报告里的那一份，输入与报告逐条对应。
+    不一致：导出的是 `failed` 的回执，清单里的预期随之没有 `accepted`，退出码 1。
+    没执行的项写进清单的 `fixed_source_recheck`，并逐条打印到标准错误。
     """
     bundle = evidence.load_bundle(args.bundle, args.slot)
-    _report, scores, inputs = calibration.build_with_inputs(bundle)
+    atlas = _atlas_binding(load_pr58_sample(), args.pm_atlas_bin)
+    report, scores, inputs = calibration.build_with_inputs(bundle, atlas_mismatch_sha256=_atlas_mismatch(atlas))
+    scope = _recheck_scope(report["inputs"]["source_recheck"], atlas)
     wanted = [args.candidate_id] if args.candidate_id else list(inputs)
     unknown = [c for c in wanted if c not in inputs]
     if unknown:
@@ -288,13 +336,24 @@ def _export_inputs(args: argparse.Namespace) -> int:
             if doc is not None:
                 write_json(target / f"{name}.json", doc)
                 argv += [f"--{name}", f"{folder}/{name}.json"]
+        view = scores["scores"][cid]["recheck"]
         manifest.append({"candidate_id": cid, "directory": folder, "score_arguments": argv,
                          "expected_final_class": scores["scores"][cid]["final_class"],
-                         "expected_score_sha256": scores["scores"][cid]["score_sha256"]})
-    out = {**_bundle_file_origin(bundle), "live_kernel_run": "not_run", "bundle_sha256": bundle["bundle_sha256"],
-           "candidates": manifest}
+                         "expected_score_sha256": scores["scores"][cid]["score_sha256"],
+                         # 这条候选的回执状态与没执行的项（没有回执时为 None）。`required_checks_passed` 不是整体通过。
+                         "expected_recheck_status": view["status"],
+                         "expected_recheck_unexecuted_checks": view["unexecuted_checks"]})
+    origin = _bundle_file_origin(bundle)
+    out = {**origin, "live_kernel_run": "not_run", "bundle_sha256": bundle["bundle_sha256"],
+           "fixed_source_recheck": scope, "candidates": manifest}
     write_json(args.out_dir / "inputs-manifest.json", out)
     print(json.dumps(out if args.candidate_id else out | {"candidates": len(manifest)}, ensure_ascii=False, indent=1))
+    if origin["evidence_mode"] != "committed_artifact":
+        print(f"NOT VERIFIED: 输入导出自{_BUNDLE_WORDING[origin['evidence_mode']]}（{origin['evidence_mode']}）。", file=sys.stderr)
+    _print_unexecuted(scope)
+    if atlas["status"] == "failed":
+        print("FAILED: 导出的固定源复核回执为 failed，清单里没有 accepted 的预期；这些输入交给 score 不会晋升任何候选。", file=sys.stderr)
+        return EXIT_FAILED
     return EXIT_OK
 
 
@@ -307,13 +366,18 @@ def _score(args: argparse.Namespace) -> int:
         except OSError as exc:  # 读不到输入文件是输入问题（退出码 2），不是“计分未通过”
             raise ContractError(f"cannot read input document {path.name}: {type(exc).__name__}") from exc
 
+    receipt = opt(args.recheck)
     try:
-        result = score_candidate(opt(args.hidden), opt(args.candidate), opt(args.evidence), opt(args.recheck),
+        result = score_candidate(opt(args.hidden), opt(args.candidate), opt(args.evidence), receipt,
                                  certificate=opt(args.certificate))
     except (KeyError, TypeError, AttributeError, IndexError) as exc:
         # 形状检查之外的漏网之鱼也按契约错误报告，不让它以回溯和退出码 1 冒充“计分未通过”。
         raise ContractError(f"malformed input document ({type(exc).__name__}: {exc})") from exc
     print(json.dumps(result, ensure_ascii=False, indent=1, sort_keys=True))
+    # `score` 只读交来的文件，不调用 pm-atlas。交来的回执里没执行的项照样说出来，结论是 accepted 时也一样。
+    for u in (receipt["unexecuted_checks"] if receipt is not None else []):
+        print(f"NOT EXECUTED (fixed-source recheck, per the supplied receipt): {u['id']}（{u['status']}）：{u['reason']}",
+              file=sys.stderr)
     return EXIT_OK
 
 
@@ -326,7 +390,8 @@ def main(argv: list[str] | None = None) -> int:
     def common(p: argparse.ArgumentParser, *, lean: bool) -> None:
         p.add_argument("--slot", type=Path, default=evidence.SLOT)
         p.add_argument("--bundle", type=Path, default=evidence.BUNDLE,
-                       help="内核证据包文件，缺省为已提交的 data/kernel-evidence.json；指向内容不同的文件时输出标 supplied_bundle_file")
+                       help="内核证据包文件，缺省为仓库目录里的 data/kernel-evidence.json；内容与它不同，或它与 data/int1-report.json "
+                            "记下的证据包摘要对不上时，输出标 supplied_bundle_file（不对照 git 历史）")
         if lean:
             p.add_argument("--out-dir", type=Path, required=True)
             p.add_argument("--timeout", type=int, default=300, help="单个 Lean 进程的秒数上限")
@@ -348,17 +413,19 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--timeout", type=int, default=300, help="单个 Lean 进程的秒数上限")
     c.add_argument("--out", type=Path, default=None, help="另把回执本身写到这个文件（可直接交给 score --recheck）")
     c.set_defaults(func=_recheck)
-    export_help = "写出逐候选的评分输入（隐藏记录、候选、补证条目、回执、证书）；只读 --bundle 指向的证据包文件，从不调用 Lean"
+    export_help = ("写出逐候选的评分输入（隐藏记录、候选、补证条目、回执、证书）；只读 --bundle 指向的证据包文件，从不调用 Lean；"
+                   "有 pm-atlas 时现场执行 atlas_entries_binding，不一致则导出 failed 的回执并以 1 结束")
     x = sub.add_parser("export-inputs", help=export_help, description=export_help)
     common(x, lean=False)
     x.add_argument("--out-dir", type=Path, required=True)
     x.add_argument("--candidate-id", default=None, help="只导出这一条；缺省为全部")
+    x.add_argument("--pm-atlas-bin", type=Path, default=None, help=atlas_help)
     x.set_defaults(func=_export_inputs)
     a = sub.add_parser("atlas-check", help="用 pm-atlas 重新索引槽位根目录，核对样例声称的 atlas_entries_sha256")
     a.add_argument("--record", type=Path, default=HEATH_BROWN_SAMPLE)
     a.add_argument("--pm-atlas-bin", type=Path, default=None, help="默认读环境变量 PM_ATLAS_BIN，不搜索 PATH")
     a.set_defaults(func=_atlas_check)
-    s = sub.add_parser("score", help="把一条候选交给统一评分入口，打印结果")
+    s = sub.add_parser("score", help="把一条候选交给统一评分入口，打印结果；只读给它的文件，不调用 Lean 与 pm-atlas")
     for name, required in (("hidden", True), ("candidate", True), ("evidence", False), ("recheck", False), ("certificate", False)):
         s.add_argument(f"--{name}", type=Path, required=required)
     s.set_defaults(func=_score)

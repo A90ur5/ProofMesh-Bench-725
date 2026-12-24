@@ -33,7 +33,9 @@ def _recheck_scope(report: dict[str, Any]) -> list[str]:
     unexecuted = [f"- 未执行 `{u['id']}`（`{u['status']}`）：{u['reason']}" for u in r["unexecuted_checks"]]
     if r["atlas_entries_binding"] == "not_run":
         atlas = ("`atlas_entries_binding` 在报告里记未执行：它要用 pm-atlas 重新索引，结果随运行环境而定，"
-                 "由 `cli run` / `cli recheck` / `cli atlas-check` 逐次执行，结果见 `run-status.json`；"
+                 "由 `cli run` / `cli recheck` / `cli export-inputs` / `cli atlas-check` 逐次执行。"
+                 "`cli run` 的结果写进 `run-status.json`，`cli export-inputs` 的写进 `inputs-manifest.json`，"
+                 "`cli recheck` / `cli atlas-check` 的只在各自的输出里；"
                  "重新索引与记录不一致时回执为 `failed`，候选不晋升。")
     else:
         atlas = f"`atlas_entries_binding` 在本次运行里执行了，结果 `{r['atlas_entries_binding']}`。"

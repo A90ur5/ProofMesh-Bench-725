@@ -34,6 +34,13 @@
 
 回执顶层同时列出 `executed_checks`、`unexecuted_checks`（带状态与原因）、`not_applicable_checks`，
 三者与状态一样都在 `receipt_sha256` 的覆盖范围内，并且必须能由逐项结果重新推出。
+
+两个附加项自己的状态还要与同一份回执的其余内容相符（`validate_receipt`）：
+
+- `atlas_entries_binding` 为 `not_applicable`，当且仅当被复核的记录没有图谱摘要（`binding.version.atlas_entries_sha256` 为空）；
+  记 `passed` / `failed` 时，`detail` 必须写着重新索引得到的摘要与记录的摘要，后者等于 `binding` 里的那个，两者相同才是 `passed`；
+- `upstream_recheck_from_source` 在本版本里只接受 `not_available`（两个摘要为空）：本版本没有任何代码能执行它，
+  声称它执行过的回执不是本版本产生的，按契约错误拒收。所以**本版本校验得过的回执不会是 `passed`**。
 """
 
 from __future__ import annotations
@@ -66,6 +73,9 @@ _ADDITIONAL_STATUSES = {
     "upstream_recheck_from_source": ("passed", "failed", "not_run", "not_available"),
 }
 _UNEXECUTED = ("not_run", "not_available")
+# 本版本执行不了 `upstream_recheck_from_source`，校验时只接受这个状态。#58 合入并接上之后再放开（见文档「#58 合入后的重新验收」）。
+UPSTREAM_STATUS_IN_THIS_VERSION = "not_available"
+_ATLAS_EXECUTED_DETAIL = re.compile(r"re-index ([0-9a-f]{64}), record ([0-9a-f]{64})")
 _KIT_ROOT = "kb/entries/lean_kits.d"
 _SPACE = re.compile(r"\s+")
 
@@ -203,13 +213,13 @@ def recheck_fixed_source(
     if expected_atlas is None:
         atlas = {"status": "not_applicable", "detail": "the record carries no atlas binding"}
     elif atlas_entries_sha256 is None:
-        atlas = {"status": "not_run", "detail": "no pm-atlas re-index was supplied to this receipt; "
-                                               "`cli run`, `cli recheck` and `cli atlas-check` execute it per run when pm-atlas is available"}
+        atlas = {"status": "not_run", "detail": "no pm-atlas re-index was supplied to this receipt; the command line executes "
+                                               "it per run when pm-atlas is available and reports the result in its own output"}
     else:
         atlas = {"status": "passed" if atlas_entries_sha256 == expected_atlas else "failed",
                  "detail": f"re-index {atlas_entries_sha256}, record {expected_atlas}"}
     # 留给 #58 合入后的 `semantic_adapter.recheck_from_source`：届时填入两个摘要并纳入必过项。
-    upstream = {"status": "not_available", "reason": "PR #58 未合入 dev，pm-atlas 尚无 --semantic-out",
+    upstream = {"status": UPSTREAM_STATUS_IN_THIS_VERSION, "reason": "PR #58 未合入 dev，pm-atlas 尚无 --semantic-out",
                 "atlas_entries_sha256": None, "records_sha256": None}
     summary = execution_summary(checks, atlas, upstream)
 
@@ -288,6 +298,21 @@ def validate_receipt(receipt: Any) -> dict[str, Any]:
     for name, item, text in ((ADDITIONAL_CHECKS[0], atlas, "detail"), (ADDITIONAL_CHECKS[1], upstream, "reason")):
         if item["status"] not in _ADDITIONAL_STATUSES[name] or not isinstance(item[text], str):
             raise ContractError(f"source recheck receipt.{name}: unknown status or missing {text}")
+    # 附加项的状态要与同一份回执的其余内容相符，否则“改一个附加项的状态再重推清单”就能得到一份自洽的 passed。
+    expected_atlas = binding["version"].get("atlas_entries_sha256")
+    if expected_atlas is not None and (not isinstance(expected_atlas, str) or not SHA256.fullmatch(expected_atlas)):
+        raise ContractError("source recheck receipt.binding.version.atlas_entries_sha256 must be null or a lowercase SHA-256")
+    if (atlas["status"] == "not_applicable") != (expected_atlas is None):
+        raise ContractError("source recheck receipt.atlas_entries_binding: not_applicable if and only if the rechecked "
+                            "record carries no atlas_entries_sha256")
+    if atlas["status"] in ("passed", "failed"):
+        shown = _ATLAS_EXECUTED_DETAIL.fullmatch(atlas["detail"])
+        if shown is None or shown.group(2) != expected_atlas or (atlas["status"] == "passed") != (shown.group(1) == shown.group(2)):
+            raise ContractError("source recheck receipt.atlas_entries_binding: an executed item must state the re-indexed digest "
+                                "and the record's digest, and its status must follow from comparing them")
+    if upstream["status"] != UPSTREAM_STATUS_IN_THIS_VERSION or (upstream["atlas_entries_sha256"], upstream["records_sha256"]) != (None, None):
+        raise ContractError("source recheck receipt.upstream_recheck_from_source: this version cannot execute it, so the only "
+                            f"status it accepts is {UPSTREAM_STATUS_IN_THIS_VERSION!r} with no digests")
     # 状态与三张清单必须能由逐项结果重新推出：只改状态字段、或把没执行的项从清单里拿掉，都会被发现。
     # 连同逐项结果一起改并重算自摘要则发现不了，回执是保管方提供的受信输入，自摘要只防无意的改动
     # （见 docs/INT1_MULTI_PREMISE_E1.md「信任边界」）。

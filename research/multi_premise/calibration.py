@@ -592,9 +592,10 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
     if coverage["unexecuted_checks_by_candidate_count"]:
         listed = "、".join(f"{u['id']}（{u['status']}）" for u in ctx.receipt["unexecuted_checks"]) or "见 source_recheck_coverage"
         unmet.append({"code": "fixed_source_recheck_not_fully_executed",
-                      "summary": f"固定源复核回执的状态是 {ctx.receipt['status']}，不是整体通过：未执行 {listed}。"
+                      # 说的是报告里的这份回执，不是某一次运行：运行时另外执行了哪一项，由命令行的输出说明。
+                      "summary": f"报告里的固定源复核回执状态是 {ctx.receipt['status']}，不是整体通过：这份回执未执行 {listed}。"
                                  f"{coverage['accepted']} 条 accepted 里有 {coverage['accepted_on_recheck_with_unexecuted_checks']} 条"
-                                 "建立在这样的回执上。"})
+                                 "建立在这样的回执上。某次运行是否另外执行了其中一项，见该次运行输出的 fixed_source_recheck。"})
 
     def status(*keys: str) -> str:
         return "met" if all(checks[k] for k in keys) else "not_met"
@@ -659,7 +660,7 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
             "关系标签 explicit_implication 来自 #58 的静态抽取，尚无独立复核人签字。",
             "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入。",
             "固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding"
-            "（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行并写进 run-status.json），"
+            "（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行，结果只在该次运行的输出里），"
             "upstream_recheck_from_source 在 dev 上不可用；accepted 都建立在这样的回执上。",
         ],
     }
