@@ -33,6 +33,10 @@ from pathlib import Path
 import sys
 import time
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 cfg = json.loads(Path(os.environ["FAKE_LEAN_CONFIG"]).read_text(encoding="utf-8"))
 argv = sys.argv[1:]
 lean_files = [a for a in argv if a.endswith(".lean")]
@@ -62,7 +66,30 @@ for raw_line in text.splitlines():
 
 mode = cfg.get("mode", "ok")
 if mode == "sleep":
-    time.sleep(float(cfg.get("sleep_secs", 5.0)))
+    sleep_secs = float(cfg.get("sleep_secs", 5.0))
+    if os.name == "nt":
+        # On Windows replay_source launches the .cmd shim, so this process is a
+        # child of cmd.exe rather than of replay_source.  If the shim is killed
+        # on timeout, exit promptly instead of keeping the inherited pipes open.
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        handle = kernel32.OpenProcess(0x00100000, False, os.getppid())  # SYNCHRONIZE
+        deadline = time.monotonic() + sleep_secs
+        while time.monotonic() < deadline:
+            if not handle or kernel32.WaitForSingleObject(handle, 100) == 0:
+                break
+        if handle:
+            kernel32.CloseHandle(handle)
+    else:
+        time.sleep(sleep_secs)
     sys.exit(0)
 
 if mode == "exit_fail":
@@ -148,12 +175,24 @@ class SourceLayout:
         self.source_root.mkdir(parents=True)
         self.trace_dir = root / "trace"
         self.trace_dir.mkdir()
-        self.fake_lean = root / "fake_lean.py"
-        self.fake_lean.write_text(
+        fake_lean_script = root / "fake_lean.py"
+        fake_lean_script.write_text(
             FAKE_LEAN_SCRIPT.replace("@PYTHON@", sys.executable),
             encoding="utf-8",
         )
-        self.fake_lean.chmod(0o755)
+        if os.name == "nt":
+            # Windows cannot launch a shebang script directly (the real Lean is a
+            # native lean.exe).  Use a batch shim so the Python test double is
+            # directly executable by replay_source exactly like a real Lean binary,
+            # without weakening the production Lean invocation.
+            self.fake_lean = root / "fake_lean.cmd"
+            self.fake_lean.write_text(
+                f'@"{sys.executable}" "{fake_lean_script}" %*\r\n',
+                encoding="mbcs",
+            )
+        else:
+            self.fake_lean = fake_lean_script
+            self.fake_lean.chmod(0o755)
 
         self.raw_sources: dict[str, bytes] = {}
         samples: list[dict] = []
