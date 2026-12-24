@@ -34,7 +34,7 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 | `ok` / `verify_ok` / `matches_committed_sample` | `true` |
 | `verify_anchored` / `verify_conclusion` | `true` / `consistent_with_supplied_freeze_digest` |
 | `verify_anchor_origin` | `same_process_one_command_run` |
-| `tree_sha256`（整棵运行目录 91 个文件） | `d2c84a9481590e13e76a7bd4f7c8aadb2492a2b8bc6719a466e03e9c01d490f1` |
+| `tree_sha256`（运行目录里进摘要的 91 个文件；另有 3 份环境记录不进，见下） | `d2c84a9481590e13e76a7bd4f7c8aadb2492a2b8bc6719a466e03e9c01d490f1` |
 | `release_sha256` | `70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528` |
 | `freeze_receipt_sha256` | `34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4` |
 | `report_sha256` | `10c283507ba95d6c18b1c19938251e8796c6b72bcdaffe995b6fee1ff3866313` |
@@ -45,7 +45,9 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 
 `verify_anchor_origin` 说的是：`run` 里复算用的两个摘要，是同一个进程里发布、冻结两步刚返回的值，不是另行留存的。它只说明核对这条线是通的。真正的信任锚要由操作者在冻结当时把 `freeze_receipt_sha256` 记到运行目录之外，复算时用 `--expected-freeze-sha256` 给回来（上面第二条命令就是这样用的；对仓内样例来说，本文这张表就是那份另行留存的记录）。
 
-`int2_frozen_sha256` 是三份 INT-2 冻结快照的摘要，也就是绑定元组的第一项（第 9 节）。输出里另有一项 `int2_validator_stdout_only`，说明这次用了哪套结构校验：dev 上是 `local_mirror_of_pr63_at_353b662`；`research.ranked_replay` 可导入时是 `research.ranked_replay.freeze+local_mirror`。它随环境而变，只打印，不进任何文件；两种情况下的产物逐字节相同。
+`int2_frozen_sha256` 是三份 INT-2 冻结快照的摘要，也就是绑定元组的第一项（第 9 节）。
+
+输出里另有 `int2_validator`，说明这次用了哪套结构校验：dev 上是 `local_mirror_of_pr63_at_353b662`；`research.ranked_replay` 可导入时是 `research.ranked_replay.freeze+local_mirror`。它随环境而变。除了打印，冻结、评分、复算三个阶段各自把它写进运行目录的 `environment/<阶段>.json`（环境记录，第 2.1 节），输出里的 `environment_records` 说明写在哪、写成没有。这几个文件不进 `tree_sha256`，也不进任何别的摘要：两种环境下其余 91 个文件逐字节相同，只有这 3 份记录不同（已测）。所以默认 `run` 之后运行目录里一共是 94 个文件，`file_count` 报的 91 是进了摘要的文件数。
 
 退出码：
 
@@ -58,10 +60,17 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 | 4 | 只有 `verify` 会给：做了的检查都过了，但没有给 `--expected-freeze-sha256`。结论是 `internally_consistent_only_not_anchored`（目录内自洽），不算通过 | 无；输出里 `ok = true`、`anchored = false` |
 
 退出码 3 不等于“有人篡改”：例如运行目录在、但里面缺 `public/`，也是 3（`directory_missing`）。具体原因看 `error_code`。
-退出码 4 的原因：连保管端留存的回执一起被重做的运行，在目录内同样自洽（第 12 节第 4 条，已测：这样伪造出的运行多一个 Top-1 命中，不带摘要的复算各项检查全部为真）。所以不带摘要的复算不能和带摘要的通过读成一回事。`verify` 的输出和写出的两份复算报告里都有 `anchored`、`conclusion`、`anchors`（每个摘要是 `matched`、`mismatch` 还是 `not_supplied`，以及给的值）、`checks_executed` 和 `checks_skipped`（跳过的每一项及原因）。`anchored` 只看冻结摘要：留存回执里带着 `release_sha256`，它与重建的发布不符时另有 `release_mismatch`。工具分辨不了调用方给的摘要是不是真的另行留存过，报告只记“给了没有、对上没有”。
-耗时只打印在标准输出的 `elapsed_ms_stdout_only` 里，不进入任何文件和摘要。`release_sha256`、`freeze_receipt_sha256`、`report_sha256`、三组输入、三组输出、三份快照都和复核前相同；这一轮按复核意见改的是保管端报告（每条判定多一个 `int2_candidate_state`）和两份复算报告（多了锚与跳过项的字段），所以 `tree_sha256` 变了。
 
-`verify --custody-only` 不带 `--no-write` 时，会把结果写到 `custodian/verify_report_custody_only.json` 和 `report/verify_summary_custody_only.json`，不覆盖全范围复算的两份报告；但运行目录会多出这两个文件，与仓内样例的清单不再逐文件相同。上面的命令因此带了 `--no-write`。
+**`--expected-freeze-sha256` 是可选参数，这是有意的，与 PR #63 不同。** PR #63 的命令行把预期摘要（`--expected-sha256`）设成必填，不给就不运行。本层的 `verify` 不给这个参数也会运行，结果是退出码 4、`anchored = false`、`conclusion = internally_consistent_only_not_anchored`。这是分支负责人定下的口径，不是没做完。理由有两条：
+
+- 它仍然是“不给就不算过”：不带摘要时退出码不是 0，结论不是通过。`verify` 给 0 的路只有一条，就是做了的检查都过、而且给了的冻结摘要与留存回执的摘要相同（`cli.verify_exit_code`；给了但对不上是 3）。两种范围、写不写盘、带不带发布摘要，都是这样（已测）。
+- 保管人手头没有摘要时，仍然看得到“目录内自洽”这一步的结果（哪些检查做了、哪些跳过了、有没有不一致），同时被明白告知这个结果没有锚。必填的做法下这一步根本跑不了。
+
+读输出时注意：退出码 4 的输出里 `ok = true`。`ok` 只说明做了的检查都过了，单看它不能当作通过；要连同 `anchored` 和 `conclusion` 一起读，或者直接看退出码。另外，只有 `verify` 的 0 表示“对着给定的冻结摘要核对通过”。`run` 的 0 表示整条流程走通，它复算时用的摘要是同一个进程刚算出来的（`verify_anchor_origin = same_process_one_command_run`）；`score` 的 0 表示评分完成且完整性检查没有发现问题，有没有给摘要另记在 `out_of_band_freeze_digest`。
+退出码 4 的原因：连保管端留存的回执一起被重做的运行，在目录内同样自洽（第 12 节第 4 条，已测：这样伪造出的运行多一个 Top-1 命中，不带摘要的复算各项检查全部为真）。所以不带摘要的复算不能和带摘要的通过读成一回事。`verify` 的输出和写出的两份复算报告里都有 `anchored`、`conclusion`、`anchors`（每个摘要是 `matched`、`mismatch` 还是 `not_supplied`，以及给的值）、`checks_executed` 和 `checks_skipped`（跳过的每一项及原因）。`anchored` 只看冻结摘要：留存回执里带着 `release_sha256`，它与重建的发布不符时另有 `release_mismatch`。工具分辨不了调用方给的摘要是不是真的另行留存过，报告只记“给了没有、对上没有”。
+耗时只打印在标准输出的 `elapsed_ms_stdout_only` 里，不进入任何文件和摘要。`release_sha256`、`freeze_receipt_sha256`、`report_sha256`、三组输入、三组输出、三份快照都和复核前相同；复核那一轮改的是保管端报告（每条判定多一个 `int2_candidate_state`）和两份复算报告（多了锚与跳过项的字段），所以 `tree_sha256` 在那一轮变过。之后加环境记录没有改变任何摘要：91 个文件和 `tree_sha256` 都没变，仓内样例里只有清单文件 `expected/tree_manifest.json` 多了一项 `not_in_tree_sha256`（这一项不在 `tree_sha256` 的计算范围内）。
+
+`verify --custody-only` 不带 `--no-write` 时，会把结果写到 `custodian/verify_report_custody_only.json` 和 `report/verify_summary_custody_only.json`，不覆盖全范围复算的两份报告；但运行目录会多出这两个文件，与仓内样例的清单不再逐文件相同。上面的命令因此带了 `--no-write`。不带 `--no-write` 时还会写一份环境记录 `environment/verify_custody_only.json`（全范围是 `environment/verify.json`）；带了 `--no-write` 就不写，输出里记 `environment_record.written = false`、`reason = no_write_requested`。
 
 中途失败的 `run` 或 `publish` 不清理已经写出的文件，留着供排查；修好之后换一个新目录重跑。发布因泄漏被拒时，目录里只有一份 `custodian/leak_report.json`（第 3 节第 2 步），同样要换新目录。
 
@@ -96,6 +105,7 @@ python3 -m research.blind_three_arm.cli verify  --run-dir DIR --expected-freeze-
 | `arms/<组>/output/` | 各组 | `arm_output.json`，可选 `cache/`。`arms/` 下只能有三个组目录，组目录下只能有 `input/` 和 `output/` |
 | `frozen/` | 评测方 | `arms/<组>/`（三组输出的冻结副本）、`int2/<组>.json`（INT-2 冻结快照，格式 `pm725.ranked-replay/frozen/v1`）、`int2/pack.json`（快照对应的题包视图）、`freeze_receipt.json`。这棵目录是封闭的：多出任何文件或目录，评分和复算都报出来（9.5） |
 | `report/` | 公开 | `deidentified_report.json`（脱敏三组报告）、`verify_summary.json`（复算结论，只含检测代码） |
+| `environment/` | 不属于哪个角色；哪个阶段跑的，哪个阶段写 | `freeze.json`、`score.json`、`verify.json`、`verify_custody_only.json`：环境记录，各阶段用的是哪套 INT-2 结构校验。不进任何摘要，没有哪个阶段读它（2.1） |
 
 各阶段读写：
 
@@ -108,6 +118,39 @@ python3 -m research.blind_three_arm.cli verify  --run-dir DIR --expected-freeze-
 | `verify` | 保管端 | 输入：`custodian/`、`frozen/`；比对对象：`report/deidentified_report.json`（必须在）；默认另核对 `public/`、`arms/` | `custodian/verify_report.json`、`report/verify_summary.json`；`--custody-only` 时文件名带 `_custody_only` |
 
 #56 的 `commitment.json` 按设计是公开文档，但它按原题号列出每题状态，所以这里不交给三组；公开侧只带它的两个摘要（集合承诺、顺序承诺）。
+
+### 2.1 环境记录 `environment/<阶段>.json`
+
+INT-2 冻结快照的结构校验有两套：#63 没合入时只用本地镜像；`research.ranked_replay` 可导入时，它的 `freeze` 和镜像都跑（9.5）。用的是哪一套取决于运行环境，不取决于输入。此前这一项只打印在标准输出里，只拿到运行目录的人无从得知。现在 `freeze`、`score`、`verify` 写完自己的产物之后，各自另写一份记录（代码在 `envrecord.py`）：
+
+```json
+{
+  "schema": "pm-int3/environment-record/v1",
+  "stage": "verify",
+  "int2_validator": "local_mirror_of_pr63_at_353b662",
+  "int2_validator_choices": ["local_mirror_of_pr63_at_353b662", "research.ranked_replay.freeze+local_mirror"],
+  "int2_real_package_present": false,
+  "int2_structural_check_calls": {"local_mirror": 6, "research_ranked_replay_freeze": 0},
+  "int2_interface_pin": {"issue": 60, "pull_request": 63, "commit": "353b662f…", "state_when_pinned": "open_unreviewed_unmerged"},
+  "about_freeze_receipt_sha256": "34978e44…",
+  "recorded_at": "not_recorded",
+  "in_tree_sha256": false, "in_any_digest": false, "read_by_any_stage": false, "authenticated": false,
+  "tool_version": "pm-int3-bridge/0.1.0", "note": "…"
+}
+```
+
+- `int2_validator` 是这个环境里选用的那一套。`int2_structural_check_calls` 是这一阶段里两套校验实际被调用的次数，是计数，不是推断：干净的样例运行里，冻结是 3 次（三组各建一次快照），评分和复算各 6 次（三组各重建一次，再各校验一次盘上的快照）；真包不在时它那一项是 0。快照对不上留存的锚时不会走到盘上快照的结构校验，次数会相应变少。
+- `about_freeze_receipt_sha256` 只为对上这是哪一次运行，不是绑定。
+- 不记时间：时间同样随运行而变，本层也没有可信时间戳。
+
+这份记录和其余产物分开对待，四条规矩：
+
+1. **不进任何摘要。** 发布回执、冻结回执、两份报告、两份复算报告都不引用它，`tree_sha256` 也不含它。原因：仓内样例必须在本分支上（只有镜像）能逐字节复现，#63 合入、`research.ranked_replay` 可导入之后也必须能；记录里的标签在这两种环境下不同，放进任何一个摘要，样例就只能对上其中一种环境。样例清单 `expected/tree_manifest.json` 里的 `not_in_tree_sha256` 列出了被排除的四个确切路径和原因。排除按路径逐个比，不是整个目录：`environment/` 下多出别的文件，照样进清单，样例比对会报 `unexpected`。
+2. **没有哪个阶段读它。** `envrecord.py` 只有写入。评分和复算读的仍然只有 `custodian/`、`frozen/`、作为比对对象的 `report/`，以及全范围复算时的 `public/` 与 `arms/`；任何结论都不取自这份记录（已测：评分和两种范围的复算过程中，没有打开过 `environment/` 下的任何文件来读）。
+3. **删改它不改变任何结论。** 把记录删掉、改成另一套校验的标签、写成乱码、把目录换成文件、把记录换成目录、符号链接或硬链接：评分与复算的输出、报告字节、退出码都和没动过时相同（已测，十种改法）。反过来，记录里写什么也不能让没过的复算通过、让没有锚的复算退出 0。
+4. **写不出来不算失败。** 路径不是普通目录或普通文件时不写，也不顺着符号链接写（否则把记录换成指向保管端文件的链接，就能借本层的手改掉那个文件）。这时输出里 `environment_record.written = false`，`reason` 写原因，阶段照常结束。写的时候不在原文件上就地改写：先写同目录下的临时文件，再改名到位。所以把记录换成保管端文件的硬链接也改不到那个文件。
+
+它的局限要说清楚：**这是工具自报的记录，没有摘要保护。** 谁能写运行目录谁就能改它，本层也查不出它被改过。它回答的是“工具当时自己说用了哪一套”，不是证据。要核实，就在自己的环境里重跑 `verify`：结论不取决于这份记录，重跑时会按当时的环境重写本阶段的记录。两套校验在场时若结论不一致，流程以 `int2_interface_drift` 停下（9.5），不会出现“两种环境各出一套产物”的情况。
 
 ## 3. 流程与摘要绑定
 
@@ -320,7 +363,7 @@ B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可�
 | --- | --- | --- |
 | 取 | 冻结格式 `pm725.ranked-replay/frozen/v1` | 每组一份快照 `frozen/int2/<组>.json`。键集合、状态词表、题目清单规则与它的 `freeze.py` 一致。名次就是 `candidates` 的数组下标（从 1 起），快照里没有自报的名次或分数 |
 | 取 | 绑定元组 `(frozen_sha256, item_id, seed, "candidates" 或 "simple", candidate_id)`，`frozen_sha256 = digest_obj(快照)` | 冻结回执逐条列出元组索引；保管端报告里每条 pm-blind 判定都挂着完整元组；脱敏报告给前四项加名次（第 8 节） |
-| 取 | 信任锚规则：评分端要外部给的预期摘要，不能从待检文件重建信任锚 | `frozen_sha256` 记在保管端留存的冻结回执里；快照不带自摘要字段；评分和复算拿保管端的记录去比 `frozen/int2/` 下的文件（9.5）。与 #63 不同的一点：它的命令行把 `--expected-sha256` 设成必填；本层的 `--expected-freeze-sha256` 仍是可选参数，但不给时 `verify` 以退出码 4 结束并写明 `anchored = false`，不会报成通过（第 1 节） |
+| 取 | 信任锚规则：评分端要外部给的预期摘要，不能从待检文件重建信任锚 | `frozen_sha256` 记在保管端留存的冻结回执里；快照不带自摘要字段；评分和复算拿保管端的记录去比 `frozen/int2/` 下的文件（9.5）。与 #63 有意不同的一点：它的命令行把 `--expected-sha256` 设成必填；本层的 `--expected-freeze-sha256` 保持可选，不给时 `verify` 以退出码 4 结束并写明 `anchored = false`，不会报成通过。这是定下来的口径，理由见第 1 节 |
 | 不取 | 判分 `score.py` | 它只接受 schema 为 `pm725.ranked-replay/synthetic-e1/v1` 的合成 E1 蕴含图题包，在可见节点上做闭包和轨迹审计。#36 桥接题不是这种图。逐名次的判定仍由 `blindlib.score.score_run` 做；本层没有导入也没有重写 `score.py`，有测试守着 |
 | 不取 | 简单基线 `simple` | 它的基线规则是“取没有消费者的可导事实作前提、唯一缺口作结论”，只对可见蕴含图有定义。桥接题逐行 `simple = null`，所以本层没有可比的简单基线 |
 | 不取 | U/S 实验（充分性、支持性、反查重述）与 `verification_pending` | 同样依赖有限蕴含图。本层的判定是 #56 的记号级文本比对，没有内核核验，也没有未决状态 |
@@ -429,7 +472,9 @@ B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可�
 - 结构校验：#63 不在 dev 上，本层必须在没有它的情况下能跑。`ranked_replay_mirror.py` 是它 `freeze.py` 结构规则的本地镜像，标明了镜像的提交，#63 合入 dev 后删除。`research.ranked_replay.freeze` 可导入时两套都跑；镜像接受而它拒收，或它已不发布这个格式名，报 `int2_interface_drift` 并停下（退出码 3），不把三组记成 `tampered`。
   - “#63 在不在”的判据是 `research/ranked_replay/` 目录里直接有没有 `.py` 文件（`int2_binding.real_package_present`）。只剩 `__pycache__` 的目录不算在：检出过 PR #63、跑过它的测试、再切回本分支就会留下这样一个目录，`git status` 看不出来，Python 却把它当成命名空间包。复核前这种情况下命令行以 `ImportError` 回溯结束、测试模块一个用例都跑不起来；现在照常用镜像跑（已测）。
   - 包在、但 `freeze` 模块导入不了（改了名、被删、它自己的导入失败）：同样是 `int2_interface_drift`，不退回去只用镜像。`run` 和 `freeze` 在写出任何东西之前先问一次，所以这时运行目录不会留下半截产物（已测）。
-- 已在本地的一次性合并上核对过（本分支合入 `origin/pr-63` @ 353b662，没有推送，核对后已删除；按复核意见改完之后又照样做了一次）：真实的 `freeze.validate` 接受三份样例快照；58 种篡改 × 三组，镜像与真实校验函数的接受/拒收结论全部一致；真实校验函数在场时默认的 `run` 仍与仓内样例逐字节相同。这两个对照用例在 dev 上因 `research.ranked_replay` 不可导入而跳过，跳过原因写在用例里。
+  - 每个阶段实际用的是哪一套、各调用了几次，记在运行目录的 `environment/<阶段>.json` 里（2.1）。那是自报的环境记录，不进任何摘要，评分和复算都不读它。以 `int2_interface_drift` 停下的阶段不写记录（它什么都不写）。
+- 已在本地的一次性合并上核对过（本分支合入 `origin/pr-63` @ 353b662，没有推送，核对后已删除；按复核意见改完之后又照样做了一次，加环境记录之后又做了一次）：真实的 `freeze.validate` 接受三份样例快照；58 种篡改 × 三组，镜像与真实校验函数的接受/拒收结论全部一致；真实校验函数在场时默认的 `run` 仍与仓内样例逐字节相同。这两个对照用例在 dev 上因 `research.ranked_replay` 不可导入而跳过，跳过原因写在用例里。
+  - 加环境记录之后的那一次：本模块 110 个用例全部执行并通过，没有跳过。默认 `run` 进摘要的 91 个文件与只有镜像时逐字节相同，`tree_sha256` 相同；整棵目录里不同的只有 3 份环境记录，它们写的是 `research.ranked_replay.freeze+local_mirror`，真实校验函数在冻结、评分、复算里的调用次数是 3、6、6（与镜像相同）。
 
 ### 9.6 桥接题的 Top-1 / Top-k 汇总仍是本层暂定的
 
@@ -464,17 +509,19 @@ B 组的 7 个 Top-3 命中里，有 2 个是负例：前两名都写了“可�
 10. **k 与每题候选数的上限。** #63 的说明写“合成题最多五个候选，1 ≤ k ≤ 5”，这个限制在它的合成 E1 生成入口（`public_e1.generate`），不在 `freeze.validate` 里。本层每行的上限是运行配置的 `max_candidates`（样例是 4），快照里没有这个字段。要问：非 E1 题包的上限由谁定，记在哪。
 11. **Top-k 的命中规则。** #63 的 `_trial` 里，前 k 名有命中即 `hit`，优先于同一题里的 `false_accept`。本层的暂定规则也是这样，并因此可以被对冲（9.6）。要问：桥接题是否沿用，还是只认名次 1，或只认与名次 1 判定一致的名次。
 12. **摘要与文件写法。** 双方都用 #36 的 `digest_obj`（规范 JSON，无末尾换行）求摘要。#63 的命令行把文件写成规范字节加换行；本层按缩进 2 的排版写盘。摘要按对象算，与排版无关。要问：是否要求盘上字节也是规范形式。
-13. **接口何时稳定。** PR #63 未合入。合入时格式若有变，本层会以 `int2_interface_drift` 停下。要问：改 `SCHEMA` 或校验规则时能否告知；合入后本层删掉镜像、直接调用 `research.ranked_replay.freeze` 是否就是预期的用法。
+13. **接口何时稳定。** PR #63 未合入。合入时格式若有变，本层会以 `int2_interface_drift` 停下。格式不变的话，合入前后本层的产物摘要都不变，变的只有环境记录里的 `int2_validator`（2.1）。要问：改 `SCHEMA` 或校验规则时能否告知；合入后本层删掉镜像、直接调用 `research.ranked_replay.freeze` 是否就是预期的用法。
+
+没有列进来的一处差异：预期摘要是否必填。#63 必填，本层可选加退出码 4。这不是待确认的问题，是本层定下的口径（第 1 节）；#63 的命令行和格式都不受它影响，所以不需要对方答复。
 
 ### 9.8 #63 合入之后要做的
 
-1. 删除 `ranked_replay_mirror.py`，`int2_binding.py` 直接调用 `research.ranked_replay.freeze`；两个对照用例里的跳过分支一并去掉。
+1. 删除 `ranked_replay_mirror.py`，`int2_binding.py` 直接调用 `research.ranked_replay.freeze`；两个对照用例里的跳过分支一并去掉。环境记录（2.1）到时只剩一种校验可记：`int2_validator` 的两个标签、`int2_structural_check_calls` 里镜像那一项、覆盖两条分支的用例要一并改；记录本身和“不进摘要、没人读”的规矩保留，因为它记的仍是随环境而变的东西。
 2. 按 9.7 的答复改投影规则（“不可推出”的写法、`seed`、状态、标记位）；重新生成样例（`refresh-sample`），更新本文的摘要表。
 3. 若 #60 给出桥接题的判分与汇总口径，把 `int2_standin.classify` 换成读取它的结论，`scoring.project_rank` 这条经 pm-blind 文本比对的路径是保留、降为对照还是去掉，需要维护者定。
 
 ## 10. 验收 2 的测试与检测代码
 
-测试在 `tests/test_int3_blind_three_arm.py`（105 个，纯 Python，不需要 Lean 或 Rust 二进制；符号链接用例在不能建符号链接的平台上跳过；两个对照 PR #63 真实校验函数的用例在 `research.ranked_replay` 不可导入时跳过，在 dev 上就是这样，所以 dev 上是 105 个执行、103 个通过、2 个跳过）。“重锁”指攻击者把够得着的摘要全部重算：`public/`、三组输入输出、评测方的冻结回执；保管端目录和另行留存的摘要够不着。
+测试在 `tests/test_int3_blind_three_arm.py`（110 个，纯 Python，不需要 Lean 或 Rust 二进制；符号链接用例在不能建符号链接的平台上跳过；两个对照 PR #63 真实校验函数的用例在 `research.ranked_replay` 不可导入时跳过，在 dev 上就是这样，所以 dev 上是 110 个执行、108 个通过、2 个跳过）。“重锁”指攻击者把够得着的摘要全部重算：`public/`、三组输入输出、评测方的冻结回执；保管端目录和另行留存的摘要够不着。
 
 | 类别 | 场景 | 在哪一步被发现 | 检测代码 |
 | --- | --- | --- | --- |
@@ -537,7 +584,7 @@ INT-2 对接（第 9 节）另有 17 个测试：
 | 接口变了且快照文件不在（文件比对那一步碰不到 #63 的校验函数） | 逐组重建快照时暴露，整次评分停下，不写报告 | `int2_interface_drift` |
 | 题包视图被删；留存回执里的绑定被单独改；留存回执围着一份结构不合规的快照做；元组里的种子是布尔值 | 前三种分别报右列代码，第二种归在 `int2_binding_ok` 下；布尔种子解析不到 | `int2_pack_mismatch`、`int2_binding_mismatch`、`int2_snapshot_invalid`、`int2_tuple_unresolved` |
 
-复核后另加的用例（都在上面的 105 个之内）：
+复核后另加的用例（都在上面的 110 个之内）：
 
 | 场景 | 结果 | 检测代码 |
 | --- | --- | --- |
@@ -548,6 +595,18 @@ INT-2 对接（第 9 节）另有 17 个测试：
 | 冒用保留前缀的结论 | 拒收，报错带 `<组>/<匿名题号>/rank<r>` | `candidate_reserved_marker` |
 | 此前没有用例的检测代码（10.1 的大部分） | 各自触发一次并断言代码 | 见 10.1 |
 | 包里出现的每个检测代码都写在本文里 | 静态扫描包源码，逐个在本文里找 | 无 |
+
+环境记录（2.1）和退出码 4 的用例（5 个，都在上面的 110 个之内）：
+
+| 场景 | 结果 |
+| --- | --- |
+| 冻结、评分、两种范围的复算各写一份环境记录；`--no-write` 不写 | 记录里的标签是当前环境该用的那一套，调用次数是 3 / 6 / 6 / 6；窄范围的记录不覆盖全范围的；写盘的复算报告和其余带摘要的产物里没有校验标签，也不提 `environment`；快照被删时评分的调用次数如实降到 3 |
+| 两条分支各跑一次默认 `run`：只有镜像（把“包在不在”的判据按成不在）；一份与钉住的规则一致的 `research.ranked_replay.freeze` 在场（放进 `sys.modules` 的替身，校验函数借镜像的） | 两次的产物都与仓内样例逐字节相同，清单和 `tree_sha256` 相同；整棵目录里不同的文件只有 3 份环境记录，记录里不同的只有标签、“真包在不在”和调用次数；命令行两次打印的摘要除 `int2_validator` 外相同 |
+| 同一件事，用 PR #63 的真实代码（这几条断言加在“真实的 `freeze.validate` 接受样例快照”那个用例里，没有另起用例） | dev 上随那个用例跳过；合并核对时通过：产物与仓内样例逐字节相同，记录写的是 `research.ranked_replay.freeze+local_mirror`，真实校验函数的调用次数与镜像相同、不是 0 |
+| 环境记录被删（整个目录、单个文件）、改成另一套校验的标签并写上“已通过、有锚”、写成乱码、目录里多一个文件、目录换成文件、记录换成目录、记录换成指向保管端留存回执的符号链接、目录换成指向 `custodian/` 的符号链接、记录换成留存回执的硬链接 | 十种改法下，评分、带摘要的全范围复算、不带摘要的窄范围复算的退出码（0 / 0 / 4）和整份输出都与没动过时相同；留存回执、两份报告、两份复算报告的字节相同；前五种和硬链接那一种照常重写记录，其余四种不写并报原因；符号链接没有被顺着写，硬链接另一头的留存回执没有被改；多出来的文件在样例比对里报 `unexpected` |
+| 报告被改的运行，环境记录里写上“已通过、有锚” | 复算仍是退出码 3 |
+| 评分和两种范围的复算过程中打开来读的每一个文件 | 没有一个在 `environment/` 下（探针同时确认看得到对留存回执和冻结输出的读取）；`envrecord.py` 里没有读文件或列目录的调用；包里别的模块只通过写入、清单排除、打印标签这三处碰它 |
+| `verify` 的退出码：参数可选；`ok` 与 `anchored` 的四种组合；两种范围 × 带不带发布摘要，外加写盘的一种；冻结摘要给错（全零、别的摘要、空串、大写）；报告被改的运行 | 0 只在 `ok` 和 `anchored` 都为真时给；不带冻结摘要一律是 4（`ok = true`、`anchored = false`、结论是目录内自洽），带对了是 0，给错是 3；被改的运行带不带摘要都是 3 |
 
 冻结绑定另有测试：没有留存回执不能评分（`held_freeze_receipt_missing`）、留存回执损坏（`held_freeze_receipt_invalid`）、报告或逐名次评分报告被改并重算摘要（`recompute_mismatch`、`blind_verify_failed`）、评分的 `run_id` 不带留存回执摘要（`score_not_bound_to_freeze`）、冻结后改工作副本（`arm_output_changed_after_freeze`，分数不变）。
 
@@ -589,7 +648,7 @@ INT-2 对接（第 9 节）另有 17 个测试：
 
 - `run_config.json`：样例运行配置（预算字段名同 #47；`k = 3`，`max_candidates = 4`）。
 - `arm_outputs/<组>/`：三组的冻结模拟输出与各自的缓存文件。由 `sim_arms.py` 的规则模拟臂生成：每个模拟臂只读自己的输入目录，用几条字符串规则从题面拼候选，再按呈现位置套用固定的事件脚本（超时、报错、拒答、重试、缺用量、空答）。规则是看过合成母版的作者手写的，目的是让每种结果类别都出现；用量是由题面长度算出的假数。
-- `expected/tree_manifest.json`：默认参数下整棵运行目录 91 个文件的摘要清单。
+- `expected/tree_manifest.json`：默认参数下运行目录的摘要清单，91 个文件。清单里的 `not_in_tree_sha256` 列出不进清单的四个路径（`environment/` 下的环境记录，2.1）和原因；默认运行实际写出其中 3 份，所以盘上是 94 个文件。
 - `expected/` 下另有可直接打开看的副本：`public/` 三个文件、`frozen/freeze_receipt.json`、`frozen/int2/`（三份 INT-2 冻结快照和题包视图 `pack.json`）、`report/` 两个文件，以及合成样例的 `custodian/custody_record.json`、`custodian_report.json`、`verify_report.json`。
 
 母版直接用 `benchmarks/blind/examples/synthetic/master.json`，没有复制。发布策略取 `include_unqualified = true`（与 #56 的 demo 相同），为的是让“未定题不可测”这一类出现。
@@ -622,6 +681,7 @@ INT-2 对接（第 9 节）另有 17 个测试：
 15. **INT-2 快照里的保留标记**（9.3）。“不可推出”的候选在快照里是一条结论为保留标记的“陈述”。不读本文的工具会把它当成真陈述；本层只能在自己的冻结入口拒收冒用前缀的真结论，管不了别人怎么读快照。
 16. **`candidate_id` 可被反查**。它是候选内容的摘要，“不可推出 + 原因代码”这种候选只有几种取值。所以 `frozen/int2/` 和冻结回执与三组输出同级，不是脱敏材料；脱敏报告里不给 `candidate_id`（已测）。`int2_first_correct` 给出的名次和原有的 `first_correct_rank` 是同一个信息，没有多露。
 17. **快照与本层输出不是互相独立的两份证据**。快照由本层输出投影而来，评分读的是输出，不是快照。快照被改会被发现并报出，但它不参与判分。
+18. **环境记录被改**（2.1）。`environment/<阶段>.json` 不在任何摘要里，被删、被改都查不出来，本层也不去查。它因此不能当证据用，评分和复算也不读它。能确认用了哪套结构校验的办法只有在自己的环境里重跑。
 
 ## 13. 未过项与未做的事
 
@@ -629,7 +689,8 @@ INT-2 对接（第 9 节）另有 17 个测试：
 - **正式 30 题未封存**（#36 仍开着）。本层只在合成题集上跑过；非合成题集只测了拒绝路径（演示密钥、Git 工作树）。
 - **与 INT-2 的对接只到冻结格式和绑定为止**。对接钉在 PR #63 @ 353b662，它未复核、未合入，可能再变。#63 的判分只对合成 E1 蕴含图有定义，本层的桥接题用不上：判定是 #56 的文本比对，没有内核核验，没有“核验未决”，没有简单基线，没有 U/S 实验。Top-1 / Top-k 的汇总仍是本层暂定的，暂定的 Top-k 规则可以被对冲，本层只把受影响的命中数单独列出，没有修规则。
 - **“不可推出”在 #63 的格式里没有位置**，本层用保留标记占位（9.3、9.7 第 1 条）。这是本层单方面的约定，#60 的贡献者还没有确认。9.7 的 13 个问题都还没有答复。
-- **信任锚规则只做到“不给就不报通过”，没有做到 #63 那样必填**。`--expected-freeze-sha256` 仍是可选参数：不给时 `verify` 退出码 4、`anchored = false`，`score` 照常评分并在输出里记 `not_supplied`。给了的时候，工具也只知道调用方给了一个对得上的值，核实不了它是不是在冻结当时另行留存的。一条命令的 `run` 里用的是同一个进程刚算出的值（输出里 `verify_anchor_origin = same_process_one_command_run`），仓内样例的 `verify_report.json` 因此写着 `anchored = true`，那只说明核对这条线是通的。
+- **预期摘要不是必填，这一点与 #63 不同，是有意的**（第 1 节）。`--expected-freeze-sha256` 保持可选：不给时 `verify` 退出码 4、`anchored = false`，不报通过；`score` 照常评分并在输出里记 `not_supplied`。没有做到的是：给了的时候，工具也只知道调用方给了一个对得上的值，核实不了它是不是在冻结当时另行留存的。一条命令的 `run` 里用的是同一个进程刚算出的值（输出里 `verify_anchor_origin = same_process_one_command_run`），仓内样例的 `verify_report.json` 因此写着 `anchored = true`，那只说明核对这条线是通的。
+- **用了哪套 INT-2 结构校验，只有一份自报的记录**。`environment/<阶段>.json` 没有摘要保护，也不能有（放进摘要，样例就不能在 #63 合入前后都逐字节复现）。它解决的是“只拿到运行目录的人看不到这一项”，解决不了“这一项是不是真的”（第 12 节第 18 条）。
 - **dev 上用的是结构校验的本地镜像，不是 #63 的代码**。镜像与真实校验函数的一致性只在一次本地合并上核对过（58 种篡改 × 三组）；镜像没覆盖到的拒收规则若存在，dev 上查不出来。#63 合入后镜像应删除（9.8）。
 - **混组只查得到一部分**。冻结之后的换组、对调、改动都能对着保管端留存的回执查出来。冻结之前，查得到的只有标签不符、模型标识不符、别组命名空间的缓存、两组逐字节相同的文件和逐字相同的整份重放；三组共用模型时的单行混入、改过一处的重放都查不到（第 12 节第 1 条）。验收里“混组”一项因此只能算部分满足。
 - **泄漏检查查不到改写过的泄漏**，带泄漏的组也没有自动作废（第 12 节第 10、14 条）。
@@ -637,7 +698,7 @@ INT-2 对接（第 9 节）另有 17 个测试：
 - **角色隔离只在目录层面**。单机一条命令里，评测方阶段会把回执写进 `custodian/`，保管端阶段与评测方阶段由同一个进程执行。独立保管人、独立评测方和独立复跑者需要另外安排（#62）。
 - **复算不是另一套实现**。保管端复算与评分走同一个函数 `scoring.derive_scores`，独立的是输入（只用保管端材料和冻结产物）和执行时点，不是代码。第二条路径只有 pm-blind 自带的 `verify_run`，它覆盖逐名次的评分文档，不覆盖本层的汇总、计费和脱敏报告。
 - **超限处理**按 #47 整份拒收，没有“截断”或“记超时”的路径。
-- **Windows 未实测**。代码没有调用外部命令，路径统一用 POSIX 相对路径，输出统一 LF；符号链接用例在无权限时跳过并说明原因。本次只在 Linux x86_64 上跑过（Python 3.13.18；系统自带的 3.9.25 下本模块的 105 个用例同样是 103 个通过、2 个跳过）。
+- **Windows 未实测**。代码没有调用外部命令，路径统一用 POSIX 相对路径，输出统一 LF；符号链接用例在无权限时跳过并说明原因。本次只在 Linux x86_64 上跑过（Python 3.13.18；系统自带的 3.9.25 下本模块的 110 个用例同样是 108 个通过、2 个跳过）。
 - **#47 的 `not_measured` A/B 兼容回执**（`ab_compare`）没有接入；它只有两组。
 - **KB 没有新增分片**：本单不产生数学结论。
 

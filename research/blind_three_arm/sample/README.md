@@ -9,7 +9,7 @@
 | `run_config.json` | 样例运行配置：预算字段名同 #47，`k = 3`，`max_candidates = 4`，`paid_model_calls = false` |
 | `arm_outputs/<组>/arm_output.json` | 该组的冻结模拟输出（每个匿名题号一行，候选有序） |
 | `arm_outputs/<组>/cache/parsed_goals.json` | 该组自己命名空间下的缓存文件（演示跨组缓存检查用） |
-| `expected/tree_manifest.json` | 默认参数下整棵运行目录每个文件的 SHA-256 与总摘要 |
+| `expected/tree_manifest.json` | 默认参数下运行目录 91 个文件各自的 SHA-256 与总摘要 `tree_sha256`。`not_in_tree_sha256` 列出不进清单的路径：`environment/` 下的环境记录（各阶段用了哪套 INT-2 结构校验）。它们随环境而变，放进来样例就不能在 #63 合入前后都逐字节复现 |
 | `expected/public/` | 三组可见的三个文件：匿名可见包、运行配置、发布回执 |
 | `expected/frozen/` | 冻结回执；`int2/` 下是三份 INT-2 冻结快照（格式 `pm725.ranked-replay/frozen/v1`，取自 PR #63 @ 353b662，未合入）和它们对应的题包视图 `pack.json` |
 | `expected/report/` | 脱敏三组报告、复算结论 |
