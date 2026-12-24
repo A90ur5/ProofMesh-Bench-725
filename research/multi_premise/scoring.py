@@ -11,7 +11,9 @@
 晋升条件（缺任何一条都停在 `unknown`，默认不晋升）：
 
 1. 候选不是变体（`variant is None`）；
-2. 固定源复核回执通过，且**按内容**绑定：回执里被复核陈述的摘要、来源、版本，与隐藏记录、候选逐项相同；
+2. 固定源复核回执的必过项全过、执行了的附加项没有失败（状态为 `required_checks_passed` 或 `passed`），
+   且**按内容**绑定：回执里被复核陈述的摘要、来源、版本，与隐藏记录、候选逐项相同。
+   `required_checks_passed` 不是整体通过：回执里没执行的项原样写进结果的 `recheck.unexecuted_checks`；
 3. 补证是关于这条声明、这个槽位、这份源码摘要、这道题的目标的；
 4. 每条前提都有内核核验过的事实来源，轨迹里没有候选没列出的顶层前提，也没有任何仍缺的前提；
 5. 来源声明不是被隐藏声明，也不传递依赖它；
@@ -52,7 +54,7 @@ from .evidence import (
     CYCLE_REASONS, FACT_SOURCES, INCONCLUSIVE_REASONS, LEAK_REASONS, SLOT_REASONS, extra_trace_paths, kernel_verified,
     premise_sources, validate_certificate, validate_evidence,
 )
-from .recheck import validate_receipt
+from .recheck import PROMOTABLE_STATUSES, validate_receipt
 
 FINAL_CLASSES = ("accepted", "rejected", "unknown")
 STATEMENT_MISMATCH = ("conclusion_mismatch", "premise_mismatch", "partial_premise_match")
@@ -140,7 +142,7 @@ def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: di
     """固定源复核是否足以支持晋升。返回 `(状态, 阻止晋升的原因码)`；列表为空才可以晋升。
 
     回执编号要对得上（逐跳传递），但绑定靠的是内容：回执写下的陈述摘要、来源、版本、关系标签，
-    必须与隐藏记录和候选的实际内容相同。只把候选的回执编号改成一份通过的回执，过不了这里。
+    必须与隐藏记录和候选的实际内容相同。只把候选的回执编号改成一份必过项全过的回执，过不了这里。
     """
     declared = candidate["declaration"] is not None
     owner = candidate if declared else hidden
@@ -153,7 +155,8 @@ def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: di
         or recheck["declaration"] != owner["declaration"] or recheck["slot_id"] != owner["slot_id"]
     ):
         return "unbound", ["fixed_source_recheck_unbound"]
-    if recheck["status"] != "passed":
+    # 只有必过项全过、且执行了的附加项没有失败的回执可以支持晋升（`failed` / `not_run` 都不行）。
+    if recheck["status"] not in PROMOTABLE_STATUSES:
         return recheck["status"], [f"fixed_source_recheck_{recheck['status']}"]
 
     blocks: list[str] = []
@@ -183,7 +186,8 @@ def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: di
             blocks.append("candidate_version_differs_from_fixed_source")
     elif {k: candidate["version"][k] for k in TOOLCHAIN_KEYS} != {k: binding["version"][k] for k in TOOLCHAIN_KEYS}:
         blocks.append("candidate_version_differs_from_fixed_source")
-    return ("unbound" if "fixed_source_recheck_unbound" in blocks else "passed"), blocks
+    # 状态原样取回执的：`required_checks_passed` 不改写成 `passed`，免得把没执行的附加项读成通过。
+    return ("unbound" if "fixed_source_recheck_unbound" in blocks else recheck["status"]), blocks
 
 
 def _certificate(hidden: dict[str, Any], candidate: dict[str, Any], certificate: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -296,7 +300,12 @@ def score_candidate(
             "reconstruction": reconstruction,
             "premise_trace": premise_trace,
             "evidence": evidence_view,
+            # `status` 为 `required_checks_passed` 时回执不是整体通过：哪些项执行了、哪些没有，原样取自回执。
             "recheck": {"present": recheck is not None, "status": recheck_status,
+                        "executed_checks": recheck["executed_checks"] if recheck is not None else None,
+                        "unexecuted_checks": ([{"id": u["id"], "status": u["status"]} for u in recheck["unexecuted_checks"]]
+                                              if recheck is not None else None),
+                        "not_applicable_checks": recheck["not_applicable_checks"] if recheck is not None else None,
                         "kernel_independence": recheck["kernel_independence"] if recheck is not None else None,
                         "blocks_promotion": recheck_blocks},
             "control_certificate": cert,
@@ -476,7 +485,7 @@ def score_candidate(
         blockers.append("evidence_trace_not_covered_by_candidate")
     blockers.extend(recheck_blocks)
     # 补证必须钉在回执核对过的那份源码上（请求里带 source_sha256，由核验器与槽位固定摘要比较）。
-    if recheck is not None and recheck["status"] == "passed" and (
+    if recheck is not None and recheck["status"] in PROMOTABLE_STATUSES and (
             item["candidate"]["source_sha256"] != recheck["digests"]["source_file_sha256"]):
         blockers.append("evidence_source_not_pinned")
     if blockers:

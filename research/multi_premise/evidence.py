@@ -8,6 +8,7 @@
 - `live_kernel`：本机有槽位 Lean，现场重跑全部查询，并要求与已提交的证据包逐字节一致；
 - `committed_artifact`：本机没有 Lean，读取已提交的证据包 `data/kernel-evidence.json`，
   先核对自摘要、产生它的 `relation_evidence` 代码摘要、槽位源码摘要与查询计划，再使用。
+  命令行的 `--bundle` 指向内容不同的证据包文件时，核对照旧，但标注是 `supplied_bundle_file`（见 cli.py）。
 
 前提在各跳之间只按「声明 + 前提名 ↔ 轨迹路径 `/前提名`」对齐，不按位置，也不比较文本。
 """

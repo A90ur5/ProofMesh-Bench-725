@@ -3,6 +3,11 @@
 报告只是 `(已提交的输入, 内核证据包)` 的纯函数：不含时间、路径、主机信息，也不含取证方式。
 取证方式（现场内核 / 已提交证据包）由命令行写进 `run-status.json` 并体现在退出码上。
 
+固定源复核回执里的 `atlas_entries_binding` 要用 pm-atlas 重新索引才能执行，有没有 pm-atlas 取决于运行环境，
+所以报告里的回执不带这一项的结果（记 `not_run`，回执状态是 `required_checks_passed` 而不是 `passed`）。
+唯一的例外只会收紧：命令行在本次运行里重新索引得到了**不一致**的摘要时，把它交给 `build`，
+回执随之为 `failed`，依赖它的候选全部不晋升。
+
 全部候选都经 `scoring.score_candidate` 这一个入口计分。预期只写在校准对照上；
 语料与搜索两类是测量，不预设结果，原始分母原样保留。
 """
@@ -89,6 +94,8 @@ def _compact(score: dict[str, Any]) -> dict[str, Any]:
         "candidate_arity": rec["candidate_arity"] if rec else None,
         "evidence": None if ev is None else {k: ev.get(k) for k in ("query_id", "verdict", "reason", "goal", "bound", "side", "relation_hint")},
         "recheck_status": score["recheck"]["status"],
+        "recheck_unexecuted_checks": (None if score["recheck"]["unexecuted_checks"] is None
+                                      else [u["id"] for u in score["recheck"]["unexecuted_checks"]]),
         "recheck_kernel_independence": score["recheck"]["kernel_independence"],
         "counts_as_search_success": score["counts_as_search_success"],
         "math_false_accept_sample": score["math_false_accept_sample"],
@@ -108,8 +115,10 @@ def _tally(rows: list[dict[str, Any]]) -> dict[str, Any]:
 class Context:
     """一次评分用到的固定输入。全部来自已提交文件与证据包。"""
 
-    def __init__(self, bundle: dict[str, Any]) -> None:
+    def __init__(self, bundle: dict[str, Any], atlas_mismatch_sha256: str | None = None) -> None:
         self.bundle = bundle
+        # 只在命令行本次重新索引得到与记录不一致的摘要时给出；给了，公开样例的回执即为 failed。
+        self.atlas_mismatch_sha256 = atlas_mismatch_sha256
         self.slot = load_slot(SLOT)
         self.cards = bundle["declarations"]
         self.report = load_corpus_report()
@@ -117,7 +126,9 @@ class Context:
         # 逐候选的评分输入原样留存，`cli export-inputs` 写出后可用 `cli score` 单条重放。
         self.inputs: dict[str, dict[str, Any]] = {}
         self.record = load_pr58_sample()
-        self.receipt = recheck_fixed_source(self.record, kernel_card=self.cards[K3])
+        if atlas_mismatch_sha256 is not None and atlas_mismatch_sha256 == self.record["version"].get("atlas_entries_sha256"):
+            raise ValueError("atlas_mismatch_sha256 equals the digest the record claims; a matching re-index is not part of the report")
+        self.receipt = recheck_fixed_source(self.record, kernel_card=self.cards[K3], atlas_entries_sha256=atlas_mismatch_sha256)
         self.hidden = self.hidden_for(K3_GOAL)
         self.base = cand.candidate_from_record(
             self.record, candidate_id="hb-full", origin="calibration_control", slot=self.slot, recheck=self.receipt)
@@ -227,7 +238,8 @@ def heath_brown_matrix(ctx: Context) -> dict[str, Any]:
     row("recheck", "没有固定源复核回执", no_receipt, "k3-after-evidence", None, ("unknown", "fixed_source_recheck_missing"))
 
     def rechecked(candidate_id: str, record: dict[str, Any], *, kernel: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
-        r = recheck_fixed_source(record, kernel_card=ctx.cards[K3] if kernel else None)
+        r = recheck_fixed_source(record, kernel_card=ctx.cards[K3] if kernel else None,
+                                 atlas_entries_sha256=ctx.atlas_mismatch_sha256)
         c = cand.candidate_from_record(record, candidate_id=candidate_id, origin="calibration_control", slot=ctx.slot, recheck=r)
         return c, r
 
@@ -492,15 +504,36 @@ def masked_positive(ctx: Context) -> dict[str, Any]:
 # 报告
 # ---------------------------------------------------------------------------
 
-def build(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def recheck_coverage(scores: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """全部候选的固定源复核覆盖范围：各状态的条数、没执行的项，以及通过的候选里有多少建立在没执行完的回执上。"""
+    views = {cid: s["recheck"] for cid, s in scores.items()}
+    accepted = [cid for cid, s in scores.items() if s["final_class"] == "accepted"]
+    return {
+        "note": "recheck 状态为 required_checks_passed 的回执不是整体通过：必过项全过，但还有附加项没执行。"
+                "状态为 passed 的回执才是每一项都执行并通过。",
+        "candidates_by_recheck_status": dict(sorted(Counter(v["status"] for v in views.values()).items())),
+        "unexecuted_checks_by_candidate_count": dict(sorted(Counter(
+            f"{u['id']}:{u['status']}" for v in views.values() for u in v["unexecuted_checks"] or []).items())),
+        "accepted": len(accepted),
+        "accepted_on_recheck_with_unexecuted_checks": sum(bool(views[cid]["unexecuted_checks"]) for cid in accepted),
+        "accepted_on_fully_executed_recheck": sum(views[cid]["status"] == "passed" for cid in accepted),
+    }
+
+
+def build(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """返回 `(报告, 逐候选完整计分结果)`。两者都不含运行环境信息。"""
-    report, scores, _inputs = build_with_inputs(bundle)
+    report, scores, _inputs = build_with_inputs(bundle, atlas_mismatch_sha256=atlas_mismatch_sha256)
     return report, scores
 
 
-def build_with_inputs(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, dict[str, Any]]]:
-    """同 `build`，另外返回逐候选的评分输入（隐藏记录、候选、补证条目、回执、证书），供单条重放。"""
-    ctx = Context(bundle)
+def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | None = None,
+                      ) -> tuple[dict[str, Any], dict[str, Any], dict[str, dict[str, Any]]]:
+    """同 `build`，另外返回逐候选的评分输入（隐藏记录、候选、补证条目、回执、证书），供单条重放。
+
+    `atlas_mismatch_sha256`：命令行本次用 pm-atlas 重新索引得到、且与记录**不一致**的摘要。只用来收紧
+    （回执为 failed，候选不晋升）；一致的结果不进报告，否则同一份输入在有无 pm-atlas 的环境里会得到两份不同的报告。
+    """
+    ctx = Context(bundle, atlas_mismatch_sha256)
     matrix = heath_brown_matrix(ctx)
     trace = pair_trace(ctx)
     masked = masked_positive(ctx)
@@ -532,7 +565,11 @@ def build_with_inputs(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
         "planted_masked_positive_reaches_accepted": masked["planted_positive"]["reachable_positive_found"],
         "planted_never_counts_as_search_success": not any(
             s["counts_as_search_success"] for s in ctx.scores.values() if s["candidate_id"].startswith("planted")),
+        # 回执里只要有没执行的项，结果里的 recheck 状态就不得是不带限定的 passed。
+        "recheck_with_unexecuted_checks_never_reported_as_passed": not any(
+            s["recheck"]["status"] == "passed" and s["recheck"]["unexecuted_checks"] for s in ctx.scores.values()),
     }
+    coverage = recheck_coverage(ctx.scores)
     findings = {
         "pair_49_closes": trace["closes"],
         "autonomous_search_positive_found": masked["autonomous_search"]["autonomous_positive_found"],
@@ -551,6 +588,13 @@ def build_with_inputs(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
                              f"#42 的 23 条真实边预置后 {findings['corpus_23_planted_reachable']} 条到达 accepted。"})
     unmet.append({"code": "depends_on_unmerged_pr58",
                   "summary": "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入，须以合入版本重新验收。"})
+
+    if coverage["unexecuted_checks_by_candidate_count"]:
+        listed = "、".join(f"{u['id']}（{u['status']}）" for u in ctx.receipt["unexecuted_checks"]) or "见 source_recheck_coverage"
+        unmet.append({"code": "fixed_source_recheck_not_fully_executed",
+                      "summary": f"固定源复核回执的状态是 {ctx.receipt['status']}，不是整体通过：未执行 {listed}。"
+                                 f"{coverage['accepted']} 条 accepted 里有 {coverage['accepted_on_recheck_with_unexecuted_checks']} 条"
+                                 "建立在这样的回执上。"})
 
     def status(*keys: str) -> str:
         return "met" if all(checks[k] for k in keys) else "not_met"
@@ -579,8 +623,12 @@ def build_with_inputs(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
         "inputs": {
             "semantic_record": {"origin": ctx.record["origin"], "record_sha256": ctx.record["record_sha256"],
                                 "upstream_sha256": ctx.record["upstream_sha256"], "provenance": fixture_provenance()},
+            # 状态与覆盖范围原样取自回执：`required_checks_passed` 不是整体通过，没执行的项逐条列出。
             "source_recheck": {"status": ctx.receipt["status"], "receipt_sha256": ctx.receipt["receipt_sha256"],
                                "checks": [{"id": c["id"], "status": c["status"]} for c in ctx.receipt["checks"]],
+                               "executed_checks": ctx.receipt["executed_checks"],
+                               "unexecuted_checks": ctx.receipt["unexecuted_checks"],
+                               "not_applicable_checks": ctx.receipt["not_applicable_checks"],
                                "atlas_entries_binding": ctx.receipt["atlas_entries_binding"]["status"],
                                "upstream_recheck_from_source": ctx.receipt["upstream_recheck_from_source"]["status"]},
             "kernel_evidence": {k: bundle[k] for k in ("bundle_sha256", "request_sha256", "result_sha256", "replay_sha256",
@@ -592,6 +640,7 @@ def build_with_inputs(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
         "calibration": matrix,
         "pair_trace": trace,
         "masked_positive": masked,
+        "source_recheck_coverage": coverage,
         "calibration_checks": checks,
         "calibration_checks_met": all(checks.values()),
         "issue_acceptance": issue_acceptance,
@@ -609,6 +658,9 @@ def build_with_inputs(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
             "记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。",
             "关系标签 explicit_implication 来自 #58 的静态抽取，尚无独立复核人签字。",
             "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入。",
+            "固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding"
+            "（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行并写进 run-status.json），"
+            "upstream_recheck_from_source 在 dev 上不可用；accepted 都建立在这样的回执上。",
         ],
     }
     return seal(body, "report_sha256"), scores, dict(sorted(ctx.inputs.items()))

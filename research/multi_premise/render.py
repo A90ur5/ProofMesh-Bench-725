@@ -21,6 +21,36 @@ def _reasons(t: dict[str, Any]) -> list[str]:
     return [f"- `{k}`：{v}" for k, v in t["by_first_reason"].items()]
 
 
+def _recheck_scope(report: dict[str, Any]) -> list[str]:
+    """固定源复核到底执行了哪些项。状态不是 `passed` 时明说它不是整体通过。"""
+    r, cov = report["inputs"]["source_recheck"], report["source_recheck_coverage"]
+    if r["status"] == "passed":
+        verdict = "每一项都执行并通过。"
+    elif r["status"] == "required_checks_passed":
+        verdict = "**这不是整体通过**：必过项全过，但下面列出的项没有执行。"
+    else:
+        verdict = "**没有通过**。"
+    unexecuted = [f"- 未执行 `{u['id']}`（`{u['status']}`）：{u['reason']}" for u in r["unexecuted_checks"]]
+    if r["atlas_entries_binding"] == "not_run":
+        atlas = ("`atlas_entries_binding` 在报告里记未执行：它要用 pm-atlas 重新索引，结果随运行环境而定，"
+                 "由 `cli run` / `cli recheck` / `cli atlas-check` 逐次执行，结果见 `run-status.json`；"
+                 "重新索引与记录不一致时回执为 `failed`，候选不晋升。")
+    else:
+        atlas = f"`atlas_entries_binding` 在本次运行里执行了，结果 `{r['atlas_entries_binding']}`。"
+    return [
+        "## 固定源复核的覆盖范围", "",
+        f"公开样例的复核回执 `{r['receipt_sha256']}`，状态 `{r['status']}`。{verdict}", "",
+        "- 已执行：" + ("、".join(f"`{c}`" for c in r["executed_checks"]) or "（无）"),
+        *(unexecuted or ["- 未执行：（无）"]),
+        *([f"- 不适用：{'、'.join(f'`{c}`' for c in r['not_applicable_checks'])}"] if r["not_applicable_checks"] else []),
+        "",
+        atlas, "",
+        f"全部候选按复核状态计数：{'，'.join(f'`{k}` {v}' for k, v in cov['candidates_by_recheck_status'].items())}。"
+        f"通过的 {cov['accepted']} 条里，{cov['accepted_on_recheck_with_unexecuted_checks']} 条建立在有未执行项的回执上，"
+        f"{cov['accepted_on_fully_executed_recheck']} 条建立在每一项都执行了的回执上。", "",
+    ]
+
+
 def markdown(report: dict[str, Any]) -> str:
     cal, trace, masked = report["calibration"], report["pair_trace"], report["masked_positive"]
     planted, auto = masked["planted_positive"], masked["autonomous_search"]
@@ -30,6 +60,7 @@ def markdown(report: dict[str, Any]) -> str:
         "本文件由 `python3 -m research.multi_premise.cli run` 生成，不记录运行方式；现场内核重跑还是读取已提交证据，",
         "见同目录输出的 `run-status.json` 与命令退出码。", "",
         "全部数字只描述计分路径的行为，不是盲测成绩，也不是任何真实增益。", "",
+        *_recheck_scope(report),
         "## 一、Heath-Brown 两前提应用的校准", "",
         f"隐藏记录 `{cal['hidden']['declaration']}`，前提 {cal['hidden']['premise_names']}，默认题目目标 `{cal['hidden']['goal']}`。"
         f"{_totals(cal['totals'])}；与预期一致 {cal['totals']['expectations_met']}/{cal['totals']['total']}。", "",

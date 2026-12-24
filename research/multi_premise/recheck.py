@@ -1,4 +1,4 @@
-"""第 2 跳：固定源复核。没有 **通过** 的复核回执，候选不得晋升为通过。
+"""第 2 跳：固定源复核。没有 **必过项全过** 的复核回执，候选不得晋升为通过。
 
 在 `dev` 上可做的部分（#58 的 `recheck_from_source` 尚未合入，为它留了具名空位）：
 
@@ -19,6 +19,21 @@
 
 内核导出从哪里来（现场 Lean，还是已提交的证据包）不写进回执：回执只由记录、槽位与导出内容决定，
 两种取法得到同一份回执。取法由调用方另行标注（`cli recheck` 的输出与退出码，`cli run` 的 run-status）。
+
+回执的整体状态不许说得比实际执行的多。必过项之外还有两个附加项（`ADDITIONAL_CHECKS`）：
+
+- `atlas_entries_binding`：记录声称的图谱摘要与 pm-atlas 重新索引是否一致。调用方给了重新索引的摘要才算执行；
+- `upstream_recheck_from_source`：留给 #58 的 `recheck_from_source`，在 `dev` 上执行不了，恒为 `not_available`。
+
+状态取值（`execution_summary`，生成与校验共用同一个函数）：
+
+- `failed`：任何一项执行了且没过（含附加项）；
+- `not_run`：没有失败，但必过项里有没执行的；
+- `required_checks_passed`：必过项全过，但还有附加项没执行。**这不是整体通过**，没执行的列在 `unexecuted_checks`；
+- `passed`：每一项都执行了且通过（附加项对该记录不适用的除外）。只要有一项没执行，就不会是这个值。
+
+回执顶层同时列出 `executed_checks`、`unexecuted_checks`（带状态与原因）、`not_applicable_checks`，
+三者与状态一样都在 `receipt_sha256` 的覆盖范围内，并且必须能由逐项结果重新推出。
 """
 
 from __future__ import annotations
@@ -39,6 +54,18 @@ REQUIRED_CHECKS = (
     "slot_binding", "source_file_sha256", "slot_pin", "declaration_header_line",
     "kernel_declaration", "kernel_premise_names", "kernel_text_bridge",
 )
+# 必过项之外的附加项：不计入必过，但执行了且失败时回执整体为 failed；没执行时回执不得写成 `passed`。
+ADDITIONAL_CHECKS = ("atlas_entries_binding", "upstream_recheck_from_source")
+STATUS_ALL_PASSED = "passed"
+STATUS_REQUIRED_PASSED = "required_checks_passed"
+RECEIPT_STATUSES = (STATUS_ALL_PASSED, STATUS_REQUIRED_PASSED, "failed", "not_run")
+# 可以支持晋升的回执状态。`required_checks_passed` 的回执仍可支持晋升，评分结果会原样带出未执行项。
+PROMOTABLE_STATUSES = (STATUS_ALL_PASSED, STATUS_REQUIRED_PASSED)
+_ADDITIONAL_STATUSES = {
+    "atlas_entries_binding": ("passed", "failed", "not_run", "not_applicable"),
+    "upstream_recheck_from_source": ("passed", "failed", "not_run", "not_available"),
+}
+_UNEXECUTED = ("not_run", "not_available")
 _KIT_ROOT = "kb/entries/lean_kits.d"
 _SPACE = re.compile(r"\s+")
 
@@ -60,6 +87,32 @@ def bridge_kernel(text: str, declaration: str) -> str:
     return _squash(text)
 
 
+def execution_summary(checks: list[dict[str, Any]], atlas: dict[str, Any], upstream: dict[str, Any]) -> dict[str, Any]:
+    """由逐项结果推出回执顶层的四个字段：状态、已执行项、未执行项、不适用项。
+
+    只要有一项没执行（`not_run` / `not_available`），状态就不会是 `passed`。
+    """
+    items = [(c["id"], c["status"], c["detail"]) for c in checks]
+    items.append((ADDITIONAL_CHECKS[0], atlas["status"], atlas["detail"]))
+    items.append((ADDITIONAL_CHECKS[1], upstream["status"], upstream["reason"]))
+    unexecuted = [{"id": i, "status": s, "reason": r} for i, s, r in items if s in _UNEXECUTED]
+    blocking = {u["id"] for u in unexecuted} & set(REQUIRED_CHECKS)
+    if any(s == "failed" for _i, s, _r in items):
+        status = "failed"
+    elif blocking or not set(REQUIRED_CHECKS) <= {i for i, _s, _r in items}:
+        status = "not_run"
+    elif unexecuted:
+        status = STATUS_REQUIRED_PASSED
+    else:
+        status = STATUS_ALL_PASSED
+    return {
+        "status": status,
+        "executed_checks": [i for i, s, _r in items if s in ("passed", "failed")],
+        "unexecuted_checks": unexecuted,
+        "not_applicable_checks": [i for i, s, _r in items if s == "not_applicable"],
+    }
+
+
 def repo_path_of(record: dict[str, Any]) -> str:
     """记录指向的源码文件在仓库里的路径。#58 样例的 `rel_path` 相对槽位根目录。"""
     source = record["source"]
@@ -72,7 +125,11 @@ def recheck_fixed_source(
     record: dict[str, Any], *, kernel_card: dict[str, Any] | None, slot_path: Path = SLOT,
     repo_root: Path = REPO_ROOT, atlas_entries_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """对一条固定源记录做复核，返回回执。`kernel_card` 为 None 时内核三项记 `not_run`，整体不算通过。"""
+    """对一条固定源记录做复核，返回回执。`kernel_card` 为 None 时内核三项记 `not_run`，整体不算通过。
+
+    `atlas_entries_sha256` 是调用方用 pm-atlas 重新索引得到的摘要：给了才算执行了 `atlas_entries_binding`，
+    与记录不符时回执整体为 `failed`；不给则该项记 `not_run`，回执至多是 `required_checks_passed`。
+    """
     if not isinstance(record, dict) or record.get("schema") != SOURCE_RECORD_SCHEMA or not sealed(record, "record_sha256"):
         raise ContractError("source record: schema or self-digest mismatch")
     slot = load_slot(slot_path)
@@ -142,22 +199,19 @@ def recheck_fixed_source(
             "direct equality (record is kernel text)" if kernel_form
             else "exact equality after let-substitution and own-namespace prefix removal")
 
-    statuses = {c["id"]: c["status"] for c in checks}
-    if any(statuses[c] == "failed" for c in REQUIRED_CHECKS):
-        status = "failed"
-    elif any(statuses[c] == "not_run" for c in REQUIRED_CHECKS):
-        status = "not_run"
-    else:
-        status = "passed"
-
     expected_atlas = record["version"].get("atlas_entries_sha256")
     if expected_atlas is None:
         atlas = {"status": "not_applicable", "detail": "the record carries no atlas binding"}
     elif atlas_entries_sha256 is None:
-        atlas = {"status": "not_run", "detail": "pm-atlas re-index not supplied; see `cli atlas-check`"}
+        atlas = {"status": "not_run", "detail": "no pm-atlas re-index was supplied to this receipt; "
+                                               "`cli run`, `cli recheck` and `cli atlas-check` execute it per run when pm-atlas is available"}
     else:
         atlas = {"status": "passed" if atlas_entries_sha256 == expected_atlas else "failed",
                  "detail": f"re-index {atlas_entries_sha256}, record {expected_atlas}"}
+    # 留给 #58 合入后的 `semantic_adapter.recheck_from_source`：届时填入两个摘要并纳入必过项。
+    upstream = {"status": "not_available", "reason": "PR #58 未合入 dev，pm-atlas 尚无 --semantic-out",
+                "atlas_entries_sha256": None, "records_sha256": None}
+    summary = execution_summary(checks, atlas, upstream)
 
     body = {
         "schema": RECHECK_SCHEMA,
@@ -165,7 +219,11 @@ def recheck_fixed_source(
         "declaration": declaration,
         "slot_id": record["slot_id"],
         "text_form": record["text_form"],
-        "status": status,
+        # 整体状态与它的覆盖范围。`required_checks_passed` 不是整体通过：没执行的项列在 `unexecuted_checks`。
+        "status": summary["status"],
+        "executed_checks": summary["executed_checks"],
+        "unexecuted_checks": summary["unexecuted_checks"],
+        "not_applicable_checks": summary["not_applicable_checks"],
         "required_checks": list(REQUIRED_CHECKS),
         "checks": checks,
         "premise_names": names,
@@ -182,13 +240,9 @@ def recheck_fixed_source(
         "kernel_independence": None if kernel_card is None else (
             "same_origin" if record["origin"] == "relation_evidence_export" else "independent_of_record"),
         "text_forms": forms,
-        # 可选项，不计入通过与否：记录声称的图谱摘要与 pm-atlas 重新索引是否一致。
+        # 附加项，不计入必过：记录声称的图谱摘要与 pm-atlas 重新索引是否一致。执行了且不一致时整体为 failed。
         "atlas_entries_binding": atlas,
-        # 留给 #58 合入后的 `semantic_adapter.recheck_from_source`：届时填入两个摘要并纳入必过项。
-        "upstream_recheck_from_source": {
-            "status": "not_available", "reason": "PR #58 未合入 dev，pm-atlas 尚无 --semantic-out",
-            "atlas_entries_sha256": None, "records_sha256": None,
-        },
+        "upstream_recheck_from_source": upstream,
         "digests": {"source_file_sha256": actual, "slot_file_sha256": file_sha256(Path(slot_path)),
                     "kernel_card_sha256": digest(kernel_card) if kernel_card is not None else None},
     }
@@ -197,13 +251,14 @@ def recheck_fixed_source(
 
 def validate_receipt(receipt: Any) -> dict[str, Any]:
     exact_keys(receipt, "source recheck receipt", {
-        "schema", "record_sha256", "declaration", "slot_id", "text_form", "status", "required_checks", "checks",
+        "schema", "record_sha256", "declaration", "slot_id", "text_form", "status", "executed_checks", "unexecuted_checks",
+        "not_applicable_checks", "required_checks", "checks",
         "premise_names", "binding", "kernel_independence", "text_forms", "atlas_entries_binding",
         "upstream_recheck_from_source", "digests", "receipt_sha256",
     })
     if receipt["schema"] != RECHECK_SCHEMA or not sealed(receipt, "receipt_sha256"):
         raise ContractError("source recheck receipt: schema or self-digest mismatch")
-    if receipt["status"] not in ("passed", "failed", "not_run"):
+    if receipt["status"] not in RECEIPT_STATUSES:
         raise ContractError("source recheck receipt: unknown status")
     if receipt["kernel_independence"] not in (None, "same_origin", "independent_of_record"):
         raise ContractError("source recheck receipt: unknown kernel_independence")
@@ -225,14 +280,25 @@ def validate_receipt(receipt: Any) -> dict[str, Any]:
         exact_keys(c, f"source recheck receipt.checks[{i}]", {"id", "status", "detail"})
         if c["status"] not in ("passed", "failed", "not_run") or not isinstance(c["id"], str):
             raise ContractError(f"source recheck receipt.checks[{i}]: unknown id or status")
-    # 状态必须能由逐项结果重新推出：只改状态字段会被发现。连同逐项结果一起改并重算自摘要则发现不了，
-    # 回执是保管方提供的受信输入，自摘要只防无意的改动（见 docs/INT1_MULTI_PREMISE_E1.md「信任边界」）。
-    statuses = {c["id"]: c["status"] for c in receipt["checks"]}
+        if not isinstance(c["detail"], str):
+            raise ContractError(f"source recheck receipt.checks[{i}]: detail must be a string")
+    atlas = exact_keys(receipt["atlas_entries_binding"], "source recheck receipt.atlas_entries_binding", {"status", "detail"})
+    upstream = exact_keys(receipt["upstream_recheck_from_source"], "source recheck receipt.upstream_recheck_from_source",
+                          {"status", "reason", "atlas_entries_sha256", "records_sha256"})
+    for name, item, text in ((ADDITIONAL_CHECKS[0], atlas, "detail"), (ADDITIONAL_CHECKS[1], upstream, "reason")):
+        if item["status"] not in _ADDITIONAL_STATUSES[name] or not isinstance(item[text], str):
+            raise ContractError(f"source recheck receipt.{name}: unknown status or missing {text}")
+    # 状态与三张清单必须能由逐项结果重新推出：只改状态字段、或把没执行的项从清单里拿掉，都会被发现。
+    # 连同逐项结果一起改并重算自摘要则发现不了，回执是保管方提供的受信输入，自摘要只防无意的改动
+    # （见 docs/INT1_MULTI_PREMISE_E1.md「信任边界」）。
+    ids = [c["id"] for c in receipt["checks"]]
     required = receipt["required_checks"]
-    if not isinstance(required, list) or tuple(required) != REQUIRED_CHECKS or any(c not in statuses for c in required):
-        raise ContractError("source recheck receipt: required checks are missing")
-    derived = ("failed" if any(statuses[c] == "failed" for c in required)
-               else "not_run" if any(statuses[c] == "not_run" for c in required) else "passed")
-    if derived != receipt["status"]:
+    if not isinstance(required, list) or tuple(required) != REQUIRED_CHECKS or ids != list(REQUIRED_CHECKS):
+        raise ContractError("source recheck receipt: checks must be exactly the required checks, in order")
+    derived = execution_summary(receipt["checks"], atlas, upstream)
+    if derived["status"] != receipt["status"]:
         raise ContractError("source recheck receipt: status does not follow from its checks")
+    for key in ("executed_checks", "unexecuted_checks", "not_applicable_checks"):
+        if receipt[key] != derived[key]:
+            raise ContractError(f"source recheck receipt: {key} does not follow from its checks")
     return receipt
