@@ -48,8 +48,13 @@ def tree_manifest(run_dir: Path) -> dict[str, Any]:
     它们记的是这次用了哪套 INT-2 结构校验，随环境而变；放进来的话，仓内样例在 #63 合入前后就不能逐字节复现。
     清单里的 `not_in_tree_sha256` 写明了排除的是哪几个路径和原因。排除按路径逐个比，`environment/` 下别的文件照样进清单。
     `file_count` 数的是进了摘要的文件。
+
+    这几个路径是在求摘要之前跳过的，不是算完再丢：这一步不打开它们，它们是普通文件、符号链接还是读不了的文件，
+    都不影响清单（`run` 汇总时的这一步和样例比对 `compare_with_expected` 都是这样，有测试守着）。
+    跳过的只是这几个确切的路径：`environment` 本身若被换成符号链接，和树里别的符号链接一样拒收（`symlink_rejected`）；
+    某个路径被换成目录时，目录里的文件照样进清单。
     """
-    files = {rel: sha for rel, sha in tree_files(run_dir).items() if rel not in envrecord.ENVIRONMENT_FILES}
+    files = tree_files(run_dir, skip=envrecord.ENVIRONMENT_FILES)
     return {
         "schema": "pm-int3/sample-tree/v1",
         "status": SIMULATION_STATUS,

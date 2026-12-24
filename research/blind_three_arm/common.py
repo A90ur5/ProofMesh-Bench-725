@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -120,16 +121,24 @@ def coded(fn):
     return wrapper
 
 
-def tree_files(root: Path) -> dict[str, str]:
-    """目录内全部文件的 `相对 POSIX 路径 -> 原始字节 SHA-256`；符号链接一律拒收。"""
+def tree_files(root: Path, *, skip: Collection[str] = ()) -> dict[str, str]:
+    """目录内全部文件的 `相对 POSIX 路径 -> 原始字节 SHA-256`；符号链接一律拒收。
+
+    `skip` 里列的相对路径整条跳过：不打开、不求摘要，也不对它套符号链接那条规矩（它是什么都不看）。
+    比的是确切的路径：`skip` 里的路径若是个目录，目录下的文件不在 `skip` 里，照样进结果；
+    它的上级目录是符号链接时也照样拒收。只有样例清单用这个参数（`sample.tree_manifest`），别的调用都不跳过任何路径。
+    """
     if not root.is_dir():
         raise Int3Error("directory_missing", root.name)
     out: dict[str, str] = {}
     for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root).as_posix()
+        if rel in skip:
+            continue
         if path.is_symlink():
-            raise Int3Error("symlink_rejected", path.relative_to(root).as_posix())
+            raise Int3Error("symlink_rejected", rel)
         if path.is_file():
-            out[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+            out[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
     return out
 
 

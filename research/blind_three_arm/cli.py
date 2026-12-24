@@ -20,7 +20,8 @@
 
 `freeze`、`score`、`verify`、`run` 的输出里有 `int2_validator`（这次用的是哪套 INT-2 结构校验）和
 `environment_record(s)`（同一件事写进了运行目录的哪个文件、写成没有）。那几个文件在 `environment/` 下，
-随环境而变，不进任何摘要，也没有哪个阶段读它们（见 `envrecord.py`）。
+随环境而变，不进任何摘要，也没有哪个阶段读它们（见 `envrecord.py`）；`run` 最后算 `tree_sha256`、与仓内样例比对时
+同样不打开它们（`sample.tree_manifest` 在求摘要之前就按路径跳过）。
 
 `run` 和 `freeze` 的输出里另有 `int2_validator_stdout_only`，值与 `int2_validator` 相同。这是加环境记录之前的
 旧键名，留着是因为 INT-4（#62）的装配步骤读 `run` 输出里的这个键；键名里的“只打印”已不成立（同一个值现在
@@ -138,7 +139,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             "int2_pack_sha256": result["frozen"]["int2_pack_sha256"],
             # 用了哪套结构校验（#63 未合入时是本地镜像）；随环境而变。除了打印在这里，三个阶段各自把它写进了
             # environment/<阶段>.json（environment_records 说写在哪、写成没有）。那几个文件不进 tree_sha256，
-            # 也没有哪个阶段读它们；file_count 数的是进了摘要的文件。旧键 int2_validator_stdout_only 同值并排给出。
+            # 也没有哪个阶段读它们，下面算清单和比对样例时也不打开；file_count 数的是进了摘要的文件。
+            # 旧键 int2_validator_stdout_only 同值并排给出。
             **_validator_keys(),
             "environment_records": result["environment_records"],
             "report_sha256": result["scored"]["report_sha256"],
