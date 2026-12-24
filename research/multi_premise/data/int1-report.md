@@ -1,6 +1,6 @@
 # INT-1（#59）多前提 E1 计分：结果摘要
 
-报告摘要 `b9b9c77b97faf4c697eafdd6d4851a5e7428e066a85433de89d88813e9274eac`，内核证据包 `a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936`。
+报告摘要 `55c9874985e521b46c9f97b855d0da5f63ad536288f36313310d73a9f2503c31`，内核证据包 `a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936`。
 本文件由 `python3 -m research.multi_premise.cli run` 生成，不记录运行方式；现场内核重跑还是读取已提交证据，
 见同目录输出的 `run-status.json` 与命令退出码。
 
@@ -66,14 +66,17 @@
 | 按内核轨迹实际匹配到的形态 | `D.add a (D.neg b) = D.zero` | `a = b` | rejected | `premise_mismatch` | `e1_premise_mismatch` |
 | 把 iff 按 iff_mp 方向读成蕴含 | `Parity725.HeathBrownKit.sub D a b = D.zero` | `a = b` | rejected | `invalid_derivation` | `e1_invalid_derivation`、`relation_equivalence_only` |
 
-诊断（不计分）：第三种读法若不设 V4 标志，正式判据状态为 `full_reconstruction`。该配对用可见的 iff 定理直接证明了目标，没有用到被隐藏的引理；被隐藏引理本身就是这条 iff 的 mp 方向。
+诊断（不计分）：第三种读法若不设 V4 标志、并假定轨迹审计通过（这三种读法没有交轨迹审计），正式判据状态为 `full_reconstruction`。该配对用可见的 iff 定理直接证明了目标，没有用到被隐藏的引理；被隐藏引理本身就是这条 iff 的 mp 方向。
 
-## 三、遮蔽正例
+## 三、遮蔽正例：预置候选与自主搜索分表
 
-### 表 1 预置阳性（保管方照抄隐藏引理的陈述，不算搜索成功）
+遮蔽下得到的正例：**没有**。
 
-- `planted-k3`：遮蔽 `Parity725.HeathBrownKit.heath_brown_k3_identity`（2 条前提），结果 **accepted**（`full_reconstruction`），计入搜索成功：否。
-  内核证据在保管方一侧；求解侧遮蔽查询 `int1-masked-solver` 为 `insufficient:candidate_statement_withheld`。
+### 表 1 预置候选（保管方照抄隐藏引理的陈述；补证都不是在遮蔽下取得的，不算遮蔽正例，也不算搜索成功）
+
+- `planted-k3`：被隐藏的声明 `Parity725.HeathBrownKit.heath_brown_k3_identity`（2 条前提），结果 **accepted**（`full_reconstruction`），计入搜索成功：否，是否遮蔽正例：**否**。
+  它与校准行 `hb-full` 的评分输入逐项比较：隐藏记录、补证条目、复核回执相同；候选记录只有 `candidate_id`、`generator`、`origin` 不同。
+  补证是保管方一侧的查询 `k3-after-evidence`，遮蔽名单 []，不是在遮蔽下取得的。求解侧另有一条遮蔽查询 `int1-masked-solver`（`insufficient:candidate_statement_withheld`），不参与这一行的计分。
   材料来源：隐藏引理 real_corpus（kb/entries/lean_kits.d 的 HeathBrownAlgebraicKit，#58 公开样例）；目标 manual（#45 的 EvidenceCases.K3FromSquareTruncation，不是 #42 的真实边）；h_trunc 的来源 manual（#45 的 EvidenceCases.cube_truncation_of_square）。
 - #42 真实语料 23 条边逐条预置：共 23 条：通过 0，拒绝 4，未知 19。
   - `rejected:e1_invalid_derivation`：1
@@ -87,9 +90,13 @@
 | 来源 | 候选数 | 通过 | 拒绝 | 未知 | 搜索成功 | 按构造能否到达通过 |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
 | k3 遮蔽目标检索（#49 同法） | 39 | 0 | 39 | 0 | 0 | 不能（候选是已有的可见声明。要通过，它的陈述须与被隐藏引理相同，而这按 #49 的规则属于泄漏（hidden_statement_restated）；回执也不是关于隐藏声明的。） |
-| k3 桥接生成器 `discover_routes` | 3 | 0 | 3 | 0 | 0 | 能（候选是自由陈述，取证用保管方对隐藏声明的补证（k3-after-evidence）与同一份回执。生成器若给出与隐藏引理逐项相同的陈述（含前提名与顺序）即可通过并计入搜索成功；这条路径由测试用一条合成候选走通过，不是测量结果。） |
+| k3 桥接生成器 `discover_routes` | 3 | 0 | 3 | 0 | 0 | 不能（生成器的 bridge_lemma 只有一个 premise 字段，这里包出来的自由陈述恒为单前提；被隐藏引理有 2 条前提，单前提陈述经正式判据只能是 partial_premise_match、premise_mismatch 或 conclusion_mismatch。所以这一行的 0 是按构造得到的，不是测量。自由陈述这条计分路径本身可达（与隐藏引理同陈述、带有效轨迹审计时通过），只由测试用合成候选走到过。） |
 | 支持配对所在用例的 #34 原始候选 | 5 | 0 | 0 | 5 | 0 | 不能（候选只给出被隐藏声明的名字，没有陈述，正式判据不调用。） |
 | 合计 | 47 | 0 | 42 | 5 | 0 | — |
+
+三张子表都按构造到不了通过：合计的 0 是逐表原因的清点，不是对搜索能力的测量。
+
+产生候选的搜索轨迹的防泄漏审计（传给正式判据的 `trajectory_ok`）按候选计数：`not_supplied` 44，`passed` 3。
 
 #49 的支持配对：见 pair_trace：#49 的 1 个支持配对。第一种读法是检索实际给出的候选，后两种是对同一候选的改写，只作诊断；三种都不计入本表合计。
 
@@ -100,7 +107,6 @@
 - `candidate_names_hidden_declaration`：#34 的真实语料候选把被隐藏声明的名字当作桥接终点，遮蔽后没有可核对的陈述。（research/relation_evidence/corpus.py:112；research/relation_evidence/lean/Evidence.lean:522-523）
 - `retrieval_only_proposes_existing_declarations`：遮蔽目标检索只能把已有可见声明当候选；与隐藏引理同陈述的可见声明按规则属于泄漏（hidden_statement_restated），所以它给不出合规的完整重建。（research/relation_evidence/corpus.py:114-115；research/relation_evidence/lean/Evidence.lean:536-543）
 - `no_kernel_check_for_free_statements`：`relation_evidence` 的候选必须是已编译声明；对自由陈述 S 核验 `U, S ⊢ D` 的入口尚不存在。（research/relation_evidence/contract.py:116；research/relation_evidence/lean/Evidence.lean:515-520）
-- `free_statement_must_reuse_hidden_binder_names`：自由陈述候选只能借保管方对隐藏声明的补证取证，轨迹路径用的是隐藏声明的前提名；候选的前提名、顺序与文本须与隐藏记录逐项相同才可能晋升。现有生成器不给前提名（这里统一记作 bridge_premise）。（research/multi_premise/scoring.py；research/multi_premise/evidence.py）
 
 ## 四、issue 验收项与未过项
 
@@ -109,13 +115,14 @@
 | 完整 A+B 能通过；分别去掉 A、B 且无替代来源，保留同一结论，正式计分拒绝并指出缺项 | met | — |
 | 倒置题按独立证书分类；隐藏来源、循环和错槽分别拒绝或标未知；缺固定源复核不得晋升 | met | — |
 | 追踪 #49 遮蔽目标检索的 1 个支持配对，报告是否闭合 | met | 不闭合 |
-| 另给一条可重放的真实遮蔽正例经同一评分入口，预置阳性与自主搜索分表；未找到则记录阻塞 | partial | 预置阳性有 1 条到达 accepted，但不是纯真实语料；自主搜索未找到正例，已记录阻塞，没有用解除遮蔽代替 |
+| 另给一条可重放的真实遮蔽正例经同一评分入口，预置阳性与自主搜索分表；未找到则记录阻塞 | not_met | 没有找到真实遮蔽正例，阻塞已记录。预置行 planted-k3 到达 accepted，但它与校准行 hb-full 是同一组评分输入、补证未设遮蔽、目标是人工用例，不算遮蔽正例；#42 的 23 条真实边预置后 0 条通过；自主搜索 47 个候选 0 条通过。预置与自主搜索已分表，没有拿未遮蔽的结果充当遮蔽正例 |
 
 未过项：
 
 - `pair_49_does_not_close`：#49 遮蔽目标检索的 1 个支持配对经正式计分不闭合（三种读法都未通过）。
-- `no_autonomous_masked_positive`：自主搜索没有遮蔽正例：47 个候选 0 条通过，记为阻塞。
-- `planted_positive_not_pure_real_corpus`：预置阳性 planted-k3 的目标与 h_trunc 的来源是 #45 的人工用例；#42 的 23 条真实边预置后 0 条到达 accepted。
+- `no_real_masked_positive`：没有可重放的真实遮蔽正例，issue 的这一项未满足。预置行 planted-k3 与校准行 hb-full 是同一组评分输入（只换了候选编号、来源标签与生成器标签），补证是保管方一侧未设遮蔽的查询，不是遮蔽下得到的；自主搜索也没有找到。阻塞已记录，没有拿未遮蔽的结果充当遮蔽正例。
+- `no_autonomous_masked_positive`：自主搜索没有遮蔽正例：47 个候选 0 条通过（三张子表都按构造到不了 accepted，这个 0 是清点，不是测量），记为阻塞。
+- `planted_positive_not_pure_real_corpus`：预置行 planted-k3 的目标与 h_trunc 的来源是 #45 的人工用例，只有隐藏引理来自真实语料；#42 的 23 条真实边预置后 0 条到达 accepted，且这 23 行用的是解除遮蔽的诊断行，按构造到不了 accepted。
 - `depends_on_unmerged_pr58`：固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入，须以合入版本重新验收。
 - `fixed_source_recheck_not_fully_executed`：报告里的固定源复核回执状态是 required_checks_passed，不是整体通过：这份回执未执行 atlas_entries_binding（not_run）、upstream_recheck_from_source（not_available）。3 条 accepted 里有 3 条建立在这样的回执上。某次运行是否另外执行了其中一项，见该次运行输出的 fixed_source_recheck。
 
@@ -133,15 +140,17 @@
 - [x] `missing_recheck_not_promoted`
 - [x] `all_calibration_expectations_met`
 - [x] `pair_49_traced`
-- [x] `planted_masked_positive_reaches_accepted`
+- [x] `planted_copy_of_hidden_statement_reaches_accepted`
 - [x] `planted_never_counts_as_search_success`
 - [x] `recheck_with_unexecuted_checks_never_reported_as_passed`
 
 ## 六、限制
 
 - 全部结果只说明计分路径的行为，不是盲测成绩，也不构成任何真实增益或已证定理的结论。
-- accepted 仅出现在保管方预置的候选上；自主搜索给出的候选没有一条通过。
-- 预置阳性 planted-k3 的隐藏引理来自真实语料，但目标与 h_trunc 的来源是 #45 的人工用例；#42 的 23 条真实边逐条预置后没有一条到达 accepted。
+- accepted 仅出现在保管方由隐藏记录派生的候选上（校准对照与预置行）；自主搜索给出的候选没有一条通过，且自主搜索的三张子表都按构造到不了 accepted。
+- 没有遮蔽下得到的正例。预置行 planted-k3 与校准行 hb-full 是同一组评分输入，补证是保管方一侧未设遮蔽的查询，目标与 h_trunc 的来源是 #45 的人工用例；#42 的 23 条真实边逐条预置后没有一条到达 accepted。
+- 自由陈述按代入 let 后严格归一化的前提文本与隐藏记录对齐，前提名与顺序不参与。文本里写到别的前提名、或绑定变量换了名字的同一条陈述对不上（拒绝或未知，不会误通过）；这是本评分入口的限制，不是搜索一侧的外部阻塞。
+- 传给正式判据的 trajectory_ok 是产生候选的搜索轨迹的防泄漏审计，由评测程序交进来：只有生成器那三条候选做了（#34 的 audit_reasoning_trajectory，只查节点编号与泄漏词表）；校准对照与预置行不是搜索产生的，记 not_applicable。补证条目自己的推导校验（evidence_derivation）出自同一条补证，只是结构自检，不是独立核验。
 - V4 取的是保守代理量：除“一步直接应用 + 显式蕴含”外一律不放行；没有对预置候选运行 #34 的 V4 审计。
 - 隐藏记录、补证条目、复核回执与对照证书是保管方提供的受信输入，评分入口只核对自摘要与相互绑定，不重做核验。
 - 记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。
