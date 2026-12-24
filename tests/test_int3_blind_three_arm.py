@@ -235,6 +235,50 @@ def _environment_records(run: Path) -> dict:
     return {path.stem: read_json(path) for path in sorted((run / envrecord.ENVIRONMENT_DIR).glob("*.json"))}
 
 
+@contextlib.contextmanager
+def _spy_on_reads():
+    """探针：这段代码运行期间，被打开来读的每个路径（绝对路径）依次记进给出的列表。写入不记。
+
+    盖住 `Path.open` / `Path.read_bytes` / `Path.read_text` 和内建的 `open`（`io.open` 是同一个函数）。
+    """
+    import builtins
+    from unittest import mock
+
+    read_paths: list[str] = []
+    originals = {"open": Path.open, "read_bytes": Path.read_bytes, "read_text": Path.read_text, "plain": builtins.open}
+
+    def note(target, mode="r") -> None:
+        if isinstance(target, (str, os.PathLike)) and not set(str(mode)) & set("wax+"):
+            read_paths.append(os.path.abspath(target))
+
+    def path_open(path, mode="r", *args, **kwargs):
+        note(path, mode)
+        return originals["open"](path, mode, *args, **kwargs)
+
+    def path_read_bytes(path, *args, **kwargs):
+        note(path)
+        return originals["read_bytes"](path, *args, **kwargs)
+
+    def path_read_text(path, *args, **kwargs):
+        note(path)
+        return originals["read_text"](path, *args, **kwargs)
+
+    def plain_open(file, mode="r", *args, **kwargs):
+        note(file, mode)
+        return originals["plain"](file, mode, *args, **kwargs)
+
+    with mock.patch.object(Path, "open", path_open), mock.patch.object(Path, "read_bytes", path_read_bytes), \
+            mock.patch.object(Path, "read_text", path_read_text), mock.patch.object(builtins, "open", plain_open), \
+            mock.patch.object(io, "open", plain_open):
+        yield read_paths
+
+
+def _under(root: Path, paths: list[str]) -> list[str]:
+    """`paths` 里落在 `root` 之内（含 `root` 本身）的那些。"""
+    top = os.path.abspath(root)
+    return [p for p in paths if p == top or p.startswith(top + os.sep)]
+
+
 def _held_tuple_verdicts(case: unittest.TestCase, custodian_report: dict) -> dict:
     """保管端报告里每个挂了元组的判定：`{(组, 元组): (判定, 细节)}`。顺带核对元组与状态字段总是成对出现。"""
     out = {}
@@ -3383,10 +3427,15 @@ class TestEnvironmentRecord(_Staged):
             "garbage_bytes": (garbage, None, []),
             "extra_file_in_the_directory": (lambda run: (run / env / "notes.txt").write_text("x\n", encoding="utf-8"), None, ["unexpected: environment/notes.txt"]),
             "directory_becomes_file": (directory_becomes_file, envrecord.REASON_DIR_NOT_PLAIN, ["unexpected: environment"]),
-            "records_become_directories": (records_become_directories, envrecord.REASON_FILE_NOT_PLAIN, None),
-            "records_become_symlinks": (records_become_symlinks, envrecord.REASON_FILE_NOT_PLAIN, None),
+            "records_become_directories": (
+                records_become_directories, envrecord.REASON_FILE_NOT_PLAIN,
+                [f"unexpected: environment/{stage}.json/inner.json" for stage in ("score", "verify", "verify_custody_only")],
+            ),
+            "records_become_symlinks": (records_become_symlinks, envrecord.REASON_FILE_NOT_PLAIN, []),
+            # 这一种不比：`environment` 本身不在排除的路径里，它是符号链接时清单按 `symlink_rejected` 拒收
+            # （`test_sample_manifest_skips_the_records_without_opening_them` 里断言）。
             "directory_becomes_symlink": (directory_becomes_symlink, envrecord.REASON_DIR_NOT_PLAIN, None),
-            "records_become_hard_links": (records_become_hard_links, None, None),
+            "records_become_hard_links": (records_become_hard_links, None, []),
         }
         self.assertEqual(len(cases), 10)
         untouched = self.tmp / "untouched"
@@ -3409,7 +3458,7 @@ class TestEnvironmentRecord(_Staged):
                         raise
                     self.skipTest(f"本机不能创建符号链接或硬链接，无法构造这一种改法：{exc.__class__.__name__}")
                 if manifest_diff is not None:
-                    # 样例比对同样不看环境记录；但 environment/ 下多出来的别的东西照样报（排除的是确切的路径）。
+                    # 样例比对同样不看环境记录（不打开，是链接也不拒收）；但 environment/ 下多出来的别的东西照样报（排除的是确切的路径）。
                     self.assertEqual(sample.compare_with_expected(run), manifest_diff)
                 got, statuses = outcome(run)
                 self.assertEqual(got, want)
@@ -3704,39 +3753,11 @@ class TestEnvironmentRecord(_Staged):
 
     def test_no_stage_reads_the_environment_directory(self):
         import ast
-        import builtins
-        from unittest import mock
 
         run = self.tmp / "spied"
         sample.run_sample(run)
         self.assertEqual(sorted(_environment_records(run)), ["freeze", "score", "verify"])
-        env_root = os.path.abspath(run / envrecord.ENVIRONMENT_DIR)
-        read_paths: list[str] = []
-        originals = {"open": Path.open, "read_bytes": Path.read_bytes, "read_text": Path.read_text, "plain": builtins.open}
-
-        def note(target, mode="r") -> None:
-            if isinstance(target, (str, os.PathLike)) and not set(str(mode)) & set("wax+"):
-                read_paths.append(os.path.abspath(target))
-
-        def path_open(path, mode="r", *args, **kwargs):
-            note(path, mode)
-            return originals["open"](path, mode, *args, **kwargs)
-
-        def path_read_bytes(path, *args, **kwargs):
-            note(path)
-            return originals["read_bytes"](path, *args, **kwargs)
-
-        def path_read_text(path, *args, **kwargs):
-            note(path)
-            return originals["read_text"](path, *args, **kwargs)
-
-        def plain_open(file, mode="r", *args, **kwargs):
-            note(file, mode)
-            return originals["plain"](file, mode, *args, **kwargs)
-
-        with mock.patch.object(Path, "open", path_open), mock.patch.object(Path, "read_bytes", path_read_bytes), \
-                mock.patch.object(Path, "read_text", path_read_text), mock.patch.object(builtins, "open", plain_open), \
-                mock.patch.object(io, "open", plain_open):
+        with _spy_on_reads() as read_paths:
             scored = pipeline.score_phase(run, expected_freeze_sha256=self._digests()["expected_freeze_sha256"])
             full = pipeline.verify_phase(run, **self._digests())
             narrow = pipeline.verify_phase(run, custody_only=True, **self._digests())
@@ -3746,7 +3767,7 @@ class TestEnvironmentRecord(_Staged):
         self.assertIn(os.path.abspath(run / "frozen" / "arms" / "A" / "arm_output.json"), read_paths)
         self.assertGreater(len(read_paths), 100)
         # 评分和两种范围的复算，都没有打开过 environment/ 下的任何文件来读。
-        self.assertEqual([p for p in read_paths if p == env_root or p.startswith(env_root + os.sep)], [])
+        self.assertEqual(_under(run / envrecord.ENVIRONMENT_DIR, read_paths), [])
         # 三份记录这一轮都被重写过（写入不算读）。
         self.assertEqual(
             [r["environment_record"] for r in (scored, full, narrow)],
@@ -3785,6 +3806,95 @@ class TestEnvironmentRecord(_Staged):
                 "cli.py": {"current_validator"},
             },
         )
+
+    def test_sample_manifest_skips_the_records_without_opening_them(self):
+        # 样例清单这一步不是阶段，但它扫的是整棵运行目录：`run` 汇总时算 `tree_sha256`，再与仓内样例比对。
+        # 复核指出：改这一处之前，它先把每个文件（连同环境记录）读出来求摘要，然后才把那几条丢掉；
+        # 记录是符号链接或读不了时，样例比对直接抛错。现在排除的路径在求摘要之前就跳过。
+        committed = read_json(sample.SAMPLE_EXPECTED / "tree_manifest.json")
+        env = envrecord.ENVIRONMENT_DIR
+        run = self.tmp / "run"
+        with _spy_on_reads() as read_paths:
+            rc, summary = self._cli("run", "--out-dir", run)
+        self.assertEqual((rc, summary["ok"], summary["matches_committed_sample"]), (0, True, True))
+        self.assertEqual((summary["tree_sha256"], summary["file_count"]), (committed["tree_sha256"], committed["file_count"]))
+        self.assertEqual(sorted(_environment_records(run)), ["freeze", "score", "verify"])
+        # 整条 `run`（三个阶段、汇总、样例比对）没有打开过 environment/ 下的任何文件来读。
+        self.assertIn(os.path.abspath(run / "custodian" / "freeze_receipt.json"), read_paths)
+        self.assertEqual(_under(run / env, read_paths), [])
+        # 清单单独跑一次：打开来读的恰好是进摘要的那 91 个文件，没有别的。
+        # （一次读取会被探针记几遍：`read_bytes` 里面调 `Path.open`，再调内建的 `open`。所以按路径去重了比。）
+        with _spy_on_reads() as read_paths:
+            manifest = sample.tree_manifest(run)
+        self.assertEqual(manifest, committed)
+        self.assertEqual(sorted(set(read_paths)), sorted(os.path.abspath(run / rel) for rel in committed["files"]))
+        self.assertEqual(len(set(read_paths)), 91)
+        with _spy_on_reads() as read_paths:
+            self.assertEqual(sample.compare_with_expected(run), [])
+        self.assertEqual(len(set(_under(run, read_paths))), 91)
+        self.assertEqual(_under(run / env, read_paths), [])
+        # `tree_files` 不带 `skip` 时照旧：记录也在结果里。只有清单这一处带 `skip`。
+        self.assertEqual(set(tree_files(run)) - set(committed["files"]), {f"{env}/{stage}.json" for stage in ("freeze", "score", "verify")})
+
+        held = run / "custodian" / "freeze_receipt.json"
+        held_bytes = held.read_bytes()
+        records = [run / rel for rel in envrecord.ENVIRONMENT_FILES]
+        self.assertEqual(len(records), 4)  # 三份写出来的，加默认运行不写的 verify_custody_only.json
+
+        def replace_each(make) -> None:
+            for path in records:
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    shutil.rmtree(path)
+                make(path)
+
+        def unreadable(path: Path) -> None:
+            path.write_bytes(b"{}\n")
+            os.chmod(path, 0)
+
+        def directory_with_a_file(path: Path) -> None:
+            path.mkdir()
+            (path / "inner.json").write_bytes(b"{}\n")
+
+        # (排除的四个路径各换成什么, 样例比对该给出的差异)。排除的是确切的路径：换成目录时，目录里的文件照样报。
+        shapes = {
+            "garbage_bytes": (lambda path: path.write_bytes(b"\x00\xff{ not json"), []),
+            "unreadable_file": (unreadable, []),
+            "hard_link_to_the_held_receipt": (lambda path: os.link(held, path), []),
+            "symlink_to_the_held_receipt": (lambda path: path.symlink_to(held), []),
+            "dangling_symlink": (lambda path: path.symlink_to(run / "no-such-file"), []),
+            "directory_with_a_file": (directory_with_a_file, [f"unexpected: {rel}/inner.json" for rel in sorted(envrecord.ENVIRONMENT_FILES)]),
+            "absent": (lambda path: None, []),
+        }
+        for name, (make, diffs) in shapes.items():
+            with self.subTest(shape=name):
+                try:
+                    replace_each(make)
+                except (OSError, NotImplementedError) as exc:
+                    if "link" not in name:
+                        raise
+                    self.skipTest(f"本机不能创建符号链接或硬链接，无法构造这一种情况：{exc.__class__.__name__}")
+                with _spy_on_reads() as read_paths:
+                    manifest = sample.tree_manifest(run)
+                    got = sample.compare_with_expected(run)
+                self.assertEqual(got, diffs)
+                self.assertEqual(manifest["not_in_tree_sha256"], committed["not_in_tree_sha256"])
+                if not diffs:
+                    self.assertEqual(manifest, committed)
+                # 四个路径本身一次都没有被打开；留存回执是作为清单里的文件读的，不是顺着链接读的。
+                self.assertEqual([p for p in read_paths if p in {os.path.abspath(path) for path in records}], [])
+                self.assertEqual(held.read_bytes(), held_bytes)
+        # 跳过的只是那四个路径。`environment` 本身被换成符号链接，和树里别的符号链接一样拒收，不顺着进去。
+        shutil.rmtree(run / env)
+        try:
+            (run / env).symlink_to(run / "custodian", target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"本机不能创建符号链接，无法构造这一种情况：{exc.__class__.__name__}")
+        self.assertEqual(self.assertCode("symlink_rejected", sample.tree_manifest, run).detail, env)
+        self.assertCode("symlink_rejected", sample.compare_with_expected, run)
+        # 评分和复算不走清单这一步，结论照旧（十种改法的用例里比过整份输出）。
+        self.assertEqual(self._cli("verify", "--run-dir", run, "--no-write", "--expected-freeze-sha256", summary["freeze_receipt_sha256"])[0], 0)
 
 
 class TestDetectionCodes(_Staged):
