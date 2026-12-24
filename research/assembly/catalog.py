@@ -44,15 +44,27 @@ EXPECT_K3_COUNTS = {"total": 11, "supported": 1, "conflict": 5, "insufficient": 
 
 CHAIN_CANDIDATE = "hb-full"  # 候选 ID 证据链用的公开样例（INT-1 的两前提正例）
 
-# INT-1 固定源复核回执的状态（INT-1 @ ea34ef8 的 `recheck.RECEIPT_STATUSES`）。回执说自己执行了多少，就按多少核对：
-# 列了没有执行的项，状态只能是 required_only 这个值；一项不落全部执行，才是 all_executed 这个值。
+# INT-1 固定源复核回执的状态（INT-1 @ ea34ef8 的 `recheck.RECEIPT_STATUSES`）。期望的状态由工具逐项读到的内容推出：
+# 读到的每一项都是 `passed`，才是 all_executed 这个值；只要有一项不是（没有执行、不适用、读不出），就只能是 required_only 这个值。
 # 别的状态（`failed`、`not_run`）或两者对不上，`int1.recheck` 一律记失败。
 INT1_RECEIPT_STATUS = {"all_executed": "passed", "required_only": "required_checks_passed"}
 # 必过项（INT-1 @ ea34ef8 的 `recheck.REQUIRED_CHECKS`）。回执可以多列，不能少：这里每一项都要在回执里逐项通过。
 INT1_REQUIRED_CHECKS = ("slot_binding", "source_file_sha256", "slot_pin", "declaration_header_line",
                         "kernel_declaration", "kernel_premise_names", "kernel_text_bridge")
-# 回执里表示“没有执行”的子项状态。`not_applicable` 是不适用，不算没有执行。
+# 必过项之外、回执顶层按名字单列的附加项（INT-1 @ ea34ef8 的 `recheck.ADDITIONAL_CHECKS`）。
+# 回执里必须有这两项，各是一个带字符串状态的对象；拿掉、换成别的形状，都算读不出，`int1.recheck` 记失败。
+INT1_ADDITIONAL_CHECKS = ("atlas_entries_binding", "upstream_recheck_from_source")
+# 子项状态的全部取值（INT-1 @ ea34ef8）。“执行了”只有前两个；后面依次是没有执行、不适用。
+# 不在这几个词里的状态（`error`、`skipped`、`timeout`……）工具不猜它算哪一类，`int1.recheck` 记失败。
+# `not_applicable` 既不算执行，也不算通过：带不适用项的回执在这里不能是整体通过。公开样例的记录带图谱摘要，
+# INT-1 @ ea34ef8 对它不会给出不适用项；将来若有，先以单独提交改这里并复核。
+INT1_EXECUTED_STATUSES = ("passed", "failed")
 INT1_UNEXECUTED_STATUSES = ("not_run", "not_available")
+INT1_NOT_APPLICABLE_STATUS = "not_applicable"
+# INT-1 在输出的 `fixed_source_recheck.atlas_entries_binding_this_run` 里报的本次运行图谱核对（INT-1 @ ea34ef8 的
+# `cli._atlas_binding`）：有 pm-atlas 且对上是 `passed`，没有 pm-atlas 或重新索引没跑成是 `not_run`。
+# 它自己报 `failed`（或别的词）时，转录它的那一步不能算通过。
+INT1_ATLAS_THIS_RUN_STATUSES = ("passed", "not_run")
 
 INT1, INT2, INT3 = "research.multi_premise", "research.ranked_replay", "research.blind_three_arm"
 # 判断模块是否在本 SHA 上时看的入口源文件（即各步命令行 `-m` 实际执行的那个文件）。
@@ -62,7 +74,12 @@ ENTRY_FILES = {INT1: "cli.py", INT2: "__main__.py", INT3: "cli.py"}
 INT2_REFUSAL = {"exit_code": 1, "stderr_contains": "changed freeze or custodian key"}
 # INT-2 在本 SHA 上时，INT-3 的 `run` 报出的结构校验标签（INT-3 @ 493c042 的 `int2_binding.REAL_LABEL`）。
 # INT-2 不在时 INT-3 只用自带的镜像，标签不同；那种情况下工具只记录，不比较。
+# 这个标签是 INT-3 自己报的“这个环境里选哪一套”，不是“真的调用了”的证明：真的调用了几次只写在 INT-3 的环境记录里，
+# 而环境记录不进任何摘要、不是证据，工具只转录。
 INT3_VALIDATOR_WITH_INT2 = "research.ranked_replay.freeze+local_mirror"
+# INT-3 环境记录的 `int2_structural_check_calls` 里，INT-2 真实校验的调用次数用的键（INT-3 @ 493c042 的 `int2_binding.CHECKER_REAL`）。
+# 只用于 Markdown 里的提示，不参与任何一步的结论。
+INT3_REAL_CHECK_CALLS_KEY = "research_ranked_replay_freeze"
 # INT-3 打印这个标签用的键：先读新键；旧键是 INT-3 为本工具保留的同值别名，新键不在时才读它。读的是哪个键记进报告。
 INT3_VALIDATOR_KEYS = ("int2_validator", "int2_validator_stdout_only")
 # 这些测试文件导入的实现用到 Python 3.10 才有的写法（INT-2 @ 353b662：zip(strict=True)）。

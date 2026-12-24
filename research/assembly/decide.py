@@ -4,8 +4,8 @@
 不联网，不调用模型。结论是建议，不是授权；本工具不开正式题、不部署、不启动任何付费调用。
 
 - no_go：至少有一条负面事实（步骤失败、矩阵偏离、复跑不一致、所需门禁未满足）。
-- conditional：没有负面事实，但证据不全（步骤没跑、没有复跑报告、报告不在确认过的 dev SHA 上、
-  模块自报的未过项没有签认、门禁快照未确认或过期等）。
+- conditional：没有负面事实，但证据不全（步骤没跑、没有复跑报告、报告不在确认过的 dev SHA 上、基线引用不是默认值、
+  模块自报的未过项没有签认或读不出、门禁快照未确认或过期等）。
 - go：没有任何阻塞项。
 
 工具核对不了的事有两件，都只能靠门禁文件里的人工确认：两份报告是否出自两个人（`independent_rerunner`），
@@ -18,7 +18,7 @@ import datetime as _dt
 import re
 from typing import Any
 
-from .common import AssemblyError, digest, is_sha256
+from .common import DEFAULT_GIT_BASE, AssemblyError, digest, is_sha256
 from .compare import check_report, compare_reports
 from .steps import build_steps
 
@@ -101,8 +101,38 @@ def _blocker(code: str, kind: str, detail: str) -> dict[str, str]:
 
 
 def unmet_items(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[str, Any]]:
+    """报告里的模块自报未过项，各带是否已签认。报告里这一项不是列表时返回空，由 `unmet_item_blockers` 记成缺项。"""
     acknowledged = set(gates.get("acknowledged_module_unmet_items", []))
-    return [{**item, "acknowledged": item["id"] in acknowledged} for item in report["deterministic"]["totals"].get("module_unmet_items") or []]
+    listed = report["deterministic"]["totals"].get("module_unmet_items")
+    return [{**item, "acknowledged": item["id"] in acknowledged} for item in (listed if isinstance(listed, list) else [])]
+
+
+def unmet_item_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[str, str]]:
+    """未过项这一条线上的阻塞项：没签认的逐条阻塞；读不出的、编号重复的，整条线不可信，同样阻塞。
+
+    “报告里一条未过项都没有”只有在报告明说每个字段都读到了列表时才成立：`module_unmet_items` 必须是列表，
+    `module_unmet_items_unreadable` 必须是空列表。缺了这两项中的任何一项（例如旧版本工具出的报告）都算读不出。
+    """
+    totals = report["deterministic"]["totals"]
+    out = []
+    unreadable = totals.get("module_unmet_items_unreadable")
+    if not isinstance(totals.get("module_unmet_items"), list) or not isinstance(unreadable, list):
+        out.append(_blocker("module_unmet_items_unreadable:report", MISSING,
+                            "报告的 totals 里没有成形的 module_unmet_items 与 module_unmet_items_unreadable，读不出模块报了哪些未过项"))
+    for name in unreadable if isinstance(unreadable, list) else []:
+        out.append(_blocker(f"module_unmet_items_unreadable:{name}", MISSING,
+                            "模块输出里报未过项的这个字段不是列表（缺失、为空值或改了形状），读不出它报了几条；这不等于没有未过项"))
+    items = unmet_items(report, gates)
+    ids = [item["id"] for item in items]
+    repeated = sorted({i for i in ids if ids.count(i) > 1})
+    if repeated:
+        out.append(_blocker("module_unmet_item_ids_not_unique", MISSING,
+                            f"报告里有编号相同的未过项，一次签认会盖住不止一条：{repeated}"))
+    for item in items:
+        if not item["acknowledged"]:
+            out.append(_blocker(f"module_unmet_item:{item['id']}", MISSING,
+                                f"模块自报的未过项，尚未由维护者在门禁文件的 acknowledged_module_unmet_items 里签认：{item['detail']}"))
+    return out
 
 
 def report_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[str, str]]:
@@ -126,6 +156,10 @@ def report_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[
     elif git.get("head_on_base") is not True:
         out.append(_blocker("head_not_on_git_base", MISSING,
                             f"HEAD {git['head_sha']} 不是 {git.get('base_ref')}（{git['base_sha']}）上的提交：合入前的分支或临时合并，不是验收运行"))
+    if git.get("base_ref") != DEFAULT_GIT_BASE:
+        # 基线引用由运行者经 --git-base 给出：给 HEAD 时“HEAD 在基线上”恒为真，合入前的提交也读成在基线上。
+        out.append(_blocker("git_base_not_default", MISSING,
+                            f"报告的基线引用是 {git.get('base_ref')!r}，不是默认的 {DEFAULT_GIT_BASE!r}：HEAD 是否在 dev 上没有核对，不是验收运行"))
     merged = gates["gates"]["int_modules_merged_same_sha"]
     if merged["status"] == "met":
         if git["head_sha"] != merged["dev_sha"]:
@@ -153,11 +187,7 @@ def report_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[
             out.append(_blocker(f"matrix_row_not_available:{row['row']}", MISSING, f"{row['kind_title']}：{row['reason_code']}"))
     for test in det["totals"].get("uncatalogued_skips") or []:
         out.append(_blocker(f"uncatalogued_skip:{test}", MISSING, "全量单测里被跳过，但不在门控测试清单内"))
-    for item in unmet_items(report, gates):
-        if not item["acknowledged"]:
-            out.append(_blocker(f"module_unmet_item:{item['id']}", MISSING,
-                                f"模块自报的未过项，尚未由维护者在门禁文件的 acknowledged_module_unmet_items 里签认：{item['detail']}"))
-    return out
+    return out + unmet_item_blockers(report, gates)
 
 
 def rerun_blockers(report: dict[str, Any], comparison: dict[str, Any] | None, gates: dict[str, Any]) -> list[dict[str, str]]:
@@ -257,8 +287,12 @@ def render_markdown(result: dict[str, Any]) -> str:
         lines.append(f"| {s['title']} `{name}` | **{s['decision']}** | {s['blocker_counts'][NEGATIVE]} | {s['blocker_counts'][MISSING]} |")
     lines += ["", "## 模块自报未过项", ""]
     items = result["module_reported_unmet_items"]
-    lines += [f"- `{i['id']}`（{'已由维护者签认' if i['acknowledged'] else '**未签认，阻塞**'}）：{i['detail']}" for i in items] or [
-        "- 报告里没有。对应模块的步骤没有通过时，这不代表模块没有未过项。"]
+    shared = next(iter(result["sessions"].values()))["blockers"]  # 报告一侧的阻塞项各场次相同
+    unreadable = [b for b in shared if b["code"].startswith(("module_unmet_items_unreadable:", "module_unmet_item_ids_not_unique"))]
+    lines += [f"- `{i['id']}`（{'已由维护者签认' if i['acknowledged'] else '**未签认，阻塞**'}）：{i['detail']}" for i in items]
+    lines += [f"- **`{b['code']}`**：{b['detail']}" for b in unreadable]
+    if not items and not unreadable:
+        lines.append("- 报告里没有。对应模块的步骤没有通过时，这不代表模块没有未过项。")
     lines.append("")
     for name, s in result["sessions"].items():
         lines += [f"## {s['title']}：{s['decision']}", ""]

@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from . import TOOL_VERSION, catalog
-from .common import (BINARY_ENVS, FROZEN_CANDIDATES, KIT_DIR, SLOT_JSON, digest, environment_summary, host_needles, load_json,
-                     scrub, sha256_file)
-from .steps import Context, build_steps, execute, gated_catalogue
+from .common import (BINARY_ENVS, DEFAULT_GIT_BASE, FROZEN_CANDIDATES, KIT_DIR, SLOT_JSON, digest, environment_summary, host_needles,
+                     load_json, scrub, sha256_file)
+from .steps import INT1_UNMET_FIELDS, INT3_UNMET_FIELDS, Context, build_steps, execute, gated_catalogue
 
 REPORT_SCHEMA = "pm725.assembly.report/v1"
 STATEMENT = [
@@ -28,7 +28,8 @@ STATEMENT = [
     "skipped 与 not_available 的步骤没有执行，不计为通过；执行数与未执行数并列给出。",
     "本工具自己不调用任何模型，也不产生用量数字。步骤输出里出现的 token 字段是被调用模块自己的输出，原样转录："
     "replay.real_atlas 的 tokens_used_actual 是离线回放的值，int3.run 的 billed_tokens_total 来自 INT-3 的合成样例，都不是真实用量。",
-    "INT-1/2/3 合入同一 dev SHA 之前的运行不是验收运行；git.head_on_base 为 false 的报告不在基线分支上。独立复跑须由第二个人完成。",
+    "INT-1/2/3 合入同一 dev SHA 之前的运行不是验收运行；git.head_on_base 为 false 的报告不在基线分支上，"
+    "git.base_ref 不是 origin/dev 的报告没有对着 dev 核对。独立复跑须由第二个人完成。",
 ]
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
@@ -98,24 +99,47 @@ def capture_environment(ctx: Context) -> tuple[dict[str, Any], dict[str, Any], d
     return det, build, local
 
 
-def module_unmet_items(ctx: Context) -> list[dict[str, Any]]:
-    """各模块在自己的输出里明说的未过项，原样收集，不解释其它字段。
+_ID_DIGEST_CHARS = 16
 
-    判定时逐条成为阻塞项，除非维护者在门禁文件里点名签认。
+
+def _content_tag(entry: Any) -> str:
+    """条目规范 JSON 的 SHA-256 前 16 位，写进编号：内容不同的两条编号就不同，签认也就只对这一条的内容有效。"""
+    return digest(entry)[:_ID_DIGEST_CHARS]
+
+
+def module_unmet_items(ctx: Context) -> tuple[list[dict[str, Any]], list[str]]:
+    """各模块在自己的输出里明说的未过项，原样收集，不解释其它字段。返回（条目，读不出的清单）。
+
+    判定时逐条成为阻塞项，除非维护者在门禁文件里点名签认。编号里带条目内容的摘要（INT-1 的 `unmet_items` 例外：
+    它的条目就是一个代码，代码本身即内容），所以同一个代码下内容不同的几条、或同一位置上后来换了内容的一条，编号各不相同。
+    对应步骤留下了输出、而报未过项的字段不是列表（缺失、`null`、改了名字）时，读不出它报了几条：
+    记进第二个返回值（`<模块>:<字段>`），判定时算缺项，绝不当成“没有未过项”。步骤没有留下输出时两边都不记，由步骤自己的状态说明。
     """
     items: list[dict[str, Any]] = []
-    int1, int3 = ctx.outputs("int1.run"), ctx.outputs("int3.run")
-    for code in int1.get("unmet_items") or []:
-        items.append({"id": f"int1:unmet:{code}", "module": "int1", "kind": "unmet_item", "detail": str(code)})
-    for number, entry in enumerate(int1.get("issue_acceptance") or [], 1):
-        if entry.get("status") != "met":
-            items.append({"id": f"int1:issue_acceptance:{number}:{entry.get('status')}", "module": "int1",
-                          "kind": "issue_acceptance_not_met", "detail": str(entry.get("item"))})
-    for field in ("integrity_issues", "verify_issues"):
-        for issue in int3.get(field) or []:
-            code = issue.get("code") if isinstance(issue, dict) else issue
-            items.append({"id": f"int3:{field}:{code}", "module": "int3", "kind": field, "detail": json.dumps(issue, ensure_ascii=False, sort_keys=True)})
-    return items
+    unreadable: list[str] = []
+    for module, step_id, fields in (("int1", "int1.run", INT1_UNMET_FIELDS), ("int3", "int3.run", INT3_UNMET_FIELDS)):
+        out = ctx.outputs(step_id)
+        for field in fields if out else ():
+            entries = out.get(field)
+            if not isinstance(entries, list):
+                unreadable.append(f"{module}:{field}")
+                continue
+            for number, entry in enumerate(entries, 1):
+                text = entry if isinstance(entry, str) else json.dumps(entry, ensure_ascii=False, sort_keys=True)
+                if field == "unmet_items":
+                    code = entry if isinstance(entry, str) else _content_tag(entry)
+                    items.append({"id": f"int1:unmet:{code}", "module": module, "kind": "unmet_item", "detail": text})
+                elif field == "issue_acceptance":
+                    status = entry.get("status") if isinstance(entry, dict) else None
+                    if status == "met":
+                        continue
+                    detail = str(entry.get("item")) if isinstance(entry, dict) else text  # 状态读不出的条目按没有全过记
+                    items.append({"id": f"int1:issue_acceptance:{number}:{status}:{_content_tag(entry)}", "module": module,
+                                  "kind": "issue_acceptance_not_met", "detail": detail})
+                else:
+                    code = entry.get("code") if isinstance(entry, dict) else entry
+                    items.append({"id": f"int3:{field}:{code}:{_content_tag(entry)}", "module": module, "kind": field, "detail": text})
+    return items, unreadable
 
 
 def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
@@ -126,6 +150,7 @@ def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
     if "skipped_tests" in full:
         uncatalogued = sorted(t for t in full["skipped_tests"] if not any(t == c or t.startswith(c + ".") for c in catalogued))
     groups = gated.get("by_group", {})
+    unmet, unmet_unreadable = module_unmet_items(ctx)
     return {
         "steps": {"total": len(steps), **count, "executed": count["passed"] + count["failed"],
                   "not_executed": count["skipped"] + count["not_available"],
@@ -136,7 +161,8 @@ def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
                                       "note": "6 + 1 的对应关系是推断，待维护者确认"},
         "uncatalogued_skips": uncatalogued,
         "matrix": matrix.get("counts"),
-        "module_unmet_items": module_unmet_items(ctx),
+        "module_unmet_items": unmet,
+        "module_unmet_items_unreadable": unmet_unreadable,
     }
 
 
@@ -226,8 +252,11 @@ def _receipt_lines(recheck: dict[str, Any]) -> list[str]:
     if not got or not coverage:
         return []
     status = o.get("receipt_status")
+    unreadable = got.get("unreadable") or []
+    # “每一项都执行并通过”这句话只在工具逐项读到的确实如此时才写；回执自己写 `passed` 不够。
+    every = "回执里每一项都执行并通过" if not got["not_passed"] and not unreadable else "**回执自己这样写，但工具逐项读到的不是每一项都执行并通过**"
     meaning = {catalog.INT1_RECEIPT_STATUS["required_only"]: "只说必过项全过，**不是整体通过**",
-               catalog.INT1_RECEIPT_STATUS["all_executed"]: "回执里每一项都执行并通过"}.get(status, "**不是可以支持晋升的状态**")
+               catalog.INT1_RECEIPT_STATUS["all_executed"]: every}.get(status, "**不是可以支持晋升的状态**")
     lines = [f"固定源复核回执（`int1.recheck`，{recheck['status']}）：回执状态 `{status}`（{meaning}）。",
              "",
              f"- INT-1 在回执里列出的已执行项 {len(coverage['executed_checks'])} 个：{_names(coverage['executed_checks'])}",
@@ -235,6 +264,8 @@ def _receipt_lines(recheck: dict[str, Any]) -> list[str]:
              f"- 不适用项 {len(coverage['not_applicable_checks'])} 个：{_names(coverage['not_applicable_checks'])}",
              f"- 工具逐项读到：列出的检查 {got['listed']} 项，通过 {got['passed']} 项；状态不是 `passed` 的子项 {len(got['not_passed'])} 个"
              + ("：" + "；".join(f"`{x['check']}` = `{x['status']}`" for x in got["not_passed"]) if got["not_passed"] else "")]
+    if unreadable:
+        lines.append(f"- **点了名却读不出状态的子项 {len(unreadable)} 个**（回执里没有、不是对象，或状态不是字符串）：{_names(unreadable)}")
     scope = o.get("fixed_source_recheck")
     if isinstance(scope, dict):
         atlas = scope.get("atlas_entries_binding_this_run") or {}
@@ -243,6 +274,34 @@ def _receipt_lines(recheck: dict[str, Any]) -> list[str]:
                      f"`every_check_executed_this_run = {scope.get('every_check_executed_this_run')}`")
     lines.append("- 以上原样转录，总装不改判；没有执行的项不读成通过。回执里 `atlas_entries_binding` 对应的核对另由 `int1.atlas_check` 一步执行。")
     return lines + [""]
+
+
+def _record_remarks(o: dict[str, Any]) -> str:
+    """INT-2 在本 SHA 上时，把环境记录里与 `run` 报出的标签对不上的地方、以及没有记到真实校验调用的地方点出来。
+
+    只是给读报告的人的提示：环境记录是自报内容，任何一步的状态都不因此改变。INT-2 不在本 SHA 上时不比，那时本来就只有镜像。
+    """
+    if not o.get("int2_on_this_sha"):
+        return ""
+    label, key = o.get("int2_validator"), catalog.INT3_REAL_CHECK_CALLS_KEY
+    records = o.get("environment_record_files") or {}
+    remarks = []
+    for rel, record in sorted(records.items()):
+        content = record.get("content")
+        if not isinstance(content, dict):
+            remarks.append(f"`{rel}` 没有读到")
+            continue
+        if content.get("int2_validator") != label:
+            remarks.append(f"`{rel}` 写的标签是 `{content.get('int2_validator')}`，与 `run` 报出的 `{label}` 不一致")
+        calls = content.get("int2_structural_check_calls")
+        count = calls.get(key) if isinstance(calls, dict) else None
+        if not (isinstance(count, int) and not isinstance(count, bool) and count > 0):
+            remarks.append(f"`{rel}` 没有记到 INT-2 真实校验的调用（`{key}` = `{count}`）")
+    if not records:
+        remarks.append("没有可转录的环境记录")
+    if not remarks:
+        return ""
+    return "**留意（不改变任何一步的状态）：" + "；".join(remarks) + "。**"
 
 
 def _freeze_lines(steps: dict[str, dict[str, Any]]) -> list[str]:
@@ -286,6 +345,8 @@ def _freeze_lines(steps: dict[str, dict[str, Any]]) -> list[str]:
                          + "；".join(shown))
         else:
             lines.append("  - 环境记录：INT-3 的输出没有点名已写成的环境记录，没有转录")
+        lines.append("  - 这个标签是 INT-3 自己报的“这个环境里选哪一套”，**不是 INT-2 的校验真的被调用过的证明**；"
+                     "调用次数只写在环境记录里，而环境记录不是证据。" + _record_remarks(o))
         lines.append(f"  - `run` 内部复算的锚：`verify_anchored = {o.get('verify_anchored')}`，来源 `{o.get('verify_anchor_origin')}`"
                      f"（同一进程刚算出的值，只说明核对这条线是通的），结论 `{o.get('verify_conclusion')}`")
     else:
@@ -327,6 +388,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         warnings.append("工作树不干净，本报告不对应单一的 dev SHA。")
     if git.get("head_on_base") is not True:
         warnings.append(f"HEAD 不是基线引用 `{git['base_ref']}` 上的提交（合入前的分支、临时合并，或基线解析不到）。本报告不是验收运行。")
+    if git.get("base_ref") != DEFAULT_GIT_BASE:
+        warnings.append(f"基线引用是 `{git.get('base_ref')}`，不是默认的 `{DEFAULT_GIT_BASE}`（`--git-base` 被改过）："
+                        "HEAD 是否在 dev 上没有核对，KB 的 append-only 检查也不是对着 dev 做的。本报告不是验收运行。")
     missing = [m for m, ok in det["modules_present"].items() if not ok]
     if missing:
         warnings.append("以下模块不在当前 SHA 上（尚未合入），相关步骤记为 not_available：" + "、".join(f"`{m}`" for m in missing) + "。")
@@ -357,6 +421,9 @@ def render_markdown(report: dict[str, Any]) -> str:
     if tot["module_unmet_items"]:
         lines.append(f"- 模块自报的未过项 {len(tot['module_unmet_items'])} 条（判定时逐条成为阻塞项，除非维护者点名签认）：")
         lines += [f"  - `{x['id']}`：{x['detail']}" for x in tot["module_unmet_items"]]
+    if tot["module_unmet_items_unreadable"]:
+        lines.append("- **模块报未过项的字段读不出（不是列表）：" + _names(tot["module_unmet_items_unreadable"])
+                     + "。读不出不等于没有未过项；判定时算缺项。**")
     lines.append("")
 
     lines += ["## 步骤", ""]

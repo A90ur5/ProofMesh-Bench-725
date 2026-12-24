@@ -30,8 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 from research.assembly import catalog, cli, compare, decide, report, steps, unittest_probe  # noqa: E402
 from research.assembly.common import (  # noqa: E402
-    FROZEN_CANDIDATES, NESTED_ENV, REDACTED, AssemblyError, Completed, digest, host_needles, load_json, needle_pattern,
-    reason_text, scrub, write_json,
+    DEFAULT_GIT_BASE, FROZEN_CANDIDATES, NESTED_ENV, REDACTED, AssemblyError, Completed, digest, host_needles, load_json,
+    needle_pattern, reason_text, scrub, write_json,
 )
 
 PKG = REPO_ROOT / "research" / "assembly"
@@ -55,7 +55,10 @@ RECEIPTS = {"semantic_record_sha256": "1" * 64, "candidate_sha256": "2" * 64, "s
 UNITTEST_OK = "test_a (test_x.T.test_a) ... ok\n\n" + "-" * 70 + "\nRan 5 tests in 1.234s\n\nOK\n"
 REFUSAL = "Traceback (most recent call last):\n  ...\nValueError: changed freeze or custodian key\n"
 # FakeWorld 的 INT-1 自报的三条：两条未过项、一条没有全过的验收项。判定按条数不设上限，报几条就挡几条。
-INT1_UNMET_IDS = ["int1:unmet:pair_49_does_not_close", "int1:unmet:fixed_source_recheck_not_fully_executed", "int1:issue_acceptance:1:partial"]
+# 验收项的编号带条目内容的摘要：同一位置、同一状态而文字不同的条目，编号不同。
+INT1_ACCEPTANCE_ITEM = {"item": "x", "status": "partial"}
+INT1_UNMET_IDS = ["int1:unmet:pair_49_does_not_close", "int1:unmet:fixed_source_recheck_not_fully_executed",
+                  "int1:issue_acceptance:1:partial:" + digest(INT1_ACCEPTANCE_ITEM)[:16]]
 INT1_UNEXECUTED = [{"id": "atlas_entries_binding", "status": "not_run", "reason": "pm-atlas re-index not supplied"},
                    {"id": "upstream_recheck_from_source", "status": "not_available", "reason": "PR #58 未合入 dev"}]
 INT3_ENV_RECORDS = ("environment/freeze.json", "environment/score.json", "environment/verify.json")
@@ -103,19 +106,21 @@ class FakeWorld:
     def has(self, module: str) -> bool:
         return self.modules if isinstance(self.modules, bool) else module in self.modules
 
-    def context(self, out_dir: Path, *, only: list[str] | None = None, nested: bool = False) -> steps.Context:
+    def context(self, out_dir: Path, *, only: list[str] | None = None, nested: bool = False,
+                git_base: str = DEFAULT_GIT_BASE) -> steps.Context:
         env = dict(self.env)
         if nested:
             env[NESTED_ENV] = "1"
-        return steps.Context(repo_root=REPO_ROOT, out_dir=out_dir, env=env, only=only, runner=self.run,
+        return steps.Context(repo_root=REPO_ROOT, out_dir=out_dir, env=env, only=only, runner=self.run, git_base=git_base,
                              module_available=self.has,
                              lean_probe=lambda: (self.lean, "" if self.lean else f"elan not found under {self.tmp}"),
                              symlink_probe=lambda directory: self.symlinks, python_version=self.python)
 
-    def report(self, name: str, *, role: str = "assembler", only: list[str] | None = None, nested: bool = False) -> dict:
+    def report(self, name: str, *, role: str = "assembler", only: list[str] | None = None, nested: bool = False,
+               git_base: str = DEFAULT_GIT_BASE) -> dict:
         out = self.tmp / name
         out.mkdir()
-        return report.run_all(self.context(out, only=only, nested=nested), role=role)
+        return report.run_all(self.context(out, only=only, nested=nested, git_base=git_base), role=role)
 
     # 以下是各命令的替身 -------------------------------------------------------------
 
@@ -265,7 +270,7 @@ class FakeWorld:
                 "replay_matches_committed": live, "report_matches_committed": True, "calibration_checks_met": True,
                 "candidates_scored": 100, "findings": {"pair_49_closes": False},
                 "fixed_source_recheck": scope("public_sample_receipt"),
-                "issue_acceptance": [{"item": "x", "status": "partial"}],
+                "issue_acceptance": [dict(INT1_ACCEPTANCE_ITEM)],
                 "unmet_items": ["pair_49_does_not_close", "fixed_source_recheck_not_fully_executed"]})
             write_json(opt("--out-dir") / "int1-report.json", {
                 "scores_sha256": "8" * 64, "inputs": {"semantic_record": {"record_sha256": RECEIPTS["semantic_record_sha256"]}},
@@ -1030,6 +1035,11 @@ class StatusSemanticsTests(Base):
         text = report.render_markdown(rep)
         self.assertIn("**不是证据**；这里只转录，任何一步的结论都不看它", text)
         self.assertIn(f"`environment/freeze.json`：`{catalog.INT3_VALIDATOR_WITH_INT2}`，local_mirror 3 次、research_ranked_replay_freeze 3 次", text)
+        # 固定值核对的只是 INT-3 报出的标签；报告把这一点写明。记录与标签一致、也记到了调用时，没有“留意”
+        proof = "**不是 INT-2 的校验真的被调用过的证明**"
+        self.assertIn(proof, text)
+        self.assertNotIn("留意", text)
+        self.assertEqual(catalog.INT3_REAL_CHECK_CALLS_KEY, "research_ranked_replay_freeze")
 
         def rewrite(change):
             """INT-3 跑完之后把运行目录里的环境记录改掉；命令自己的输出不动。"""
@@ -1041,6 +1051,14 @@ class StatusSemanticsTests(Base):
         def claims_the_mirror(env: Path) -> None:
             for path in env.glob("*.json"):
                 write_json(path, dict(load_json(path), int2_validator=INT3_MIRROR_ONLY, authenticated=True, verdict="passed, anchored"))
+
+        def says_no_real_call(env: Path) -> None:
+            for path in env.glob("*.json"):
+                write_json(path, dict(load_json(path), int2_structural_check_calls={"local_mirror": 3, "research_ranked_replay_freeze": 0}))
+
+        def removes_them(env: Path) -> None:
+            for path in env.glob("*.json"):
+                path.unlink()
 
         def breaks_them(env: Path) -> None:
             (env / "freeze.json").unlink()
@@ -1056,6 +1074,21 @@ class StatusSemanticsTests(Base):
         self.assert_step(tampered, "int3.verify_custody", "passed")
         self.assertEqual({s["status"] for s in tampered["deterministic"]["steps"]}, {"passed"})
         self.assertEqual(tampered["deterministic"]["totals"]["module_unmet_items"], rep["deterministic"]["totals"]["module_unmet_items"])
+        text = report.render_markdown(tampered)
+        self.assertIn(f"**留意（不改变任何一步的状态）：`environment/freeze.json` 写的标签是 `{INT3_MIRROR_ONLY}`，"
+                      f"与 `run` 报出的 `{catalog.INT3_VALIDATOR_WITH_INT2}` 不一致", text)
+        # 记录说 INT-2 的真实校验一次也没有调用，或者 INT-3 说写成了的记录根本不在：标签照样对得上固定值，26 步照样全过。
+        # 这正是“标签不是调用的证明”：工具不改判，只在报告里点出来
+        for name, change, remark in (
+                ("zero", says_no_real_call, "`environment/freeze.json` 没有记到 INT-2 真实校验的调用（`research_ranked_replay_freeze` = `0`）"),
+                ("gone", removes_them, "`environment/freeze.json` 没有读到；`environment/score.json` 没有读到；`environment/verify.json` 没有读到")):
+            with self.subTest(records=name):
+                quiet = self.world(name, tweak=rewrite(change)).report("r")
+                self.assertEqual({s["status"] for s in quiet["deterministic"]["steps"]}, {"passed"})
+                self.assertEqual(self.step(quiet, "int3.run")["expectations"], run["expectations"])
+                text = report.render_markdown(quiet)
+                self.assertIn(proof, text)
+                self.assertIn("**留意（不改变任何一步的状态）：" + remark, text)
         # 记录被删、写成乱码、换成目录：记下读不到的原因，不猜内容，结论同样不变
         broken = self.world("b", tweak=rewrite(breaks_them)).report("r")
         got = self.assert_step(broken, "int3.run", "passed")
@@ -1081,6 +1114,11 @@ class StatusSemanticsTests(Base):
         older = self.world("o", tweak={"after": {INT3_CLI + " run": edits_stdout(lambda d: d.pop("environment_records"))}}).report("r")
         self.assertIsNone(self.assert_step(older, "int3.run", "passed")["outputs"]["environment_record_files"])
         self.assertIn("INT-3 的输出没有点名已写成的环境记录，没有转录", report.render_markdown(older))
+        self.assertIn("留意（不改变任何一步的状态）：没有可转录的环境记录", report.render_markdown(older))
+        # INT-2 不在本 SHA 上时本来就只有镜像，不拿环境记录去比
+        mirror = report.render_markdown(self.world("m", modules={catalog.INT1, catalog.INT3}).report("r"))
+        self.assertIn(proof, mirror)
+        self.assertNotIn("留意", mirror)
 
     def test_int3_without_int2_on_this_sha_is_recorded_as_mirror_only(self) -> None:
         rep = self.world(modules={catalog.INT1, catalog.INT3}).report("run")
@@ -1104,10 +1142,17 @@ class StatusSemanticsTests(Base):
         self.assertEqual(got["not_passed"], [
             {"check": "atlas_entries_binding", "status": "not_run", "reason": "pm-atlas re-index not supplied"},
             {"check": "upstream_recheck_from_source", "status": "not_available", "reason": "PR #58 未合入 dev"}])
+        self.assertEqual(got["unreadable"], [])
         self.assertEqual({e["field"]: (e["expected"], e["actual"]) for e in step["expectations"]}, {
             "receipt_status": ("required_checks_passed", "required_checks_passed"), "required_checks_not_passed": ([], []),
-            "receipt_items_failed": ([], []), "kernel_card_source": ("live_kernel", "live_kernel"),
-            "unexecuted_checks_listed": (["atlas_entries_binding", "upstream_recheck_from_source"],) * 2})
+            "receipt_items_failed": ([], []), "receipt_items_unknown_status": ([], []), "receipt_items_unreadable": ([], []),
+            "receipt_items_duplicated": ([], []), "kernel_card_source": ("live_kernel", "live_kernel"),
+            "unexecuted_checks_listed": (["atlas_entries_binding=not_run", "upstream_recheck_from_source=not_available"],) * 2,
+            "not_applicable_checks_listed": ([], []),
+            "executed_checks_listed": (sorted(catalog.INT1_REQUIRED_CHECKS),) * 2,
+            "fixed_source_recheck.receipt_status": ("required_checks_passed", "required_checks_passed"),
+            "fixed_source_recheck.atlas_entries_binding_this_run.status": ({"one_of": ["passed", "not_run"]}, "passed")})
+        self.assertTrue(all(e["ok"] for e in step["expectations"]))
         # 本次运行另外执行了什么，照 INT-1 的输出转录：有 pm-atlas 时图谱核对现场做了，#58 那一项仍然没有
         scope = out["fixed_source_recheck"]
         self.assertEqual((scope["describes"], scope["atlas_entries_binding_this_run"]["status"], [u["id"] for u in scope["unexecuted_this_run"]],
@@ -1134,15 +1179,26 @@ class StatusSemanticsTests(Base):
             "expected_recheck_unexecuted_checks": [{"id": u["id"], "status": u["status"]} for u in INT1_UNEXECUTED]})
         self.assertEqual([u["id"] for u in self.step(rep, "int1.score_replay")["outputs"]["recheck"]["unexecuted_checks"]],
                          ["atlas_entries_binding", "upstream_recheck_from_source"])
-        self.assertEqual(steps.receipt_sub_checks({"status": "passed"}), {"listed": 0, "passed": 0, "not_passed": []})
+        # 一份只写了 `status: passed`、什么都没列的回执：读到 0 项，清单固定的两个附加项读不出，不会被读成“全部通过”
+        self.assertEqual(steps.receipt_sub_checks({"status": "passed"}), {"listed": 0, "passed": 0, "not_passed": [],
+                                                                         "unreadable": list(catalog.INT1_ADDITIONAL_CHECKS)})
 
     def test_a_receipt_cannot_claim_more_than_it_lists(self) -> None:
-        """回执的状态只能是它自己列出的执行范围撑得起的那一个；对不上、必过项没过、清单不成形，这一步都是 failed。"""
+        """回执的状态只能是工具逐项读到的内容撑得起的那一个；对不上、必过项没过、清单与逐项不是一回事，这一步都是 failed。"""
+        atlas, upstream = catalog.INT1_ADDITIONAL_CHECKS
+
         def everything_ran(doc):  # 两个附加项也都执行并通过：这时（也只有这时）状态才能是 passed
             receipt = doc["receipt"]
-            receipt["atlas_entries_binding"]["status"] = receipt["upstream_recheck_from_source"]["status"] = "passed"
-            receipt["executed_checks"] += ["atlas_entries_binding", "upstream_recheck_from_source"]
+            receipt[atlas]["status"] = receipt[upstream]["status"] = "passed"
+            receipt["executed_checks"] += [atlas, upstream]
             receipt["unexecuted_checks"], receipt["status"] = [], "passed"
+
+        def as_int1_prints_it(change):
+            """INT-1 在同一份输出的 `fixed_source_recheck` 里转述回执的状态；改了回执，转述跟着改，这样每条只考回执本身。"""
+            def both(doc):
+                change(doc)
+                doc["fixed_source_recheck"]["receipt_status"] = doc["receipt"]["status"]
+            return edits_stdout(both)
 
         def drops_a_required_check(doc):  # 回执把一条必过项连同自己的声明一起拿掉
             receipt = doc["receipt"]
@@ -1153,37 +1209,154 @@ class StatusSemanticsTests(Base):
         def hides_the_unexecuted(doc):  # 顶层清单清空并改成 passed，逐项里那两项却还是没有执行
             doc["receipt"]["unexecuted_checks"], doc["receipt"]["status"] = [], "passed"
 
+        def plain_passed_but(word):
+            """回执写 passed、未执行清单是空的，一个附加项的状态却是清单之外的词（或不适用）。"""
+            def change(doc):
+                receipt = doc["receipt"]
+                receipt[atlas]["status"], receipt[upstream]["status"] = word, "passed"
+                receipt["executed_checks"] += [upstream]
+                receipt["unexecuted_checks"], receipt["status"] = [], "passed"
+                if word == "not_applicable":
+                    receipt["not_applicable_checks"] = [atlas]
+            return change
+
+        def unlisted(word):  # 状态还是“必过项全过”，一个附加项换成清单之外的词，并从未执行清单里拿掉
+            def change(doc):
+                receipt = doc["receipt"]
+                receipt[atlas]["status"] = word
+                receipt["unexecuted_checks"] = [u for u in receipt["unexecuted_checks"] if u["id"] != atlas]
+            return change
+
+        def both_as_bare_strings(doc):  # 两个附加项不再是带状态的对象
+            receipt = doc["receipt"]
+            receipt[atlas], receipt[upstream] = "not_run", "not_available"
+            receipt["unexecuted_checks"], receipt["status"] = [], "passed"
+
+        def one_as_bare_string(doc):
+            receipt = doc["receipt"]
+            receipt[atlas] = "not_run"
+            receipt["unexecuted_checks"] = [u for u in receipt["unexecuted_checks"] if u["id"] != atlas]
+
+        def both_not_applicable(doc):
+            receipt = doc["receipt"]
+            receipt[atlas]["status"] = receipt[upstream]["status"] = "not_applicable"
+            receipt["not_applicable_checks"] = [atlas, upstream]
+            receipt["unexecuted_checks"], receipt["status"] = [], "passed"
+
+        def both_removed(doc):
+            receipt = doc["receipt"]
+            del receipt[atlas], receipt[upstream]
+            receipt["unexecuted_checks"], receipt["status"] = [], "passed"
+
+        def one_not_applicable(listed: bool):  # 一个附加项不适用，状态仍只说“必过项全过”
+            def change(doc):
+                receipt = doc["receipt"]
+                receipt[atlas]["status"] = "not_applicable"
+                receipt["unexecuted_checks"] = [u for u in receipt["unexecuted_checks"] if u["id"] != atlas]
+                receipt["not_applicable_checks"] = [atlas] if listed else []
+            return change
+
+        def listed_entries_say_passed(doc):
+            for entry in doc["receipt"]["unexecuted_checks"]:
+                entry["status"] = "passed"
+
+        def same_id_twice(doc):
+            receipt = doc["receipt"]
+            receipt["checks"] += [{"id": "extra", "status": "passed", "detail": "x"}] * 2
+            receipt["executed_checks"] += ["extra", "extra"]
+
+        def required_check_passed_and_not_run(doc):  # 同一条必过项写两遍：一遍通过，一遍没有执行
+            receipt = doc["receipt"]
+            receipt["checks"].append({"id": "slot_pin", "status": "not_run", "detail": "x"})
+            receipt["unexecuted_checks"].append({"id": "slot_pin", "status": "not_run", "reason": "x"})
+
+        status, unknown, unreadable = "receipt_status", "receipt_items_unknown_status", "receipt_items_unreadable"
+        # 名字: (改法, 期望状态, 期望原因代码里的字段, 同时对不上的其它字段)
         cases = {
-            "all_executed_and_passed": (everything_ran, "passed", None),
-            "plain_passed_with_unexecuted_items_listed": (put("receipt.status", "passed"), "failed", "expectation_mismatch:receipt_status"),
-            "status_not_run": (put("receipt.status", "not_run"), "failed", "expectation_mismatch:receipt_status"),
-            "status_failed": (put("receipt.status", "failed"), "failed", "expectation_mismatch:receipt_status"),
-            "status_unknown_word": (put("receipt.status", "ok"), "failed", "expectation_mismatch:receipt_status"),
+            "all_executed_and_passed": (everything_ran, "passed", None, ()),
+            "plain_passed_with_unexecuted_items_listed": (put("receipt.status", "passed"), "failed", status, ()),
+            "status_not_run": (put("receipt.status", "not_run"), "failed", status, ()),
+            "status_failed": (put("receipt.status", "failed"), "failed", status, ()),
+            "status_unknown_word": (put("receipt.status", "ok"), "failed", status, ()),
             "required_only_status_with_nothing_unexecuted": (lambda d: (everything_ran(d), put("receipt.status", "required_checks_passed")(d)),
-                                                             "failed", "expectation_mismatch:receipt_status"),
-            "a_required_check_failed": (put("receipt.checks.4.status", "failed"), "failed", "expectation_mismatch:required_checks_not_passed"),
-            "a_required_check_not_run": (put("receipt.checks.0.status", "not_run"), "failed", "expectation_mismatch:required_checks_not_passed"),
-            "a_required_check_dropped": (drops_a_required_check, "failed", "expectation_mismatch:required_checks_not_passed"),
-            "an_additional_item_failed": (put("receipt.atlas_entries_binding.status", "failed"), "failed", "expectation_mismatch:receipt_items_failed"),
-            "unexecuted_items_hidden_from_the_list": (hides_the_unexecuted, "failed", "expectation_mismatch:unexecuted_checks_listed"),
-            "one_unexecuted_item_left_out_of_the_list": (lambda d: d["receipt"]["unexecuted_checks"].pop(), "failed",
-                                                         "expectation_mismatch:unexecuted_checks_listed"),
-            "no_coverage_lists_at_all": (lambda d: d["receipt"].pop("unexecuted_checks"), "failed", "output_unparseable"),
+                                                             "failed", status, ()),
+            "a_required_check_failed": (put("receipt.checks.4.status", "failed"), "failed", "required_checks_not_passed", ("receipt_items_failed",)),
+            "a_required_check_not_run": (put("receipt.checks.0.status", "not_run"), "failed", "required_checks_not_passed",
+                                         ("unexecuted_checks_listed", "executed_checks_listed")),
+            "a_required_check_dropped": (drops_a_required_check, "failed", "required_checks_not_passed", ()),
+            "a_required_check_listed_twice_passed_and_not_run": (required_check_passed_and_not_run, "failed", "required_checks_not_passed",
+                                                                 ("receipt_items_duplicated",)),
+            "an_additional_item_failed": (put(f"receipt.{atlas}.status", "failed"), "failed", "receipt_items_failed",
+                                          ("unexecuted_checks_listed", "executed_checks_listed")),
+            # 顶层清单说没有未执行项、状态写 passed：期望的状态取自逐项读到的内容，清空清单改不了它
+            "unexecuted_items_hidden_from_the_list": (hides_the_unexecuted, "failed", status, ("unexecuted_checks_listed",)),
+            "one_unexecuted_item_left_out_of_the_list": (lambda d: d["receipt"]["unexecuted_checks"].pop(), "failed", "unexecuted_checks_listed", ()),
+            "no_coverage_lists_at_all": (lambda d: d["receipt"].pop("unexecuted_checks"), "failed", None, ()),
+            # 既不是通过、也不是“没有执行”的状态，不会被漏过去
+            "plain_passed_with_an_item_in_error": (plain_passed_but("error"), "failed", status, (unknown,)),
+            "plain_passed_with_an_item_skipped": (plain_passed_but("skipped"), "failed", status, (unknown,)),
+            "plain_passed_with_an_item_not_applicable": (plain_passed_but("not_applicable"), "failed", status, ()),
+            "plain_passed_with_both_items_not_applicable": (both_not_applicable, "failed", status, ()),
+            "plain_passed_with_both_items_as_bare_strings": (both_as_bare_strings, "failed", status, (unreadable,)),
+            "plain_passed_with_both_items_removed": (both_removed, "failed", status, (unreadable,)),
+            "required_only_with_an_item_timed_out_and_unlisted": (unlisted("timeout"), "failed", unknown, ()),
+            "required_only_with_an_item_as_a_bare_string": (one_as_bare_string, "failed", unreadable, ()),
+            "an_extra_check_skipped": (lambda d: d["receipt"]["checks"].append({"id": "extra", "status": "skipped", "detail": "x"}),
+                                       "failed", unknown, ()),
+            "an_extra_check_without_a_status": (lambda d: d["receipt"]["checks"].append({"id": "extra"}), "failed", unreadable, ()),
+            "a_check_that_is_not_an_object": (lambda d: d["receipt"]["checks"].append("slot_pin: passed"), "failed", unreadable, ()),
+            "the_same_id_read_twice": (same_id_twice, "failed", "receipt_items_duplicated", ()),
+            # 顶层清单与逐项读到的不是同一批
+            "executed_checks_emptied": (put("receipt.executed_checks", []), "failed", "executed_checks_listed", ()),
+            "executed_checks_also_lists_the_unexecuted": (lambda d: d["receipt"]["executed_checks"].extend([atlas, upstream]),
+                                                          "failed", "executed_checks_listed", ()),
+            "listed_unexecuted_entries_say_passed": (listed_entries_say_passed, "failed", "unexecuted_checks_listed", ()),
+            "a_not_applicable_item_not_listed_as_such": (one_not_applicable(False), "failed", "not_applicable_checks_listed", ()),
+            # 不适用项如实列出、状态只说“必过项全过”：没有多说，通过；它在报告里照样列为不是 passed 的子项
+            "a_not_applicable_item_listed_under_required_only": (one_not_applicable(True), "passed", None, ()),
         }
-        for number, (name, (change, status, code)) in enumerate(cases.items()):
+        for number, (name, (change, want, field, also)) in enumerate(cases.items()):
             with self.subTest(case=name):
-                rep = self.world(f"r{number}", tweak={"after": {INT1_CLI + " recheck": edits_stdout(change)}}).report("run")
-                got = self.assert_step(rep, "int1.recheck", status, code)
-                if status == "failed":
+                code = None if want == "passed" else f"expectation_mismatch:{field}" if field else "output_unparseable"
+                rep = self.world(f"r{number}", tweak={"after": {INT1_CLI + " recheck": as_int1_prints_it(change)}}).report("run")
+                got = self.assert_step(rep, "int1.recheck", want, code)
+                bad = {e["field"]: e["actual"] for e in got["expectations"] if not e["ok"]}
+                self.assertEqual(set(bad), {field, *also} if want == "failed" and field else set())
+                text = report.render_markdown(rep)
+                if want == "failed":
                     self.assertEqual(report.exit_code_for(rep), 1)
                     self.assert_step(rep, "int1.score_replay", "not_available", "dependency_not_passed:int1.recheck")
                     self.assert_step(rep, "chain.candidate", "not_available", "dependency_not_passed:int1.recheck")
+                    self.assertNotIn("（回执里每一项都执行并通过）", text)
+                    pair = (rep, self.world(f"r{number}b", tweak={"after": {INT1_CLI + " recheck": as_int1_prints_it(change)}}).report("run", role="rerunner"))
+                    sessions = decide.decide(pair[0], DecideTests.met(*pair), pair[1], DecideTests.DAY, today=DecideTests.DAY)["sessions"]
+                    self.assertEqual({v["decision"] for v in sessions.values()}, {"no_go"})
+                    self.assertIn("step_failed:int1.recheck", {b["code"] for b in sessions["two_round"]["blockers"]})
                 if name == "all_executed_and_passed":
                     self.assertEqual((got["outputs"]["receipt_status"], got["outputs"]["receipt_coverage"]["unexecuted_checks"]), ("passed", []))
-                    self.assertIn("回执状态 `passed`（回执里每一项都执行并通过）", report.render_markdown(rep))
+                    self.assertEqual((got["outputs"]["receipt_checks"]["not_passed"], got["outputs"]["receipt_checks"]["unreadable"]), ([], []))
+                    self.assertIn("回执状态 `passed`（回执里每一项都执行并通过）", text)
+                    # 只有 recheck 这一条命令改口说整体通过，INT-1 别处（计分、导出清单、重放）说的还是原来的状态：链在第 4 跳断开
+                    self.assert_step(rep, "chain.candidate", "failed", "chain_broken:4_fixed_source_recheck")
                 if name == "a_required_check_dropped":
-                    bad = {e["field"]: e["actual"] for e in got["expectations"] if not e["ok"]}
                     self.assertEqual(bad, {"required_checks_not_passed": ["kernel_text_bridge"]})  # 清单固定的必过项，回执自己删不掉
+                if name == "plain_passed_with_an_item_in_error":
+                    self.assertEqual(bad, {status: "passed", unknown: [f"{atlas}=error"]})
+                    self.assertIn("回执状态 `passed`（**回执自己这样写，但工具逐项读到的不是每一项都执行并通过**）", text)
+                    self.assertIn(f"状态不是 `passed` 的子项 1 个：`{atlas}` = `error`", text)
+                if name in ("plain_passed_with_both_items_as_bare_strings", "plain_passed_with_both_items_removed"):
+                    self.assertEqual(bad, {status: "passed", unreadable: [atlas, upstream]})
+                    self.assertEqual(got["outputs"]["receipt_checks"]["unreadable"], [atlas, upstream])
+                    self.assertIn(f"点了名却读不出状态的子项 2 个**（回执里没有、不是对象，或状态不是字符串）：`{atlas}`、`{upstream}`", text)
+                if name == "a_check_that_is_not_an_object":
+                    self.assertEqual(bad, {unreadable: ["checks[7]"]})
+                if name == "listed_unexecuted_entries_say_passed":
+                    self.assertEqual(bad, {"unexecuted_checks_listed": [f"{atlas}=passed", f"{upstream}=passed"]})
+                if name == "a_not_applicable_item_listed_under_required_only":
+                    self.assertEqual([x["check"] for x in got["outputs"]["receipt_checks"]["not_passed"]], [atlas, upstream])
+                    self.assertIn("回执状态 `required_checks_passed`（只说必过项全过，**不是整体通过**）", text)
+                    self.assertIn(f"不适用项 1 个：`{atlas}`", text)
+        self.assertEqual(catalog.INT1_ADDITIONAL_CHECKS, ("atlas_entries_binding", "upstream_recheck_from_source"))
         # 退出码 3 只有在内核导出取自证据包文件（没有槽位 Lean）时才是“不可用”；取自现场还以 3 退出，是必过项没有执行
         rep = self.world("x3", tweak={"after": {INT1_CLI + " recheck": exits(3)}}).report("run")
         self.assert_step(rep, "int1.recheck", "failed", "nonzero_exit:3")
@@ -1191,6 +1364,70 @@ class StatusSemanticsTests(Base):
         got = self.assert_step(offline, "int1.recheck", "not_available", "lean_unavailable")
         self.assertEqual((got["exit_code"], got["outputs"]["kernel_card_source"], got["outputs"]["receipt_status"]),
                          (3, "committed_artifact", "required_checks_passed"))
+
+    def test_int1_own_account_of_the_recheck_must_agree_with_itself(self) -> None:
+        """INT-1 输出的 `fixed_source_recheck` 只转录、不改判，但它与同一份输出里别处的说法要对得上：
+        它自己报图谱核对 `failed`、或转述的回执状态与回执不同而命令仍以 0 退出时，转录它的那一步不能是 passed。"""
+        scope_status = "fixed_source_recheck.receipt_status"
+        atlas_status = "fixed_source_recheck.atlas_entries_binding_this_run.status"
+        in_stdout, in_status = (lambda change: edits_stdout(change)), (lambda change: edits_file("--out-dir", "run-status.json", change))
+        in_scores = lambda change: edits_file("--out-dir", "int1-scores.json", change)
+        cases = [
+            ("int1.recheck", "recheck", in_stdout(put("fixed_source_recheck.atlas_entries_binding_this_run.status", "failed")), atlas_status, "failed"),
+            ("int1.recheck", "recheck", in_stdout(put("fixed_source_recheck.atlas_entries_binding_this_run.status", "error")), atlas_status, "error"),
+            ("int1.recheck", "recheck", in_stdout(put("fixed_source_recheck.atlas_entries_binding_this_run", None)), atlas_status, None),
+            ("int1.recheck", "recheck", in_stdout(put("fixed_source_recheck.receipt_status", "passed")), scope_status, "passed"),
+            ("int1.recheck", "recheck", in_stdout(lambda d: d.pop("fixed_source_recheck")), scope_status, None),
+            ("int1.run", "run", in_status(put("fixed_source_recheck.atlas_entries_binding_this_run.status", "failed")), atlas_status, "failed"),
+            ("int1.run", "run", in_status(put("fixed_source_recheck.receipt_status", "passed")), scope_status, "passed"),
+            ("int1.run", "run", in_status(lambda d: d.pop("fixed_source_recheck")), scope_status, None),
+            # 这条候选的计分所依据的回执是 failed，运行状态却转述成必过项全过
+            ("int1.run", "run", in_scores(put("scores.hb-full.recheck.status", "failed")), scope_status, "required_checks_passed"),
+            ("int1.run", "run", in_scores(lambda d: d["scores"]["hb-full"].pop("recheck")), scope_status, "required_checks_passed"),
+        ]
+        for number, (step_id, sub, hook, field, actual) in enumerate(cases):
+            with self.subTest(step=step_id, field=field, actual=actual):
+                rep = self.world(f"s{number}", tweak={"after": {f"{INT1_CLI} {sub}": hook}}).report("r")
+                got = self.assert_step(rep, step_id, "failed", f"expectation_mismatch:{field}")
+                self.assertEqual({e["field"]: e["actual"] for e in got["expectations"] if not e["ok"]}[field], actual)
+                self.assert_step(rep, "chain.candidate", "not_available", f"dependency_not_passed:{step_id}")
+                self.assertEqual(report.exit_code_for(rep), 1)
+                self.assertTrue(got["outputs"])  # 失败也照样转录，读报告的人看得到 INT-1 写了什么
+        # 两处都缺：不是“两边一致”
+        gone = self.world("gone", tweak={"after": {
+            INT1_CLI + " run": lambda a, c, o, e: in_scores(lambda d: d["scores"]["hb-full"].pop("recheck"))(
+                a, *in_status(lambda d: d.pop("fixed_source_recheck"))(a, c, o, e))}}).report("r")
+        self.assert_step(gone, "int1.run", "failed", "expectation_mismatch:" + scope_status)
+        # 没有 pm-atlas 时 INT-1 报 not_run：没有执行，照实转录，这两步照常通过
+        world = self.world("noatlas")
+        del world.env["PM_ATLAS_BIN"]
+        bare = world.report("r")
+        for step_id in ("int1.run", "int1.recheck"):
+            got = self.assert_step(bare, step_id, "passed")
+            self.assertEqual(got["outputs"]["fixed_source_recheck"]["atlas_entries_binding_this_run"]["status"], "not_run")
+        self.assertEqual(catalog.INT1_ATLAS_THIS_RUN_STATUSES, ("passed", "not_run"))
+        # 重放计分与导出清单转述的回执状态只转录，步骤照常通过；与现场回执说法不同，由候选链的第 4 跳发现
+        chain_cases = {
+            "replay_says_failed": {INT1_CLI + " score": edits_stdout(put("recheck.status", "failed"))},
+            "replay_says_passed": {INT1_CLI + " score": edits_stdout(put("recheck.status", "passed"))},
+            "replay_says_nothing": {INT1_CLI + " score": edits_stdout(lambda d: d.pop("recheck"))},
+            "manifest_expects_passed": {INT1_CLI + " export-inputs": edits_file("--out-dir", "inputs-manifest.json",
+                                                                               put("candidates.0.expected_recheck_status", "passed"))},
+            "manifest_names_another_receipt": {INT1_CLI + " export-inputs": edits_file("--out-dir", "inputs-manifest.json",
+                                                                                      put("candidates.0.recheck_receipt_sha256", NINES))},
+        }
+        for name, after in chain_cases.items():
+            with self.subTest(case=name):
+                rep = self.world(name, tweak={"after": after}).report("r")
+                self.assert_step(rep, "int1.score_replay", "passed")
+                self.assert_step(rep, "int1.export_inputs", "passed")
+                chain = self.assert_step(rep, "chain.candidate", "failed", "chain_broken:4_fixed_source_recheck")
+                self.assertEqual([h["hop"] for h in chain["outputs"]["hops"] if not h["ok"]], ["4_fixed_source_recheck"])
+        hop = self.step(self.world("ok").report("r"), "chain.candidate")["outputs"]["hops"][3]
+        self.assertEqual({k: v for k, v in hop["digests"].items() if k.endswith("status")}, {
+            "receipt_status": "required_checks_passed", "score_recheck_status": "required_checks_passed",
+            "exported_recheck_status": "required_checks_passed", "score_replay_recheck_status": "required_checks_passed"})
+        self.assertEqual(hop["digests"]["exported_inputs"], RECEIPTS["source_recheck_sha256"])
 
     def test_every_reason_code_has_a_fixed_human_text(self) -> None:
         rep = self.world(binaries=False, lean=False, modules=False).report("run", only=["atlas.index", "relation_evidence.k3", "int1.run"])
@@ -1305,6 +1542,19 @@ class FailureDirectionTests(Base):
          "failed", "expectation_mismatch:calibration_checks_met"),
         ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("evidence_mode", "committed_artifact")),
          "failed", "expectation_mismatch:evidence_mode"),
+        # 报未过项的两个字段必须是列表：缺失、null、换了形状，都读不出“报了几条”，不能当成“没有”
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("unmet_items", None)),
+         "failed", "unmet_list_unreadable:unmet_items"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", lambda d: d.pop("unmet_items")),
+         "failed", "unmet_list_unreadable:unmet_items"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("unmet_items", {})),
+         "failed", "unmet_list_unreadable:unmet_items"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("issue_acceptance", None)),
+         "failed", "unmet_list_unreadable:issue_acceptance"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", lambda d: d.pop("issue_acceptance")),
+         "failed", "unmet_list_unreadable:issue_acceptance"),
+        ("int1.run", INT1_CLI + " run", edits_file("--out-dir", "run-status.json", put("fixed_source_recheck.atlas_entries_binding_this_run.status", "failed")),
+         "failed", "expectation_mismatch:fixed_source_recheck.atlas_entries_binding_this_run.status"),
         ("int1.atlas_check", INT1_CLI + " atlas-check", exits(1), "failed", "nonzero_exit:1"),
         ("int1.atlas_check", INT1_CLI + " atlas-check", exits(3), "failed", "nonzero_exit:3"),  # 二进制在而命令自称未运行：不是“缺二进制”
         ("int1.atlas_check", INT1_CLI + " atlas-check", edits_stdout(put("status", "failed")), "failed", "expectation_mismatch:status"),
@@ -1322,6 +1572,10 @@ class FailureDirectionTests(Base):
         ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("receipt.status", "passed")), "failed", "expectation_mismatch:receipt_status"),
         ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("receipt.checks.2.status", "failed")),
          "failed", "expectation_mismatch:required_checks_not_passed"),
+        ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("fixed_source_recheck.atlas_entries_binding_this_run.status", "failed")),
+         "failed", "expectation_mismatch:fixed_source_recheck.atlas_entries_binding_this_run.status"),
+        ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("fixed_source_recheck.receipt_status", "passed")),
+         "failed", "expectation_mismatch:fixed_source_recheck.receipt_status"),
         ("int1.export_inputs", INT1_CLI + " export-inputs", exits(1), "failed", "nonzero_exit:1"),
         ("int1.export_inputs", INT1_CLI + " export-inputs", edits_file("--out-dir", "inputs-manifest.json", put("candidates.0.expected_final_class", "rejected")),
          "failed", "expectation_mismatch:expected_final_class"),
@@ -1361,6 +1615,12 @@ class FailureDirectionTests(Base):
         # 两个键都没有：读不到用了哪一套，不能当作用了真实校验
         ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: (d.pop("int2_validator"), d.pop("int2_validator_stdout_only"))),
          "failed", "expectation_mismatch:int2_validator"),
+        # 两份问题清单必须在、并且是列表
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("integrity_issues", None)), "failed", "unmet_list_unreadable:integrity_issues"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: d.pop("integrity_issues")), "failed", "unmet_list_unreadable:integrity_issues"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("verify_issues", None)), "failed", "unmet_list_unreadable:verify_issues"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: d.pop("verify_issues")), "failed", "unmet_list_unreadable:verify_issues"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("verify_issues", "none")), "failed", "unmet_list_unreadable:verify_issues"),
         ("int3.verify_custody", INT3_CLI + " verify", exits(3), "failed", "nonzero_exit:3"),
         ("int3.verify_custody", INT3_CLI + " verify", exits(4), "failed", "nonzero_exit:4"),  # INT-3 的“没有给外部摘要”
         ("int3.verify_custody", INT3_CLI + " verify", edits_stdout(put("ok", False)), "failed", "expectation_mismatch:ok"),
@@ -1470,6 +1730,16 @@ class FailureDirectionTests(Base):
             ("4_fixed_source_recheck", "int1.recheck", "kernel_card_source", "supplied_bundle_file"),
             ("4_fixed_source_recheck", "int1.recheck", "receipt_status", "failed"),
             ("4_fixed_source_recheck", "int1.recheck", "receipt_status", "not_run"),
+            # 同一份回执的状态，INT-1 在计分、导出清单、重放计分里各说了一遍：有一处与现场回执不同，这一跳就不相接
+            ("4_fixed_source_recheck", "int1.recheck", "receipt_status", "passed"),
+            ("4_fixed_source_recheck", "int1.run", "chain_candidate.recheck.status", "failed"),
+            ("4_fixed_source_recheck", "int1.run", "chain_candidate.recheck", None),
+            ("4_fixed_source_recheck", "int1.export_inputs", "recheck_receipt.expected_recheck_status", "passed"),
+            ("4_fixed_source_recheck", "int1.export_inputs", "recheck_receipt.expected_recheck_status", None),
+            ("4_fixed_source_recheck", "int1.export_inputs", "recheck_receipt.recheck_receipt_sha256", NINES),
+            ("4_fixed_source_recheck", "int1.export_inputs", "recheck_receipt.recheck_receipt_sha256", None),
+            ("4_fixed_source_recheck", "int1.score_replay", "recheck.status", "failed"),
+            ("4_fixed_source_recheck", "int1.score_replay", "recheck", None),
             ("5_kernel_evidence", "int1.run", "evidence_mode", "committed_artifact"),
             ("5_kernel_evidence", "int1.run", "bundle_matches_committed", None),
             ("5_kernel_evidence", "int1.run", "bundle_matches_committed", False),
@@ -1950,7 +2220,7 @@ class DecideTests(Base):
         self.assertEqual(self.codes(got["sessions"]), {"module_unmet_item:" + i for i in INT1_UNMET_IDS})
         text = decide.render_markdown(got)
         self.assertIn("`int1:unmet:pair_49_does_not_close`（**未签认，阻塞**）", text)
-        self.assertIn("`int1:issue_acceptance:1:partial`", text)
+        self.assertIn(f"`{INT1_UNMET_IDS[2]}`", text)
         self.assertNotIn("没有阻塞项", text)
         gates["acknowledged_module_unmet_items"] = [INT1_UNMET_IDS[0], "int1:unmet:some_other_item"]  # 只签了一条；签别的不算
         sessions = self.decisions(gates=gates)
@@ -1969,14 +2239,110 @@ class DecideTests(Base):
         self.assertNotIn("go", {v["decision"] for v in blocked.values()})
         none = self.world("none", tweak={"after": {INT1_CLI + " run": edits_file("--out-dir", "run-status.json", lambda doc: doc.update(
             unmet_items=[], issue_acceptance=[{"item": "x", "status": "met"}]))}}).report("r")
-        self.assertEqual(none["deterministic"]["totals"]["module_unmet_items"], [])
-        # INT-3 运行里若带完整性问题，同样逐条列出
-        issue = {"after": {INT3_CLI + " run": edits_stdout(put("integrity_issues", [{"code": "int2_frozen_mismatch", "path": "x"}]))}}
+        self.assertEqual((none["deterministic"]["totals"]["module_unmet_items"], none["deterministic"]["totals"]["module_unmet_items_unreadable"]), ([], []))
+        # INT-3 运行里若带完整性问题，同样逐条列出；编号带这一条内容的摘要
+        found = {"code": "int2_frozen_mismatch", "path": "x"}
+        issue_id = "int3:integrity_issues:int2_frozen_mismatch:" + digest(found)[:16]
+        issue = {"after": {INT3_CLI + " run": edits_stdout(put("integrity_issues", [found]))}}
         rep = self.world("i3", tweak=issue).report("r")
-        self.assertIn("int3:integrity_issues:int2_frozen_mismatch", [i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"]])
-        self.assertIn("module_unmet_item:int3:integrity_issues:int2_frozen_mismatch",
-                      self.codes(self.decisions(rep=rep, gates=self.met(rep, acknowledge=False), rerun=None)))
-        self.assertIn("int3:integrity_issues:int2_frozen_mismatch", report.render_markdown(rep))
+        self.assertIn(issue_id, [i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"]])
+        self.assertIn("module_unmet_item:" + issue_id, self.codes(self.decisions(rep=rep, gates=self.met(rep, acknowledge=False), rerun=None)))
+        self.assertIn(issue_id, report.render_markdown(rep))
+
+    def test_one_acknowledgement_covers_one_item_and_only_with_the_content_it_was_given_for(self) -> None:
+        """编号带条目内容的摘要：同一个代码下的几条、同一位置上换了文字的一条，各要各的签认；编号重复时整条线不放行。"""
+        def all_go(rep: dict, rerun: dict, acknowledged: list[str]) -> tuple[set[str], set[str]]:
+            gates = self.met(rep, rerun, acknowledge=False)
+            gates["acknowledged_module_unmet_items"] = list(INT1_UNMET_IDS) + acknowledged
+            sessions = self.decisions(rep=rep, gates=gates, rerun=rerun, today=self.DAY)
+            return {v["decision"] for v in sessions.values()}, self.codes(sessions)
+
+        # INT-3 报了三条代码相同、路径不同的问题：三个不同的编号，签一条只放行一条
+        issues = [{"code": "int2_frozen_mismatch", "path": f"arm_{arm}"} for arm in "ABC"]
+        ids = ["int3:integrity_issues:int2_frozen_mismatch:" + digest(i)[:16] for i in issues]
+        rep, rerun, _gates = self.pair("three", tweak={"after": {INT3_CLI + " run": edits_stdout(put("integrity_issues", issues))}})
+        self.assertEqual([i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"] if i["module"] == "int3"], ids)
+        self.assertEqual(len(set(ids)), 3)
+        self.assertEqual(all_go(rep, rerun, ids[:1]), ({"conditional"}, {"module_unmet_item:" + i for i in ids[1:]}))
+        self.assertEqual(all_go(rep, rerun, ["int3:integrity_issues:int2_frozen_mismatch"]), ({"conditional"}, {"module_unmet_item:" + i for i in ids}))
+        self.assertEqual(all_go(rep, rerun, ids), ({"go"}, set()))
+        # 完全相同的两条：编号相同，一次签认会盖住两条，所以签了也不放行
+        rep, rerun, _gates = self.pair("twins", tweak={"after": {INT3_CLI + " run": edits_stdout(put("verify_issues", [issues[0], dict(issues[0])]))}})
+        twin = "int3:verify_issues:int2_frozen_mismatch:" + digest(issues[0])[:16]
+        self.assertEqual([i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"] if i["module"] == "int3"], [twin, twin])
+        decisions, codes = all_go(rep, rerun, [twin])
+        self.assertEqual((decisions, codes), ({"conditional"}, {"module_unmet_item_ids_not_unique"}))
+        got = decide.decide(rep, self.met(rep, rerun), rerun, self.DAY)
+        self.assertIn("**`module_unmet_item_ids_not_unique`**", decide.render_markdown(got))
+        # INT-1 重复报同一个代码：同样不放行
+        again = lambda doc: doc["unmet_items"].append("pair_49_does_not_close")
+        rep, rerun, gates = self.pair("again", tweak={"after": {INT1_CLI + " run": edits_file("--out-dir", "run-status.json", again)}})
+        self.assertEqual(self.codes(self.decisions(rep=rep, gates=gates, rerun=rerun)), {"module_unmet_item_ids_not_unique"})
+        # INT-1 的验收项：位置、状态都没变，文字换了，就是另一条；早先的签认不跟过来
+        reworded = put("issue_acceptance", [{"item": "另一件没有做完的事", "status": "partial"}])
+        rep, rerun, _gates = self.pair("reworded", tweak={"after": {INT1_CLI + " run": edits_file("--out-dir", "run-status.json", reworded)}})
+        new_id = "int1:issue_acceptance:1:partial:" + digest({"item": "另一件没有做完的事", "status": "partial"})[:16]
+        self.assertNotEqual(new_id, INT1_UNMET_IDS[2])
+        self.assertEqual(all_go(rep, rerun, []), ({"conditional"}, {"module_unmet_item:" + new_id}))
+        self.assertEqual(all_go(rep, rerun, [new_id]), ({"go"}, set()))
+        # 状态读不出的验收项、不是代码的未过项：照样成为一条，不会被当成 met 略过，也不会让运行崩掉
+        odd = lambda doc: (doc["issue_acceptance"].extend([{"item": "y"}, "z", {"item": "w", "status": "met"}]), doc["unmet_items"].append({"code": "q"}))
+        rep = self.world("odd", tweak={"after": {INT1_CLI + " run": edits_file("--out-dir", "run-status.json", odd)}}).report("r")
+        listed = {i["id"]: i["detail"] for i in rep["deterministic"]["totals"]["module_unmet_items"]}
+        self.assertEqual({k: v for k, v in listed.items() if k not in INT1_UNMET_IDS}, {
+            "int1:unmet:" + digest({"code": "q"})[:16]: '{"code": "q"}',
+            "int1:issue_acceptance:2:None:" + digest({"item": "y"})[:16]: "y",
+            "int1:issue_acceptance:3:None:" + digest("z")[:16]: "z"})
+
+    def test_module_lists_that_cannot_be_read_are_never_taken_as_nothing_unmet(self) -> None:
+        """模块报未过项的字段缺失、是 null 或改了名字：步骤失败，判定另记一条缺项，判定文件不写“报告里没有”。"""
+        in_status = lambda change: {INT1_CLI + " run": edits_file("--out-dir", "run-status.json", change)}
+        both_null = lambda d: d.update(unmet_items=None, issue_acceptance=None)
+
+        def renamed(doc):  # 问题还在，只是换了个键
+            doc["integrity_findings"] = [{"code": "int2_frozen_mismatch", "path": "arm_A"}]
+            del doc["integrity_issues"], doc["verify_issues"]
+
+        cases = {
+            "int1_both_null": (in_status(both_null), "int1.run", "unmet_items", ["int1:unmet_items", "int1:issue_acceptance"]),
+            "int1_acceptance_missing": (in_status(lambda d: d.pop("issue_acceptance")), "int1.run", "issue_acceptance", ["int1:issue_acceptance"]),
+            "int3_lists_renamed": ({INT3_CLI + " run": edits_stdout(renamed)}, "int3.run", "integrity_issues",
+                                   ["int3:integrity_issues", "int3:verify_issues"]),
+            "int3_lists_null": ({INT3_CLI + " run": edits_stdout(lambda d: d.update(integrity_issues=None, verify_issues=None))}, "int3.run",
+                                "integrity_issues", ["int3:integrity_issues", "int3:verify_issues"]),
+        }
+        for name, (after, step_id, field, unreadable) in cases.items():
+            with self.subTest(case=name):
+                rep, rerun, gates = self.pair(name, tweak={"after": after})
+                self.assert_step(rep, step_id, "failed", f"unmet_list_unreadable:{field}")
+                self.assertIn("读不出它报了哪些未过项", self.step(rep, step_id)["reason"])
+                self.assertEqual(rep["deterministic"]["totals"]["module_unmet_items_unreadable"], unreadable)
+                self.assertIn("读不出不等于没有未过项", report.render_markdown(rep))
+                got = decide.decide(rep, gates, rerun, self.DAY, today=self.DAY)
+                self.assertEqual({v["decision"] for v in got["sessions"].values()}, {"no_go"})
+                self.assertLessEqual({f"step_failed:{step_id}", *(f"module_unmet_items_unreadable:{u}" for u in unreadable)}, self.codes(got["sessions"]))
+                text = decide.render_markdown(got)
+                self.assertNotIn("报告里没有", text)
+                self.assertNotIn("没有阻塞项", text)
+                self.assertIn(f"**`module_unmet_items_unreadable:{unreadable[0]}`**", text)
+        # 步骤根本没有留下输出（模块不在本 SHA）：不记“读不出”，由步骤自己的状态说明
+        absent = self.world("absent", modules=False).report("r")
+        self.assertEqual(absent["deterministic"]["totals"]["module_unmet_items_unreadable"], [])
+        # 报告里这两项本身不成形（旧版本工具出的报告，或改完重算的报告）：同样读不出，不是 go
+        for number, change in enumerate((lambda t: t.update(module_unmet_items=None), lambda t: t.pop("module_unmet_items"),
+                                         lambda t: t.pop("module_unmet_items_unreadable"), lambda t: t.update(module_unmet_items_unreadable=None))):
+            with self.subTest(resealed=number):
+                edited = copy.deepcopy(self.report)
+                change(edited["deterministic"]["totals"])
+                sessions = self.decisions(rep=reseal(edited), gates=self.met(self.report, self.rerun))
+                self.assertIn("module_unmet_items_unreadable:report", self.codes(sessions))
+                self.assertNotIn("go", {v["decision"] for v in sessions.values()})
+        # 对照：两个模块都明说了空列表、验收项全是 met，才是“没有未过项”
+        clean = lambda d: d.update(unmet_items=[], issue_acceptance=[{"item": "x", "status": "met"}])
+        rep, rerun, gates = self.pair("clean", tweak={"after": in_status(clean)})
+        got = decide.decide(rep, gates, rerun, self.DAY, today=self.DAY)
+        self.assertEqual(({v["decision"] for v in got["sessions"].values()}, got["module_reported_unmet_items"]), ({"go"}, []))
+        self.assertIn("- 报告里没有。", decide.render_markdown(got))
 
     def test_report_must_be_on_the_dev_sha_a_human_confirmed(self) -> None:
         """合入前的分支或临时合并上跑出的 26/26，与验收运行在机器上必须分得开。"""
@@ -2003,6 +2369,24 @@ class DecideTests(Base):
         gates["gates"][merged]["dev_sha"] = HEAD
         self.assertEqual(self.codes(self.decisions(rep=rep, gates=gates, rerun=rerun)),
                          {"head_differs_from_confirmed_dev_sha", "git_base_differs_from_confirmed_dev_sha"})
+        # 真的把 --git-base 给成 HEAD：基线解析成 HEAD 自己，“HEAD 在基线上”恒为真，门禁里确认的 SHA 也可以照着 HEAD 填。
+        # 这样的报告不是验收运行：判定单记一条缺项，报告开头照样提示
+        own = self.world("own-a").report("r", git_base="HEAD")
+        own_rerun = self.world("own-b").report("r", role="rerunner", git_base="HEAD")
+        git = own["deterministic"]["git"]
+        self.assertEqual((git["base_ref"], git["base_sha"], git["head_is_base"], git["head_on_base"], own["deterministic"]["selection"]["git_base"]),
+                         ("HEAD", HEAD, True, True, "HEAD"))
+        self.assertEqual({s["status"] for s in own["deterministic"]["steps"]}, {"passed"})
+        sessions = self.decisions(rep=own, gates=self.met(own, own_rerun), rerun=own_rerun, today=self.DAY)
+        self.assertEqual(({v["decision"] for v in sessions.values()}, self.codes(sessions)), ({"conditional"}, {"git_base_not_default"}))
+        text = report.render_markdown(own)
+        self.assertIn("基线引用是 `HEAD`，不是默认的 `origin/dev`（`--git-base` 被改过）", text)
+        self.assertIn("本报告不是验收运行", text)
+        self.assertEqual((DEFAULT_GIT_BASE, cli.DEFAULT_GIT_BASE, decide.DEFAULT_GIT_BASE), ("origin/dev",) * 3)
+        for other in ("dev", "refs/remotes/origin/dev", "origin/main", ""):
+            with self.subTest(git_base=other):
+                rep = self.world("base-" + (other.replace("/", "-") or "empty")).report("r", git_base=other)
+                self.assertIn("git_base_not_default", self.codes(self.decisions(rep=rep, gates=self.met(rep), rerun=None)))
         # 本地 origin/dev 落后：HEAD 是确认的 SHA，基线不是
         rep, rerun, gates = self.pair("stale", tweak={"base_sha": "f" * 40, "head_on_base": False})
         self.assertEqual(self.codes(self.decisions(rep=rep, gates=gates, rerun=rerun)), {"head_not_on_git_base", "git_base_differs_from_confirmed_dev_sha"})
@@ -2351,6 +2735,22 @@ class CliAndProbeTests(Base):
                              catalog.EXPECT_FROZEN_CANDIDATES["candidates_sha256"])
             digests.append(rep["deterministic_sha256"])
         self.assertEqual(digests[0], digests[1])
+
+    def test_run_with_another_git_base_says_it_is_not_an_acceptance_run(self) -> None:
+        """真实子进程：`--git-base HEAD` 让 HEAD 读成在基线上，标准错误与 Markdown 仍然要说这不是验收运行。"""
+        out = self.tmp / "own-base"
+        done = subprocess.run([sys.executable, "-m", "research.assembly.cli", "run", "--out-dir", str(out), "--only", "selfcheck.runner_dry_run",
+                               "--git-base", "HEAD"], cwd=REPO_ROOT, capture_output=True, encoding="utf-8", timeout=300)
+        self.assertIn(done.returncode, (1, 3), done.stderr)
+        rep = load_json(out / "assembly-report.json")
+        git = rep["deterministic"]["git"]
+        self.assertEqual(git["base_ref"], "HEAD")
+        self.assertIn("NOT AN ACCEPTANCE RUN：--git-base 是 HEAD，不是默认的 origin/dev", done.stderr)
+        self.assertIn("基线引用是 `HEAD`，不是默认的 `origin/dev`", (out / "assembly-report.md").read_text(encoding="utf-8"))
+        if git["head_sha"]:  # 在 Git 检出里：HEAD 与自己比，读成“在基线上”，所以原先那一行提示不会出现
+            self.assertEqual((git["head_is_base"], git["head_on_base"]), (True, True))
+            self.assertEqual(done.stderr.count("NOT AN ACCEPTANCE RUN"), 1)
+        self.assertIn("git_base_not_default", {b["code"] for b in decide.decide(rep, DecideTests.met(rep), None, DecideTests.DAY)["sessions"]["two_round"]["blockers"]})
 
     def test_probe_reports_each_test_by_id_with_unittest_own_outcome(self) -> None:
         tests_dir = self.tmp / "probe_tests"

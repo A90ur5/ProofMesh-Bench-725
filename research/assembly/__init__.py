@@ -4,4 +4,4 @@
 清单见 docs/INT4_ASSEMBLY_CHECKLIST.md。
 """
 
-TOOL_VERSION = "pm725-assembly/0.4.0"
+TOOL_VERSION = "pm725-assembly/0.5.0"

@@ -24,6 +24,7 @@ FROZEN_CANDIDATES = "research/relation_evidence/data/e1-candidates-be00a46.json"
 BINARY_ENVS = ("PM_ATLAS_BIN", "PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN")
 STATUSES = ("passed", "failed", "skipped", "not_available")
 NESTED_ENV = "PM_ASSEMBLY_ACTIVE"
+DEFAULT_GIT_BASE = "origin/dev"  # 验收运行只认这个基线引用；换成别的（例如 HEAD）的报告，判定时算缺项
 REDACTED = "<host-specific value removed>"
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_INCOMPLETE = 0, 1, 2, 3
@@ -130,6 +131,7 @@ _REASON_PREFIX = {
     "chain_broken": "证据链在 {} 这一跳对不上，或这一跳的摘要缺失",
     "candidate_not_in_manifest": "导出的输入清单里没有候选 {}",
     "digest_missing": "{} 不是 64 位十六进制摘要（缺失或为空），无法比较",
+    "unmet_list_unreadable": "模块输出里的 {} 不是列表（缺失、为空值或改了形状），读不出它报了哪些未过项",
     "silent_gate_unmet": "用例在缺 {} 时不跳过而是改走替身分支或提前返回；本机缺它，真实分支没有执行",
     "matrix_rows_deviate": "矩阵有 {} 行与预期不符，退回对应的责任模块",
     "matrix_rows_not_available": "矩阵有 {} 行取不到实际值",

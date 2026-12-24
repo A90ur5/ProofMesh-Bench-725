@@ -25,8 +25,8 @@ from pathlib import Path
 
 from . import compare as compare_mod
 from . import decide as decide_mod
-from .common import (EXIT_FAILED, EXIT_OK, EXIT_USAGE, REPO_ROOT, AssemblyError, load_json, utf8_console, write_json,
-                     write_text)
+from .common import (DEFAULT_GIT_BASE, EXIT_FAILED, EXIT_OK, EXIT_USAGE, REPO_ROOT, AssemblyError, load_json, utf8_console,
+                     write_json, write_text)
 from .report import exit_code_for, render_markdown, run_all
 from .steps import Context, build_steps
 
@@ -58,6 +58,8 @@ def _run(args: argparse.Namespace) -> int:
                       "report": "assembly-report.json"}, ensure_ascii=False))
     if det["git"]["head_on_base"] is not True:
         print(f"NOT AN ACCEPTANCE RUN：HEAD 不是 {det['git']['base_ref']} 上的提交（合入前的分支、临时合并，或基线解析不到）。", file=sys.stderr)
+    if det["git"]["base_ref"] != DEFAULT_GIT_BASE:
+        print(f"NOT AN ACCEPTANCE RUN：--git-base 是 {det['git']['base_ref']}，不是默认的 {DEFAULT_GIT_BASE}；HEAD 是否在 dev 上没有核对。", file=sys.stderr)
     for step in det["totals"]["steps"]["not_passed"]:
         print(f"  {step['status']:13s} {step['id']}  {step['reason_code']}")
     code = exit_code_for(report)
@@ -98,8 +100,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out-dir", type=Path, required=True, help="新的或空的目录；放在仓库之外，否则工作树会变脏")
     r.add_argument("--role", choices=("assembler", "rerunner"), default="assembler")
     r.add_argument("--only", nargs="+", metavar="STEP", default=None, help="只跑这些步骤；这样的报告不能用于判定")
-    r.add_argument("--git-base", default="origin/dev",
-                   help="KB 校验的基线，也是判断 HEAD 是否在 dev 上的引用（默认 origin/dev）；判定时它解析成的提交必须等于门禁文件确认的 dev SHA")
+    r.add_argument("--git-base", default=DEFAULT_GIT_BASE,
+                   help="KB 校验的基线，也是判断 HEAD 是否在 dev 上的引用（默认 origin/dev）；判定时它解析成的提交必须等于门禁文件确认的 dev SHA。"
+                        "只供调试时改：不是默认值的报告判定时算缺项，不是验收运行")
     r.add_argument("--timeout", type=int, default=1800, help="单步秒数上限")
     r.set_defaults(func=_run)
 
