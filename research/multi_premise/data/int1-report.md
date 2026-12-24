@@ -1,6 +1,6 @@
 # INT-1（#59）多前提 E1 计分：结果摘要
 
-报告摘要 `f314cce6406e555eb67fec99180b6587f267e9355a793ff627706a8f2514d4bf`，内核证据包 `a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936`。
+报告摘要 `b9b9c77b97faf4c697eafdd6d4851a5e7428e066a85433de89d88813e9274eac`，内核证据包 `a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936`。
 本文件由 `python3 -m research.multi_premise.cli run` 生成，不记录运行方式；现场内核重跑还是读取已提交证据，
 见同目录输出的 `run-status.json` 与命令退出码。
 
@@ -8,13 +8,13 @@
 
 ## 固定源复核的覆盖范围
 
-公开样例的复核回执 `b157a893162f04f575342d20216785fed0c4b694df922b734021a06b99cc764b`，状态 `required_checks_passed`。**这不是整体通过**：必过项全过，但下面列出的项没有执行。
+公开样例的复核回执 `f8b017e1cdac7d59896bc519600e069b23299046d976003037e90746bff82942`，状态 `required_checks_passed`。**这不是整体通过**：必过项全过，但下面列出的项没有执行。
 
 - 已执行：`slot_binding`、`source_file_sha256`、`slot_pin`、`declaration_header_line`、`kernel_declaration`、`kernel_premise_names`、`kernel_text_bridge`
-- 未执行 `atlas_entries_binding`（`not_run`）：no pm-atlas re-index was supplied to this receipt; `cli run`, `cli recheck` and `cli atlas-check` execute it per run when pm-atlas is available
+- 未执行 `atlas_entries_binding`（`not_run`）：no pm-atlas re-index was supplied to this receipt; the command line executes it per run when pm-atlas is available and reports the result in its own output
 - 未执行 `upstream_recheck_from_source`（`not_available`）：PR #58 未合入 dev，pm-atlas 尚无 --semantic-out
 
-`atlas_entries_binding` 在报告里记未执行：它要用 pm-atlas 重新索引，结果随运行环境而定，由 `cli run` / `cli recheck` / `cli atlas-check` 逐次执行，结果见 `run-status.json`；重新索引与记录不一致时回执为 `failed`，候选不晋升。
+`atlas_entries_binding` 在报告里记未执行：它要用 pm-atlas 重新索引，结果随运行环境而定，由 `cli run` / `cli recheck` / `cli export-inputs` / `cli atlas-check` 逐次执行。`cli run` 的结果写进 `run-status.json`，`cli export-inputs` 的写进 `inputs-manifest.json`，`cli recheck` / `cli atlas-check` 的只在各自的输出里；重新索引与记录不一致时回执为 `failed`，候选不晋升。
 
 全部候选按复核状态计数：`failed` 2，`missing` 6，`not_run` 1，`required_checks_passed` 47，`unbound` 44。通过的 3 条里，3 条建立在有未执行项的回执上，0 条建立在每一项都执行了的回执上。
 
@@ -117,7 +117,7 @@
 - `no_autonomous_masked_positive`：自主搜索没有遮蔽正例：47 个候选 0 条通过，记为阻塞。
 - `planted_positive_not_pure_real_corpus`：预置阳性 planted-k3 的目标与 h_trunc 的来源是 #45 的人工用例；#42 的 23 条真实边预置后 0 条到达 accepted。
 - `depends_on_unmerged_pr58`：固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入，须以合入版本重新验收。
-- `fixed_source_recheck_not_fully_executed`：固定源复核回执的状态是 required_checks_passed，不是整体通过：未执行 atlas_entries_binding（not_run）、upstream_recheck_from_source（not_available）。3 条 accepted 里有 3 条建立在这样的回执上。
+- `fixed_source_recheck_not_fully_executed`：报告里的固定源复核回执状态是 required_checks_passed，不是整体通过：这份回执未执行 atlas_entries_binding（not_run）、upstream_recheck_from_source（not_available）。3 条 accepted 里有 3 条建立在这样的回执上。某次运行是否另外执行了其中一项，见该次运行输出的 fixed_source_recheck。
 
 ## 五、校准自检（不是 issue 验收）
 
@@ -147,4 +147,4 @@
 - 记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。
 - 关系标签 explicit_implication 来自 #58 的静态抽取，尚无独立复核人签字。
 - 固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入。
-- 固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行并写进 run-status.json），upstream_recheck_from_source 在 dev 上不可用；accepted 都建立在这样的回执上。
+- 固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行，结果只在该次运行的输出里），upstream_recheck_from_source 在 dev 上不可用；accepted 都建立在这样的回执上。

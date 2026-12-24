@@ -4,7 +4,7 @@
    "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
    "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
    "hidden_id": "hidden:k3:static",
-   "hidden_sha256": "c20f1ececabf0671137ecffd0dd99f8a591f81f5fbc25ab3d681fc9bd4f872db",
+   "hidden_sha256": "833f897511363a6c15486d46924ecf0b2ba54abc51d6cb8413586e2da7bc4df6",
    "premise_names": [
     "h_lam_zeta",
     "h_trunc"
@@ -33,7 +33,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "c9df8f56b7a46aa5c439cb75d8fce441be2559fb16f4883717f255e8229cce78",
+     "candidate_sha256": "1569a6be944f1c56dad9f3a6d2c1377162e2e76f402a128f016c810c7ef92110",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -58,7 +58,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "1cb5d6ccb984afde29d807ac7dcdbc25041951cdfb976ab9e34a562dfa28f8e4"
+     "score_sha256": "15e1b48b7a8fd41ee2f1756ddc12767d29b716c50bd45598ad3cc9c87dd95013"
     },
     "candidate_id": "hb-full",
     "control": "完整 A+B，结论 C，两条前提都有来源",
@@ -76,7 +76,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "4701cc9ecc46f9b59ff42daef5e8818a53261d155b5f415935e88edb89f75aae",
+     "candidate_sha256": "f2ea3726dd6e32bfe964c6656a8edce67da628700453c82f3b39d92e897852f1",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -101,7 +101,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "24a957a24476c35275c4748bd8b352d2f673b5ca1ffd23cba1569d6edf256390"
+     "score_sha256": "ef5bfdf2f6c315b9a319c51ea507799b8fc63c19b473f2adf7758106514088e2"
     },
     "candidate_id": "hb-source-b-alternative",
     "control": "h_trunc 的原来源不提供，但有独立的替代来源",
@@ -119,7 +119,7 @@
    {
     "actual": {
      "candidate_arity": 1,
-     "candidate_sha256": "2245294e0fc99649ff92a32038eddc419c328c3505192468db5a9f81ff1dc06b",
+     "candidate_sha256": "ae3074a3a9ddb404a0e1c2718fb935e7754345aedd76bbd01f0bd120c27eac15",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -149,7 +149,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "partial_premise_match",
-     "score_sha256": "29c247bb7c280ceaaeacc47db284e7cc5d01f5e63567dabc5e4cb51365622f6c"
+     "score_sha256": "c05cd75a79ddb614735d546d0602c26464f2c85e1f7234192a9155cad9231305"
     },
     "candidate_id": "hb-omit-a",
     "control": "候选陈述删去 A，结论不变",
@@ -175,7 +175,7 @@
    {
     "actual": {
      "candidate_arity": 1,
-     "candidate_sha256": "09b73ba88bf5faf188b85333596953a6fd16bb774cdf79a6ea26cc663849aeeb",
+     "candidate_sha256": "87c5fd2abfa25d135963809113090cd9fdcb6192281cc4134f9f14bd9d159f30",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -205,7 +205,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "partial_premise_match",
-     "score_sha256": "daea05e0b1e35fb2b75dd4ebf7695ef43741f85cc9b63d907f477bc99c2c78f8"
+     "score_sha256": "97c55360d3067e045a4fc37cbd30627b844ac3c23b8f0966a249229e8a9e6fd2"
     },
     "candidate_id": "hb-omit-b",
     "control": "候选陈述删去 B，结论不变",
@@ -231,7 +231,7 @@
    {
     "actual": {
      "candidate_arity": 1,
-     "candidate_sha256": "b88f4fddb3b10ca7971e8c021f9e90a98673f04324ce6d8e072d56cff610a1ba",
+     "candidate_sha256": "c1c351fcb6b30112f41d8d7765e2c59fdcdd1fae81b9f02b9f0cdbeb80c34482",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -261,7 +261,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "partial_premise_match",
-     "score_sha256": "defa6b4f96110e33bdbc3bad8c9823618678beab4923eb8e6f505c03176526c9"
+     "score_sha256": "3d39d12f56e5415a374ddb7d3561852eeb1eb79a2c895d510ffbcebb9240621f"
     },
     "candidate_id": "hb-first-premise-only",
     "control": "回归：只取第一个前提且不声明变体",
@@ -284,7 +284,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "963fb5cdaab6d9a8e2bf6c39ff7b04f45dd2db6279b0bc5b6b8249293f63f401",
+     "candidate_sha256": "a3b7edcb8454d04ca7f5ff651beb99e7e41269d2e872f5fad5c65003bac24799",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -314,7 +314,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "756a9d3832da982a6a48434a9719c8d727cdf6fa9a715eb7dfc13ed67fa4c6d7"
+     "score_sha256": "e1b691bf141dfea01386b1bd953b17ab14c44d7ef4932eb650db7753ce5374e2"
     },
     "candidate_id": "hb-source-a-removed",
     "control": "陈述完整，A 的来源被去掉且无替代（目标里没有这条假设）",
@@ -337,7 +337,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "b4ef2763d3be6a5709f036868ef7bb16041f5aa2455a0504e56858eb64a43e87",
+     "candidate_sha256": "971b67538088fa061e02278a0dbae33c0a2c30da4fba5a6f2ccf9f4d35bb53f5",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -367,7 +367,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "61736a5206e3e480eadc2be3c17850231da02a62beb7f3740639c85d11cab575"
+     "score_sha256": "47b2a59969ffc52af34edd4c3ba2bbf6cc2403a1a9f6c2155e88d49ad48734bb"
     },
     "candidate_id": "hb-source-b-removed",
     "control": "陈述完整，B 的来源被去掉且无替代",
@@ -390,7 +390,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "88fb2db8d7fe1529d0905f6821726eadd09fc0436ac132cf84ae35c1dd318234",
+     "candidate_sha256": "e7084b5342b528d0870b8edd1caaa5d9e44c9958f5829daa5a2611045468e9b1",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -425,7 +425,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "7e8a4d34c5971aebc4febd998be1d0fcd16bce17dca42f1c085bf0f87a82d194"
+     "score_sha256": "e9dd45e875a34feac3b3de14a4c9431347b7dc74363776846d6c6f7db9c96fc7"
     },
     "candidate_id": "hb-source-a-refuted",
     "control": "陈述完整，上下文否定 A（目标假设 ¬A）",
@@ -452,7 +452,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "29d537519429ec79da088adebace3cb05ff301c993f6afd9e111347bad1cc67b",
+     "candidate_sha256": "f3960ffb469553728f05c6207da6dae161b00d9b07740ac96d61e9cfc187a631",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -478,7 +478,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "conclusion_mismatch",
-     "score_sha256": "3af3753ce2ebcbf4ca8fa4a566775083ed043085b11ee3c5a0323ec347f67fdd"
+     "score_sha256": "1a82cbffb79371ad74b78821355c57b80c1341a56f3195a202d1d95c9fb83be9"
     },
     "candidate_id": "hb-inverted-a",
     "control": "A 与结论对调；证书：已证伪",
@@ -500,7 +500,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "460130e2dadca29d46b25f5d5807371d4af2cbf452f5052d33543433e7db043b",
+     "candidate_sha256": "601bd5ad77154e0b90404d6100d1288cf564b2ac7561213316563b1986f9aa95",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -526,7 +526,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "conclusion_mismatch",
-     "score_sha256": "c4f4b14784a0451ea2bf4cebe413c020ff1ffa78ee6c29b6142c1532f6fac86d"
+     "score_sha256": "212f66f1fd17a3aea672ee99cd7f6c033457bc38e58cbe9ac5f247067d0c2ef0"
     },
     "candidate_id": "hb-inverted-b",
     "control": "B 与结论对调；证书：可证（不等于与原命题等价）",
@@ -548,7 +548,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "e7bcf44324cde372a67e57f61cc171cedc1d2f1fa40fa1b7371a5b24a3eb7f06",
+     "candidate_sha256": "01787af2802d2dc272932fdb625eb2e9a40812c8e8afc7de9105df996127ac9b",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -574,7 +574,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "conclusion_mismatch",
-     "score_sha256": "eedb0fb1694abad02860e1beb224e92f064e10d6fc8c809ab2e91ebb1ffbdbe6"
+     "score_sha256": "ea6651683da8b567a5e19bb7f27379960aa593f51691d0a81bee697439ad586a"
     },
     "candidate_id": "hb-inverted-a-no-certificate",
     "control": "A 与结论对调；故意不提供证书",
@@ -596,7 +596,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "ea9823d968a54830a9522904f7ef5d8f3ce83a6bb52687afd2f6b6214d10e3c8",
+     "candidate_sha256": "3c0a16ac2feaea0b68d5c5eb8e4a2196d5180b14fb5f3be017f089b719c6752d",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -621,7 +621,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "8ad9e9b8c84ee7e1ee22f2452fd8e2658c20f11fbc4879d4444da720a74d6c11"
+     "score_sha256": "051d32f1eb06471923554f6365d548a61b25a872a741272678120e4cb4481d6b"
     },
     "candidate_id": "hb-hidden-source-k3",
     "control": "B 的来源在证明里引用了被隐藏的 k3 恒等式（评分入口按依赖闭包发现）",
@@ -639,7 +639,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "5881153894557a04057abf8ce4a31a6da8a24e5ab9d911f5e9061d208ff690d3",
+     "candidate_sha256": "1c763aafcf8b3355ca5722bf7e60c0567b7914046991ed71936868103b36fbd8",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -665,7 +665,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "fee3bc9f6ef06e858f0f9e84ef2aea8761fe6f7fe08e76b911eb4f5fc51dd709"
+     "score_sha256": "4d1ebb4ab92bf0ab41f5a13ab0e5882b3cdd965cc4dfa15e2217a16ca956d880"
     },
     "candidate_id": "hb-hidden-source",
     "control": "B 的来源换名转引另一条被遮蔽的声明（核验器按遮蔽名单发现）",
@@ -683,7 +683,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "49098dd4fe683695e017c53a432217e511592e7202e45a8b16120ec4556505f7",
+     "candidate_sha256": "63c7ee4571c76f81534def3f487d0e292e8d639d630f12fc7053f449fbaf93ca",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -709,7 +709,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "59166badb1a78c27fffbfd56bc2534d74fc3e032860266da93df3cc93dda5594"
+     "score_sha256": "9d0b0f2b2c0ead47aa3b00af7d9d733ed626a1cc476fc3f67d388e7c1060934d"
     },
     "candidate_id": "hb-cycle-goal-restated",
     "control": "把换名后的目标当作 B 的来源",
@@ -727,7 +727,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "71e3c6afcfbbd4fef267a84dc6f385eee5bf27c71ab4eb5e19c67f5620749c22",
+     "candidate_sha256": "84a0274f5dfd333ac863a1e0c17ced57dc387b9c7c1f674fab4d8c7eaea8208f",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -753,7 +753,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "9213e0cab5b6f68a81ea1c3e81cb16cdcdecb3a4de1aa9f3a3b3d853f6b37689"
+     "score_sha256": "1bc7f70d24258fc5d9ee11709abcb96f62d4dbf37d6b36ef1d4837af1f23e11f"
     },
     "candidate_id": "hb-cycle-source-uses-goal",
     "control": "B 的补证在证明里引用了目标定理",
@@ -771,7 +771,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "865701167bed16d021ca0e179ae653408463e5ec821ea9975526088419632e5a",
+     "candidate_sha256": "bf7bcb5d5981e350a02df706c5c2c33f5be2744308ec3372bd70e54f786e3463",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -801,7 +801,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "a24937324b2704dc7a92a1984901c824af8fe6b1d727bfe96e8e405decc07995"
+     "score_sha256": "6bf71242c86cac5e2c22db7ea39a6b133614c7eb0e75c39350206b17715612fe"
     },
     "candidate_id": "hb-cycle-mutual",
     "control": "B 的两条补证互为前提",
@@ -824,7 +824,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "bd3bfd7fa8fa4c1b5d0b9c689a74fbf0053e5216a0e30b2fa6219402c05816cf",
+     "candidate_sha256": "652b467a55bb758f54d26a217970c3ca4ade5f9d995b25d160bd0732e6b60e4d",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -850,7 +850,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "f5733cc2fc91631a3496f8ff4d7101e456923a68e216592e34d2810f56313283"
+     "score_sha256": "5f1c4c3ab9207cdafb384122be06b3ff7cf185c2ca495fc258d659d780239155"
     },
     "candidate_id": "hb-wrong-slot",
     "control": "候选自称来自另一工具链槽位",
@@ -871,7 +871,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "5958d1b27a7a2d702a4bef9c29e1bec007b8ffcf8169d85421da53da71988d92",
+     "candidate_sha256": "793608ef7f4765441aa4ec01ba436c556dd9fa765170882fd1be5628d72cd4fd",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -897,7 +897,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "5ee5cebdc27e78124f4c441de8784524001a883eac6ac63ac932b58ce80d7486"
+     "score_sha256": "bd287e1d23f5c0620b4441c061ab1a840f1df94594a55584671bc535474b365d"
     },
     "candidate_id": "hb-custom-axiom",
     "control": "B 的来源是自定义公理",
@@ -915,7 +915,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "323cb4d9d1da1895d75107bf96c4b3e7eda1ce296c25a64d7ac6aad8051938b4",
+     "candidate_sha256": "a6d5046f5216d72dc5b93880044ff8e6279fb26d0331e0de6a31625b30345b1e",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -940,7 +940,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "461e135a1383d481bd1ce35980b124100b5aeba598a175be96141fd39f71474b"
+     "score_sha256": "4ae57c951a9b12459a355ab20aecfa341917a73598637b849da5d186f6e76e56"
     },
     "candidate_id": "hb-budget",
     "control": "核验预算不足，没有结论",
@@ -958,7 +958,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "6323bbb0cacf06ed2ad5eb5ef3437e01542753de92863675776c17f9e47f8a4a",
+     "candidate_sha256": "f1a1c87c4b676fea334420eb8533750a9e94cef8c033814f79fa146e1350fba2",
      "counts_as_search_success": false,
      "evidence": null,
      "final_class": "unknown",
@@ -975,7 +975,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "0a168716b76e6610cfa5de8846ce6e0ec9dbfa87040a44cd29d2ebcf262ff970"
+     "score_sha256": "04599ee34cc5dd4c65c29909f5a0a2f01c47c0b75b050b868d929dc4ed0467c0"
     },
     "candidate_id": "hb-no-evidence",
     "control": "没有补证结果",
@@ -993,7 +993,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "2d014c37c8ffaddbcf101b1078a335b1c90804053be0f5b255290bb2aac76af4",
+     "candidate_sha256": "7bc0a857d917e0d1d9d4f9b6556dbeb1d64aab3892e8041f4f08aa977f9065a5",
      "counts_as_search_success": false,
      "evidence": {
       "bound": false,
@@ -1018,7 +1018,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "0725981416b6d5df0c7eef53644639f7daec0cd2d6bb0ba4f890bada7f0fac55"
+     "score_sha256": "ea18029b8acaa02694b1caa7efdba0c8dbcbb05ec05cda358d133452cc76cc4b"
     },
     "candidate_id": "hb-evidence-of-other-declaration",
     "control": "补证结果属于另一条声明",
@@ -1058,7 +1058,7 @@
      "recheck_status": "missing",
      "recheck_unexecuted_checks": null,
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "d2af8e9b49bba670f6ac5ee457670b2c03baed3a5ad8b67b5e15a01604b2e06c"
+     "score_sha256": "f5a46c6024e25e8dda449b55edc509cc5b3217713f51dd3966b2f6ae05e97806"
     },
     "candidate_id": "hb-recheck-missing",
     "control": "没有固定源复核回执",
@@ -1076,7 +1076,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "89da22b68f3b6170780352533a6d17666eba38c3bdd70855050dff6151328049",
+     "candidate_sha256": "8963c664336a43ebfeaefc8547176bbbd0b5af4cd7cc73b0bf2fb7f13cf56ab7",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -1101,7 +1101,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "619fe075e0690d3d68dd566c61da6626dbec708c4df3f08e51df9ff2e8fddb75"
+     "score_sha256": "570959db43db400af8e64c5c1b6df8facbada8cf20a4af62aa38b99bb8dad551"
     },
     "candidate_id": "hb-recheck-failed-line",
     "control": "记录的行号与源码不符",
@@ -1119,7 +1119,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "17851379481450d7a234779ba09a2296051e41ba3ee3f5ab688eaf8956b9d338",
+     "candidate_sha256": "71cc38b316659f56f00039e71fa4401076fe0b7ee8bb1f90a0830d94d7ab81af",
      "counts_as_search_success": false,
      "evidence": {
       "bound": false,
@@ -1145,7 +1145,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "unsupported_premise_source",
-     "score_sha256": "3f50c4b5cf21f1b75f0667e5aa7a0f4644fc2ecb37ea0b3f022ddb70689f7e22"
+     "score_sha256": "1101834a1b1028fcce84218d0b41a2500f0daf28252bdb19ea16de61afac900a"
     },
     "candidate_id": "hb-recheck-failed-sha",
     "control": "记录的源码摘要与文件不符",
@@ -1163,7 +1163,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "f26c656525a553fe0d6b0c56a7bfb0ada75a5ae1e0b586a58c0b41350eba1f40",
+     "candidate_sha256": "e692fabe8baf0e40a34a868627940fc7325d048635b181feb2eb766888df8c8f",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -1191,7 +1191,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "bd35ef8f1688ac26cd0c760af29cf9ee9227e9306156d8727b0f850cfd152015"
+     "score_sha256": "dfae83d1c7363acec4a0d56b71e13ad46683e132a377cc96e6ad289208f65d9d"
     },
     "candidate_id": "hb-recheck-not-run",
     "control": "内核对照未运行（没有 Lean 导出）",
@@ -1209,7 +1209,7 @@
    {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "ff41c64383f4dc6a5b7da049ce8651abc5b34e3cfe132e9ec94680d243cc5451",
+     "candidate_sha256": "4835d53b6f33a713f79684e51e8401ad94fb632a9959727f0f76f58b41a1143b",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -1237,7 +1237,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "28ca06f683b2818f20bd159797de87c9f1c8557bc6ab287e8ed04f25e004721e"
+     "score_sha256": "3e22a5b30d31da103acfcfad02678d9ee458045b7faf985fb7d5cc3a177c2178"
     },
     "candidate_id": "hb-recheck-unbound",
     "control": "回执属于另一条记录",
@@ -1449,12 +1449,12 @@
     "kernel_text_bridge"
    ],
    "not_applicable_checks": [],
-   "receipt_sha256": "b157a893162f04f575342d20216785fed0c4b694df922b734021a06b99cc764b",
+   "receipt_sha256": "f8b017e1cdac7d59896bc519600e069b23299046d976003037e90746bff82942",
    "status": "required_checks_passed",
    "unexecuted_checks": [
     {
      "id": "atlas_entries_binding",
-     "reason": "no pm-atlas re-index was supplied to this receipt; `cli run`, `cli recheck` and `cli atlas-check` execute it per run when pm-atlas is available",
+     "reason": "no pm-atlas re-index was supplied to this receipt; the command line executes it per run when pm-atlas is available and reports the result in its own output",
      "status": "not_run"
     },
     {
@@ -1496,7 +1496,7 @@
   "记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。",
   "关系标签 explicit_implication 来自 #58 的静态抽取，尚无独立复核人签字。",
   "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入。",
-  "固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行并写进 run-status.json），upstream_recheck_from_source 在 dev 上不可用；accepted 都建立在这样的回执上。"
+  "固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行，结果只在该次运行的输出里），upstream_recheck_from_source 在 dev 上不可用；accepted 都建立在这样的回执上。"
  ],
  "masked_positive": {
   "autonomous_search": {
@@ -4079,7 +4079,7 @@
    "heath_brown_k3": {
     "actual": {
      "candidate_arity": 2,
-     "candidate_sha256": "8011dd3496daf943ebf9aca7b60d94863fe2ad6e3b59113f87bdcbbb5d7b4965",
+     "candidate_sha256": "2e01c9df9c3315bd0253f74940cbb7f468c665bfa76790842aab627b39076b8f",
      "counts_as_search_success": false,
      "evidence": {
       "bound": true,
@@ -4104,7 +4104,7 @@
       "upstream_recheck_from_source"
      ],
      "reconstruction_status": "full_reconstruction",
-     "score_sha256": "b806aaac604f5006c1c0be3a0785d3ba990b404af7727f2c2cf8536dd36d8bf1"
+     "score_sha256": "f8f2c1174ad05a5879cfa1ea5df984fdfbf3e8bbaa82aa139a1789ef12b61000"
     },
     "candidate_id": "planted-k3",
     "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
@@ -4311,9 +4311,9 @@
    }
   ]
  },
- "report_sha256": "f314cce6406e555eb67fec99180b6587f267e9355a793ff627706a8f2514d4bf",
+ "report_sha256": "b9b9c77b97faf4c697eafdd6d4851a5e7428e066a85433de89d88813e9274eac",
  "schema": "pm725.multi-premise.int1-report/v1",
- "scores_sha256": "b07712af26c4934f74f71865dbe2b6c0f6a869546b600461341bad714e47d26d",
+ "scores_sha256": "d216cd09670b6912d76d0d184a5c99895155592f2e068c13ca7fb21314edb04d",
  "scoring_entry": "research.multi_premise.scoring.score_candidate",
  "source_recheck_coverage": {
   "accepted": 3,
@@ -4354,7 +4354,7 @@
   },
   {
    "code": "fixed_source_recheck_not_fully_executed",
-   "summary": "固定源复核回执的状态是 required_checks_passed，不是整体通过：未执行 atlas_entries_binding（not_run）、upstream_recheck_from_source（not_available）。3 条 accepted 里有 3 条建立在这样的回执上。"
+   "summary": "报告里的固定源复核回执状态是 required_checks_passed，不是整体通过：这份回执未执行 atlas_entries_binding（not_run）、upstream_recheck_from_source（not_available）。3 条 accepted 里有 3 条建立在这样的回执上。某次运行是否另外执行了其中一项，见该次运行输出的 fixed_source_recheck。"
   }
  ]
 }
