@@ -374,8 +374,14 @@ class RecheckTests(Shared):
         return {c["id"]: c["status"] for c in receipt["checks"]}
 
     def test_public_sample_passes_every_required_check(self) -> None:
-        self.assertEqual(self.receipt["status"], "passed")
+        # 七条必过项全过；两个附加项没执行，所以整体状态是 required_checks_passed，不是 passed。
+        self.assertEqual(self.receipt["status"], "required_checks_passed")
         self.assertEqual(self.statuses(self.receipt), {c: "passed" for c in recheck.REQUIRED_CHECKS})
+        self.assertEqual(self.receipt["executed_checks"], list(recheck.REQUIRED_CHECKS))
+        self.assertEqual([(u["id"], u["status"]) for u in self.receipt["unexecuted_checks"]],
+                         [("atlas_entries_binding", "not_run"), ("upstream_recheck_from_source", "not_available")])
+        self.assertTrue(all(u["reason"] for u in self.receipt["unexecuted_checks"]))
+        self.assertEqual(self.receipt["not_applicable_checks"], [])
         self.assertEqual(self.receipt["kernel_independence"], "independent_of_record")
         self.assertEqual(self.receipt["upstream_recheck_from_source"]["status"], "not_available")
         self.assertEqual(self.receipt["digests"]["source_file_sha256"], self.record["source"]["file_sha256"])
@@ -399,7 +405,7 @@ class RecheckTests(Shared):
         text = reseal(self.record, "record_sha256", premises=[
             self.record["premises"][0], self.record["premises"][1] | {"text": self.record["premises"][1]["text"] + " "},
         ])
-        self.assertEqual(recheck.recheck_fixed_source(text, kernel_card=card)["status"], "passed")  # 只差空白
+        self.assertEqual(recheck.recheck_fixed_source(text, kernel_card=card)["status"], "required_checks_passed")  # 只差空白
         text = reseal(self.record, "record_sha256", premises=[
             self.record["premises"][0], self.record["premises"][1] | {"text": "D.mul lam lam = D.zero"},
         ])
@@ -456,13 +462,90 @@ class RecheckTests(Shared):
         self.assertEqual(recheck.repo_path_of(self.record),
                          "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean")
 
-    def test_atlas_binding_is_reported_but_optional(self) -> None:
+    def test_atlas_binding_is_not_required_but_a_mismatch_fails_the_receipt(self) -> None:
         self.assertEqual(self.receipt["atlas_entries_binding"]["status"], "not_run")
         card = self.bundle["declarations"][K3]
         good = recheck.recheck_fixed_source(self.record, kernel_card=card,
                                             atlas_entries_sha256=self.record["version"]["atlas_entries_sha256"])
         bad = recheck.recheck_fixed_source(self.record, kernel_card=card, atlas_entries_sha256="0" * 64)
         self.assertEqual((good["atlas_entries_binding"]["status"], bad["atlas_entries_binding"]["status"]), ("passed", "failed"))
+        # 执行了且一致：atlas 进入已执行清单，但上游复核仍不可用，整体还不是 passed。
+        self.assertEqual(good["status"], "required_checks_passed")
+        self.assertIn("atlas_entries_binding", good["executed_checks"])
+        self.assertEqual([u["id"] for u in good["unexecuted_checks"]], ["upstream_recheck_from_source"])
+        # 执行了且不一致：七条必过项全过也不行，回执整体 failed，候选不晋升。
+        self.assertEqual(self.statuses(bad), {c: "passed" for c in recheck.REQUIRED_CHECKS})
+        self.assertEqual(bad["status"], "failed")
+        recheck.validate_receipt(bad)
+        hidden = cand.hidden_from_record(self.record, hidden_id="t-atlas", goal=GOAL, recheck=bad)
+        own = cand.candidate_from_record(self.record, candidate_id="t-atlas", origin="planted", slot=self.ctx.slot, recheck=bad)
+        result = self.score(own, receipt=bad, hidden=hidden)
+        self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["fixed_source_recheck_failed"]))
+        self.assertEqual(result["recheck"]["status"], "failed")
+        # 同一条候选配一致的那份回执可以晋升：拦住上面那条的只是 atlas 不一致。
+        hidden = cand.hidden_from_record(self.record, hidden_id="t-atlas", goal=GOAL, recheck=good)
+        own = cand.candidate_from_record(self.record, candidate_id="t-atlas", origin="planted", slot=self.ctx.slot, recheck=good)
+        self.assertEqual(self.score(own, receipt=good, hidden=hidden)["final_class"], "accepted")
+
+    def test_a_receipt_with_unexecuted_items_is_never_a_plain_pass(self) -> None:
+        """回归：只要有一项没执行，回执状态就不是不带限定的 passed；状态与清单都必须能由逐项结果推出。"""
+        card = self.bundle["declarations"][K3]
+        atlas_ok = recheck.recheck_fixed_source(self.record, kernel_card=card,
+                                                atlas_entries_sha256=self.record["version"]["atlas_entries_sha256"])
+        _kernel_record, same_origin = self.ctx.kernel_record(K3)
+        self.assertEqual(same_origin["not_applicable_checks"], ["atlas_entries_binding"])
+        for name, receipt in (("public sample", self.receipt), ("atlas executed", atlas_ok), ("kernel export record", same_origin)):
+            with self.subTest(receipt=name):
+                self.assertTrue(receipt["unexecuted_checks"])
+                self.assertNotEqual(receipt["status"], "passed")
+                self.assertEqual(receipt["status"], "required_checks_passed")
+                recheck.validate_receipt(receipt)
+                # 把状态改成 passed、把没执行的项从清单里拿掉、或把它挪进已执行清单：重算自摘要也过不了校验。
+                unexecuted = [u["id"] for u in receipt["unexecuted_checks"]]
+                for forged in (
+                    {"status": "passed"},
+                    {"unexecuted_checks": []},
+                    {"status": "passed", "unexecuted_checks": []},
+                    {"status": "passed", "unexecuted_checks": [], "executed_checks": receipt["executed_checks"] + unexecuted},
+                    {"unexecuted_checks": receipt["unexecuted_checks"][:-1]},
+                    {"not_applicable_checks": unexecuted},
+                ):
+                    with self.assertRaises(ContractError, msg=forged):
+                        recheck.validate_receipt(reseal(receipt, "receipt_sha256", **forged))
+        # 状态规则本身：枚举一条必过项与两个附加项的全部取值。
+        base = [c | {"status": "passed"} for c in self.receipt["checks"]]
+        seen = set()
+        for first in ("passed", "failed", "not_run"):
+            for atlas in ("passed", "failed", "not_run", "not_applicable"):
+                for upstream in ("passed", "failed", "not_run", "not_available"):
+                    checks = [base[0] | {"status": first}] + base[1:]
+                    summary = recheck.execution_summary(checks, {"status": atlas, "detail": "d"},
+                                                        {"status": upstream, "reason": "r"})
+                    values = (first, atlas, upstream)
+                    seen.add(summary["status"])
+                    self.assertEqual(summary["status"] == "passed", bool(
+                        "failed" not in values and "not_run" not in values and "not_available" not in values), values)
+                    if summary["status"] == "passed":
+                        self.assertEqual(summary["unexecuted_checks"], [], values)
+                    if "failed" in values:
+                        self.assertEqual(summary["status"], "failed", values)
+                    elif first == "not_run":
+                        self.assertEqual(summary["status"], "not_run", values)
+                    self.assertEqual(len(summary["executed_checks"]) + len(summary["unexecuted_checks"])
+                                     + len(summary["not_applicable_checks"]), len(checks) + 2, values)
+        self.assertEqual(seen, set(recheck.RECEIPT_STATUSES))
+        # `passed` 只有在每一项都执行并通过时才推得出来。这里合成一份上游复核也通过的回执（现有代码产生不了）。
+        upstream = self.receipt["upstream_recheck_from_source"] | {"status": "passed"}
+        whole = reseal(atlas_ok, "receipt_sha256", upstream_recheck_from_source=upstream,
+                       **recheck.execution_summary(atlas_ok["checks"], atlas_ok["atlas_entries_binding"], upstream))
+        self.assertEqual((whole["status"], whole["unexecuted_checks"]), ("passed", []))
+        recheck.validate_receipt(whole)
+        self.assertEqual(recheck.PROMOTABLE_STATUSES, ("passed", "required_checks_passed"))
+        # 附加项的状态只能取约定的值。
+        with self.assertRaises(ContractError):
+            recheck.validate_receipt(reseal(self.receipt, "receipt_sha256",
+                                            atlas_entries_binding=self.receipt["atlas_entries_binding"] | {"status": "skipped"}))
 
 
 class ScoringTests(Shared):
@@ -475,12 +558,37 @@ class ScoringTests(Shared):
         self.assertIn("fixed_source_recheck_missing", self.score(no_receipt)["reason_codes"])
         # 交了一份属于另一条记录的通过回执。
         other_record, other_receipt = self.ctx.kernel_record(K3)
-        self.assertEqual(other_receipt["status"], "passed")
+        self.assertEqual(other_receipt["status"], "required_checks_passed")
         self.assertIn("fixed_source_recheck_unbound", self.score(receipt=other_receipt)["reason_codes"])
         for result in (self.score(no_receipt, receipt=None), self.score(receipt=None), self.score(no_receipt),
                        self.score(receipt=other_receipt)):
             self.assertEqual(result["final_class"], "unknown")
             self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
+
+    def test_score_states_which_recheck_items_ran_and_never_reports_a_plain_pass(self) -> None:
+        """回归：评分结果原样带出回执的覆盖范围；有未执行项的回执在结果里不会被写成不带限定的 passed。"""
+        result = self.score()
+        self.assertEqual(result["final_class"], "accepted")
+        view = result["recheck"]
+        self.assertEqual(view["status"], "required_checks_passed")
+        self.assertNotEqual(view["status"], "passed")
+        self.assertEqual(view["executed_checks"], list(recheck.REQUIRED_CHECKS))
+        self.assertEqual(view["unexecuted_checks"], [{"id": "atlas_entries_binding", "status": "not_run"},
+                                                     {"id": "upstream_recheck_from_source", "status": "not_available"}])
+        self.assertEqual(view["not_applicable_checks"], [])
+        # 没有回执时三张清单是 None，不是空表（空表会被读成“没有未执行项”）。
+        none = self.score(receipt=None)["recheck"]
+        self.assertEqual((none["status"], none["executed_checks"], none["unexecuted_checks"]), ("missing", None, None))
+        # 只有每一项都执行了的回执，结果里才会出现 passed。
+        upstream = self.receipt["upstream_recheck_from_source"] | {"status": "passed"}
+        atlas = {"status": "passed", "detail": "synthetic"}
+        whole = reseal(self.receipt, "receipt_sha256", atlas_entries_binding=atlas, upstream_recheck_from_source=upstream,
+                       **recheck.execution_summary(self.receipt["checks"], atlas, upstream))
+        hidden = cand.hidden_from_record(self.record, hidden_id="t-whole", goal=GOAL, recheck=whole)
+        own = cand.candidate_from_record(self.record, candidate_id="t-whole", origin="planted", slot=self.ctx.slot, recheck=whole)
+        full = self.score(own, receipt=whole, hidden=hidden)
+        self.assertEqual((full["final_class"], full["recheck"]["status"], full["recheck"]["unexecuted_checks"]),
+                         ("accepted", "passed", []))
 
     def test_evidence_must_be_about_this_candidate_and_this_goal(self) -> None:
         other = evidence.evidence_item(self.bundle, "int1-retrieval:0")
@@ -937,8 +1045,10 @@ class ScoringTests(Shared):
         self.assertEqual(self.score(cand.candidate_from_record(
             self.record, candidate_id="t-not-run", origin="planted", slot=self.ctx.slot, recheck=not_run),
             receipt=not_run, hidden=cand.hidden_from_record(self.record, hidden_id="t", goal=GOAL, recheck=not_run))["final_class"], "unknown")
-        forged = reseal(not_run, "receipt_sha256", status="passed",
-                        checks=[c | {"status": "passed"} for c in not_run["checks"]])
+        checks = [c | {"status": "passed"} for c in not_run["checks"]]
+        forged = reseal(not_run, "receipt_sha256", checks=checks, **recheck.execution_summary(
+            checks, not_run["atlas_entries_binding"], not_run["upstream_recheck_from_source"]))
+        self.assertEqual(forged["status"], "required_checks_passed")
         recheck.validate_receipt(forged)  # 形状与自洽性检查都过
         result = self.score(
             cand.candidate_from_record(self.record, candidate_id="t-forged", origin="planted", slot=self.ctx.slot, recheck=forged),
@@ -1140,12 +1250,92 @@ class CalibrationTests(Shared):
         self.assertEqual(report["issue_acceptance"][2]["finding"], "不闭合")
         self.assertEqual([x["code"] for x in report["unmet_items"]], [
             "pair_49_does_not_close", "no_autonomous_masked_positive", "planted_positive_not_pure_real_corpus",
-            "depends_on_unmerged_pr58"])
+            "depends_on_unmerged_pr58", "fixed_source_recheck_not_fully_executed"])
         summary = render.markdown(report)
         for item in report["unmet_items"]:
             self.assertIn(f"`{item['code']}`", summary)
         self.assertIn("校准自检（不是 issue 验收）", summary)
         self.assertIn("| partial |", summary)
+
+    def test_report_never_summarises_a_partially_executed_recheck_as_a_plain_pass(self) -> None:
+        """回归：报告、摘要与逐候选结果里，凡是回执有未执行项的地方，状态都不是不带限定的 passed。"""
+        report, scores = self.report, self.scores["scores"]
+        top = report["inputs"]["source_recheck"]
+        self.assertEqual(top["status"], self.receipt["status"])
+        self.assertNotEqual(top["status"], "passed")
+        self.assertEqual((top["executed_checks"], top["unexecuted_checks"], top["not_applicable_checks"]),
+                         (self.receipt["executed_checks"], self.receipt["unexecuted_checks"], self.receipt["not_applicable_checks"]))
+        self.assertEqual([u["id"] for u in top["unexecuted_checks"]], ["atlas_entries_binding", "upstream_recheck_from_source"])
+        compact = {r["candidate_id"]: r["actual"] for r in CommittedArtifactTests._compact_rows(report)}
+        self.assertEqual(sorted(compact), sorted(scores))
+        for cid, score in scores.items():
+            view = score["recheck"]
+            if view["unexecuted_checks"] or not view["present"]:
+                self.assertNotEqual(view["status"], "passed", cid)
+            self.assertEqual(compact[cid]["recheck_status"], view["status"], cid)
+            self.assertEqual(compact[cid]["recheck_unexecuted_checks"],
+                             None if view["unexecuted_checks"] is None else [u["id"] for u in view["unexecuted_checks"]], cid)
+            if score["final_class"] == "accepted":  # 晋升只发生在必过项全过的回执上
+                self.assertIn(view["status"], recheck.PROMOTABLE_STATUSES, cid)
+        self.assertNotIn("passed", {s["recheck"]["status"] for s in scores.values()})
+        self.assertTrue(report["calibration_checks"]["recheck_with_unexecuted_checks_never_reported_as_passed"])
+        # 覆盖范围的汇总：3 条通过全部建立在有未执行项的回执上，没有一条建立在全部执行了的回执上。
+        coverage = report["source_recheck_coverage"]
+        accepted = sorted(cid for cid, s in scores.items() if s["final_class"] == "accepted")
+        self.assertEqual(accepted, ["hb-full", "hb-source-b-alternative", "planted-k3"])
+        self.assertEqual((coverage["accepted"], coverage["accepted_on_recheck_with_unexecuted_checks"],
+                          coverage["accepted_on_fully_executed_recheck"]), (3, 3, 0))
+        self.assertEqual(sum(coverage["candidates_by_recheck_status"].values()), report["candidates_scored"])
+        self.assertNotIn("passed", coverage["candidates_by_recheck_status"])
+        # 没执行的项按候选计数：上游复核对每一份回执都不可用；内核三项只在用到“内核对照未运行”那份回执的两条对照上没执行；
+        # atlas 只对带图谱摘要的记录（#58 样例）适用，取自内核导出的记录记不适用。
+        present = sum(s["recheck"]["present"] for s in scores.values())
+        no_kernel = sorted(cid for cid, c in compact.items() if "kernel_declaration" in (c["recheck_unexecuted_checks"] or []))
+        self.assertEqual(no_kernel, ["hb-recheck-not-run", "hb-recheck-unbound"])
+        self.assertEqual(coverage["unexecuted_checks_by_candidate_count"], {
+            "atlas_entries_binding:not_run": sum(
+                "atlas_entries_binding" in (c["recheck_unexecuted_checks"] or []) for c in compact.values()),
+            "kernel_declaration:not_run": 2, "kernel_premise_names:not_run": 2, "kernel_text_bridge:not_run": 2,
+            "upstream_recheck_from_source:not_available": present})
+        self.assertEqual((present, coverage["unexecuted_checks_by_candidate_count"]["atlas_entries_binding:not_run"]), (94, 26))
+        # 未过项与限制里都写着。
+        unmet = {x["code"]: x["summary"] for x in report["unmet_items"]}
+        for needle in ("required_checks_passed", "不是整体通过", "atlas_entries_binding（not_run）",
+                       "upstream_recheck_from_source（not_available）"):
+            self.assertIn(needle, unmet["fixed_source_recheck_not_fully_executed"])
+        self.assertTrue(any("required_checks_passed" in x for x in report["limits"]))
+        # Markdown 摘要：单独一节，写明不是整体通过，逐条列出没执行的项。
+        summary = render.markdown(report)
+        self.assertIn("## 固定源复核的覆盖范围", summary)
+        self.assertIn("状态 `required_checks_passed`。**这不是整体通过**", summary)
+        self.assertNotIn("状态 `passed`", summary)
+        for u in top["unexecuted_checks"]:
+            self.assertIn(f"- 未执行 `{u['id']}`（`{u['status']}`）", summary)
+        # 渲染器只在回执状态确为 passed 时才写“每一项都执行并通过”。
+        whole = copy.deepcopy(report)
+        whole["inputs"]["source_recheck"] |= {"status": "passed", "unexecuted_checks": []}
+        self.assertIn("每一项都执行并通过", render.markdown(whole))
+        self.assertNotIn("每一项都执行并通过", summary)
+
+    def test_a_mismatching_atlas_reindex_blocks_every_promotion_that_rests_on_the_receipt(self) -> None:
+        """本次运行重新索引得到的摘要与记录不一致时，报告按 failed 的回执重算：依赖它的候选一条都不晋升。"""
+        report, scores = calibration.build(self.bundle, atlas_mismatch_sha256="0" * 64)
+        self.assertEqual(report["inputs"]["source_recheck"]["status"], "failed")
+        self.assertEqual(report["inputs"]["source_recheck"]["atlas_entries_binding"], "failed")
+        self.assertEqual([cid for cid, s in scores["scores"].items() if s["final_class"] == "accepted"], [])
+        for cid in ("hb-full", "hb-source-b-alternative", "planted-k3"):
+            s = scores["scores"][cid]
+            self.assertEqual((s["final_class"], s["reason_codes"]), ("unknown", ["fixed_source_recheck_failed"]), cid)
+        self.assertFalse(report["calibration_checks_met"])
+        self.assertFalse(report["calibration_checks"]["full_a_plus_b_accepted"])
+        # 收紧只有一个方向：原来被拒绝或未知的候选，没有一条因此变成通过或换了类别。
+        for cid, s in scores["scores"].items():
+            before = self.scores["scores"][cid]["final_class"]
+            self.assertEqual(s["final_class"], "unknown" if before == "accepted" else before, cid)
+        self.assertIn("本次运行里执行了，结果 `failed`", render.markdown(report))
+        # 一致的重新索引结果不属于报告（否则有无 pm-atlas 会得到两份报告），传进来是用法错误。
+        with self.assertRaises(ValueError):
+            calibration.build(self.bundle, atlas_mismatch_sha256=self.record["version"]["atlas_entries_sha256"])
 
     def test_every_candidate_can_be_replayed_from_its_exported_inputs(self) -> None:
         _report, scores, inputs = calibration.build_with_inputs(self.bundle)
@@ -1314,6 +1504,101 @@ class CliTests(Shared):
             self.assertEqual([x["status"] for x in status["issue_acceptance"]], ["met", "met", "met", "partial"])
             for code in status["unmet_items"]:
                 self.assertIn(f"UNMET (#59): {code}", err)
+            # 固定源复核的覆盖范围写在运行状态里，没执行的项每次都打印。
+            scope = status["fixed_source_recheck"]
+            self.assertEqual((scope["receipt_status"], scope["receipt_sha256"]), ("required_checks_passed", self.receipt["receipt_sha256"]))
+            self.assertIs(scope["every_check_executed_this_run"], False)
+            self.assertIn("upstream_recheck_from_source", [u["id"] for u in scope["unexecuted_this_run"]])
+            self.assertIn("NOT EXECUTED (fixed-source recheck): upstream_recheck_from_source（not_available）", err)
+
+    def test_run_executes_the_atlas_binding_and_a_mismatch_blocks_promotion(self) -> None:
+        """`run` 现场执行 atlas 核对（这里替换掉对二进制的调用，只测三种结果的处理）。
+
+        一致或没有 pm-atlas：报告与已提交的逐字节相同，差别只在运行状态里。不一致：回执 failed，没有候选晋升，退出码 1。
+        """
+        from research.amplifier import atlas_to_graph
+
+        expected = self.record["version"]["atlas_entries_sha256"]
+        committed = (DATA / "int1-report.json").read_bytes()
+        outcomes = {}
+        for label, returned in (("passed", (expected, None)), ("not_run", (None, "pm-atlas binary unavailable in this test")),
+                                ("failed", ("0" * 64, None))):
+            with tempfile.TemporaryDirectory() as td, \
+                    mock.patch.object(atlas_to_graph, "reindex_entries_sha256", return_value=returned) as spy:
+                code, out, err = self.run_cli("run", "--offline", "--out-dir", td)
+                spy.assert_called_once()
+                status = json.loads(out)
+                outcomes[label] = (code, status, err, (Path(td) / "int1-report.json").read_bytes(),
+                                   load_json(Path(td) / "int1-scores.json"))
+            scope = status["fixed_source_recheck"]
+            self.assertEqual(scope["atlas_entries_binding_this_run"]["status"], label)
+            self.assertIs(scope["every_check_executed_this_run"], False)  # 上游复核在 dev 上执行不了
+
+        code, status, err, report_bytes, _scores = outcomes["passed"]
+        scope = status["fixed_source_recheck"]
+        self.assertEqual((code, report_bytes == committed, status["report_matches_committed"]), (cli.EXIT_NOT_RUN, True, True))
+        self.assertEqual([u["id"] for u in scope["unexecuted_this_run"]], ["upstream_recheck_from_source"])
+        # 回执（与报告）仍记 atlas 未执行：一致的结果只写在运行状态里，状态也不因此变成 passed。
+        self.assertEqual([u["id"] for u in scope["unexecuted_in_receipt"]], ["atlas_entries_binding", "upstream_recheck_from_source"])
+        self.assertEqual(scope["receipt_status"], "required_checks_passed")
+        self.assertNotIn("NOT EXECUTED (fixed-source recheck): atlas_entries_binding", err)
+        self.assertIn("NOT EXECUTED (fixed-source recheck): upstream_recheck_from_source", err)
+
+        code, status, err, report_bytes, _scores = outcomes["not_run"]
+        scope = status["fixed_source_recheck"]
+        self.assertEqual((code, report_bytes == committed), (cli.EXIT_NOT_RUN, True))
+        self.assertEqual([(u["id"], u["status"]) for u in scope["unexecuted_this_run"]],
+                         [("atlas_entries_binding", "not_run"), ("upstream_recheck_from_source", "not_available")])
+        self.assertIn("NOT EXECUTED (fixed-source recheck): atlas_entries_binding（not_run）：pm-atlas binary unavailable in this test", err)
+
+        code, status, err, report_bytes, scores = outcomes["failed"]
+        scope = status["fixed_source_recheck"]
+        self.assertEqual((code, status["exit_code"], status["calibration_checks_met"], status["report_matches_committed"]),
+                         (cli.EXIT_FAILED, 1, False, False))
+        self.assertEqual(scope["receipt_status"], "failed")
+        self.assertIn("atlas_entries_binding", scope["executed_in_receipt"])
+        self.assertIn("FAILED: atlas_entries_binding", err)
+        self.assertNotEqual(report_bytes, committed)
+        self.assertEqual([cid for cid, s in scores["scores"].items() if s["final_class"] == "accepted"], [])
+        self.assertIn("fixed_source_recheck_failed", scores["scores"]["hb-full"]["reason_codes"])
+
+    def test_recheck_states_what_ran_and_a_mismatching_atlas_fails_it(self) -> None:
+        from research.amplifier import atlas_to_graph
+
+        expected = self.record["version"]["atlas_entries_sha256"]
+        with mock.patch.object(atlas_to_graph, "reindex_entries_sha256", return_value=(expected, None)):
+            code, out, err = self.run_cli("recheck", "--offline")
+        shown = json.loads(out)
+        scope = shown["fixed_source_recheck"]
+        self.assertEqual(code, cli.EXIT_NOT_RUN)  # 内核导出取自证据包文件
+        self.assertEqual((scope["receipt_status"], shown["receipt"]["status"]), ("required_checks_passed", "required_checks_passed"))
+        self.assertEqual(shown["receipt"], self.receipt)  # 一致的重新索引结果不改回执
+        self.assertEqual(scope["atlas_entries_binding_this_run"]["status"], "passed")
+        self.assertEqual([u["id"] for u in scope["unexecuted_this_run"]], ["upstream_recheck_from_source"])
+        self.assertIn("NOT EXECUTED (fixed-source recheck): upstream_recheck_from_source", err)
+
+        with mock.patch.object(atlas_to_graph, "reindex_entries_sha256", return_value=(None, "no pm-atlas in this test")):
+            code, out, err = self.run_cli("recheck", "--offline")
+        scope = json.loads(out)["fixed_source_recheck"]
+        self.assertEqual([u["id"] for u in scope["unexecuted_this_run"]], ["atlas_entries_binding", "upstream_recheck_from_source"])
+        self.assertIn("NOT EXECUTED (fixed-source recheck): atlas_entries_binding（not_run）：no pm-atlas in this test", err)
+        self.assertEqual(json.loads(out)["receipt"], self.receipt)
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(atlas_to_graph, "reindex_entries_sha256", return_value=("0" * 64, None)):
+            saved = Path(td) / "receipt.json"
+            code, out, err = self.run_cli("recheck", "--offline", "--out", str(saved))
+            shown = json.loads(out)
+            self.assertEqual((code, shown["receipt"]["status"], shown["fixed_source_recheck"]["receipt_status"]),
+                             (cli.EXIT_FAILED, "failed", "failed"))
+            self.assertEqual(shown["receipt"]["atlas_entries_binding"]["status"], "failed")
+            self.assertIn("FAILED: atlas_entries_binding", err)
+            # 写出的这份回执不能拿去晋升任何候选。
+            bad = load_json(saved)
+            hidden = cand.hidden_from_record(self.record, hidden_id="t-cli-atlas", goal=GOAL, recheck=bad)
+            own = cand.candidate_from_record(self.record, candidate_id="t-cli-atlas", origin="planted", slot=self.ctx.slot, recheck=bad)
+            self.assertEqual(self.score(own, receipt=bad, hidden=hidden)["final_class"], "unknown")
+            self.assertIn("fixed_source_recheck_unbound", self.score(receipt=bad)["reason_codes"])
 
     def test_module_entry_point_runs_in_a_fresh_interpreter(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -1358,6 +1643,10 @@ class CliTests(Shared):
         self.assertEqual((code, status["exit_code"], status["report_matches_committed"], status["calibration_checks_met"]),
                          (cli.EXIT_FAILED, 1, False, True))
         self.assertIn("不一致", err)
+        # 读入的不是已提交的那一份证据包：不标 committed_artifact，“已提交的摘要”也不取自它。
+        self.assertEqual((status["evidence_mode"], status["bundle_matches_committed"], status["committed_bundle_sha256"]),
+                         ("supplied_bundle_file", False, self.bundle["bundle_sha256"]))
+        self.assertNotEqual(status["bundle_sha256"], self.bundle["bundle_sha256"])
 
     def test_recheck_without_lean_is_labelled_and_does_not_exit_0(self) -> None:
         """没有现场内核导出时，回执照常给出，但输出与退出码都写明内核对照的对象来自已提交证据包。"""
@@ -1367,7 +1656,8 @@ class CliTests(Shared):
             shown = json.loads(out)
             self.assertEqual(code, cli.EXIT_NOT_RUN)
             self.assertEqual((shown["kernel_card_source"], shown["bundle_sha256"]), ("committed_artifact", self.bundle["bundle_sha256"]))
-            self.assertEqual(shown["receipt"]["status"], "passed")
+            self.assertEqual(shown["receipt"]["status"], "required_checks_passed")
+            self.assertIs(shown["bundle_matches_committed"], True)
             self.assertIn("NOT RUN (live kernel)", err)
             self.assertIn("committed_artifact", err)
             # 回执本身与取法无关，可直接交给 score。
@@ -1391,6 +1681,17 @@ class CliTests(Shared):
             code, out, err = self.run_cli("recheck", "--offline", "--record", str(record))
             self.assertEqual((code, json.loads(out)["receipt"]["status"]), (cli.EXIT_FAILED, "failed"))
 
+            # 证据包文件自洽但不是已提交的那一份：照常使用，但不标 committed_artifact。
+            other = Path(td) / "other.json"
+            counts = self.bundle["counts"] | {"total": self.bundle["counts"]["total"] + 1}
+            other.write_text(json.dumps(reseal(self.bundle, "bundle_sha256", counts=counts)), encoding="utf-8")
+            code, out, err = self.run_cli("recheck", "--offline", "--bundle", str(other))
+            shown = json.loads(out)
+            self.assertEqual((code, shown["kernel_card_source"], shown["bundle_matches_committed"]),
+                             (cli.EXIT_NOT_RUN, "supplied_bundle_file", False))
+            self.assertIn("supplied_bundle_file", err)
+            self.assertNotIn("committed_artifact", err)
+
             # 证据包里没有这条声明的导出：内核三项 not_run，退出码 3。
             without = copy.deepcopy(self.bundle)
             with mock.patch.object(evidence, "load_bundle", lambda *_a, **_k: without | {"declarations": {}}):
@@ -1413,8 +1714,14 @@ class CliTests(Shared):
     def test_live_recheck_exits_0_and_gives_the_same_receipt(self) -> None:
         code, out, err = self.run_cli("recheck")
         shown = json.loads(out)
-        self.assertEqual((code, shown["kernel_card_source"], shown["bundle_sha256"], err), (cli.EXIT_OK, "live_kernel", None, ""))
+        self.assertEqual((code, shown["kernel_card_source"], shown["bundle_sha256"]), (cli.EXIT_OK, "live_kernel", None))
         self.assertEqual(shown["receipt"], self.receipt)
+        # 退出码 0 不表示每一项都执行了：回执状态是 required_checks_passed，没执行的项照样打印。
+        self.assertEqual(shown["fixed_source_recheck"]["receipt_status"], "required_checks_passed")
+        self.assertIs(shown["fixed_source_recheck"]["every_check_executed_this_run"], False)
+        lines = err.splitlines()
+        self.assertTrue(lines and all(x.startswith("NOT EXECUTED (fixed-source recheck): ") for x in lines), err)
+        self.assertIn("upstream_recheck_from_source", err)
 
     @unittest.skipIf(LEAN_MISSING, f"Lean 槽位不可用，现场内核取证未运行：{LEAN_MISSING}")
     def test_evidence_subcommand_reproduces_the_committed_bundle(self) -> None:
@@ -1445,7 +1752,8 @@ class CliTests(Shared):
             for cid in ("hb-full", "hb-source-a-removed", "hb-inverted-a", "hb-recheck-missing"):
                 code, out, _err = self.run_cli("export-inputs", "--out-dir", td, "--candidate-id", cid)
                 manifest = json.loads(out)
-                self.assertEqual((code, manifest["evidence_mode"]), (cli.EXIT_OK, "committed_artifact"))
+                self.assertEqual((code, manifest["evidence_mode"], manifest["bundle_matches_committed"], manifest["live_kernel_run"]),
+                                 (cli.EXIT_OK, "committed_artifact", True, "not_run"))
                 entry = manifest["candidates"][0]
                 self.assertEqual(entry["expected_score_sha256"], expected[cid]["score_sha256"])
                 argv = [a if a.startswith("--") else str(Path(td) / a) for a in entry["score_arguments"]]
@@ -1460,6 +1768,56 @@ class CliTests(Shared):
             self.assertEqual(len({c["directory"] for c in listed}), report["candidates_scored"])
             for c in listed:  # 目录名在 Windows 上也合法
                 self.assertRegex(c["directory"], r"^[A-Za-z0-9._-]+$")
+
+    def test_export_inputs_never_calls_lean_and_labels_the_bundle_file_it_read(self) -> None:
+        """`export-inputs` 只读 `--bundle` 指向的文件。标 `committed_artifact` 的前提是内容与已提交证据包相同。"""
+        class Forbidden:
+            def __init__(self, *_a, **_k) -> None:
+                raise AssertionError("export-inputs must not start Lean")
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(cli, "LeanSlot", Forbidden), \
+                mock.patch.object(evidence, "LeanSlot", Forbidden), \
+                mock.patch.object(evidence, "produce_bundle", side_effect=AssertionError("export-inputs must not run the kernel")):
+            td = Path(td)
+            # 缺省：读已提交的证据包。本机有没有 Lean 都一样，标注都是 committed_artifact / live_kernel_run not_run。
+            code, out, _err = self.run_cli("export-inputs", "--out-dir", str(td / "a"), "--candidate-id", "hb-full")
+            default = json.loads(out)
+            self.assertEqual((code, default["evidence_mode"], default["bundle_matches_committed"], default["live_kernel_run"]),
+                             (cli.EXIT_OK, "committed_artifact", True, "not_run"))
+            self.assertEqual((default["bundle_sha256"], default["committed_bundle_sha256"]),
+                             (self.bundle["bundle_sha256"], self.bundle["bundle_sha256"]))
+            self.assertEqual(load_json(td / "a" / "inputs-manifest.json"), default)
+            # 另一处的逐字节副本（例如现场运行写出的 kernel-evidence.json）：内容相同，标注不变。
+            copy_ = td / "copy.json"
+            copy_.write_bytes(evidence.BUNDLE.read_bytes())
+            code, out, _err = self.run_cli("export-inputs", "--out-dir", str(td / "b"), "--candidate-id", "hb-full", "--bundle", str(copy_))
+            self.assertEqual((code, json.loads(out)["evidence_mode"], json.loads(out)["candidates"]),
+                             (cli.EXIT_OK, "committed_artifact", default["candidates"]))
+            # 自洽但内容不同的证据包文件：不是已提交的那一份，不得标 committed_artifact。
+            other = td / "other.json"
+            counts = self.bundle["counts"] | {"total": self.bundle["counts"]["total"] + 1}
+            other.write_text(json.dumps(reseal(self.bundle, "bundle_sha256", counts=counts)), encoding="utf-8")
+            code, out, _err = self.run_cli("export-inputs", "--out-dir", str(td / "c"), "--candidate-id", "hb-full", "--bundle", str(other))
+            supplied = json.loads(out)
+            self.assertEqual((code, supplied["evidence_mode"], supplied["bundle_matches_committed"], supplied["live_kernel_run"]),
+                             (cli.EXIT_OK, "supplied_bundle_file", False, "not_run"))
+            self.assertEqual(supplied["committed_bundle_sha256"], self.bundle["bundle_sha256"])
+            self.assertNotEqual(supplied["bundle_sha256"], self.bundle["bundle_sha256"])
+            # 已提交的那份文件不在（或自摘要不符）时无从比较：同样不标 committed_artifact。
+            with mock.patch.object(evidence, "BUNDLE", td / "absent.json"):
+                code, out, _err = self.run_cli("export-inputs", "--out-dir", str(td / "d"), "--candidate-id", "hb-full", "--bundle", str(copy_))
+            self.assertEqual((code, json.loads(out)["evidence_mode"], json.loads(out)["bundle_matches_committed"]),
+                             (cli.EXIT_OK, "supplied_bundle_file", None))
+        # 帮助文本与文档都写明它读的是什么。
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as shown, \
+                mock.patch.dict(os.environ, {"COLUMNS": "200"}):
+            cli.main(["export-inputs", "--help"])
+        for needle in ("--bundle", "supplied_bundle_file", "data/kernel-evidence.json", "从不调用 Lean"):
+            self.assertIn(needle, shown.getvalue())
+        self.assertIn("从不调用 Lean", cli.__doc__)
+        doc = (REPO_ROOT / "docs" / "INT1_MULTI_PREMISE_E1.md").read_text(encoding="utf-8")
+        for needle in ("supplied_bundle_file", "live_kernel_run"):
+            self.assertTrue(needle in doc, f"docs/INT1_MULTI_PREMISE_E1.md does not explain {needle}")
 
     def test_malformed_documents_exit_2_not_1(self) -> None:
         """契约错误与“计分未通过”用不同的退出码；畸形文件不会以回溯和退出码 1 结束。"""
