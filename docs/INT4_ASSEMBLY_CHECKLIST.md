@@ -512,12 +512,12 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 ### 调试运行
 
-下面的运行**都不是验收运行**，只说明工具跑得通：它们不在合入后的 `dev` 上（每份报告的 `git.head_on_base` 都是 `false`，`run` 打印了 `NOT AN ACCEPTANCE RUN`），并且全部由同一个人在同一台 Linux x86_64 机器上执行，不构成独立复跑。本小节前四组运行所在的提交是本分支的 `bab759adc14ecc9e3869409006cb8405be0e6f7a`，工具版本 `pm725-assembly/0.2.0`。这之后代码改过一次：`acc51b4`（见下面“合并预演”）给第 14、23、24 步增加了记录字段和两条期望，工具版本升为 `0.3.0`，确定性段因此多出字段，`deterministic_sha256` 与 `0.2.0` 的读数不同；各步的状态和下面列的计数不受影响。耗时是各一次的读数。
+下面的运行**都不是验收运行**，只说明工具跑得通：它们不在合入后的 `dev` 上（每份报告的 `git.head_on_base` 都是 `false`，`run` 打印了 `NOT AN ACCEPTANCE RUN`），并且全部由同一个人在同一台 Linux x86_64 机器上执行，不构成独立复跑。本小节前四组运行所在的提交是本分支的 `bab759adc14ecc9e3869409006cb8405be0e6f7a`，工具版本 `pm725-assembly/0.2.0`。这之后代码改过一次：`acc51b4`（见下面“合并预演”）给第 14、23、24 步增加了记录字段和两条期望，工具版本升为 `0.3.0`，确定性段因此多出字段，`deterministic_sha256` 与 `0.2.0` 的读数不同；各步的状态以及门控、矩阵的计数不受影响；`acc51b4` 另加了 3 条测试，下面的全量单测条数是 `f0a2b2c` 上的读数。耗时是各一次的读数。
 
 **本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
 - 26 步：9 步 `passed`，0 步 `failed`，3 步 `skipped`，14 步 `not_available`（13 步因模块不在本 SHA，另 1 步是矩阵有 17 行取不到实际值）。
-- 全量单测：共 502 条，执行 499 条，跳过 3 条，失败 0，报错 0。跳过的 3 条是本单测试里要等三个模块合入才执行的用例，原因写明 `module_not_on_this_sha:<模块>`。
+- 全量单测：共 505 条，执行 502 条，跳过 3 条，失败 0，报错 0。跳过的 3 条是本单测试里要等三个模块合入才执行的用例，原因写明 `module_not_on_this_sha:<模块>`。
 - 门控测试：共 54 条，执行并通过 43 条，跳过 3 条（同上），8 条所在的测试文件不在本 SHA 上（`test_not_on_this_sha`）。推断的 6 条 pm-atlas 用例 6/6、符号链接负例 1/1 执行并通过。
 - `tests.matrix`：12 条里 2 条执行并通过，10 条所在的测试文件不在本 SHA 上。
 - 23 例 115 候选：与第 8 节的固定值一致，结论仍是不可测；重新导出的候选集与冻结集逐条相同，共同样本 23 例 115 候选。
@@ -526,7 +526,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 **本分支，没有二进制、没有 Lean，Python 3.9.25（`PATH=/usr/bin:/bin`）。** 退出码 1，57 秒。
 
 - 26 步：3 步 `passed`，1 步 `failed`，2 步 `skipped`，20 步 `not_available`。
-- `failed` 的是全量单测：共 502 条，执行 469 条，跳过 33 条，报错 3 条。这 3 条在 `dev@dfa9ed8` 上原本就有：`test_m1_atlas_and_amplifier` 的两条在找不到 pm-atlas 时报错而不是跳过，`test_blind_set_36.TestIndependenceAndRepoHygiene.test_scorer_imports_only_stdlib_and_siblings` 用到 Python 3.10 才有的 `sys.stdlib_module_names`。
+- `failed` 的是全量单测：共 505 条，执行 469 条，跳过 33 条，报错 3 条。这 3 条在 `dev@dfa9ed8` 上原本就有：`test_m1_atlas_and_amplifier` 的两条在找不到 pm-atlas 时报错而不是跳过，`test_blind_set_36.TestIndependenceAndRepoHygiene.test_scorer_imports_only_stdlib_and_siblings` 用到 Python 3.10 才有的 `sys.stdlib_module_names`。
 - `not_available`：第 5、6、7 步缺 pm-atlas；第 8、9、10 步 `python_too_old`；13 步模块不在本 SHA；矩阵 23 行取不到实际值。
 - 门控测试：54 条里执行并通过 8 条，跳过 33 条，`not_available` 13 条（8 条测试文件不在本 SHA，2 条 `binary_missing:PM_ATLAS_BIN`，3 条静默门控不满足：`silent_gate_unmet:PM_MATH_CORE_BIN` 两条、`silent_gate_unmet:PM_PARITY_LAB_BIN` 一条）。推断的 6 条 pm-atlas 用例 0/6（全部跳过），符号链接负例 1/1。
 - 矩阵：2 行符合预期，23 行取不到实际值，偏离 0 行。
@@ -575,7 +575,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 预演里记下、但不属于本工具的事项（不在本分支处理）：
 
 - INT-1 自报的 5 条未过项原样进入判定并逐条阻塞。回执里的 `upstream_recheck_from_source = not_available` 与其中的 `depends_on_unmerged_pr58` 是同一件事。
-- PR #63：README 里公布的 K、F、报告摘要在预演里逐一复现；但它的测试不固定这三个值，本工具按第 6 节的约定也不固定。在一个临时克隆里给 `research/ranked_replay/public_e1.py` 末尾加一行注释，F 就从 `7b924636…` 变成 `3928a285…`，它的 18 条测试仍然全过，`int3.run` 也不受影响。合入版本若有字节级改动，README 里的 F 会悄悄过期，需要它的作者或合入时的总装负责人留意。
+- PR #63：README 里公布的 K、F、报告摘要在预演里逐一复现；但它的测试不固定这三个值，本工具按第 6 节的约定也不固定。在一个临时克隆里给 `research/ranked_replay/public_e1.py` 末尾加一行注释，F 就不再是 `7b924636…`（新值取决于追加的字节），它的 18 条测试仍然全过，`int3.run` 也不受影响。合入版本若有字节级改动，README 里的 F 会悄悄过期，需要它的作者或合入时的总装负责人留意。
 - PR #63 的拒绝方式是未捕获的 `ValueError`（退出码 1，带回溯）。别的未捕获异常也是退出码 1，本工具只能靠报错文字区分。
 - 预演用的合并里有未经复核的代码（PR #63 以及尚未提交 PR 的 INT-1、INT-3 本地分支），各模块合入时的内容以届时为准。
 
