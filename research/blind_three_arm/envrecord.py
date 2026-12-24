@@ -10,11 +10,18 @@
 - **不进任何摘要。** 发布回执、冻结回执、两份报告、两份复算报告都不引用它；样例清单的 `tree_sha256`
   按 `ENVIRONMENT_FILES` 逐个路径把它排除在外（`sample.tree_manifest`）。否则仓内样例在 #63 合入前后
   就不能逐字节复现。排除的是这几个确切的路径，不是整个目录：`environment/` 下多出来的别的文件照样进清单。
-- **没有哪个阶段读它。** 本模块只有写入，没有读取；评分和复算的任何结论都不取自它。把它删掉、改掉、
-  换成别的东西，判定、报告字节和退出码都不变（有测试守着）。
+- **没有哪个阶段读它。** 本模块只写、只删（删的是本阶段自己上一次的记录），没有读取；评分和复算的任何结论
+  都不取自它。把它删掉、改掉、换成别的东西，判定、报告字节和退出码都不变（有测试守着）。
 - **写不出来不算失败。** 路径被换成了符号链接、目录被换成了文件、磁盘写不进：不写，也不顺着符号链接写，
   在返回值里如实记 `written = false` 和原因，阶段本身照常结束。写的时候先写同目录下的临时文件再改名到位，
-  不在原文件上就地改写（目标若是别的文件的硬链接，就地写会连那个文件一起改掉）。
+  不在原文件上就地改写（目标若是别的文件的硬链接，就地写会连那个文件一起改掉）。写到一半失败时把临时文件删掉，
+  不留在目录里。
+- **尽量不留过期的记录，但保证不了。** 记录不带时间，也不带运行标识（带了就随运行而变，产物里也不能有
+  对应的东西去对），所以一份旧记录躺在一批新产物旁边，从目录里看不出来。为此阶段在动手写自己的产物之前，
+  先把本阶段上一次的记录删掉（`drop_previous`），产物写完再写新的；写新记录失败时再删一次。只删普通文件，
+  不顺着符号链接删，删不掉也不报错。删不掉的情况（例如 `environment/` 不可写）旧记录就留在原处，返回值里记
+  `older_record = left_in_place`；这个提示只在返回值和标准输出里，目录里没有。`verify --no-write` 什么产物
+  都不写，上一次的记录也不动。
 - **它是自报的，没有摘要保护。** 谁能写运行目录谁就能改它。它回答“工具当时自己说用的是哪一套”，
   不是证据；要核实，在自己的环境里重跑复算（结论不取决于这份记录）。
 
@@ -45,6 +52,12 @@ NOT_RECORDED = "not_recorded"
 REASON_NO_WRITE = "no_write_requested"
 REASON_DIR_NOT_PLAIN = "environment_path_is_not_a_plain_directory"
 REASON_FILE_NOT_PLAIN = "record_path_is_not_a_plain_file"
+TEMPORARY_LEFT_SUFFIX = "_temporary_file_left"
+# 返回值里的 `older_record`：这次调用之后，本阶段更早的一份记录怎样了。
+OLDER_REPLACED = "replaced_or_absent"  # 新记录写成了：原来有的话已被换掉
+OLDER_NOT_TOUCHED = "not_touched"  # 没要求写，或路径不是普通目录、普通文件：原处是什么就还是什么
+OLDER_REMOVED = "removed_or_absent"  # 新记录没写成：原处没有留下更早的记录
+OLDER_LEFT = "left_in_place"  # 新记录没写成，更早的那份也删不掉：它还在，说的是更早的一次运行
 
 
 def relative_path(stage: str) -> str:
@@ -86,42 +99,86 @@ def build(stage: str, *, calls_before: dict[str, int], freeze_receipt_sha256: st
     }
 
 
-def _status(stage: str, written: bool, reason: str | None) -> dict[str, Any]:
-    return {"path": relative_path(stage), "written": written, "reason": reason, "in_tree_sha256": False}
+def _status(stage: str, written: bool, reason: str | None, older_record: str) -> dict[str, Any]:
+    return {"path": relative_path(stage), "written": written, "reason": reason, "older_record": older_record, "in_tree_sha256": False}
 
 
 def not_written(stage: str, reason: str = REASON_NO_WRITE) -> dict[str, Any]:
-    return _status(stage, False, reason)
+    return _status(stage, False, reason, OLDER_NOT_TOUCHED)
+
+
+def _remove_plain_record(directory: Path, target: Path) -> bool:
+    """删掉 `target` 这份更早的记录。返回“原处现在没有更早的记录了”。从不抛错。
+
+    只删普通文件：`environment` 是符号链接或不是目录时不碰；`target` 是符号链接或目录时也不碰
+    （那不是本层写的记录）。删的是目录项，`target` 若是别的文件的硬链接，那个文件不受影响。
+    """
+    try:
+        if directory.is_symlink() or target.is_symlink():
+            return False
+        if not directory.exists():
+            return True
+        if not directory.is_dir():
+            return False
+        if not target.exists():
+            return True
+        if not target.is_file():
+            return False
+        target.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def drop_previous(out_dir: str | Path, stage: str) -> None:
+    """阶段在动手写自己的产物之前调用：把本阶段上一次的记录删掉。尽力而为，从不抛错。
+
+    这样盘上有一份记录，就说明它是在同阶段那批产物最后一次写完之后写的；产物写到一半阶段就中断了，
+    留下的是“没有记录”，不是“上一次的记录”。删不掉时（目录不可写）旧记录留在原处，随后 `write`
+    若也写不成，会在返回值里记 `older_record = left_in_place`。
+    """
+    directory = Path(out_dir) / ENVIRONMENT_DIR
+    _remove_plain_record(directory, directory / f"{stage}.json")
 
 
 def write(out_dir: str | Path, stage: str, record: dict[str, Any]) -> dict[str, Any]:
-    """把记录写到 `environment/<阶段>.json`，覆盖本阶段上一次的记录。返回 `{path, written, reason, in_tree_sha256}`。
+    """把记录写到 `environment/<阶段>.json`，覆盖本阶段上一次的记录。返回 `{path, written, reason, older_record, in_tree_sha256}`。
 
     从不抛错：环境记录写不出来不能改变一个阶段的结论。不顺着符号链接写（否则把这个路径换成指向保管端文件的
     链接，就能借本层的手改掉那个文件）；`environment` 不是普通目录、目标不是普通文件时都不写。
     也不在原文件上就地改写：先独占创建一个同目录的临时文件（已存在或是链接都会失败），写完再改名到位。
     改名换掉的是目录项，目标若是别的文件的硬链接，那个文件不受影响。
+
+    写不成时收拾两样东西，都是尽力而为：本次创建的临时文件删掉（创建之后任何一步失败都删；别人留下的同名
+    文件不是本次创建的，不删）；本阶段更早的那份记录也删掉，免得一份旧记录躺在刚重写过的产物旁边。
+    删不掉就如实记在返回值里：`reason` 末尾加 `_temporary_file_left`，`older_record = left_in_place`。
     """
     directory = Path(out_dir) / ENVIRONMENT_DIR
     target = directory / f"{stage}.json"
     temporary = directory / f".{stage}.json.{os.getpid()}.tmp"
+    created = False
     try:
         if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
-            return _status(stage, False, REASON_DIR_NOT_PLAIN)
+            return _status(stage, False, REASON_DIR_NOT_PLAIN, OLDER_NOT_TOUCHED)
         if target.is_symlink() or (target.exists() and not target.is_file()):
-            return _status(stage, False, REASON_FILE_NOT_PLAIN)
+            return _status(stage, False, REASON_FILE_NOT_PLAIN, OLDER_NOT_TOUCHED)
         data = json_bytes(record)
         directory.mkdir(exist_ok=True)
         with temporary.open("xb") as handle:
+            created = True
             handle.write(data)
-        try:
-            os.replace(temporary, target)
-        except OSError:
-            temporary.unlink()
-            raise
+        os.replace(temporary, target)
+        created = False
     except (OSError, Int3Error) as exc:
-        return _status(stage, False, f"write_failed_{exc.__class__.__name__}")
-    return _status(stage, True, None)
+        reason = f"write_failed_{exc.__class__.__name__}"
+        if created:
+            try:
+                temporary.unlink()
+            except OSError:
+                reason += TEMPORARY_LEFT_SUFFIX
+        older = OLDER_REMOVED if _remove_plain_record(directory, target) else OLDER_LEFT
+        return _status(stage, False, reason, older)
+    return _status(stage, True, None, OLDER_REPLACED)
 
 
 def record_stage(

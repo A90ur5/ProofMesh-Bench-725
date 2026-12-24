@@ -21,6 +21,10 @@
 `freeze`、`score`、`verify`、`run` 的输出里有 `int2_validator`（这次用的是哪套 INT-2 结构校验）和
 `environment_record(s)`（同一件事写进了运行目录的哪个文件、写成没有）。那几个文件在 `environment/` 下，
 随环境而变，不进任何摘要，也没有哪个阶段读它们（见 `envrecord.py`）。
+
+`run` 和 `freeze` 的输出里另有 `int2_validator_stdout_only`，值与 `int2_validator` 相同。这是加环境记录之前的
+旧键名，留着是因为 INT-4（#62）的装配步骤读 `run` 输出里的这个键；键名里的“只打印”已不成立（同一个值现在
+也写进了环境记录）。新代码读 `int2_validator`；#62 改读新键之后再删旧键。
 """
 
 from __future__ import annotations
@@ -33,6 +37,17 @@ from typing import Any
 
 from . import envrecord, int2_binding, pipeline, sample, sim_arms
 from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_NOT_ANCHORED, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
+
+
+# 旧键名：加环境记录之前 `run` / `freeze` 用它打印校验标签。INT-4（#62）的装配步骤读 `run` 输出里的这个键，
+# 所以与新键 `int2_validator` 并排保留、值相同；#62 改读新键之后再删。
+LEGACY_VALIDATOR_KEY = "int2_validator_stdout_only"
+
+
+def _validator_keys() -> dict[str, str]:
+    """`run` / `freeze` 输出里的校验标签：新键和旧键各一份，取自同一次查询，值必然相同。"""
+    label = envrecord.current_validator()
+    return {"int2_validator": label, LEGACY_VALIDATOR_KEY: label}
 
 
 class UsageError(Exception):
@@ -123,8 +138,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             "int2_pack_sha256": result["frozen"]["int2_pack_sha256"],
             # 用了哪套结构校验（#63 未合入时是本地镜像）；随环境而变。除了打印在这里，三个阶段各自把它写进了
             # environment/<阶段>.json（environment_records 说写在哪、写成没有）。那几个文件不进 tree_sha256，
-            # 也没有哪个阶段读它们；file_count 数的是进了摘要的文件。
-            "int2_validator": envrecord.current_validator(),
+            # 也没有哪个阶段读它们；file_count 数的是进了摘要的文件。旧键 int2_validator_stdout_only 同值并排给出。
+            **_validator_keys(),
             "environment_records": result["environment_records"],
             "report_sha256": result["scored"]["report_sha256"],
             "integrity_issues": result["scored"]["integrity_issues"],
@@ -172,7 +187,7 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
     int2_binding.real_freeze_module()  # 接口变了就在写出任何东西之前停下
     result = pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256)
-    _emit({**result, "int2_validator": envrecord.current_validator()})
+    _emit({**result, **_validator_keys()})
     return EXIT_OK
 
 

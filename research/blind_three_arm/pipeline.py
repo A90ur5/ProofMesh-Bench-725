@@ -12,6 +12,7 @@
 
 冻结、评分、复算三个阶段写完自己的产物之后，各自另写一份环境记录 `environment/<阶段>.json`（`envrecord.py`）：
 这一阶段用的是哪套 INT-2 结构校验。它随环境而变，不进任何摘要，也没有哪个阶段读它；上表因此没有列它。
+动手写产物之前先把本阶段上一次的记录删掉，免得一份旧记录留在重写过的产物旁边（删不掉时它仍会留下，见 `envrecord.py`）。
 """
 
 from __future__ import annotations
@@ -283,6 +284,7 @@ def freeze_phase(
     held_path = out / "custodian" / "freeze_receipt.json"
     if held_path.exists() and read_bytes(held_path) != receipt_bytes:
         raise Int3Error("freeze_already_deposited", "the custodian already holds a different freeze receipt for this run")
+    envrecord.drop_previous(out, envrecord.STAGE_FREEZE)  # 动手写产物之前先删掉本阶段上一次的环境记录，免得它过期留着
     for arm in ARMS:
         for rel in manifests[arm]:
             write_bytes(out / "frozen" / "arms" / arm / rel, read_bytes(roots[arm] / rel))
@@ -461,6 +463,7 @@ def score_phase(out_dir: str | Path, *, expected_freeze_sha256: str | None = Non
     if anchor["state"] == "mismatch":
         raise Int3Error("expected_freeze_digest_mismatch", "custodian-held receipt differs from the digest given out of band; nothing was scored")
     derived = derive_scores(custody, held, load_frozen(out, custody))
+    envrecord.drop_previous(out, envrecord.STAGE_SCORE)  # 先删上一次的环境记录，再重写评分产物
     for rel, doc in derived["files"].items():
         dump_json(out / rel, doc)
     report = derived["report"]
@@ -750,13 +753,15 @@ def verify_phase(
         "issue_codes": sorted({issue_code(i) for i in issues}),
         "recomputed": report["recomputed"],
     }
+    stage = envrecord.STAGE_VERIFY_CUSTODY_ONLY if custody_only else envrecord.STAGE_VERIFY
     if write:
         suffix = "_custody_only" if custody_only else ""
+        envrecord.drop_previous(out, stage)  # 先删上一次的环境记录，再重写复算报告；不写盘时两样都不动
         dump_json(out / "custodian" / f"verify_report{suffix}.json", report)
         dump_json(out / "report" / f"verify_summary{suffix}.json", summary)
     environment_record = envrecord.record_stage(
         out,
-        envrecord.STAGE_VERIFY_CUSTODY_ONLY if custody_only else envrecord.STAGE_VERIFY,
+        stage,
         calls_before=int2_calls_before,
         freeze_receipt_sha256=held["freeze_receipt_sha256"],
         write_record=write,
