@@ -35,6 +35,10 @@ VARIANT_KEYS = {
 }
 _SOURCE_KEYS = {"rel_path", "line_no", "file_sha256", "module", "atlas_entry_id"}
 _IDENT = re.compile(r"[A-Za-z_][\w']*")
+# 能按记号核对的前提名：一个不带点的普通标识符（字母或下划线开头，后接字母、数字、下划线、撇号；`\w` 含 Unicode 字母与下标数字）。
+_PLAIN_NAME = re.compile(r"[^\W\d][\w']*")
+# 自由陈述与隐藏记录的三种绑定方式，见 `free_statement_binding`。前两个也是逐跳记录里 `aligned_by` 的取值。
+BINDING_BY_TEXT, BINDING_BY_NAME, BINDING_NONE = "normalized_premise_text", "premise_name", "not_aligned"
 _SPACE = re.compile(r"\s+")
 _CANDIDATE_KEYS = {
     "schema", "candidate_id", "origin", "generator", "declaration", "slot_id", "text_form", "version", "source",
@@ -95,8 +99,11 @@ def statement_sha256(doc: dict[str, Any]) -> str:
 def unnamed_statement_sha256(doc: dict[str, Any]) -> str:
     """不看前提名、也不看前提顺序的陈述摘要：文本形态、前提键的多重集（代入 let 后严格归一化）、结论。
 
-    只用于没有声明的自由陈述。前提名（binder 名）在 Lean 里没有逻辑含义，自由陈述也没有哪份源码可以给它定名，
-    所以它与隐藏记录是不是同一条陈述按这个摘要判断；带声明的候选仍按 `statement_sha256` 与回执逐项绑定。
+    只用于没有声明的自由陈述，并且只在两边的文本都不引用任何前提名时才说明问题（`free_statement_binding` 判断这一点；
+    不要绕过它直接比较这个摘要）。陈述里没有哪一处写到前提名时，前提名（binder 名）没有逻辑含义，自由陈述也没有哪份源码
+    可以给它定名，所以它与隐藏记录是不是同一条陈述按这个摘要判断。一旦某条前提或结论的文本写到了前提名
+    （依赖型假设，如 `h3 : P h1`，或结论 `Q h1`），把名字在前提之间对调就得到另一条陈述，而这个摘要不变。
+    带声明的候选仍按 `statement_sha256` 与回执逐项绑定。
     口径与 `check_full_reconstruction` 相同：前提按集合比较。文本相同的两条前提在这里不合并（多重集），
     那种情形评分入口另按 `premise_text_collision` 记未知。
     """
@@ -106,6 +113,61 @@ def unnamed_statement_sha256(doc: dict[str, Any]) -> str:
         "premises": sorted(normalize_statement_strict(t) for t in flat["premises"]),
         "conclusion": normalize_statement_strict(flat["conclusion"]),
     })
+
+
+def mentions_identifier(text: str, name: str) -> bool:
+    """`name` 是否作为一个完整的标识符记号出现在 `text` 里。宁可多报：多报的代价只是一个 `unknown`。
+
+    Lean 的标识符可以带点、撇号、下划线与 Unicode 字母，所以边界这样取：
+
+    - 前面紧挨着字母、数字、下划线、撇号或点的不算：`h10` 里没有 `h1`，`foo.h1` 是 `foo` 的字段或别的命名空间里的名字；
+    - 后面紧挨着字母、数字、下划线或撇号的不算：`h10`、`h1'`、`h₁₀` 都是别的标识符；
+    - 后面是点的算：`h1.symm`、`h1.1` 是对 `h1` 取字段，引用的就是 `h1`；
+    - `«h1»` 与 `h1` 是同一个标识符，比较前把两边的 `«»` 去掉；
+    - `h1!`、`h1?` 在 Lean 里是别的标识符，这里仍算引用（多报）。
+    """
+    plain = name.replace("«", "").replace("»", "")
+    if not plain:
+        return True
+    return re.search(r"(?<![\w.'])" + re.escape(plain) + r"(?![\w'])", text.replace("«", "").replace("»", "")) is not None
+
+
+def referenced_premise_names(*docs: dict[str, Any]) -> list[str]:
+    """这几条陈述（隐藏记录、候选）的前提名里，有哪些在其中任何一条的前提或结论文本里被引用了。返回排序后的名字。
+
+    文本取 let 绑定代入之前与之后两种写法，各条陈述的名字与各条陈述的文本交叉比较：候选的前提名出现在隐藏记录的
+    文本里（例如拿陈述里的自由变量名当前提名，在 Lean 里会遮住那个变量），同样算被引用。
+    不是普通标识符的前提名（带点、空白、`!`、`✝` 等）没法可靠地按记号核对，一律算被引用。
+    """
+    names = sorted({p["name"] for doc in docs for p in doc["premises"]})
+    texts: list[str] = []
+    for doc in docs:
+        flat = self_contained(doc)
+        texts += [p["text"] for p in doc["premises"]] + [doc["conclusion"]] + flat["premises"] + [flat["conclusion"]]
+    return [n for n in names
+            if not _PLAIN_NAME.fullmatch(n.replace("«", "").replace("»", "")) or any(mentions_identifier(t, n) for t in texts)]
+
+
+def free_statement_binding(hidden: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
+    """没有声明的自由陈述与隐藏记录按什么绑定。回执绑定与轨迹对齐都只认这里的结论，免得两处口径不同。
+
+    - `normalized_premise_text`：两边的文本都不引用任何前提名。此时前提名没有逻辑含义，按不看前提名与顺序的摘要
+      `unnamed_statement_sha256` 比较，轨迹按前提文本对齐。`same_statement` 是这个摘要相同与否。
+    - `premise_name`：有前提名被引用，而候选的（前提名，归一化文本）与隐藏记录逐对相同、带名字的摘要
+      `statement_sha256` 也相同（含顺序）。这时它与带声明的候选一样按名字绑定、按名字对齐。
+    - `not_aligned`：有前提名被引用，而名字对不上。按文本比较在这里不成立（名字对调后文本不变、所指已变），
+      按名字又对不上：不下结论，评分入口记 `unknown`（`free_statement_references_premise_name`）。
+    """
+    referenced = referenced_premise_names(hidden, candidate)
+    if not referenced:
+        return {"mode": BINDING_BY_TEXT, "referenced_premise_names": [],
+                "same_statement": unnamed_statement_sha256(candidate) == unnamed_statement_sha256(hidden)}
+
+    def pairs(doc: dict[str, Any]) -> list[tuple[str, str]]:
+        return sorted((p["name"], normalize_statement_strict(t)) for p, t in zip(doc["premises"], self_contained(doc)["premises"]))
+
+    exact = pairs(candidate) == pairs(hidden) and statement_sha256(candidate) == statement_sha256(hidden)
+    return {"mode": BINDING_BY_NAME if exact else BINDING_NONE, "referenced_premise_names": referenced, "same_statement": exact}
 
 
 def version_for(toolchain: dict[str, Any], record_origin: str | None, record_version: dict[str, Any] | None) -> dict[str, Any]:

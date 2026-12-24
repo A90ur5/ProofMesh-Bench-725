@@ -24,10 +24,17 @@
 只比较未代入的文本时，换掉或删掉 let 绑定的另一条陈述会被当成同一条。
 
 前提与补证轨迹怎么对齐：轨迹路径用的是被核验声明自己的前提名。候选带声明时按前提名对齐。
-没有声明的自由陈述借用保管方对隐藏声明的补证，它自己的前提名在 Lean 里没有逻辑含义，也没有源码可依，
-所以按代入 let 后严格归一化的前提文本对到隐藏记录里的同一条前提，再用那条前提的名字取轨迹；
-前提名与前提顺序都不参与（正式判据本来就按集合比较前提）。它与回执的绑定相应地分两段：
-自由陈述与隐藏记录按 `candidate.unnamed_statement_sha256` 相同，隐藏记录与回执按 `statement_sha256` 逐项相同。
+没有声明的自由陈述借用保管方对隐藏声明的补证，也没有源码可以给它的前提定名。它与隐藏记录怎么绑定由
+`candidate.free_statement_binding` 一处决定，回执绑定与轨迹对齐用同一个结论：
+
+- 两边的前提与结论文本都不引用任何前提名时，前提名没有逻辑含义：按代入 let 后严格归一化的前提文本对到隐藏记录里的
+  同一条前提，再用那条前提的名字取轨迹，前提名与前提顺序都不参与（正式判据本来就按集合比较前提）。
+  它与回执的绑定相应地分两段：自由陈述与隐藏记录按 `candidate.unnamed_statement_sha256` 相同，
+  隐藏记录与回执按 `statement_sha256` 逐项相同。
+- 只要有一个前提名（隐藏记录的或候选的）作为完整的标识符记号出现在任何一边的前提或结论文本里（依赖型假设，
+  如 `h3 : P h1`，或结论 `Q h1`），按文本比较就不成立：把名字在前提之间对调，文本不变，陈述已是另一条。
+  这时退回按名字的精确绑定：候选的（前提名，归一化文本）必须与隐藏记录逐对相同，带名字的陈述摘要 `statement_sha256`
+  也必须相同，然后按前提名对齐。对不上的一律 `unknown`（`free_statement_references_premise_name`），不拒绝，也不晋升。
 
 传给正式判据的三个布尔量（理由见 docs/INT1_MULTI_PREMISE_E1.md）：
 
@@ -62,8 +69,9 @@ from research.amplifier.reconstruction import check_full_reconstruction
 from research.relation_evidence.amplifier_check import to_derivation
 
 from .candidate import (
-    TOOLCHAIN_KEYS, assert_same_premises, converse_statement, inline_lets, premise_names, premise_texts,
-    statement_sha256, unnamed_statement_sha256, validate_candidate, validate_hidden, validate_trajectory_audit,
+    BINDING_BY_NAME, BINDING_BY_TEXT, BINDING_NONE, TOOLCHAIN_KEYS, assert_same_premises, converse_statement,
+    free_statement_binding, inline_lets, premise_names, premise_texts, statement_sha256, validate_candidate, validate_hidden,
+    validate_trajectory_audit,
 )
 from .common import SCORE_SCHEMA, ContractError, HopError, digest, seal
 from .evidence import (
@@ -74,6 +82,8 @@ from .recheck import PROMOTABLE_STATUSES, validate_receipt
 
 FINAL_CLASSES = ("accepted", "rejected", "unknown")
 STATEMENT_MISMATCH = ("conclusion_mismatch", "premise_mismatch", "partial_premise_match")
+# 自由陈述或隐藏记录的文本引用了前提名，而候选的（前提名，文本）与隐藏记录不逐对相同：按文本、按名字都绑定不了。
+NAME_REFERENCE_CODE = "free_statement_references_premise_name"
 _OPEN_KIND = {"premise_unproved": "source_absent", "refuted_by_context": "source_refuted"}
 # `ir.py` 的 EQUIVALENCE_RELATIONS = {iff, definitional_unfolding}：只是把陈述换一种写法，按 V4 口径确定不算降难。
 # 其余没有放行的情形（等式改写、对称、关系未标注）V4 代理量判断不了，记未知而不是拒绝。
@@ -168,22 +178,30 @@ def _flags(hidden: dict[str, Any], candidate: dict[str, Any], item: dict[str, An
 
 
 def _trace_names(hidden: dict[str, Any], candidate: dict[str, Any], formal_hidden: dict[str, Any],
-                 formal_candidate: dict[str, Any]) -> tuple[list[str | None], str]:
+                 formal_candidate: dict[str, Any], free_binding: dict[str, Any] | None) -> tuple[list[str | None], str]:
     """每条候选前提在补证轨迹里用的前提名，以及对齐的依据。
 
     带声明的候选：补证是关于它自己这条声明的，轨迹路径用的就是它的前提名。
-    自由陈述：可用的补证只能是保管方对隐藏声明的那一条，轨迹路径用的是隐藏声明的前提名；候选自己的前提名
-    没有逻辑含义，按代入 let 后严格归一化的文本找到隐藏记录里的同一条前提。文本在任一侧有重复时无法一一对应，
-    全部记 None（随后按 `premise_text_collision` 记未知）；隐藏记录里没有的文本也记 None。
+    自由陈述：可用的补证只能是保管方对隐藏声明的那一条，轨迹路径用的是隐藏声明的前提名。怎么对由 `free_binding`
+    （`candidate.free_statement_binding` 的结论，与回执绑定用的是同一份）决定：
+
+    - 文本不引用前提名：候选自己的前提名没有逻辑含义，按代入 let 后严格归一化的文本找到隐藏记录里的同一条前提。
+      文本在任一侧有重复时无法一一对应，全部记 None（随后按 `premise_text_collision` 记未知）；隐藏记录里没有的文本也记 None。
+    - 文本引用了前提名、候选的（前提名，文本）与隐藏记录逐对相同：按前提名对齐，与带声明的候选一样。
+    - 文本引用了前提名、名字对不上：不对齐，全部记 None。同文本的那条隐藏前提所指可能已经不同，不能借它的来源。
     """
     if candidate["declaration"] is not None:
-        return premise_names(candidate), "premise_name"
+        return premise_names(candidate), BINDING_BY_NAME
+    if free_binding["mode"] == BINDING_BY_NAME:
+        return premise_names(candidate), BINDING_BY_NAME
+    if free_binding["mode"] == BINDING_NONE:
+        return [None] * len(candidate["premises"]), BINDING_NONE
     hidden_keys = [normalize_statement_strict(t) for t in formal_hidden["premises"]]
     keys = [normalize_statement_strict(t) for t in formal_candidate["premises"]]
     if len(set(hidden_keys)) != len(hidden_keys) or len(set(keys)) != len(keys):
-        return [None] * len(keys), "normalized_premise_text"
+        return [None] * len(keys), BINDING_BY_TEXT
     by_key = dict(zip(hidden_keys, premise_names(hidden)))
-    return [by_key.get(k) for k in keys], "normalized_premise_text"
+    return [by_key.get(k) for k in keys], BINDING_BY_TEXT
 
 
 def _evidence_binding(hidden: dict[str, Any], candidate: dict[str, Any], item: dict[str, Any]) -> tuple[str | None, str]:
@@ -204,14 +222,16 @@ def _evidence_binding(hidden: dict[str, Any], candidate: dict[str, Any], item: d
     return None, "declaration, slot, source digest and goal agree"
 
 
-def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: dict[str, Any] | None) -> tuple[str, list[str]]:
+def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: dict[str, Any] | None,
+                  free_binding: dict[str, Any] | None) -> tuple[str, list[str]]:
     """固定源复核是否足以支持晋升。返回 `(状态, 阻止晋升的原因码)`；列表为空才可以晋升。
 
     回执编号要对得上（逐跳传递），但绑定靠的是内容：回执写下的陈述摘要、来源、版本、关系标签，
     必须与隐藏记录和候选的实际内容相同。只把候选的回执编号改成一份必过项全过的回执，过不了这里。
 
     没有声明的自由陈述用的是隐藏声明的回执。它与回执的绑定分两段：隐藏记录与回执逐项相同（含前提名与顺序），
-    自由陈述与隐藏记录按不看前提名与顺序的陈述摘要相同。前提名是 binder 名，自由陈述猜不猜中它不影响这是不是同一条陈述。
+    自由陈述与隐藏记录按 `free_binding`（`candidate.free_statement_binding` 的结论）相同：文本不引用前提名时按不看前提名
+    与顺序的陈述摘要；引用了前提名时按带名字的陈述摘要，名字对不上就不绑定（`free_statement_references_premise_name`）。
     """
     declared = candidate["declaration"] is not None
     owner = candidate if declared else hidden
@@ -244,8 +264,10 @@ def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: di
         blocks.append("candidate_variant_not_fixed_source")
     if not candidate["statement_withheld"]:
         if not declared:
-            # 摘要里含文本形态；隐藏记录自己与回执的逐项比较在上面。
-            if unnamed_statement_sha256(candidate) != unnamed_statement_sha256(hidden):
+            # 两种摘要里都含文本形态；隐藏记录自己与回执的逐项比较在上面。
+            if free_binding["mode"] == BINDING_NONE:
+                blocks.append(NAME_REFERENCE_CODE)
+            elif not free_binding["same_statement"]:
                 blocks.append("candidate_statement_differs_from_fixed_source")
         elif premise_names(candidate) != recheck["premise_names"]:
             blocks.append("candidate_premises_differ_from_fixed_source")
@@ -334,7 +356,9 @@ def score_candidate(
     withheld = candidate["statement_withheld"]
     codes: list[str] = []
     missing: list[dict[str, Any]] = []
-    recheck_status, recheck_blocks = _recheck_gate(hidden, candidate, recheck)
+    # 自由陈述与隐藏记录按什么绑定（按文本、按名字，或绑定不了）。回执绑定与轨迹对齐用同一个结论。
+    free_binding = free_statement_binding(hidden, candidate) if candidate["declaration"] is None and not withheld else None
+    recheck_status, recheck_blocks = _recheck_gate(hidden, candidate, recheck, free_binding)
     hop_trace: list[dict[str, Any]] = [
         {"hop": "fixed_source_record", "premise_names": recheck["premise_names"] if recheck is not None else None},
         {"hop": "candidate", "premise_names": None if withheld else premise_names(candidate)},
@@ -429,13 +453,17 @@ def score_candidate(
     binding_code, binding_detail = ("evidence_missing", "no evidence") if item is None else _evidence_binding(hidden, candidate, item)
     usable = item if binding_code is None else None
     formal_hidden, formal_candidate = _formal_input(hidden), _formal_input(candidate)
-    trace_names, aligned_by = _trace_names(hidden, candidate, formal_hidden, formal_candidate)
+    trace_names, aligned_by = _trace_names(hidden, candidate, formal_hidden, formal_candidate, free_binding)
     sources = premise_sources(names, usable, trace_names)
     assert_same_premises("candidate -> relation_evidence", names, [s["name"] for s in sources])
     hop_trace.append({"hop": "relation_evidence", "premise_names": [s["name"] for s in sources],
                       "statuses": [s["status"] for s in sources],
-                      # 候选前提与轨迹路径怎么对上的：带声明的按前提名，自由陈述按归一化后的前提文本。
+                      # 候选前提与轨迹路径怎么对上的：带声明的按前提名；自由陈述按归一化后的前提文本，
+                      # 文本引用了前提名时按前提名（名字对不上则为 not_aligned，没有轨迹路径）。
                       "aligned_by": aligned_by, "trace_paths": [s["path"] for s in sources]})
+    if free_binding is not None and free_binding["referenced_premise_names"]:
+        # 只在自由陈述的文本引用了前提名时才有这一项：被引用的是哪些名字。
+        hop_trace[-1]["referenced_premise_names"] = free_binding["referenced_premise_names"]
 
     # 只有带事实来源的前提才进入“可见材料可推出”的集合。
     derivable = [t for t, s in zip(formal_candidate["premises"], sources)
@@ -469,6 +497,11 @@ def score_candidate(
         return finish(final_class, reconstruction, premise_trace, evidence_view)
 
     status = raw["status"]
+    # 自由陈述的文本引用了前提名，而（前提名，文本）与隐藏记录不逐对相同：文本相同不说明是同一条陈述
+    # （名字对调后所指已变），文本不同也不说明不是（把被引用的前提整体换名，写出来的文本就不同）。不下结论。
+    if free_binding is not None and free_binding["mode"] == BINDING_NONE:
+        codes.append(NAME_REFERENCE_CODE)
+        return done("unknown")
     # 文本严格相同的两条前提会被判据的集合比较合并，此时无法保证逐条核对。
     if raw["hidden_arity"] != len(hidden["premises"]) or raw["candidate_arity"] != len(candidate["premises"]):
         codes.append("premise_text_collision")
@@ -504,7 +537,8 @@ def score_candidate(
         if {(p["name"], normalize_statement_strict(t)) for p, t in zip(candidate["premises"], formal_candidate["premises"])} != paired:
             codes.append("premise_names_differ_from_hidden")
             return done("unknown")
-    # 自由陈述按文本对轨迹。走到这里陈述已与隐藏引理逐条相同、文本没有相撞，所以每条前提都对得上；对不上就是管线缺陷。
+    # 自由陈述按文本（文本引用了前提名时按名字）对轨迹。走到这里陈述已与隐藏引理逐条相同、文本没有相撞，
+    # 名字对不上的也已在上面记未知，所以每条前提都对得上；对不上就是管线缺陷。
     if candidate["declaration"] is None and None in trace_names:
         raise HopError("a free statement that matches the hidden lemma has a premise without a trace name")
 

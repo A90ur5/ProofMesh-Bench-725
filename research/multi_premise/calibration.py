@@ -32,7 +32,7 @@ from .evidence import (
 )
 from .export_intake import record_from_declaration_card
 from .recheck import recheck_fixed_source
-from .scoring import score_candidate
+from .scoring import NAME_REFERENCE_CODE, score_candidate
 from .semantic_intake import fixture_provenance, load_pr58_sample
 
 SEED = 20261221
@@ -317,11 +317,19 @@ def pair_trace(ctx: Context) -> dict[str, Any]:
         ("iff_direction", f"把 iff 按 {direction} 方向读成蕴含", cand.iff_direction(declared, direction, "pair-iff-direction")),
     ]
     rows = []
+    blocked: dict[str, list[str]] = {}
     for reading, what, c in readings:
         score = ctx.score(hidden, c, evidence, receipt)
+        blocked[c["candidate_id"]] = score["recheck"]["blocks_promotion"]
         rows.append({"candidate_id": c["candidate_id"], "reading": reading, "description": what,
                      "premises": [{"name": p["name"], "text": p["text"]} for p in c["premises"]],
                      "conclusion": c["conclusion"], "actual": _compact(score)})
+    # 按现有输入，这条配对到不到得了 accepted：只看回执这一关。它只取决于隐藏记录、候选与回执，与补证说什么、数学上如何无关；
+    # 哪一种读法在这一关就被拦住，哪一种读法就按构造到不了 accepted。
+    reachable = sorted(cid for cid, blocks in blocked.items() if not blocks)
+    statuses = "、".join(sorted({r["actual"]["recheck_status"] for r in rows}))
+    audits = "、".join(sorted({r["actual"]["trajectory_audit"] for r in rows}))
+    pinned = evidence["item"]["candidate"]["source_sha256"] is not None
     # 仅作诊断：同一输入若不设 V4 标志、并假定轨迹审计通过，正式判据会给什么。不是计分结果：
     # 这三种读法没有交轨迹审计，计分时传给判据的 trajectory_ok 是假。
     split = readings[2][2]
@@ -338,6 +346,16 @@ def pair_trace(ctx: Context) -> dict[str, Any]:
         | {"corpus_report_sha256": ctx.report["report_sha256"]},
         "rows": rows,
         "closes": any(r["actual"]["final_class"] == "accepted" for r in rows),
+        # 「不闭合」不能读成单由数学决定：按现有输入，三种读法在回执这一关就都被拦住，不论数学上如何都到不了 accepted。
+        "accepted_reachable": bool(reachable),
+        "recheck_blocks_promotion": blocked,
+        "accepted_unreachable_because": None if reachable else (
+            "按现有输入，这条配对在本入口里按构造到不了 accepted，所以「不闭合」不是单由数学决定的。"
+            "候选是带声明的可见声明，不是被隐藏的声明：它的回执是关于它自己那条声明的，绑定不到隐藏声明上，"
+            f"三种读法的复核状态都是 {statuses}（各自被拦的原因码见 recheck_blocks_promotion）；"
+            "后两种读法还带变体标签，本来就不能晋升。"
+            f"此外三种读法的轨迹审计状态是 {audits}，补证取自 #49 语料报告的一行，"
+            f"{'带' if pinned else '没有'}源码摘要固定。"),
         "diagnostic_only": {
             "iff_direction_status_if_v4_flag_were_off": counterfactual,
             "assumes_trajectory_audit_passed": True,
@@ -357,7 +375,8 @@ def _generator_candidates(ctx: Context, hidden: dict[str, Any], receipt: dict[st
     图里的事实文本全部取自内核导出：目标的假设是已知事实，人工补证引理是唯一可见节点，k3 恒等式被拿掉。
 
     生成器的 `bridge_lemma` 只有一个 `premise` 字段，所以这里包出来的自由陈述恒为单前提；前提名是这里随手起的
-    （评分入口对自由陈述按文本对齐，不看前提名）。每条路线先交 #34 的 `audit_reasoning_trajectory` 做防泄漏审计，
+    （两边的文本都不引用前提名时，评分入口对自由陈述按文本对齐，不看前提名；引用了就改按名字，
+    见 `candidate.free_statement_binding`）。每条路线先交 #34 的 `audit_reasoning_trajectory` 做防泄漏审计，
     结果钉在对应的候选上，随候选一起交给评分入口：这是判据契约里 `trajectory_ok` 要的那份审计。
     """
     goal, lemma = ctx.cards[K3_GOAL], ctx.cards[SQUARE_TO_CUBE]
@@ -575,6 +594,30 @@ def recheck_coverage(scores: dict[str, dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def premise_name_reference_scan(ctx: Context) -> dict[str, Any]:
+    """已提交的输入与计分结果里，有没有哪一处走到「文本引用了前提名」这条规则（`candidate.free_statement_binding`）。
+
+    现算，不是手写的结论：证据包里每条声明的前提与结论文本有没有写到它自己的前提名；计分的自由陈述有几条，
+    其中几条的逐跳记录带着 `referenced_premise_names`、几条得到了对应的原因码。
+    """
+    referencing = []
+    for name, card in sorted(ctx.cards.items()):
+        doc = {"premises": [{"name": p["name"], "text": p["type"]} for p in card["premises"]],
+               "conclusion": card["conclusion"] or "", "let_bindings": []}
+        if cand.referenced_premise_names(doc):
+            referencing.append(name)
+    free = sorted(cid for cid, s in ctx.scores.items() if s["candidate"]["declaration"] is None)
+    hop = {cid: next((h for h in ctx.scores[cid]["hop_trace"] if h["hop"] == "relation_evidence"), {}) for cid in free}
+    return {
+        "kernel_declarations_scanned": len(ctx.cards),
+        "kernel_declarations_referencing_a_premise_name": referencing,
+        "free_statements_scored": len(free),
+        "free_statements_referencing_a_premise_name": [cid for cid in free if hop[cid].get("referenced_premise_names")],
+        "candidates_with_reason_code": sorted(cid for cid, s in ctx.scores.items() if NAME_REFERENCE_CODE in s["reason_codes"]),
+        "reason_code": NAME_REFERENCE_CODE,
+    }
+
+
 def build(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """返回 `(报告, 逐候选完整计分结果)`。两者都不含运行环境信息。"""
     report, scores, _inputs = build_with_inputs(bundle, atlas_mismatch_sha256=atlas_mismatch_sha256)
@@ -637,8 +680,11 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
     # 校准自检全过不等于 issue 的验收全过。未过项单列，命令行每次运行都会打印。
     unmet = []
     if not trace["closes"]:
+        unreachable = "" if trace["accepted_reachable"] else (
+            "这个结果不是单由数学决定的：按现有输入，三种读法在本入口里按构造都到不了 accepted"
+            "（候选是带声明的可见声明，拿不到绑定在隐藏声明上的回执）。验收项里这一条的 met 只表示追踪并报告了，不表示闭合。")
         unmet.append({"code": "pair_49_does_not_close",
-                      "summary": "#49 遮蔽目标检索的 1 个支持配对经正式计分不闭合（三种读法都未通过）。"})
+                      "summary": "#49 遮蔽目标检索的 1 个支持配对经正式计分不闭合（三种读法都未通过）。" + unreachable})
     auto = masked["autonomous_search"]
     if not findings["real_masked_positive_found"]:
         unmet.append({"code": "no_real_masked_positive",
@@ -676,7 +722,10 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
          "status": status("inverted_classified_by_certificate", "hidden_source_cycle_wrong_slot_not_accepted",
                           "missing_recheck_not_promoted")},
         {"item": "追踪 #49 遮蔽目标检索的 1 个支持配对，报告是否闭合",
-         "status": status("pair_49_traced"), "finding": "闭合" if trace["closes"] else "不闭合"},
+         "status": status("pair_49_traced"),
+         "finding": "闭合" if trace["closes"] else "不闭合" if trace["accepted_reachable"] else
+                    "不闭合；按现有输入在本入口里按构造也到不了 accepted（见 pair_trace.accepted_unreachable_because），"
+                    "这里的 met 只表示追踪并报告了"},
         {"item": "另给一条可重放的真实遮蔽正例经同一评分入口，预置阳性与自主搜索分表；未找到则记录阻塞",
          "status": "met" if findings["real_masked_positive_found"] else "not_met",
          "finding": "找到了遮蔽下得到的正例" if findings["real_masked_positive_found"] else
@@ -687,6 +736,11 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
     scores = {"schema": "pm725.multi-premise.int1-scores/v1", "bundle_sha256": bundle["bundle_sha256"],
               "scores": dict(sorted(ctx.scores.items()))}
     scores = seal(scores, "scores_sha256")
+    name_scan = premise_name_reference_scan(ctx)
+    # 取自 #49 语料报告的补证行：kernel_checked / recompiled 是 corpus_row_evidence 写死的，不是从报告行读出来的。
+    presumed = sorted(cid for cid, s in ctx.scores.items()
+                      if s["evidence"] and s["evidence"].get("provider") == "relation_evidence_corpus_report"
+                      and s["evidence"]["kernel_verified"])
     body = {
         "schema": REPORT_SCHEMA,
         "issue": 59,
@@ -713,6 +767,7 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
         "pair_trace": trace,
         "masked_positive": masked,
         "source_recheck_coverage": coverage,
+        "premise_name_reference_scan": name_scan,
         "calibration_checks": checks,
         "calibration_checks_met": all(checks.values()),
         "issue_acceptance": issue_acceptance,
@@ -726,14 +781,32 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
             "且自主搜索的三张子表都按构造到不了 accepted。",
             "没有遮蔽下得到的正例。预置行 planted-k3 与校准行 hb-full 是同一组评分输入，补证是保管方一侧未设遮蔽的查询，"
             "目标与 h_trunc 的来源是 #45 的人工用例；#42 的 23 条真实边逐条预置后没有一条到达 accepted。",
-            "自由陈述按代入 let 后严格归一化的前提文本与隐藏记录对齐，前提名与顺序不参与。文本里写到别的前提名、"
-            "或绑定变量换了名字的同一条陈述对不上（拒绝或未知，不会误通过）；这是本评分入口的限制，不是搜索一侧的外部阻塞。",
+            "自由陈述与隐藏记录怎么比，取决于文本里有没有写到前提名。隐藏记录与候选的前提名都不作为完整的标识符记号出现在"
+            "任何一边的前提或结论文本里时（let 绑定代入前后都查），按代入 let 后严格归一化的前提文本对齐，前提名与顺序不参与。"
+            "只要有一个前提名被写到（依赖型假设，如 h3 : P h1，或结论 Q h1），按文本比较就不成立（名字在前提之间对调后文本不变，"
+            "陈述已是另一条），改按名字：候选的（前提名，文本）必须与隐藏记录逐对相同，带名字的陈述摘要也必须相同，"
+            f"否则记 unknown（{NAME_REFERENCE_CODE}），不拒绝，也不晋升。记号的边界：h1 不算出现在 h10、h1'、foo.h1 里，"
+            "h1.symm、h1.1 算；不是普通标识符的前提名一律算被写到。这条规则宁可多报：绑定变量恰好与某个前提名同名也算。",
+            f"上面这条规则没有任何已提交的候选走到：证据包里 {name_scan['kernel_declarations_scanned']} 条声明中"
+            f"有 {len(name_scan['kernel_declarations_referencing_a_premise_name'])} 条的前提或结论写到自己的前提名，"
+            f"计分的 {name_scan['free_statements_scored']} 条自由陈述里有 {len(name_scan['free_statements_referencing_a_premise_name'])} 条"
+            "触发它；它只由测试里的合成陈述覆盖。按文本比较的其余缺口没有变：绑定变量换了名字、被写到的前提整体换名、"
+            "或逻辑等价但写法不同的同一条陈述仍然对不上（拒绝或未知）。这是本评分入口的限制，不是搜索一侧的外部阻塞。",
+            "#49 的支持配对「不闭合」不是单由数学决定的：按现有输入，三种读法在本入口里按构造都到不了 accepted"
+            "（见 pair_trace.accepted_unreachable_because）。" if not trace["accepted_reachable"] else
+            "#49 的支持配对按现有输入到得了 accepted 的读法见 pair_trace.recheck_blocks_promotion。",
+            "取自 #49 语料报告的补证行，kernel_checked 与 recompiled 两个标志是本包的 evidence.corpus_row_evidence 对每条 supported 行"
+            f"写死的 true，#49 的报告行里没有这两个字段。{len(presumed)} 条计分因此显示 kernel_verified: true"
+            f"（{'、'.join(presumed) or '无'}）。这是按 #49 管线的语义推定的，不是读出来的实测；"
+            "这些行没有源码摘要固定，到不了 accepted。",
             "传给正式判据的 trajectory_ok 是产生候选的搜索轨迹的防泄漏审计，由评测程序交进来：只有生成器那三条候选做了"
             "（#34 的 audit_reasoning_trajectory，只查节点编号与泄漏词表）；校准对照与预置行不是搜索产生的，记 not_applicable。"
             "补证条目自己的推导校验（evidence_derivation）出自同一条补证，只是结构自检，不是独立核验。",
             "V4 取的是保守代理量：除“一步直接应用 + 显式蕴含”外一律不放行；没有对预置候选运行 #34 的 V4 审计。",
             "隐藏记录、补证条目、复核回执与对照证书是保管方提供的受信输入，评分入口只核对自摘要与相互绑定，不重做核验。",
-            "记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。",
+            "记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。"
+            "所以「缺固定源复核不晋升」只对 #58 公开样例的记录有实质含义：取自内核导出的记录，陈述没有被独立复核过，"
+            "回执却照样可以支持晋升。生成器的自由陈述（唯一接了轨迹审计的自主搜索路径）用的就是这样一份回执。",
             "关系标签 explicit_implication 来自 #58 的静态抽取，尚无独立复核人签字。",
             "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入。",
             "固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding"

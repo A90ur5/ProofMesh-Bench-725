@@ -94,7 +94,14 @@ def markdown(report: dict[str, Any]) -> str:
         premises = "；".join(f"`{p['text']}`" for p in r["premises"]) or "（无）"
         out.append(f"| {r['description']} | {premises} | `{r['conclusion']}` | {a['final_class']} | `{a['reconstruction_status']}` | {_codes(a)} |")
     diag = trace["diagnostic_only"]
+    # 「不闭合」是不是单由数学决定的：按现有输入到不了通过时，把原因原样写出，免得被读成数学结论。
+    reach = (f"按现有输入，到得了通过的读法：{'、'.join(f'`{c}`' for c, b in trace['recheck_blocks_promotion'].items() if not b)}。"
+             if trace["accepted_reachable"] else f"**按构造到不了通过。** {trace['accepted_unreachable_because']}")
     out += [
+        "",
+        reach, "",
+        "各读法在固定源复核一关被拦的原因码："
+        + "；".join(f"`{c}`：{'、'.join(f'`{x}`' for x in b) or '（无）'}" for c, b in trace["recheck_blocks_promotion"].items()) + "。",
         "",
         f"诊断（不计分）：第三种读法若不设 V4 标志、并假定轨迹审计通过（这三种读法没有交轨迹审计），正式判据状态为 `{diag['iff_direction_status_if_v4_flag_were_off']}`。{diag['note']}", "",
         "## 三、遮蔽正例：预置候选与自主搜索分表", "",
