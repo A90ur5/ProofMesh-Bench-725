@@ -23,7 +23,7 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
-from research.amplifier import reconstruction  # noqa: E402
+from research.amplifier import reconstruction, replay_bench  # noqa: E402
 from research.multi_premise import calibration, candidate as cand, cli, evidence, export_intake, recheck, render  # noqa: E402
 from research.multi_premise import scoring, semantic_intake  # noqa: E402
 from research.multi_premise.common import ContractError, HopError, digest, file_sha256, load_json, seal, sealed  # noqa: E402
@@ -109,6 +109,12 @@ class Shared(unittest.TestCase):
             candidate_id=candidate_id, origin=origin, generator="test", slot=self.ctx.slot, text_form="static_source",
             premises=premises if premises is not None else [(p["name"], p["text"]) for p in self.record["premises"]],
             conclusion=conclusion or cand.inline_lets(self.record["conclusion"]["text"], lets), **kw)
+
+    def audit(self, candidate: dict, valid: bool = True, **findings) -> dict:
+        """合成的轨迹审计记录，钉在这条候选上。只用来走评分入口里与审计有关的分支，不代表真的审计过哪条轨迹。"""
+        return cand.trajectory_audit_record(
+            candidate, auditor="test", valid=valid, trajectory={"synthetic": candidate["candidate_id"]},
+            findings={"unknown_node_ids": [], "leaked_terms": []} | findings)
 
 
 class SemanticIntakeTests(Shared):
@@ -271,12 +277,19 @@ class HopByHopTests(Shared):
 
     def test_first_premise_only_in_the_evidence_hop_aborts(self) -> None:
         real = evidence.premise_sources
-        with mock.patch.object(scoring, "premise_sources", lambda names, item: real(names, item)[:1]):
+        with mock.patch.object(scoring, "premise_sources", lambda names, item, trace: real(names, item, trace)[:1]):
             with self.assertRaises(HopError):
                 self.score()
-        with mock.patch.object(scoring, "premise_sources", lambda names, item: real(names[:1], item)):
+        with mock.patch.object(scoring, "premise_sources", lambda names, item, trace: real(names[:1], item, trace[:1])):
             with self.assertRaises(HopError):
                 self.score()
+        # 自由陈述按文本对轨迹的那条路径也一样。
+        free = self.free("t-free-first-only", origin="planted")
+        with mock.patch.object(scoring, "premise_sources", lambda names, item, trace: real(names[:1], item, trace[:1])):
+            with self.assertRaises(HopError):
+                self.score(free)
+        with self.assertRaises(HopError):  # 前提与轨迹名的条数对不上
+            real([A, B], self.full["item"], [A])
 
     def test_first_premise_only_candidate_is_rejected_and_the_missing_premise_is_named(self) -> None:
         result = self.score(cand.first_premises_only(self.base, 1, "t-first-only"))
@@ -295,11 +308,13 @@ class HopByHopTests(Shared):
             plain = reseal(self.base, "candidate_sha256", premises=short, candidate_id="t-both-truncated")
             labelled = reseal(plain, "candidate_sha256", variant={"operator": "iff_direction", "direction": "iff_mp"})
             free = self.free("t-both-truncated-free", premises=[(short[0]["name"], short[0]["text"])])
+            # 自由陈述与隐藏记录一致（它本来就只同隐藏记录比），拦住它的是“隐藏记录与回执里被复核的陈述不同”这一条。
             for candidate, code in ((plain, "candidate_premises_differ_from_fixed_source"),
                                     (labelled, "candidate_variant_not_fixed_source"),
-                                    (free, "candidate_premises_differ_from_fixed_source")):
+                                    (free, "hidden_statement_differs_from_fixed_source")):
                 with self.subTest(keep=keep, candidate=candidate["candidate_id"], variant=candidate["variant"]):
-                    result = self.score(candidate, hidden=hidden)
+                    audit = self.audit(candidate) if candidate["origin"] == "autonomous_search" else None
+                    result = self.score(candidate, hidden=hidden, trajectory_audit=audit)
                     self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
                     self.assertEqual((result["reconstruction"]["hidden_arity"], result["reconstruction"]["candidate_arity"]), (1, 1))
                     self.assertEqual(result["final_class"], "unknown")
@@ -355,9 +370,74 @@ class HopByHopTests(Shared):
             self.assertEqual(result["reconstruction"]["status"] in ("full_reconstruction", "unsupported_premise_source"), True)
             self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["premise_names_differ_from_hidden"]))
             self.assertEqual(result["missing_items"], [])
-        renamed = self.free("t-other-names", premises=[(f"p{i}", p["text"]) for i, p in enumerate(self.record["premises"])])
+        # 带声明的候选只把前提名换掉也一样：它的名字应当就是这条声明的 binder 名，对不上就不采用。
+        renamed = reseal(self.base, "candidate_sha256", candidate_id="t-declared-renamed",
+                         premises=[a | {"name": "p0"}, b | {"name": "p1"}])
         result = self.score(renamed)
         self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["premise_names_differ_from_hidden"]))
+        self.assertEqual({h["hop"]: h for h in result["hop_trace"]}["relation_evidence"]["aligned_by"], "premise_name")
+
+    def test_free_statements_are_aligned_by_premise_text_not_by_binder_name(self) -> None:
+        """回归（复核意见 F2）：没有声明的自由陈述按前提文本对到隐藏记录的前提，前提名与顺序不参与。
+
+        原来只按前提名取轨迹：与隐藏引理逐字相同、只是 binder 名不同的自由陈述，交给正式判据的“可推出”集合是空的，
+        判据的原始状态成了 `unsupported_premise_source`，结论停在 `unknown`。这里的自由陈述都是合成的。
+        """
+        texts = [p["text"] for p in self.record["premises"]]
+        cases = {
+            "hidden-names": [(A, texts[0]), (B, texts[1])],
+            "other-names": [("bridge_premise_0", texts[0]), ("bridge_premise_1", texts[1])],
+            "hidden-names-on-the-other-texts": [(B, texts[0]), (A, texts[1])],
+            "other-order": [("q", texts[1]), ("p", texts[0])],
+        }
+        for label, premises in cases.items():
+            with self.subTest(names=label):
+                result = self.score(self.free(f"t-free-{label}", premises=premises, origin="planted"))
+                self.assertEqual((result["final_class"], result["reason_codes"]), ("accepted", ["e1_full_reconstruction"]))
+                self.assertEqual(result["reconstruction"]["status"], "full_reconstruction")
+                self.assertEqual(result["reconstruction"]["missing_premises"], [])
+                hop = {h["hop"]: h for h in result["hop_trace"]}
+                self.assertEqual(hop["relation_evidence"]["aligned_by"], "normalized_premise_text")
+                self.assertEqual(hop["relation_evidence"]["premise_names"], [name for name, _ in premises])
+                self.assertEqual(hop["reconstruction_input"]["derivable_premises"], 2)
+                # 每条前提取到的是与它同文本的那条隐藏前提的轨迹，不是与它同名的那条。
+                by_text = {p["text"]: p["source"] for p in result["premise_trace"]}
+                self.assertEqual((by_text[texts[0]]["path"], by_text[texts[0]]["source"]), (f"/{A}", "local_hypothesis"))
+                self.assertEqual((by_text[texts[1]]["path"], by_text[texts[1]]["source_name"]), (f"/{B}", evidence.SQUARE_TO_CUBE))
+                self.assertEqual(result["evidence"]["extra_trace_paths"], [])
+                self.assertEqual(result["recheck"]["blocks_promotion"], [])
+                self.assertFalse(result["counts_as_search_success"])  # 预置标签，永远不算搜索成功
+        # 来源缺失时，判据的原始状态与点名的缺项也不再受前提名影响：缺的那条按候选自己的名字点名。
+        gap = self.score(self.free("t-free-gap", premises=cases["other-names"], origin="planted"),
+                         ev=evidence.evidence_item(self.bundle, "k3-before-evidence"))
+        self.assertEqual((gap["final_class"], gap["reconstruction"]["status"]), ("rejected", "unsupported_premise_source"))
+        self.assertEqual([(m["name"], m["kind"]) for m in gap["missing_items"]], [("bridge_premise_1", "source_absent")])
+        self.assertEqual(len(gap["reconstruction"]["missing_premises"]), 1)
+
+        # 没有放宽别的：文本不同的自由陈述照旧被正式判据拒绝，对不上的那条前提没有轨迹路径。
+        wrong = self.score(self.free("t-free-wrong-text", origin="planted",
+                                     premises=[("p0", texts[0]), ("p1", "D.mul lam lam = D.zero")]))
+        self.assertEqual((wrong["final_class"], wrong["reason_codes"]), ("rejected", ["e1_premise_mismatch"]))
+        self.assertEqual([(p["source"]["path"], p["source"]["status"]) for p in wrong["premise_trace"]],
+                         [(f"/{A}", "discharged"), (None, "not_evaluated")])
+        # 与回执的绑定也照旧拦着它（自由陈述与隐藏记录按不看前提名的陈述摘要比较）。
+        self.assertEqual(wrong["recheck"]["blocks_promotion"], ["candidate_statement_differs_from_fixed_source"])
+        single = self.score(self.free("t-free-single", premises=[("only", texts[0])], origin="planted"))
+        self.assertEqual((single["final_class"], single["reason_codes"]), ("rejected", ["e1_partial_premise_match"]))
+        self.assertEqual([(m["name"], m["kind"]) for m in single["missing_items"]], [(B, "omitted_by_candidate")])
+        self.assertEqual(single["recheck"]["blocks_promotion"], ["candidate_statement_differs_from_fixed_source"])
+        # 两条前提文本相同时对不出一一对应：不猜，记未知。
+        twin = self.score(self.free("t-free-twin", premises=[("p0", texts[0]), ("p1", texts[0])], origin="planted"))
+        self.assertEqual((twin["final_class"], twin["reason_codes"]), ("unknown", ["premise_text_collision"]))
+        self.assertEqual([p["source"]["path"] for p in twin["premise_trace"]], [None, None])
+        # 不看前提名的摘要只用在自由陈述上：它不分前提名与顺序，带名字的摘要分。
+        swapped = self.free("t-free-digest", premises=cases["other-order"])
+        self.assertEqual(cand.unnamed_statement_sha256(swapped), cand.unnamed_statement_sha256(self.hidden))
+        self.assertNotEqual(cand.statement_sha256(swapped), cand.statement_sha256(self.hidden))
+        self.assertNotEqual(cand.unnamed_statement_sha256(self.free("t-free-digest-2", premises=[("p0", texts[0])])),
+                            cand.unnamed_statement_sha256(self.hidden))
+        with self.assertRaises(HopError):  # 两条候选前提不能对到同一条轨迹路径
+            evidence.premise_sources(["p0", "p1"], self.full["item"], [A, A])
 
     def test_duplicate_or_changed_premise_lists_abort(self) -> None:
         with self.assertRaises(HopError):
@@ -830,12 +910,183 @@ class ScoringTests(Shared):
         result = self.score(copied, receipt=receipt, hidden=hidden)
         self.assertEqual((result["final_class"], result["counts_as_search_success"]), ("rejected", False))
 
-        # 路径可达：自由陈述逐项等于隐藏引理（let 绑定已代入），取证用保管方对隐藏声明的补证。
-        reachable = self.score(self.free("t-free-exact"))
+        # 路径可达：自由陈述逐项等于隐藏引理（let 绑定已代入），取证用保管方对隐藏声明的补证，
+        # 并带一份钉在这条候选上、结论有效的轨迹审计（见下一个测试）。
+        exact = self.free("t-free-exact")
+        reachable = self.score(exact, trajectory_audit=self.audit(exact))
         self.assertEqual((reachable["final_class"], reachable["reason_codes"], reachable["counts_as_search_success"]),
                          ("accepted", ["e1_full_reconstruction"], True))
         self.assertEqual(reachable["evidence"]["side"], "custodian")
         self.assertEqual(self.score(self.free("t-free-planted", origin="planted"))["counts_as_search_success"], False)
+        # 照抄隐藏记录的候选带上审计也一样被拒：审计放宽不了这一条。
+        copy_ = reseal(self.base, "candidate_sha256", origin="autonomous_search", candidate_id="t-relabelled-audited")
+        audited = self.score(copy_, trajectory_audit=self.audit(copy_))
+        self.assertEqual((audited["final_class"], audited["reason_codes"], audited["counts_as_search_success"]),
+                         ("rejected", ["policy_candidate_is_hidden_declaration"], False))
+
+    def test_search_success_needs_an_audit_of_the_trajectory_that_produced_the_candidate(self) -> None:
+        """回归（复核意见 F4）：传给正式判据的 `trajectory_ok` 是产生候选的搜索轨迹的防泄漏审计，由调用方交进来。
+
+        原来这个量是对补证条目自己导出的推导做 `verify_derivation`，真正的轨迹审计没有入口；一条照抄隐藏陈述、
+        只把来源标成自主搜索的自由陈述就能通过并计入搜索成功。这里的自由陈述与审计记录都是合成的。
+        """
+        free = self.free("t-free-audit")
+        with mock.patch.object(scoring, "check_full_reconstruction", wraps=reconstruction.check_full_reconstruction) as spy:
+            none = self.score(free)
+        self.assertIs(spy.call_args.kwargs["trajectory_ok"], False)
+        self.assertEqual((none["final_class"], none["reason_codes"], none["counts_as_search_success"]),
+                         ("unknown", ["trajectory_not_verified"], False))
+        self.assertEqual((none["reconstruction"]["status"], none["reconstruction"]["flags"]["trajectory_ok"]), ("invalid_derivation", False))
+        self.assertEqual(none["reconstruction"]["flag_basis"]["trajectory_ok"], "producing_trajectory_audit:not_supplied")
+        self.assertEqual((none["trajectory_audit"]["required"], none["trajectory_audit"]["status"]), (True, "not_supplied"))
+        # 别的条件都满足：拦住它的只有这一项。
+        self.assertEqual((none["reconstruction"]["evidence_derivation"], none["recheck"]["blocks_promotion"]),
+                         ({"ok": True, "basis": "verify_derivation_ok"}, []))
+
+        good = self.audit(free)
+        ok = self.score(free, trajectory_audit=good)
+        self.assertEqual((ok["final_class"], ok["reason_codes"], ok["counts_as_search_success"]),
+                         ("accepted", ["e1_full_reconstruction"], True))
+        self.assertEqual((ok["reconstruction"]["flags"]["trajectory_ok"], ok["trajectory_audit"]["status"]), (True, "passed"))
+        self.assertEqual((ok["trajectory_audit"]["audit_sha256"], ok["trajectory_audit"]["trajectory_sha256"]),
+                         (good["audit_sha256"], good["trajectory_sha256"]))
+
+        # 审计结论为无效：确定的违规，拒绝。用 #34 的审计器现场审一条带未知节点的路线、一条带泄漏词的路线。
+        leaky_routes = {
+            "unknown node": {"path_node_ids": ["n-not-in-the-anonymised-graph"]},
+            "leaked term": {"path_node_ids": ["n1"], "bridge_lemma": {"statement": f"{replay_bench.DEFAULT_FORBIDDEN_LEAK_TERMS[0]} => x"}},
+        }
+        for label, route in leaky_routes.items():
+            with self.subTest(route=label):
+                verdict = replay_bench.audit_reasoning_trajectory(route, allowed_node_ids={"n1"})
+                self.assertFalse(verdict["valid"])
+                record = cand.trajectory_audit_record(
+                    free, auditor=calibration.TRAJECTORY_AUDITOR, valid=verdict["valid"], trajectory=route,
+                    findings={"unknown_node_ids": verdict["unknown_node_ids"], "leaked_terms": verdict["leaked_terms"]})
+                with mock.patch.object(scoring, "check_full_reconstruction", wraps=reconstruction.check_full_reconstruction) as spy:
+                    bad = self.score(free, trajectory_audit=record)
+                self.assertIs(spy.call_args.kwargs["trajectory_ok"], False)
+                self.assertEqual((bad["final_class"], bad["reason_codes"], bad["counts_as_search_success"]),
+                                 ("rejected", ["e1_invalid_derivation", "policy_trajectory_audit_failed"], False))
+                self.assertEqual((bad["trajectory_audit"]["status"], bad["trajectory_audit"]["auditor"]),
+                                 ("failed", calibration.TRAJECTORY_AUDITOR))
+                self.assertTrue(any(bad["trajectory_audit"]["findings"].values()))
+        self.assertTrue(replay_bench.audit_reasoning_trajectory({"path_node_ids": ["n1"]}, allowed_node_ids={"n1"})["valid"])
+
+        # 审计按内容钉在一条候选上：换一条候选（哪怕只换编号）就不适用。
+        other = self.free("t-free-audit-other")
+        with self.assertRaisesRegex(ContractError, "different candidate"):
+            self.score(other, trajectory_audit=good)
+        # 不是搜索产生的候选没有可审计的轨迹：这一项记不适用，候选可以通过，但永远不计入搜索成功；硬塞一份审计是契约错误。
+        planted = self.free("t-free-audit-planted", origin="planted")
+        result = self.score(planted)
+        self.assertEqual((result["final_class"], result["counts_as_search_success"]), ("accepted", False))
+        self.assertEqual((result["trajectory_audit"]["required"], result["trajectory_audit"]["status"]), (False, "not_applicable"))
+        self.assertEqual(result["reconstruction"]["flag_basis"]["trajectory_ok"], "producing_trajectory_audit:not_applicable")
+        with self.assertRaisesRegex(ContractError, "not labelled autonomous_search"):
+            self.score(planted, trajectory_audit=self.audit(planted))
+        with self.assertRaisesRegex(ContractError, "not labelled autonomous_search"):
+            self.score(trajectory_audit=self.audit(self.base))
+        # 形状不对或自相矛盾的审计记录不给结论。
+        malformed = {
+            "edited without resealing": good | {"valid": False},
+            "valid is not a boolean": reseal(good, "audit_sha256", valid="yes"),
+            "valid although findings are listed": reseal(good, "audit_sha256", findings={"leaked_terms": ["x"], "unknown_node_ids": []}),
+            "findings not lists": reseal(good, "audit_sha256", findings={"leaked_terms": "x"}),
+            "auditor missing": reseal(good, "audit_sha256", auditor=""),
+            "candidate digest malformed": reseal(good, "audit_sha256", candidate_sha256="abc"),
+            "unexpected field": reseal(good, "audit_sha256", note="x"),
+            "not an object": [good],
+        }
+        for label, bad_audit in malformed.items():
+            with self.subTest(audit=label), self.assertRaises(ContractError):
+                self.score(free, trajectory_audit=bad_audit)
+        # 有效的审计放宽不了别的条件：陈述不符照旧拒绝，没有回执照旧未知。
+        wrong = self.free("t-free-audit-wrong", conclusion="lam = D.zero")
+        self.assertEqual(self.score(wrong, trajectory_audit=self.audit(wrong))["final_class"], "rejected")
+        unbacked = self.score(free, receipt=None, trajectory_audit=good)
+        self.assertEqual((unbacked["final_class"], unbacked["counts_as_search_success"]), ("unknown", False))
+        self.assertIn("fixed_source_recheck_missing", unbacked["reason_codes"])
+
+    def test_evidence_derivation_check_is_reported_separately_and_blocks_promotion(self) -> None:
+        """回归（复核意见 F4）：补证条目自己的推导校验不再冒充轨迹审计，单列为 `evidence_derivation`，不通过就不晋升。
+
+        原来把 `verify_derivation` 的结果直接换成真，没有一条测试失败。这里用合成证据让它真的不通过：
+        同一个嵌套来源在轨迹里列了两次，`to_derivation` 生成两个同号节点，#34 的校验拒收。
+        """
+        def nested_source(copies: int):
+            def change(e: dict) -> None:
+                row = next(p for p in e["item"]["premises"] if p["premise"] == f"/{B}/h_sq")
+                row.update(source="visible_declaration", name="Vis.nested")
+                e["item"]["premises"] += [dict(row)] * (copies - 1)
+                e["item"]["premises"].append({"premise": f"/{B}/h_sq/h", "name": "_h", "source": "local_hypothesis", "type": "x"})
+                e["source_dependencies"]["Vis.nested"] = ["Vis.base"]
+            return edited_evidence(self.full, change)
+
+        once = self.score(ev=nested_source(1))
+        self.assertEqual((once["final_class"], once["reconstruction"]["evidence_derivation"]),
+                         ("accepted", {"ok": True, "basis": "verify_derivation_ok"}))
+        twice = self.score(ev=nested_source(2))
+        self.assertEqual(twice["reconstruction"]["evidence_derivation"], {"ok": False, "basis": "verify_derivation_failed"})
+        self.assertEqual((twice["final_class"], twice["reason_codes"]), ("unknown", ["evidence_derivation_not_verified"]))
+        # 判据给的是 full_reconstruction，轨迹那一项也没有问题：拦住它的只有这一条。
+        self.assertEqual((twice["reconstruction"]["status"], twice["reconstruction"]["flags"]["trajectory_ok"]),
+                         ("full_reconstruction", True))
+        self.assertEqual(twice["recheck"]["blocks_promotion"], [])
+        # 自主搜索候选带着有效的轨迹审计也一样：两项各管各的。
+        free = self.free("t-free-derivation")
+        result = self.score(free, ev=nested_source(2), trajectory_audit=self.audit(free))
+        self.assertEqual((result["final_class"], result["reason_codes"], result["counts_as_search_success"]),
+                         ("unknown", ["evidence_derivation_not_verified"], False))
+        # 两项都不成立时都写出。
+        both = self.score(free, ev=nested_source(2))
+        self.assertEqual((both["final_class"], both["reason_codes"]),
+                         ("unknown", ["trajectory_not_verified", "evidence_derivation_not_verified"]))
+
+    def test_hidden_record_must_be_the_statement_and_relation_the_receipt_rechecked(self) -> None:
+        """回归（复核意见 F5）：隐藏记录的陈述或关系标签与回执里被复核的不同，不晋升。
+
+        V4 只读隐藏记录里的关系标签；去掉这项比较后，保管方记录里被改过的标签别处都发现不了。
+        原来删掉这项比较没有一条测试失败。
+        """
+        # 关系标签：被复核的记录标的是 unknown，隐藏记录被改成 explicit_implication（重算了自摘要）。
+        relabelled = reseal(self.record, "record_sha256", relation="unknown")
+        receipt = recheck.recheck_fixed_source(relabelled, kernel_card=self.bundle["declarations"][K3])
+        self.assertEqual((receipt["status"], receipt["binding"]["relation"]), ("required_checks_passed", "unknown"))
+        honest = cand.hidden_from_record(relabelled, hidden_id="t-f5", goal=GOAL, recheck=receipt)
+        candidate = cand.candidate_from_record(relabelled, candidate_id="t-f5", origin="planted", slot=self.ctx.slot, recheck=receipt)
+        # 对照：标签如实为 unknown 时，V4 代理量不放行。
+        self.assertEqual(self.score(candidate, receipt=receipt, hidden=honest)["reason_codes"],
+                         ["v4_proxy_not_released:relation_unlabelled"])
+        edited = reseal(honest, "hidden_sha256", relation="explicit_implication")
+        result = self.score(candidate, receipt=receipt, hidden=edited)
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["hidden_statement_differs_from_fixed_source"]))
+        self.assertEqual(result["recheck"]["blocks_promotion"], ["hidden_statement_differs_from_fixed_source"])
+        # 改过的标签骗过了 V4 代理量，判据给的是 full_reconstruction：拦住它的只有这一项比较。
+        self.assertEqual((result["reconstruction"]["status"], result["reconstruction"]["flag_basis"]["v4_trivial_bridge"]["decision"]),
+                         ("full_reconstruction", "released"))
+
+        # 陈述：隐藏记录的结论或一条前提的文本被改过，候选原样（与回执一致）。判据因陈述不符拒绝，这项比较同时记下。
+        changes = {
+            "conclusion": {"conclusion": "lam = D.zero"},
+            "premise text": {"premises": [self.hidden["premises"][0], self.hidden["premises"][1] | {"text": "D.mul lam lam = D.zero"}]},
+        }
+        for label, change in changes.items():
+            with self.subTest(edited=label):
+                hidden = reseal(self.hidden, "hidden_sha256", **change)
+                result = self.score(hidden=hidden)
+                self.assertEqual(result["final_class"], "rejected")
+                self.assertEqual(result["recheck"]["blocks_promotion"], ["hidden_statement_differs_from_fixed_source"])
+                # 自由陈述跟着改过的隐藏记录走（两边一致，判据通过，自由陈述自己与回执没有逐项绑定）：只剩这项比较拦着。
+                free = self.free(f"t-f5-{label.replace(' ', '-')}", origin="planted",
+                                 premises=[(p["name"], p["text"]) for p in hidden["premises"]],
+                                 conclusion=cand.inline_lets(hidden["conclusion"], hidden["let_bindings"]))
+                decided = self.score(free, hidden=hidden)
+                self.assertEqual(decided["reconstruction"]["status"], "full_reconstruction")
+                self.assertEqual((decided["final_class"], decided["reason_codes"]),
+                                 ("unknown", ["hidden_statement_differs_from_fixed_source"]))
+        # 对照：隐藏记录原样时，同样构造的自由陈述通过。
+        self.assertEqual(self.score(self.free("t-f5-control", origin="planted"))["final_class"], "accepted")
 
     def test_let_bindings_are_part_of_the_statement(self) -> None:
         """结论文本里的 t1/t2/t3 由 let 绑定定义。绑定不同就是另一条陈述，哪怕未代入的文本逐字相同。"""
@@ -908,7 +1159,8 @@ class ScoringTests(Shared):
         # 自由陈述的工具链版本也要与回执一致。
         free = self.free("t-free-version")
         other = reseal(free, "candidate_sha256", version=free["version"] | {"lean_githash": "bogus"})
-        self.assertIn("candidate_version_differs_from_fixed_source", self.score(other)["reason_codes"])
+        result = self.score(other, trajectory_audit=self.audit(other))
+        self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["candidate_version_differs_from_fixed_source"]))
         # 结果里带出声明、槽位、版本、来源，单看结果也知道算的是哪一条。
         echoed = self.score()["candidate"]
         self.assertEqual((echoed["declaration"], echoed["slot_id"], echoed["source"], echoed["version"]),
@@ -1028,7 +1280,8 @@ class ScoringTests(Shared):
                 self.assertEqual((result["final_class"], result["reason_codes"]), ("unknown", ["premise_source_isolation_unverified"]))
         # 对照：闭包齐全且不含隐藏声明时，这一关放行（合成的来源没有子前提，#34 的推导校验表达不了，停在未知）。
         clean = self.score(ev=with_first_premise_from("Vis.first", ["Vis.base"]))
-        self.assertEqual((clean["final_class"], clean["reason_codes"]), ("unknown", ["trajectory_not_verified"]))
+        self.assertEqual((clean["final_class"], clean["reason_codes"]), ("unknown", ["evidence_derivation_not_verified"]))
+        self.assertEqual(clean["reconstruction"]["evidence_derivation"], {"ok": False, "basis": "derivation_not_representable"})
 
     def test_evidence_gaps_and_inconsistencies_are_never_promoted(self) -> None:
         def edit(change, base=None) -> dict:
@@ -1054,7 +1307,7 @@ class ScoringTests(Shared):
                 lambda e: e["item"]["premises"].append({"premise": "/h_extra", "name": "_h", "source": "local_hypothesis", "type": "x"}),
                 "evidence_trace_not_covered_by_candidate"),
             "evidence checked in another slot": (lambda e: e["item"]["candidate"].update(slot_id="other-slot"), "evidence_not_bound"),
-            "derivation not representable": (lambda e: e["item"].update(conclusion=None), "trajectory_not_verified"),
+            "derivation not representable": (lambda e: e["item"].update(conclusion=None), "evidence_derivation_not_verified"),
         }
         for label, (change, code) in cases.items():
             with self.subTest(case=label):
@@ -1081,7 +1334,9 @@ class ScoringTests(Shared):
             with self.subTest(reason=reason):
                 result = self.score(ev=conflict(reason))
                 self.assertEqual((result["final_class"], result["reason_codes"][0]), ("rejected", f"policy_{reason}"))
-                self.assertFalse(result["reconstruction"]["flags"]["trajectory_ok"])
+                # 核验器报告的冲突记在补证条目的自检里；传给判据的轨迹那一项说的是产生候选的轨迹，校准对照不适用。
+                self.assertFalse(result["reconstruction"]["evidence_derivation"]["ok"])
+                self.assertEqual(result["reconstruction"]["flag_basis"]["trajectory_ok"], "producing_trajectory_audit:not_applicable")
         for reason in ("slot_mismatch", "source_version_mismatch"):
             with self.subTest(reason=reason):
                 result = self.score(ev=conflict(reason))
@@ -1264,6 +1519,13 @@ class CalibrationTests(Shared):
                                "iff_direction": ("rejected", "invalid_derivation")})
         self.assertFalse(trace["closes"])
         self.assertFalse(self.report["findings"]["pair_49_closes"])
+        # 三种读法标为自主搜索，都没有轨迹审计；第三种被拒的确定理由是等价改写。诊断里的反事实写明它假定审计通过。
+        self.assertEqual({r["actual"]["trajectory_audit"] for r in trace["rows"]}, {"not_supplied"})
+        third = self.scores["scores"]["pair-iff-direction"]
+        self.assertEqual((third["reason_codes"], third["reconstruction"]["flags"]["trajectory_ok"]),
+                         (["e1_invalid_derivation", "relation_equivalence_only"], False))
+        self.assertEqual((trace["diagnostic_only"]["iff_direction_status_if_v4_flag_were_off"],
+                          trace["diagnostic_only"]["assumes_trajectory_audit_passed"]), ("full_reconstruction", True))
         # 与 #49 语料报告一致：该用例恰有 1 个支持配对。
         case = self.ctx.report["goal_directed_cases"][11]
         self.assertEqual([h["candidate"] for h in case["supported"]], [trace["pair"]["candidate"]])
@@ -1276,6 +1538,39 @@ class CalibrationTests(Shared):
         self.assertFalse(planted["heath_brown_k3"]["actual"]["counts_as_search_success"])
         self.assertEqual(planted["heath_brown_k3"]["solver_side_masked_query"]["reason"], "candidate_statement_withheld")
         self.assertEqual(planted["heath_brown_k3"]["hidden_arity"], 2)
+        # 回归（复核意见 F3）：planted-k3 不是遮蔽正例。它与校准行 hb-full 是同一组评分输入，只换了三个标签；
+        # 计分用的补证是保管方一侧没有设遮蔽的查询。报告里这些都是现算的，这里再独立核一遍。
+        k3 = planted["heath_brown_k3"]
+        self.assertEqual(k3["scoring_inputs_compared_with"], {
+            "candidate_id": "hb-full", "same_hidden": True, "same_evidence": True, "same_recheck": True,
+            "candidate_fields_that_differ": ["candidate_id", "generator", "origin"]})
+        self.assertEqual(k3["kernel_evidence_query"], {"id": "k3-after-evidence", "hidden": [], "obtained_under_masking": False})
+        self.assertIs(k3["is_masked_positive"], False)
+        self.assertIs(planted["masked_positive_found"], False)
+        self.assertIs(self.report["findings"]["real_masked_positive_found"], False)
+
+        def leaves(doc, path=""):
+            if isinstance(doc, dict):
+                for key, value in doc.items():
+                    yield from leaves(value, f"{path}/{key}")
+            else:
+                yield path, doc
+
+        full_row, planted_row = (dict(leaves(self.scores["scores"][cid])) for cid in ("hb-full", "planted-k3"))
+        self.assertEqual(sorted(k for k in full_row if full_row[k] != planted_row[k]), [
+            "/candidate/generator", "/candidate/origin", "/candidate_id", "/receipts/candidate_sha256", "/score_sha256"])
+        self.assertEqual(self.scores["scores"]["planted-k3"]["evidence"]["hidden"], [])
+        summary = render.markdown(self.report)
+        self.assertIn("遮蔽下得到的正例：**没有**", summary)
+        self.assertIn("是否遮蔽正例：**否**", summary)
+        self.assertIn("它与校准行 `hb-full` 的评分输入逐项比较：隐藏记录、补证条目、复核回执相同", summary)
+        self.assertNotIn(f"`planted-k3`：遮蔽 `{K3}`", summary)
+        self.assertNotIn("### 表 1 预置阳性", summary)
+        self.assertIn("planted_copy_of_hidden_statement_reaches_accepted", self.report["calibration_checks"])
+        self.assertNotIn("planted_masked_positive_reaches_accepted", self.report["calibration_checks"])
+        # 先算遮蔽表、后算校准矩阵没有可比较的 hb-full：直接报错，不留一个没算的字段。
+        with self.assertRaises(ValueError):
+            calibration.masked_positive(calibration.Context(self.bundle))
 
         corpus23 = planted["corpus_23_cases"]
         self.assertEqual([r["case_index"] for r in corpus23["rows"]], list(range(23)))
@@ -1295,13 +1590,28 @@ class CalibrationTests(Shared):
                 mock.patch.object(scoring, "_v4", lambda *_a: {"decision": "released", "code": None}):
             forced = scoring.score_candidate(inputs["hidden"], inputs["candidate"], inputs["evidence"], inputs["recheck"])
         self.assertEqual((forced["final_class"], forced["reason_codes"]), ("unknown", ["evidence_source_not_pinned"]))
+        # 回归（复核意见 F1）：自主搜索的三张子表都按构造到不了 accepted，生成器那一张也不例外。
         self.assertEqual({k: auto[k]["accepted_reachable"] for k in ("k3_masked_retrieval", "k3_bridge_generator", "case_pair_e1_candidates")},
-                         {"k3_masked_retrieval": False, "k3_bridge_generator": True, "case_pair_e1_candidates": False})
-        # 生成器的候选拿到了保管方的补证与回执，挡住它们的只是陈述本身。
-        for row in auto["k3_bridge_generator"]["rows"]:
+                         {"k3_masked_retrieval": False, "k3_bridge_generator": False, "case_pair_e1_candidates": False})
+        self.assertEqual(auto["accepted_reachable_tables"], [])
+        generator = auto["k3_bridge_generator"]
+        self.assertNotIn("accepted_reachable_note", generator)
+        self.assertEqual((generator["max_premises_per_candidate"], generator["hidden_premises"]), (1, 2))
+        for needle in ("恒为单前提", "不是测量"):
+            self.assertIn(needle, generator["accepted_unreachable_because"])
+        # 生成器的候选拿到了保管方的补证、回执与有效的轨迹审计，挡住它们的是陈述本身：只有一条前提。
+        for row in generator["rows"]:
             score = self.scores["scores"][row["candidate_id"]]
             self.assertEqual((score["recheck"]["present"], score["evidence"]["query_id"]), (True, "k3-after-evidence"))
             self.assertIn(score["reconstruction"]["status"], ("partial_premise_match", "premise_mismatch"))
+            self.assertEqual((row["premise_count"], len(score["premise_trace"])), (1, 1))
+            self.assertEqual((row["trajectory_audit_valid"], row["actual"]["trajectory_audit"], score["trajectory_audit"]["auditor"]),
+                             (True, "passed", calibration.TRAJECTORY_AUDITOR))
+            self.assertTrue(score["reconstruction"]["flags"]["trajectory_ok"])
+        # 检索与 #34 原始候选没有可用的轨迹审计，如实记 not_supplied。
+        self.assertEqual(auto["trajectory_audits"], {"not_supplied": 44, "passed": 3})
+        self.assertEqual({r["actual"]["trajectory_audit"] for r in auto["k3_masked_retrieval"]["rows"] + auto["case_pair_e1_candidates"]["rows"]},
+                         {"not_supplied"})
 
         self.assertEqual(auto["k3_masked_retrieval"]["totals"]["total"], len(self.bundle["plan"]["evidence_sets"][evidence.RETRIEVAL_SET]))
         self.assertEqual(auto["case_pair_e1_candidates"]["totals"]["total"], 5)
@@ -1311,7 +1621,13 @@ class CalibrationTests(Shared):
         self.assertEqual((auto["totals"]["accepted"], auto["totals"]["search_successes"]), (0, 0))
         self.assertFalse(auto["autonomous_positive_found"])
         self.assertEqual([b["code"] for b in auto["blockers"]], [b["code"] for b in calibration.BLOCKERS])
-        self.assertIn("free_statement_must_reuse_hidden_binder_names", [b["code"] for b in auto["blockers"]])
+        # 回归（复核意见 F2）：阻塞清单只列搜索一侧与上游的限制。评分入口自己的规则不在里面，引用也不指向本包。
+        self.assertEqual([b["code"] for b in auto["blockers"]], [
+            "generator_single_premise", "v4_missing_trusted_relation", "candidate_names_hidden_declaration",
+            "retrieval_only_proposes_existing_declarations", "no_kernel_check_for_free_statements"])
+        for blocker in auto["blockers"]:
+            self.assertFalse([ref for ref in blocker["refs"] if ref.startswith("research/multi_premise/")], blocker["code"])
+        self.assertTrue(any("本评分入口的限制" in x for x in self.report["limits"]))
         # 预置与自主两张表没有共用的候选。
         ids = lambda rows: {r["candidate_id"] for r in rows}  # noqa: E731
         planted_ids = ids(corpus23["rows"]) | {"planted-k3"}
@@ -1320,6 +1636,33 @@ class CalibrationTests(Shared):
         for cid, s in self.scores["scores"].items():
             if s["counts_as_search_success"]:
                 self.fail(f"{cid} counted as a search success")
+
+    def test_generator_shaped_free_statement_is_stopped_only_by_having_one_premise(self) -> None:
+        """合成检查，不是测量（复核意见 F1 / F2）。生成器那张表到不了 accepted 的原因是适配器只能包出单前提陈述，不是前提名。
+
+        按适配器的样子（内核文本、随手起的前提名、有效的轨迹审计）合成候选：单前提的每一种都被拒，
+        两条前提都带上的那一条在同一入口通过。后者不是生成器给出的，不进任何表。
+        """
+        record, receipt = self.ctx.kernel_record(K3)
+        hidden = cand.hidden_from_record(record, hidden_id="t-f1", goal=GOAL, recheck=receipt)
+        self.assertEqual(len(hidden["premises"]), self.report["masked_positive"]["autonomous_search"]["k3_bridge_generator"]["hidden_premises"])
+
+        def shaped(candidate_id: str, premises: list) -> dict:
+            free = cand.free_statement(candidate_id=candidate_id, origin="autonomous_search", generator=calibration.GENERATOR,
+                                       slot=self.ctx.slot, text_form="kernel_pp", premises=premises, conclusion=record["conclusion"]["text"])
+            return scoring.score_candidate(hidden, free, self.ctx.evidence("k3-after-evidence"), receipt, trajectory_audit=self.audit(free))
+
+        for i, premise in enumerate(record["premises"]):
+            one = shaped(f"t-f1-one-{i}", [("bridge_premise", premise["text"])])
+            self.assertEqual((one["final_class"], one["reason_codes"], one["trajectory_audit"]["status"]),
+                             ("rejected", ["e1_partial_premise_match"], "passed"))
+        # 已提交的三条生成器候选里有两条正是这个样子：各自命中隐藏引理的一条前提，缺另一条。
+        committed = [self.scores["scores"][f"generator-k3:{k}"] for k in range(3)]
+        self.assertEqual(sorted(s["reconstruction"]["status"] for s in committed),
+                         ["partial_premise_match", "partial_premise_match", "premise_mismatch"])
+        two = shaped("t-f1-two", [(f"bridge_premise_{i}", p["text"]) for i, p in enumerate(record["premises"])])
+        self.assertEqual((two["final_class"], two["reason_codes"], two["counts_as_search_success"]),
+                         ("accepted", ["e1_full_reconstruction"], True))
 
     def test_blocker_references_point_at_existing_lines(self) -> None:
         for blocker in calibration.BLOCKERS:
@@ -1336,16 +1679,19 @@ class CalibrationTests(Shared):
         self.assertNotIn("acceptance_met", report)
         self.assertNotIn("acceptance", report)
         self.assertTrue(report["calibration_checks_met"])
-        self.assertEqual([x["status"] for x in report["issue_acceptance"]], ["met", "met", "met", "partial"])
+        # 回归（复核意见 F3）：第四项是“未满足”，不是“部分满足”：没有遮蔽下得到的正例，预置行不能充数。
+        self.assertEqual([x["status"] for x in report["issue_acceptance"]], ["met", "met", "met", "not_met"])
         self.assertEqual(report["issue_acceptance"][2]["finding"], "不闭合")
+        self.assertIn("没有找到真实遮蔽正例", report["issue_acceptance"][3]["finding"])
         self.assertEqual([x["code"] for x in report["unmet_items"]], [
-            "pair_49_does_not_close", "no_autonomous_masked_positive", "planted_positive_not_pure_real_corpus",
-            "depends_on_unmerged_pr58", "fixed_source_recheck_not_fully_executed"])
+            "pair_49_does_not_close", "no_real_masked_positive", "no_autonomous_masked_positive",
+            "planted_positive_not_pure_real_corpus", "depends_on_unmerged_pr58", "fixed_source_recheck_not_fully_executed"])
         summary = render.markdown(report)
         for item in report["unmet_items"]:
             self.assertIn(f"`{item['code']}`", summary)
         self.assertIn("校准自检（不是 issue 验收）", summary)
-        self.assertIn("| partial |", summary)
+        self.assertNotIn("| partial |", summary)
+        self.assertIn("| not_met |", summary)
 
     def test_report_never_summarises_a_partially_executed_recheck_as_a_plain_pass(self) -> None:
         """回归：报告、摘要与逐候选结果里，凡是回执有未执行项的地方，状态都不是不带限定的 passed。"""
@@ -1447,7 +1793,9 @@ class CalibrationTests(Shared):
             free = cand.free_statement(
                 candidate_id="t-s1-free", origin="autonomous_search", generator="test", slot=ctx.slot, text_form="kernel_pp",
                 premises=[(p["name"], p["text"]) for p in record["premises"]], conclusion=record["conclusion"]["text"])
-            return receipt, scoring.score_candidate(hidden, free, ctx.evidence("k3-after-evidence"), receipt)
+            audit = cand.trajectory_audit_record(free, auditor="test", valid=True, trajectory="synthetic",
+                                                 findings={"unknown_node_ids": [], "leaked_terms": []})
+            return receipt, scoring.score_candidate(hidden, free, ctx.evidence("k3-after-evidence"), receipt, trajectory_audit=audit)
 
         # 对照：没有不一致时这条路径可达（回执 same_origin，atlas 不适用）。
         receipt, result = free_statement_through(self.ctx)
@@ -1486,8 +1834,17 @@ class CalibrationTests(Shared):
         self.assertEqual(sorted(inputs), sorted(scores["scores"]))
         for cid, given in inputs.items():
             again = scoring.score_candidate(given["hidden"], given["candidate"], given["evidence"], given["recheck"],
-                                            certificate=given["certificate"])
+                                            certificate=given["certificate"], trajectory_audit=given["trajectory_audit"])
             self.assertEqual(again, scores["scores"][cid], cid)
+        # 轨迹审计随候选一起留存：只有生成器那三条有，各自钉在自己的候选上。
+        audited = {cid: given["trajectory_audit"] for cid, given in inputs.items() if given["trajectory_audit"] is not None}
+        self.assertEqual(sorted(audited), ["generator-k3:0", "generator-k3:1", "generator-k3:2"])
+        for cid, audit in audited.items():
+            self.assertEqual((audit["candidate_sha256"], audit["valid"], audit["auditor"]),
+                             (inputs[cid]["candidate"]["candidate_sha256"], True, calibration.TRAJECTORY_AUDITOR))
+            # 不带这份审计重放同一条候选，轨迹那一项就不成立（这三条本来就因陈述不符被拒，类别不变）。
+            without = scoring.score_candidate(inputs[cid]["hidden"], inputs[cid]["candidate"], inputs[cid]["evidence"], inputs[cid]["recheck"])
+            self.assertEqual((without["reconstruction"]["flags"]["trajectory_ok"], without["final_class"]), (False, "rejected"))
 
     def test_every_candidate_went_through_the_single_scoring_entry(self) -> None:
         self.assertEqual(self.report["scoring_entry"], "research.multi_premise.scoring.score_candidate")
@@ -1685,8 +2042,8 @@ class CliTests(Shared):
                              (load_json(DATA / "int1-report.json")["scores_sha256"], status["candidates_scored"]))
             # 校准自检全过也照样把未过项打印出来，退出码与状态文件都不会被读成“验收全过”。
             self.assertNotIn("acceptance_met", status)
-            self.assertEqual(status["unmet_items"][:2], ["pair_49_does_not_close", "no_autonomous_masked_positive"])
-            self.assertEqual([x["status"] for x in status["issue_acceptance"]], ["met", "met", "met", "partial"])
+            self.assertEqual(status["unmet_items"][:3], ["pair_49_does_not_close", "no_real_masked_positive", "no_autonomous_masked_positive"])
+            self.assertEqual([x["status"] for x in status["issue_acceptance"]], ["met", "met", "met", "not_met"])
             for code in status["unmet_items"]:
                 self.assertIn(f"UNMET (#59): {code}", err)
             # 固定源复核的覆盖范围写在运行状态里，没执行的项每次都打印。
@@ -1970,6 +2327,29 @@ class CliTests(Shared):
                     self.assertEqual((result["final_class"], len(lines)), ("accepted", 2))
                     self.assertIn("atlas_entries_binding（not_run）", lines[0])
                     self.assertIn("upstream_recheck_from_source（not_available）", lines[1])
+            # 带轨迹审计的候选：审计记录一并导出，清单里的参数带着它；照着重放得到同一个结果摘要。
+            auto = {r["candidate_id"]: r["actual"] for r in report["masked_positive"]["autonomous_search"]["k3_bridge_generator"]["rows"]}
+            cid = "generator-k3:0"
+            code, out, _err = self.run_cli("export-inputs", "--out-dir", td, "--candidate-id", cid)
+            entry = json.loads(out)["candidates"][0]
+            self.assertEqual((code, entry["expected_score_sha256"]), (cli.EXIT_OK, auto[cid]["score_sha256"]))
+            self.assertEqual(entry["score_arguments"][-2:], ["--trajectory-audit", f"{entry['directory']}/trajectory_audit.json"])
+            argv = [a if a.startswith("--") else str(Path(td) / a) for a in entry["score_arguments"]]
+            code, out, _err = self.run_cli("score", *argv)
+            result = json.loads(out)
+            self.assertEqual((code, result["score_sha256"], result["trajectory_audit"]["status"]),
+                             (cli.EXIT_OK, auto[cid]["score_sha256"], "passed"))
+            # 少交这一份文件，结果就不是清单里记的那一个：轨迹那一项记未提交。
+            code, out, _err = self.run_cli("score", *argv[:-2])
+            result = json.loads(out)
+            self.assertEqual((code, result["trajectory_audit"]["status"], result["reconstruction"]["flags"]["trajectory_ok"]),
+                             (cli.EXIT_OK, "not_supplied", False))
+            self.assertNotEqual(result["score_sha256"], auto[cid]["score_sha256"])
+            # 给不是搜索产生的候选硬塞一份审计是契约错误（退出码 2）。
+            code, _out, err = self.run_cli("score", "--hidden", str(Path(td) / "hb-full" / "hidden.json"),
+                                           "--candidate", str(Path(td) / "hb-full" / "candidate.json"), "--trajectory-audit", argv[-1])
+            self.assertEqual(code, cli.EXIT_CONTRACT)
+            self.assertIn("CONTRACT ERROR", err)
             self.assertEqual(self.run_cli("export-inputs", "--out-dir", td, "--candidate-id", "no-such")[0], cli.EXIT_CONTRACT)
             code, out, _err = self.run_cli("export-inputs", "--out-dir", str(Path(td) / "all"))
             self.assertEqual((code, json.loads(out)["candidates"]), (cli.EXIT_OK, report["candidates_scored"]))
