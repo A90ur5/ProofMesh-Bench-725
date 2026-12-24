@@ -6,6 +6,7 @@
     python3 -m research.multi_premise.cli atlas-check               # 用 pm-atlas 重新索引，核对样例声称的图谱摘要
     python3 -m research.multi_premise.cli export-inputs --out-dir <目录> [--candidate-id ID]  # 写出逐候选的评分输入
     python3 -m research.multi_premise.cli score --hidden H --candidate C [--evidence E] [--recheck R] [--certificate K]
+                                                [--trajectory-audit T]
 
 退出码按子命令分别约定。2 一律表示输入不符合契约（含已提交证据包被拒用）。
 
@@ -394,7 +395,7 @@ def _export_inputs(args: argparse.Namespace) -> int:
         for name, doc in inputs[cid].items():
             if doc is not None:
                 write_json(target / f"{name}.json", doc)
-                argv += [f"--{name}", f"{folder}/{name}.json"]
+                argv += [f"--{name.replace('_', '-')}", f"{folder}/{name}.json"]  # 文件名用下划线，选项名用连字符
         view = scores["scores"][cid]["recheck"]
         own = inputs[cid]["recheck"]
         manifest.append({"candidate_id": cid, "directory": folder, "score_arguments": argv,
@@ -460,7 +461,7 @@ def _score(args: argparse.Namespace) -> int:
     receipt = opt(args.recheck)
     try:
         result = score_candidate(opt(args.hidden), opt(args.candidate), opt(args.evidence), receipt,
-                                 certificate=opt(args.certificate))
+                                 certificate=opt(args.certificate), trajectory_audit=opt(args.trajectory_audit))
     except (KeyError, TypeError, AttributeError, IndexError) as exc:
         # 形状检查之外的漏网之鱼也按契约错误报告，不让它以回溯和退出码 1 冒充“计分未通过”。
         raise ContractError(f"malformed input document ({type(exc).__name__}: {exc})") from exc
@@ -505,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--timeout", type=int, default=300, help="单个 Lean 进程的秒数上限")
     c.add_argument("--out", type=Path, default=None, help="另把回执本身写到这个文件（可直接交给 score --recheck）")
     c.set_defaults(func=_recheck)
-    export_help = ("写出逐候选的评分输入（隐藏记录、候选、补证条目、回执、证书）；只读 --bundle 指向的证据包文件，从不调用 Lean；"
+    export_help = ("写出逐候选的评分输入（隐藏记录、候选、补证条目、回执、证书、轨迹审计）；只读 --bundle 指向的证据包文件，从不调用 Lean；"
                    "有 pm-atlas 时现场执行 atlas_entries_binding，不一致则导出的回执全部为 failed 并以 1 结束；"
                    "清单顶层的 fixed_source_recheck 说的是公开样例的回执，每条候选自己的回执见它的 recheck_receipt 与 expected_recheck_*")
     x = sub.add_parser("export-inputs", help=export_help, description=export_help)
@@ -522,6 +523,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("score", help="把一条候选交给统一评分入口，打印结果；只读给它的文件，不调用 Lean 与 pm-atlas")
     for name, required in (("hidden", True), ("candidate", True), ("evidence", False), ("recheck", False), ("certificate", False)):
         s.add_argument(f"--{name}", type=Path, required=required)
+    s.add_argument("--trajectory-audit", type=Path, default=None,
+                   help="产生这条候选的搜索轨迹的防泄漏审计记录；只有标为自主搜索的候选可以带，没有它这类候选不会通过")
     s.set_defaults(func=_score)
 
     args = ap.parse_args(argv)

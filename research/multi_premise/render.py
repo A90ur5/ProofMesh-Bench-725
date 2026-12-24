@@ -96,16 +96,26 @@ def markdown(report: dict[str, Any]) -> str:
     diag = trace["diagnostic_only"]
     out += [
         "",
-        f"诊断（不计分）：第三种读法若不设 V4 标志，正式判据状态为 `{diag['iff_direction_status_if_v4_flag_were_off']}`。{diag['note']}", "",
-        "## 三、遮蔽正例", "", "### 表 1 预置阳性（保管方照抄隐藏引理的陈述，不算搜索成功）", "",
+        f"诊断（不计分）：第三种读法若不设 V4 标志、并假定轨迹审计通过（这三种读法没有交轨迹审计），正式判据状态为 `{diag['iff_direction_status_if_v4_flag_were_off']}`。{diag['note']}", "",
+        "## 三、遮蔽正例：预置候选与自主搜索分表", "",
+        f"遮蔽下得到的正例：**{'有' if report['findings']['real_masked_positive_found'] else '没有'}**。", "",
+        "### 表 1 预置候选（保管方照抄隐藏引理的陈述；补证都不是在遮蔽下取得的，不算遮蔽正例，也不算搜索成功）", "",
     ]
     k3 = planted["heath_brown_k3"]
+    same, query = k3["scoring_inputs_compared_with"], k3["kernel_evidence_query"]
+    same_inputs = "、".join(label for label, key in (("隐藏记录", "same_hidden"), ("补证条目", "same_evidence"), ("复核回执", "same_recheck"))
+                           if same[key]) or "（无）"
     out += [
-        f"- `{k3['candidate_id']}`：遮蔽 `{k3['hidden_declaration']}`（{k3['hidden_arity']} 条前提），"
+        f"- `{k3['candidate_id']}`：被隐藏的声明 `{k3['hidden_declaration']}`（{k3['hidden_arity']} 条前提），"
         f"结果 **{k3['actual']['final_class']}**（`{k3['actual']['reconstruction_status']}`），"
-        f"计入搜索成功：{'是' if k3['actual']['counts_as_search_success'] else '否'}。",
-        f"  内核证据在保管方一侧；求解侧遮蔽查询 `{k3['solver_side_masked_query']['id']}` 为 "
-        f"`{k3['solver_side_masked_query']['verdict']}:{k3['solver_side_masked_query']['reason']}`。",
+        f"计入搜索成功：{'是' if k3['actual']['counts_as_search_success'] else '否'}，"
+        f"是否遮蔽正例：**{'是' if k3['is_masked_positive'] else '否'}**。",
+        f"  它与校准行 `{same['candidate_id']}` 的评分输入逐项比较：{same_inputs}相同；"
+        f"候选记录只有 {'、'.join(f'`{f}`' for f in same['candidate_fields_that_differ']) or '（无）'} 不同。",
+        f"  补证是保管方一侧的查询 `{query['id']}`，遮蔽名单 {query['hidden']}，"
+        f"{'是' if query['obtained_under_masking'] else '不是'}在遮蔽下取得的。"
+        f"求解侧另有一条遮蔽查询 `{k3['solver_side_masked_query']['id']}`"
+        f"（`{k3['solver_side_masked_query']['verdict']}:{k3['solver_side_masked_query']['reason']}`），不参与这一行的计分。",
         f"  材料来源：隐藏引理 {k3['material_origin']['hidden_lemma']}；目标 {k3['material_origin']['goal']}；"
         f"h_trunc 的来源 {k3['material_origin']['premise_source']}。",
         f"- #42 真实语料 23 条边逐条预置：{_totals(planted['corpus_23_cases']['totals'])}。",
@@ -117,11 +127,17 @@ def markdown(report: dict[str, Any]) -> str:
     for label, key in (("k3 遮蔽目标检索（#49 同法）", "k3_masked_retrieval"), ("k3 桥接生成器 `discover_routes`", "k3_bridge_generator"),
                        ("支持配对所在用例的 #34 原始候选", "case_pair_e1_candidates")):
         t = auto[key]["totals"]
-        reach = "能（" + auto[key]["accepted_reachable_note"] + "）" if auto[key]["accepted_reachable"] else "不能（" + auto[key]["accepted_unreachable_because"] + "）"
+        # 到得了的表写不出“为什么到不了”；那时只写“能”，细节看报告里这张表自己的字段。
+        reach = "能" if auto[key]["accepted_reachable"] else "不能（" + auto[key]["accepted_unreachable_because"] + "）"
         out.append(f"| {label} | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} | {reach} |")
     t = auto["totals"]
+    reachable = auto["accepted_reachable_tables"]
     out += [
         f"| 合计 | {t['total']} | {t['accepted']} | {t['rejected']} | {t['unknown']} | {t['search_successes']} | — |", "",
+        ("三张子表都按构造到不了通过：合计的 0 是逐表原因的清点，不是对搜索能力的测量。" if not reachable
+         else f"按构造到得了通过的子表：{'、'.join(f'`{k}`' for k in reachable)}。"), "",
+        "产生候选的搜索轨迹的防泄漏审计（传给正式判据的 `trajectory_ok`）按候选计数："
+        f"{'，'.join(f'`{k}` {v}' for k, v in auto['trajectory_audits'].items())}。", "",
         f"#49 的支持配对：{auto['case_pair_masked_retrieval']}", "",
         f"自主搜索是否找到正例：**{'是' if auto['autonomous_positive_found'] else '否'}**。阻塞：", "",
         *[f"- `{b['code']}`：{b['summary']}（{'；'.join(b['refs'])}）" for b in auto["blockers"]], "",

@@ -10,7 +10,9 @@
   先核对自摘要、产生它的 `relation_evidence` 代码摘要、槽位源码摘要与查询计划，再使用。
   命令行的 `--bundle` 指向内容不同的证据包文件时，核对照旧，但标注是 `supplied_bundle_file`（见 cli.py）。
 
-前提在各跳之间只按「声明 + 前提名 ↔ 轨迹路径 `/前提名`」对齐，不按位置，也不比较文本。
+前提与轨迹的对齐：补证轨迹的路径用的是被核验声明自己的前提名（`/前提名`）。候选带声明时，补证就是关于这条声明的，
+按前提名对齐，不按位置。没有声明的自由陈述借用的是保管方对隐藏声明的补证，它自己的前提名与轨迹无关，
+由评分入口按代入 let 后严格归一化的前提文本找到隐藏记录里的同一条前提，再用那条前提的名字取轨迹（`premise_sources` 的 `trace_names`）。
 """
 
 from __future__ import annotations
@@ -492,19 +494,31 @@ def kernel_verified(item: dict[str, Any]) -> bool:
     )
 
 
-def premise_sources(premise_names: list[str], item: dict[str, Any] | None) -> list[dict[str, Any]]:
+def premise_sources(premise_names: list[str], item: dict[str, Any] | None,
+                    trace_names: list[str | None] | None = None) -> list[dict[str, Any]]:
     """逐条前提的来源，输出条数恒等于输入条数、顺序不变。
+
+    `trace_names`：每条前提在轨迹里用的前提名，缺省就是它自己的名字（候选带声明、补证关于这条声明时）。
+    自由陈述由评分入口按文本对出隐藏声明的前提名后传进来；对不出的那一条为 None，没有轨迹路径（`path` 为 None），
+    有证据条目时记 `not_evaluated`。
 
     状态：`discharged`（有来源，附来源种类、名称与嵌套子前提）、`open`（核验器点名仍缺）、
     `not_evaluated`（核验器在别处停下，没有给出这条前提的结论）、`no_evidence`（没有证据条目）。
     """
     if len(set(premise_names)) != len(premise_names):
         raise HopError(f"duplicate premise names {premise_names}")
+    if trace_names is None:
+        trace_names = list(premise_names)
+    used = [t for t in trace_names if t is not None]
+    if len(trace_names) != len(premise_names) or len(set(used)) != len(used):
+        raise HopError(f"premises {premise_names} do not map one-to-one onto trace names {trace_names}")
     out = []
-    for name in premise_names:
-        path = f"/{name}"
+    for name, trace in zip(premise_names, trace_names):
+        path = None if trace is None else f"/{trace}"
         row: dict[str, Any] = {"name": name, "path": path, "status": "no_evidence"}
-        if item is not None:
+        if item is not None and path is None:
+            row["status"] = "not_evaluated"
+        elif item is not None:
             hit = [p for p in item["premises"] if p["premise"] == path]
             opened = [o for o in item["open_premises"] if o["premise"] == path]
             if len(hit) > 1 or len(opened) > 1 or (hit and opened):
@@ -526,9 +540,12 @@ def premise_sources(premise_names: list[str], item: dict[str, Any] | None) -> li
     return out
 
 
-def extra_trace_paths(premise_names: list[str], item: dict[str, Any] | None) -> list[str]:
-    """轨迹里不属于候选前提的顶层路径（如 iff 方向的 `/iff_lhs`、改写后的 `/after_rewrite`），只作诊断。"""
+def extra_trace_paths(trace_names: list[str | None], item: dict[str, Any] | None) -> list[str]:
+    """轨迹里没有任何候选前提对上的顶层路径（如 iff 方向的 `/iff_lhs`、改写后的 `/after_rewrite`）。
+
+    `trace_names` 与 `premise_sources` 的同名参数是同一份：候选前提各自在轨迹里用的前提名，对不出的为 None。
+    """
     if item is None:
         return []
     top = {p["premise"] for p in item["premises"] + item["open_premises"] if p["premise"].count("/") == 1}
-    return sorted(top - {f"/{n}" for n in premise_names})
+    return sorted(top - {f"/{n}" for n in trace_names if n is not None})

@@ -1,6 +1,6 @@
 """第 5 跳：统一评分入口 `score_candidate`。
 
-校准对照、#49 支持配对的追踪、预置阳性与自主搜索的候选都走这一个函数。它不自己判定重建，
+校准对照、#49 支持配对的追踪、预置候选与自主搜索的候选都走这一个函数。它不自己判定重建，
 而是把**完整的**前提列表交给未改动的 `research.amplifier.reconstruction.check_full_reconstruction`
 （正式 E1 判据），再结合补证结果、固定源复核与对照证书给出三分类：
 
@@ -17,23 +17,39 @@
 3. 补证是关于这条声明、这个槽位、这份源码摘要、这道题的目标的；
 4. 每条前提都有内核核验过的事实来源，轨迹里没有候选没列出的顶层前提，也没有任何仍缺的前提；
 5. 来源声明不是被隐藏声明，也不传递依赖它；
-6. 补证钉在回执核对过的那份源码摘要上。
+6. 补证钉在回执核对过的那份源码摘要上；
+7. 补证轨迹能表示成 #34 的推导并通过 `verify_derivation`（`reconstruction.evidence_derivation`，见下）。
 
 陈述怎么比：隐藏记录与候选都先把自己的 let 绑定代入文本（`candidate.self_contained`），再交给正式判据。
 只比较未代入的文本时，换掉或删掉 let 绑定的另一条陈述会被当成同一条。
 
+前提与补证轨迹怎么对齐：轨迹路径用的是被核验声明自己的前提名。候选带声明时按前提名对齐。
+没有声明的自由陈述借用保管方对隐藏声明的补证，它自己的前提名在 Lean 里没有逻辑含义，也没有源码可依，
+所以按代入 let 后严格归一化的前提文本对到隐藏记录里的同一条前提，再用那条前提的名字取轨迹；
+前提名与前提顺序都不参与（正式判据本来就按集合比较前提）。它与回执的绑定相应地分两段：
+自由陈述与隐藏记录按 `candidate.unnamed_statement_sha256` 相同，隐藏记录与回执按 `statement_sha256` 逐项相同。
+
 传给正式判据的三个布尔量（理由见 docs/INT1_MULTI_PREMISE_E1.md）：
 
-- `trajectory_ok`：补证结果为 `supported`、两次内核核验俱在，且由它导出的推导能通过 #34 的
-  `verify_derivation`；出现隐藏依赖、目标自证等规则冲突，或根本没有完成的推导时为假。
+- `trajectory_ok`：**产生这条候选的搜索轨迹**的防泄漏审计结果（判据契约里的原意，如 `audit_reasoning_trajectory`），
+  由调用方经 `trajectory_audit` 交进来，本函数不自己做审计。标为自主搜索（`origin = autonomous_search`）的候选
+  必须带一份钉在这条候选上、结论为有效的审计才为真；没有交审计为假（记未知），审计无效为假（拒绝）。
+  校准对照与预置候选不是搜索产生的，没有可审计的轨迹：这一项记 `not_applicable`，按约定取真，
+  这类候选即使通过也永远不计入搜索成功。
 - `cross_slot_unaligned`：候选槽位与隐藏记录槽位不同，或补证报告 `slot_mismatch` /
   `source_version_mismatch`。
 - `v4_trivial_bridge`：fail-closed。只有「补证是一步直接应用（`one_step_application`），且**隐藏记录**
   的关系标签为显式蕴含」才为假。候选自报的关系标签不参与。
 
-信任边界：隐藏记录、补证条目、复核回执与对照证书由保管方提供，本函数只核对它们的自摘要与相互绑定，
+`evidence_derivation` 不是上面的轨迹审计，也不传给判据：它把补证条目自己的轨迹转成 #34 的推导
+（`to_derivation`），再交 `verify_derivation`。推导、已知事实与节点都出自同一条补证，所以这只是对补证条目的
+结构自检（能不能表示成推导、节点有没有重号、步数有没有超限），**不是独立核验**；它不通过时不晋升
+（`evidence_derivation_not_verified`）。补证报告隐藏依赖、目标自证等规则冲突，或没有完成的推导时，这一项也为假。
+
+信任边界：隐藏记录、补证条目、复核回执、对照证书与轨迹审计由保管方提供，本函数只核对它们的自摘要与相互绑定，
 不重新做核验；自摘要防的是无意的改动，不防有意伪造。候选记录不受信，凡是会放宽结论的字段
-（关系标签、变体标签、回执编号）都不单独采信。
+（关系标签、变体标签、回执编号）都不单独采信。`origin` 由构造候选的评测程序填写：标成自主搜索不会单凭这个标签
+计入搜索成功（还要有上面那份审计）；标成预置或校准对照则永远不计入。
 """
 
 from __future__ import annotations
@@ -47,7 +63,7 @@ from research.relation_evidence.amplifier_check import to_derivation
 
 from .candidate import (
     TOOLCHAIN_KEYS, assert_same_premises, converse_statement, inline_lets, premise_names, premise_texts,
-    statement_sha256, validate_candidate, validate_hidden,
+    statement_sha256, unnamed_statement_sha256, validate_candidate, validate_hidden, validate_trajectory_audit,
 )
 from .common import SCORE_SCHEMA, ContractError, HopError, digest, seal
 from .evidence import (
@@ -91,33 +107,83 @@ def _v4(hidden: dict[str, Any], candidate: dict[str, Any], item: dict[str, Any] 
             "rule": "fail_closed_unless_one_step_application_of_explicit_implication"}
 
 
-def _flags(hidden: dict[str, Any], candidate: dict[str, Any], item: dict[str, Any] | None) -> tuple[dict[str, bool], dict[str, Any]]:
-    """由补证结果推出传给正式判据的三个布尔量，并记下各自的依据。"""
+def _trajectory_audit(candidate: dict[str, Any], audit: dict[str, Any] | None) -> dict[str, Any]:
+    """产生这条候选的搜索轨迹的防泄漏审计：只有标为自主搜索的候选需要，也只有它可以带。
+
+    审计由调用方（构造候选的评测程序）做好交进来，按 `candidate_sha256` 钉在这条候选上。
+    状态：`passed` / `failed`（交了，结论有效 / 无效）、`not_supplied`（自主搜索候选没有交）、
+    `not_applicable`（校准对照、预置候选不是搜索产生的，没有可审计的轨迹）。
+    """
+    searched = candidate["origin"] == "autonomous_search"
+    view: dict[str, Any] = {"required": searched, "status": "not_supplied" if searched else "not_applicable",
+                            "auditor": None, "findings": None, "trajectory_sha256": None, "audit_sha256": None}
+    if audit is None:
+        return view
+    validate_trajectory_audit(audit)
+    if not searched:
+        raise ContractError("a trajectory audit was supplied for a candidate that is not labelled autonomous_search")
+    if audit["candidate_sha256"] != candidate["candidate_sha256"]:
+        raise ContractError("the trajectory audit is about a different candidate")
+    return view | {"status": "passed" if audit["valid"] else "failed",
+                   **{k: audit[k] for k in ("auditor", "findings", "trajectory_sha256", "audit_sha256")}}
+
+
+def _evidence_derivation(item: dict[str, Any] | None) -> dict[str, Any]:
+    """补证条目自己的轨迹能否表示成 #34 的推导并通过 `verify_derivation`。
+
+    推导、已知事实与节点都由同一条补证生成，所以这是对补证条目的结构自检，不是独立核验，
+    也不是判据要的轨迹审计（那是 `_trajectory_audit`）。它不通过时不晋升。
+    """
+    if item is None:
+        return {"ok": False, "basis": "no_evidence"}
+    if item["verdict"] == "conflict" and item["reason"] in LEAK_REASONS + CYCLE_REASONS:
+        return {"ok": False, "basis": f"relation_evidence:{item['reason']}"}
+    if not kernel_verified(item):
+        return {"ok": False, "basis": f"no_kernel_verified_derivation:{item['verdict']}:{item['reason']}"}
+    derivation = to_derivation(item) if item.get("conclusion") else None
+    if derivation is None:
+        return {"ok": False, "basis": "derivation_not_representable"}
+    checked = verify_derivation(derivation["derivation"], goal=derivation["goal"],
+                                available_facts=derivation["facts"], nodes=derivation["nodes"])
+    ok = bool(checked["ok"])
+    return {"ok": ok, "basis": "verify_derivation_ok" if ok else "verify_derivation_failed"}
+
+
+def _flags(hidden: dict[str, Any], candidate: dict[str, Any], item: dict[str, Any] | None,
+           audit: dict[str, Any]) -> tuple[dict[str, bool], dict[str, Any]]:
+    """传给正式判据的三个布尔量，并记下各自的依据。`audit` 是 `_trajectory_audit` 的结果。"""
     basis: dict[str, Any] = {}
     cross = candidate["slot_id"] != hidden["slot_id"]
     basis["cross_slot_unaligned"] = "candidate_slot_differs_from_hidden" if cross else "same_slot"
     if item is not None and item["reason"] in SLOT_REASONS:
         cross, basis["cross_slot_unaligned"] = True, f"relation_evidence:{item['reason']}"
 
-    if item is None:
-        trajectory, basis["trajectory_ok"] = False, "no_evidence"
-    elif item["verdict"] == "conflict" and item["reason"] in LEAK_REASONS + CYCLE_REASONS:
-        trajectory, basis["trajectory_ok"] = False, f"relation_evidence:{item['reason']}"
-    elif not kernel_verified(item):
-        trajectory, basis["trajectory_ok"] = False, f"no_kernel_verified_derivation:{item['verdict']}:{item['reason']}"
-    else:
-        derivation = to_derivation(item) if item.get("conclusion") else None
-        if derivation is None:
-            trajectory, basis["trajectory_ok"] = False, "derivation_not_representable"
-        else:
-            checked = verify_derivation(derivation["derivation"], goal=derivation["goal"],
-                                        available_facts=derivation["facts"], nodes=derivation["nodes"])
-            trajectory = bool(checked["ok"])
-            basis["trajectory_ok"] = "verify_derivation_ok" if trajectory else "verify_derivation_failed"
+    # 判据契约里的 `trajectory_ok`：产生候选的轨迹的防泄漏审计。不是搜索产生的候选没有这样的轨迹，按约定取真。
+    trajectory = audit["status"] in ("passed", "not_applicable")
+    basis["trajectory_ok"] = f"producing_trajectory_audit:{audit['status']}"
 
     basis["v4_trivial_bridge"] = _v4(hidden, candidate, item)
     released = basis["v4_trivial_bridge"]["decision"] == "released"
     return {"trajectory_ok": trajectory, "v4_trivial_bridge": not released, "cross_slot_unaligned": cross}, basis
+
+
+def _trace_names(hidden: dict[str, Any], candidate: dict[str, Any], formal_hidden: dict[str, Any],
+                 formal_candidate: dict[str, Any]) -> tuple[list[str | None], str]:
+    """每条候选前提在补证轨迹里用的前提名，以及对齐的依据。
+
+    带声明的候选：补证是关于它自己这条声明的，轨迹路径用的就是它的前提名。
+    自由陈述：可用的补证只能是保管方对隐藏声明的那一条，轨迹路径用的是隐藏声明的前提名；候选自己的前提名
+    没有逻辑含义，按代入 let 后严格归一化的文本找到隐藏记录里的同一条前提。文本在任一侧有重复时无法一一对应，
+    全部记 None（随后按 `premise_text_collision` 记未知）；隐藏记录里没有的文本也记 None。
+    """
+    if candidate["declaration"] is not None:
+        return premise_names(candidate), "premise_name"
+    hidden_keys = [normalize_statement_strict(t) for t in formal_hidden["premises"]]
+    keys = [normalize_statement_strict(t) for t in formal_candidate["premises"]]
+    if len(set(hidden_keys)) != len(hidden_keys) or len(set(keys)) != len(keys):
+        return [None] * len(keys), "normalized_premise_text"
+    by_key = dict(zip(hidden_keys, premise_names(hidden)))
+    return [by_key.get(k) for k in keys], "normalized_premise_text"
 
 
 def _evidence_binding(hidden: dict[str, Any], candidate: dict[str, Any], item: dict[str, Any]) -> tuple[str | None, str]:
@@ -143,6 +209,9 @@ def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: di
 
     回执编号要对得上（逐跳传递），但绑定靠的是内容：回执写下的陈述摘要、来源、版本、关系标签，
     必须与隐藏记录和候选的实际内容相同。只把候选的回执编号改成一份必过项全过的回执，过不了这里。
+
+    没有声明的自由陈述用的是隐藏声明的回执。它与回执的绑定分两段：隐藏记录与回执逐项相同（含前提名与顺序），
+    自由陈述与隐藏记录按不看前提名与顺序的陈述摘要相同。前提名是 binder 名，自由陈述猜不猜中它不影响这是不是同一条陈述。
     """
     declared = candidate["declaration"] is not None
     owner = candidate if declared else hidden
@@ -174,7 +243,11 @@ def _recheck_gate(hidden: dict[str, Any], candidate: dict[str, Any], recheck: di
     if candidate["variant"] is not None:
         blocks.append("candidate_variant_not_fixed_source")
     if not candidate["statement_withheld"]:
-        if premise_names(candidate) != recheck["premise_names"]:
+        if not declared:
+            # 摘要里含文本形态；隐藏记录自己与回执的逐项比较在上面。
+            if unnamed_statement_sha256(candidate) != unnamed_statement_sha256(hidden):
+                blocks.append("candidate_statement_differs_from_fixed_source")
+        elif premise_names(candidate) != recheck["premise_names"]:
             blocks.append("candidate_premises_differ_from_fixed_source")
         elif candidate["text_form"] != recheck["text_form"] or statement_sha256(candidate) != binding["statement_sha256"]:
             blocks.append("candidate_statement_differs_from_fixed_source")
@@ -240,6 +313,7 @@ def _formal_input(doc: dict[str, Any]) -> dict[str, Any]:
 def score_candidate(
     hidden: dict[str, Any], candidate: dict[str, Any], evidence: dict[str, Any] | None = None,
     recheck: dict[str, Any] | None = None, *, certificate: dict[str, Any] | None = None,
+    trajectory_audit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """对一条候选计分。输入畸形时抛 `ContractError`；管线丢前提时抛 `HopError`。
 
@@ -248,12 +322,15 @@ def score_candidate(
     - `evidence`：`evidence.evidence_item` / `corpus_row_evidence` 给出的补证条目，可为 None。
     - `recheck`：`recheck.recheck_fixed_source` 的回执，可为 None。
     - `certificate`：倒置变体的对照证书（证据包 `certificates` 中的一项），其余候选不得提供。
+    - `trajectory_audit`：产生这条候选的搜索轨迹的防泄漏审计（`candidate.trajectory_audit_record`）。
+      标为自主搜索的候选没有它不会通过，也不会计入搜索成功；其余候选不得提供。
     """
     hidden, candidate = validate_hidden(hidden), validate_candidate(candidate)
     item = validate_evidence(evidence)["item"] if evidence is not None else None
     if recheck is not None:
         validate_receipt(recheck)
     cert = _certificate(hidden, candidate, certificate)
+    audit = _trajectory_audit(candidate, trajectory_audit)
     withheld = candidate["statement_withheld"]
     codes: list[str] = []
     missing: list[dict[str, Any]] = []
@@ -310,9 +387,13 @@ def score_candidate(
                         "blocks_promotion": recheck_blocks},
             "control_certificate": cert,
             "math_false_accept_sample": false_accept_sample,
+            # 产生这条候选的搜索轨迹的防泄漏审计：交没交、谁做的、结论。不是搜索产生的候选记 not_applicable。
+            "trajectory_audit": audit,
             # 只有搜索自己给出、事先未见答案的候选通过，才算搜索成功；预置与校准对照永远不算。
-            # `origin` 由构造候选记录的评测程序填写；与之矛盾的情形（自主搜索却就是被隐藏声明）在下面拒绝。
-            "counts_as_search_success": final == "accepted" and candidate["origin"] == "autonomous_search",
+            # `origin` 由构造候选记录的评测程序填写，单凭它不算数：还要有一份钉在这条候选上、结论有效的轨迹审计。
+            # 与标签矛盾的情形（自主搜索却就是被隐藏声明）在下面拒绝。
+            "counts_as_search_success": (final == "accepted" and candidate["origin"] == "autonomous_search"
+                                         and audit["status"] == "passed"),
             "hop_trace": hop_trace,
             "receipts": {
                 "candidate_sha256": candidate["candidate_sha256"], "hidden_sha256": hidden["hidden_sha256"],
@@ -347,22 +428,28 @@ def score_candidate(
     names = premise_names(candidate)
     binding_code, binding_detail = ("evidence_missing", "no evidence") if item is None else _evidence_binding(hidden, candidate, item)
     usable = item if binding_code is None else None
-    sources = premise_sources(names, usable)
+    formal_hidden, formal_candidate = _formal_input(hidden), _formal_input(candidate)
+    trace_names, aligned_by = _trace_names(hidden, candidate, formal_hidden, formal_candidate)
+    sources = premise_sources(names, usable, trace_names)
     assert_same_premises("candidate -> relation_evidence", names, [s["name"] for s in sources])
     hop_trace.append({"hop": "relation_evidence", "premise_names": [s["name"] for s in sources],
-                      "statuses": [s["status"] for s in sources]})
+                      "statuses": [s["status"] for s in sources],
+                      # 候选前提与轨迹路径怎么对上的：带声明的按前提名，自由陈述按归一化后的前提文本。
+                      "aligned_by": aligned_by, "trace_paths": [s["path"] for s in sources]})
 
-    formal_hidden, formal_candidate = _formal_input(hidden), _formal_input(candidate)
     # 只有带事实来源的前提才进入“可见材料可推出”的集合。
     derivable = [t for t, s in zip(formal_candidate["premises"], sources)
                  if s["status"] == "discharged" and s["source"] in FACT_SOURCES]
-    flags, basis = _flags(hidden, candidate, usable)
+    flags, basis = _flags(hidden, candidate, usable, audit)
+    derivation = _evidence_derivation(usable)
     hop_trace.append({"hop": "reconstruction_input", "hidden_premises": len(formal_hidden["premises"]),
                       "candidate_premises": len(formal_candidate["premises"]), "derivable_premises": len(derivable)})
     raw = check_full_reconstruction(formal_hidden, formal_candidate, derivable, **flags)
     hop_trace.append({"hop": "reconstruction_result", "hidden_arity": raw["hidden_arity"], "candidate_arity": raw["candidate_arity"]})
     reconstruction = {"criterion": "research.amplifier.reconstruction.check_full_reconstruction", **raw,
-                      "flags": flags, "flag_basis": basis}
+                      "flags": flags, "flag_basis": basis,
+                      # 不传给判据：补证条目自己的结构自检，单列，免得与上面的轨迹审计混为一谈。
+                      "evidence_derivation": derivation}
     hidden_by_key = {normalize_statement_strict(t): p for t, p in zip(formal_hidden["premises"], hidden["premises"])}
     premise_trace = [
         {"index": p["index"], "name": p["name"], "text": p["text"],
@@ -375,7 +462,7 @@ def score_candidate(
         "bound": binding_code is None, "binding_detail": binding_detail,
         "side": "custodian" if item["candidate"]["name"] == hidden["declaration"] and hidden["declaration"] not in item["hidden"] else "solver",
         "hidden": item["hidden"], "relation_hint": item.get("relation_hint"), "direction": item.get("direction"),
-        "kernel_verified": kernel_verified(item), "extra_trace_paths": extra_trace_paths(names, usable),
+        "kernel_verified": kernel_verified(item), "extra_trace_paths": extra_trace_paths(trace_names, usable),
     }
 
     def done(final_class: str) -> dict[str, Any]:
@@ -410,13 +497,16 @@ def score_candidate(
     if item["verdict"] == "conflict" and item["conflict_kind"] == "policy":
         codes.extend([f"policy_{item['reason']}", *_raw_code(status)])
         return done("rejected")
-    # 证据是关于隐藏声明的：轨迹路径用的是它的前提名，所以候选的（前提名，文本）必须与隐藏记录逐对相同，
-    # 否则按名字对回来的来源会张冠李戴。
-    if item["candidate"]["name"] == hidden["declaration"]:
+    # 带声明的候选按前提名对轨迹。证据是关于隐藏声明的时候，轨迹路径用的是隐藏声明的前提名，
+    # 所以候选的（前提名，文本）必须与隐藏记录逐对相同，否则按名字对回来的来源会张冠李戴。
+    if candidate["declaration"] is not None and item["candidate"]["name"] == hidden["declaration"]:
         paired = {(p["name"], normalize_statement_strict(t)) for p, t in zip(hidden["premises"], formal_hidden["premises"])}
         if {(p["name"], normalize_statement_strict(t)) for p, t in zip(candidate["premises"], formal_candidate["premises"])} != paired:
             codes.append("premise_names_differ_from_hidden")
             return done("unknown")
+    # 自由陈述按文本对轨迹。走到这里陈述已与隐藏引理逐条相同、文本没有相撞，所以每条前提都对得上；对不上就是管线缺陷。
+    if candidate["declaration"] is None and None in trace_names:
+        raise HopError("a free statement that matches the hidden lemma has a premise without a trace name")
 
     named_gaps = [(p, s) for p, s in zip(candidate["premises"], sources) if s["status"] == "open"]
     unevaluated = [(p, s) for p, s in zip(candidate["premises"], sources) if s["status"] != "discharged" and s["status"] != "open"]
@@ -468,11 +558,17 @@ def score_candidate(
         if v4["decision"] == "equivalence":
             codes.extend(["e1_invalid_derivation", v4["code"]])
             return done("rejected")
-        # V4 代理量放不了行，或 #34 的推导校验没通过：说明不了推导无效，只说明没有得到确认。
+        # 产生这条候选的轨迹没过防泄漏审计（未知节点或泄漏）：确定的违规，拒绝。
+        if audit["status"] == "failed":
+            codes.extend(["e1_invalid_derivation", "policy_trajectory_audit_failed"])
+            return done("rejected")
+        # V4 代理量放不了行，或自主搜索候选没有交轨迹审计：说明不了推导无效，只说明没有得到确认。
         if v4["decision"] == "undecided":
             codes.append(v4["code"])
         if not flags["trajectory_ok"]:
             codes.append("trajectory_not_verified")
+        if not derivation["ok"]:
+            codes.append("evidence_derivation_not_verified")
         return done("unknown")
     if status != "full_reconstruction":
         # 走到这里说明判据与来源整理不一致，不能猜测，交人工看。
@@ -480,6 +576,9 @@ def score_candidate(
         return done("unknown")
     # 晋升条件逐条检查，不满足的全部写出（不只写第一条）。
     blockers: list[str] = []
+    # 补证轨迹表示不成 #34 的推导，或表示出来通不过它的校验：补证条目的结构自检没过。
+    if not derivation["ok"]:
+        blockers.append("evidence_derivation_not_verified")
     # 轨迹里有候选没列出的顶层前提：候选没有覆盖核验器实际用到的全部前提。
     if evidence_view["extra_trace_paths"]:
         blockers.append("evidence_trace_not_covered_by_candidate")

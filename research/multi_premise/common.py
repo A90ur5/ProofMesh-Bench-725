@@ -12,7 +12,8 @@ from research.relation_evidence.contract import ContractError, canonical, digest
 
 __all__ = [
     "BUNDLE_SCHEMA", "CANDIDATE_SCHEMA", "EVIDENCE_SCHEMA", "HIDDEN_SCHEMA", "RECHECK_SCHEMA", "REPORT_SCHEMA",
-    "SCORE_SCHEMA", "SOURCE_RECORD_SCHEMA", "TEXT_FORMS", "ContractError", "HopError", "PKG", "REPO_ROOT", "SHA256",
+    "SCORE_SCHEMA", "SOURCE_RECORD_SCHEMA", "TEXT_FORMS", "TRAJECTORY_AUDIT_SCHEMA", "ContractError", "HopError", "PKG",
+    "REPO_ROOT", "SHA256",
     "canonical", "digest", "exact_keys", "file_sha256", "load_json", "non_empty_str", "seal", "sealed", "text_sha256",
     "utf8_console", "write_json", "write_text",
 ]
@@ -28,6 +29,7 @@ RECHECK_SCHEMA = "pm725.multi-premise.source-recheck/v1"
 EVIDENCE_SCHEMA = "pm725.multi-premise.evidence-item/v1"
 BUNDLE_SCHEMA = "pm725.multi-premise.kernel-evidence/v1"
 SCORE_SCHEMA = "pm725.multi-premise.score/v1"
+TRAJECTORY_AUDIT_SCHEMA = "pm725.multi-premise.trajectory-audit/v1"
 REPORT_SCHEMA = "pm725.multi-premise.int1-report/v1"
 
 # 同一次计分调用里，隐藏记录与候选必须用同一种文本形态；不同形态之间不做模糊比较。

@@ -67,13 +67,9 @@ BLOCKERS = [
         "summary": "`relation_evidence` 的候选必须是已编译声明；对自由陈述 S 核验 `U, S ⊢ D` 的入口尚不存在。",
         "refs": ["research/relation_evidence/contract.py:116", "research/relation_evidence/lean/Evidence.lean:515-520"],
     },
-    {
-        "code": "free_statement_must_reuse_hidden_binder_names",
-        "summary": "自由陈述候选只能借保管方对隐藏声明的补证取证，轨迹路径用的是隐藏声明的前提名；候选的前提名、"
-                   "顺序与文本须与隐藏记录逐项相同才可能晋升。现有生成器不给前提名（这里统一记作 bridge_premise）。",
-        "refs": ["research/multi_premise/scoring.py", "research/multi_premise/evidence.py"],
-    },
 ]
+GENERATOR = "research.amplifier.discovery.discover_routes (bridge_lemma)"
+TRAJECTORY_AUDITOR = "research.amplifier.replay_bench.audit_reasoning_trajectory"
 
 
 def _tamper(record: dict[str, Any], **source: Any) -> dict[str, Any]:
@@ -100,6 +96,8 @@ def _compact(score: dict[str, Any]) -> dict[str, Any]:
         "recheck_kernel_independence": score["recheck"]["kernel_independence"],
         "counts_as_search_success": score["counts_as_search_success"],
         "math_false_accept_sample": score["math_false_accept_sample"],
+        # 产生候选的搜索轨迹的防泄漏审计：passed / failed / not_supplied；不是搜索产生的候选为 not_applicable。
+        "trajectory_audit": score["trajectory_audit"]["status"],
         "score_sha256": score["score_sha256"],
         "candidate_sha256": score["receipts"]["candidate_sha256"],
     }
@@ -163,7 +161,7 @@ class Context:
         self.scores[candidate["candidate_id"]] = result
         self.inputs[candidate["candidate_id"]] = {
             "hidden": hidden, "candidate": candidate, "evidence": evidence, "recheck": recheck,
-            "certificate": kw.get("certificate")}
+            "certificate": kw.get("certificate"), "trajectory_audit": kw.get("trajectory_audit")}
         return result
 
 
@@ -324,7 +322,8 @@ def pair_trace(ctx: Context) -> dict[str, Any]:
         rows.append({"candidate_id": c["candidate_id"], "reading": reading, "description": what,
                      "premises": [{"name": p["name"], "text": p["text"]} for p in c["premises"]],
                      "conclusion": c["conclusion"], "actual": _compact(score)})
-    # 仅作诊断：同一输入若不设 V4 标志，正式判据会给什么。不是计分结果。
+    # 仅作诊断：同一输入若不设 V4 标志、并假定轨迹审计通过，正式判据会给什么。不是计分结果：
+    # 这三种读法没有交轨迹审计，计分时传给判据的 trajectory_ok 是假。
     split = readings[2][2]
     counterfactual = check_full_reconstruction(
         {"premises": cand.premise_texts(hidden), "conclusion": hidden["conclusion"]},
@@ -341,6 +340,7 @@ def pair_trace(ctx: Context) -> dict[str, Any]:
         "closes": any(r["actual"]["final_class"] == "accepted" for r in rows),
         "diagnostic_only": {
             "iff_direction_status_if_v4_flag_were_off": counterfactual,
+            "assumes_trajectory_audit_passed": True,
             "goal_closed_by_visible_material_without_hidden_lemma": True,
             "note": "该配对用可见的 iff 定理直接证明了目标，没有用到被隐藏的引理；被隐藏引理本身就是这条 iff 的 mp 方向。",
         },
@@ -348,13 +348,17 @@ def pair_trace(ctx: Context) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# 三、遮蔽正例：预置阳性与自主搜索分表
+# 三、遮蔽正例：预置候选与自主搜索分表
 # ---------------------------------------------------------------------------
 
 def _generator_candidates(ctx: Context, hidden: dict[str, Any], receipt: dict[str, Any]) -> list[dict[str, Any]]:
     """把 k3 应用的可见部分搭成三点小图，交给未改动的 `discover_routes`，逐条收下它给出的桥接候选。
 
     图里的事实文本全部取自内核导出：目标的假设是已知事实，人工补证引理是唯一可见节点，k3 恒等式被拿掉。
+
+    生成器的 `bridge_lemma` 只有一个 `premise` 字段，所以这里包出来的自由陈述恒为单前提；前提名是这里随手起的
+    （评分入口对自由陈述按文本对齐，不看前提名）。每条路线先交 #34 的 `audit_reasoning_trajectory` 做防泄漏审计，
+    结果钉在对应的候选上，随候选一起交给评分入口：这是判据契约里 `trajectory_ok` 要的那份审计。
     """
     goal, lemma = ctx.cards[K3_GOAL], ctx.cards[SQUARE_TO_CUBE]
     nodes = [TheoremNode("visible-1", ctx.slot["slot_id"], lemma["name"], tuple(p["type"] for p in lemma["premises"]),
@@ -372,30 +376,49 @@ def _generator_candidates(ctx: Context, hidden: dict[str, Any], receipt: dict[st
             continue
         audit = replay_bench.audit_reasoning_trajectory(route, allowed_node_ids=set(anon["allowed_node_ids"]))
         premise, conclusion = back.get(lemma_["premise"], lemma_["premise"]), back.get(lemma_["conclusion"], lemma_["conclusion"])
-        out.append({"premise": premise, "conclusion": conclusion, "premise_in_visible_closure": premise in derivable,
-                    "generator_v4_trivial_bridge": bool(route.get("v4_trivial_bridge")),
-                    "generator_v4_reason_codes": sorted(route.get("v4_reason_codes", [])),
-                    "trajectory_audit_valid": bool(audit["valid"])})
-    out.sort(key=lambda r: (r["premise"], r["conclusion"]))  # 次序与 Top-k 属于 #60，这里只按文本排出稳定编号
+        # 审计读过的那部分路线（与 `audit_reasoning_trajectory` 取的字段相同），只把它的摘要记进审计记录。
+        audited = {"path_node_ids": list(route.get("path_node_ids", [])), "meet_fact": route.get("meet_fact"),
+                   "bridge_statement": lemma_.get("statement"), "difficulty_drop_mechanism": lemma_.get("difficulty_drop_mechanism")}
+        out.append(({"premise": premise, "conclusion": conclusion, "premise_in_visible_closure": premise in derivable,
+                     "generator_v4_trivial_bridge": bool(route.get("v4_trivial_bridge")),
+                     "generator_v4_reason_codes": sorted(route.get("v4_reason_codes", [])),
+                     "trajectory_audit_valid": bool(audit["valid"])}, audit, audited))
+    out.sort(key=lambda x: (x[0]["premise"], x[0]["conclusion"]))  # 次序与 Top-k 属于 #60，这里只按文本排出稳定编号
     rows = []
-    for k, r in enumerate(out):
+    for k, (r, audit, audited) in enumerate(out):
         c = cand.free_statement(
             candidate_id=f"generator-k3:{k}", origin="autonomous_search", slot=ctx.slot, text_form="kernel_pp",
-            generator="research.amplifier.discovery.discover_routes (bridge_lemma)",
-            premises=[("bridge_premise", r["premise"])], conclusion=r["conclusion"])
+            generator=GENERATOR, premises=[("bridge_premise", r["premise"])], conclusion=r["conclusion"])
+        record = cand.trajectory_audit_record(
+            c, auditor=TRAJECTORY_AUDITOR, valid=bool(audit["valid"]), trajectory=audited,
+            findings={"unknown_node_ids": audit["unknown_node_ids"], "leaked_terms": audit["leaked_terms"]})
         # 自由陈述没有自己的声明，取证用保管方对隐藏声明的那条补证；陈述对不上时证据不会被用到。
-        rows.append({"candidate_id": c["candidate_id"], "premise_count": len(c["premises"]), **r,
-                     "actual": _compact(ctx.score(hidden, c, ctx.evidence("k3-after-evidence"), receipt))})
+        score = ctx.score(hidden, c, ctx.evidence("k3-after-evidence"), receipt, trajectory_audit=record)
+        rows.append({"candidate_id": c["candidate_id"], "premise_count": len(c["premises"]), **r, "actual": _compact(score)})
     return rows
 
 
 def masked_positive(ctx: Context) -> dict[str, Any]:
     slot, report = ctx.slot, ctx.report
-    # ---- 目标 T2：遮蔽 k3 恒等式（真实语料里的两前提定理），目标为 #45 的人工目标 ----
+    # ---- 预置标签下的 k3 恒等式。它与校准行 hb-full 用同一组评分输入，只是候选换了编号、来源标签与生成器标签；
+    #      补证是保管方一侧没有设遮蔽的那条查询，目标是 #45 的人工目标。它不是遮蔽下得到的正例。 ----
     planted = cand.candidate_from_record(ctx.record, candidate_id="planted-k3", origin="planted", slot=slot,
                                          recheck=ctx.receipt, generator="custodian_copy_of_hidden_statement")
     planted_score = ctx.score(ctx.hidden, planted, ctx.evidence("k3-after-evidence"), ctx.receipt)
     solver = ctx.bundle["items"]["int1-masked-solver"]
+    # 与 hb-full 的评分输入逐项比较（现算，不是手写的结论）。
+    same_as = "hb-full"
+    if same_as not in ctx.inputs:
+        raise ValueError("score the calibration matrix before the masked tables: planted-k3 is compared with hb-full")
+    ours, theirs = ctx.inputs["planted-k3"], ctx.inputs[same_as]
+    shared = {
+        "candidate_id": same_as,
+        **{f"same_{k}": ours[k] == theirs[k] for k in ("hidden", "evidence", "recheck")},
+        "candidate_fields_that_differ": sorted(k for k in ours["candidate"] if k != "candidate_sha256"
+                                               and ours["candidate"][k] != theirs["candidate"][k]),
+    }
+    # 这条补证是不是在遮蔽下取得的：查询的遮蔽名单里有没有被隐藏的声明。
+    masked_evidence = K3 in planted_score["evidence"]["hidden"]
     planted_k3 = {
         "candidate_id": "planted-k3", "hidden_declaration": K3, "goal": K3_GOAL, "hidden_arity": len(ctx.hidden["premises"]),
         "material_origin": {
@@ -404,9 +427,14 @@ def masked_positive(ctx: Context) -> dict[str, Any]:
             "premise_source": "manual（#45 的 EvidenceCases.cube_truncation_of_square）",
         },
         "actual": _compact(planted_score),
+        "scoring_inputs_compared_with": shared,
         "kernel_evidence_side": "custodian",
+        "kernel_evidence_query": {"id": planted_score["evidence"]["query_id"], "hidden": planted_score["evidence"]["hidden"],
+                                  "obtained_under_masking": masked_evidence},
+        "is_masked_positive": planted_score["final_class"] == "accepted" and masked_evidence,
         "kernel_evidence_note": "内核证据由保管方一侧提供：保管方持有 k3 恒等式，用安全可见材料核验它对目标的应用"
-                                "（查询 k3-after-evidence）。求解侧在遮蔽下读不到该陈述，见 solver_side_masked_query。",
+                                "（查询 k3-after-evidence，遮蔽名单为空）。计分路径上没有任何一步是在遮蔽下做的。"
+                                "求解侧另有一条遮蔽查询（solver_side_masked_query），它读不到该陈述，结果不参与这一行的计分。",
         "solver_side_masked_query": {k: solver[k] for k in ("id", "verdict", "reason", "hidden")},
         "premise_sources": [{"name": p["name"], "status": p["source"]["status"], "source": p["source"].get("source"),
                              "source_name": p["source"].get("source_name")} for p in planted_score["premise_trace"]],
@@ -458,9 +486,11 @@ def masked_positive(ctx: Context) -> dict[str, Any]:
 
     after = report["after"]
     autonomous_rows = retrieval + generated + discovery
-    return {
+    out = {
         "planted_positive": {
-            "note": "预置阳性：候选陈述由保管方照抄隐藏引理，不是搜索找到的，不计入任何搜索成功或增益。",
+            "note": "预置候选：候选陈述由保管方照抄隐藏引理，不是搜索找到的，不计入任何搜索成功或增益。"
+                    "这里没有遮蔽下得到的正例：planted-k3 与校准行 hb-full 是同一组评分输入，补证未设遮蔽；"
+                    "23 条真实边用的是解除遮蔽的诊断行，且按构造到不了 accepted。",
             "heath_brown_k3": planted_k3,
             "corpus_23_cases": table(corpus_rows) | {
                 "note": "对 #42 的 23 条真实边逐条预置隐藏引理自己的陈述。保管方证据取 #49 语料报告的解遮蔽诊断行"
@@ -470,8 +500,11 @@ def masked_positive(ctx: Context) -> dict[str, Any]:
                                                 "（evidence_source_not_pinned），也没有来源声明的依赖闭包；记录取自内核导出，"
                                                 "复核回执为 same_origin。所以 0/23 是逐行原因的清点，不是可达性测量。",
             },
+            # 只说“预置的那一行到达了 accepted”，不说它是遮蔽正例；后者见 masked_positive_found。
             "reachable_positive_found": planted_score["final_class"] == "accepted",
             "reachable_positive_in_corpus_23": sum(r["actual"]["final_class"] == "accepted" for r in corpus_rows),
+            # 两张预置表的补证都不是在遮蔽下取得的（k3-after-evidence 的遮蔽名单为空，open:i 是解除遮蔽的诊断行）。
+            "masked_positive_found": planted_k3["is_masked_positive"],
         },
         "autonomous_search": {
             "note": "自主搜索：现有检索与生成器在遮蔽下实际给出的候选，逐条经同一入口计分。没有任何一条通过。",
@@ -481,11 +514,15 @@ def masked_positive(ctx: Context) -> dict[str, Any]:
                                                 "（hidden_statement_restated）；回执也不是关于隐藏声明的。",
                 "kernel_verdicts": dict(sorted(Counter(f"{r['actual']['evidence']['verdict']}:{r['actual']['evidence']['reason']}" for r in retrieval).items()))},
             "k3_bridge_generator": table(generated) | {
-                "accepted_reachable": True,
-                "accepted_reachable_note": "候选是自由陈述，取证用保管方对隐藏声明的补证（k3-after-evidence）与同一份回执。"
-                                           "生成器若给出与隐藏引理逐项相同的陈述（含前提名与顺序）即可通过并计入搜索成功；"
-                                           "这条路径由测试用一条合成候选走通过，不是测量结果。",
+                "accepted_reachable": False,
+                "accepted_unreachable_because": "生成器的 bridge_lemma 只有一个 premise 字段，这里包出来的自由陈述恒为单前提；"
+                                                f"被隐藏引理有 {len(k3_hidden['premises'])} 条前提，单前提陈述经正式判据只能是 "
+                                                "partial_premise_match、premise_mismatch 或 conclusion_mismatch。"
+                                                "所以这一行的 0 是按构造得到的，不是测量。"
+                                                "自由陈述这条计分路径本身可达（与隐藏引理同陈述、带有效轨迹审计时通过），"
+                                                "只由测试用合成候选走到过。",
                 "max_premises_per_candidate": max((r["premise_count"] for r in generated), default=0),
+                "hidden_premises": len(k3_hidden["premises"]),
                 "graph": "人工搭的三点小图（目标的两条假设、补证引理一个节点、k3 恒等式被拿掉），事实文本取自内核导出；不是真实图谱回放。"},
             "case_pair_e1_candidates": table(discovery) | {
                 "case_index": pair["case_index"], "accepted_reachable": False,
@@ -503,10 +540,19 @@ def masked_positive(ctx: Context) -> dict[str, Any]:
             },
             "totals": _tally(autonomous_rows) | {
                 "search_successes": sum(r["actual"]["counts_as_search_success"] for r in autonomous_rows)},
+            # 哪几张子表按构造到得了 accepted。一张都没有时，合计的 0 是清点，不是对搜索能力的测量。
+            "accepted_reachable_tables": [],
+            # 产生候选的搜索轨迹的防泄漏审计：只有生成器那三条做了（#34 的 audit_reasoning_trajectory）；
+            # 检索与 #34 原始候选没有可用的审计，记 not_supplied，这类候选即使陈述相同也不会通过。
+            "trajectory_audits": dict(sorted(Counter(r["actual"]["trajectory_audit"] for r in autonomous_rows).items())),
             "autonomous_positive_found": any(r["actual"]["counts_as_search_success"] for r in autonomous_rows),
             "blockers": BLOCKERS,
         },
     }
+    auto = out["autonomous_search"]
+    auto["accepted_reachable_tables"] = [k for k in ("k3_masked_retrieval", "k3_bridge_generator", "case_pair_e1_candidates")
+                                         if auto[k]["accepted_reachable"]]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -571,7 +617,8 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
             r["actual"]["final_class"] == "unknown" and r["matches_expectation"] for r in recheck_rows),
         "all_calibration_expectations_met": matrix["totals"]["expectations_met"] == matrix["totals"]["total"],
         "pair_49_traced": len(trace["rows"]) == 3,
-        "planted_masked_positive_reaches_accepted": masked["planted_positive"]["reachable_positive_found"],
+        # 预置标签下的同一条陈述照样通过（计分路径不因来源标签而变），且不算搜索成功。这不是遮蔽正例。
+        "planted_copy_of_hidden_statement_reaches_accepted": masked["planted_positive"]["reachable_positive_found"],
         "planted_never_counts_as_search_success": not any(
             s["counts_as_search_success"] for s in ctx.scores.values() if s["candidate_id"].startswith("planted")),
         # 回执里只要有没执行的项，结果里的 recheck 状态就不得是不带限定的 passed。
@@ -583,18 +630,30 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
         "pair_49_closes": trace["closes"],
         "autonomous_search_positive_found": masked["autonomous_search"]["autonomous_positive_found"],
         "corpus_23_planted_reachable": masked["planted_positive"]["reachable_positive_in_corpus_23"],
+        # 遮蔽下得到的正例：预置表里补证在遮蔽下取得且通过的，或自主搜索找到的。
+        "real_masked_positive_found": (masked["planted_positive"]["masked_positive_found"]
+                                       or masked["autonomous_search"]["autonomous_positive_found"]),
     }
     # 校准自检全过不等于 issue 的验收全过。未过项单列，命令行每次运行都会打印。
     unmet = []
     if not trace["closes"]:
         unmet.append({"code": "pair_49_does_not_close",
                       "summary": "#49 遮蔽目标检索的 1 个支持配对经正式计分不闭合（三种读法都未通过）。"})
+    auto = masked["autonomous_search"]
+    if not findings["real_masked_positive_found"]:
+        unmet.append({"code": "no_real_masked_positive",
+                      "summary": "没有可重放的真实遮蔽正例，issue 的这一项未满足。预置行 planted-k3 与校准行 hb-full 是同一组评分输入"
+                                 "（只换了候选编号、来源标签与生成器标签），补证是保管方一侧未设遮蔽的查询，不是遮蔽下得到的；"
+                                 "自主搜索也没有找到。阻塞已记录，没有拿未遮蔽的结果充当遮蔽正例。"})
     if not findings["autonomous_search_positive_found"]:
+        reach = "三张子表都按构造到不了 accepted，这个 0 是清点，不是测量" if not auto["accepted_reachable_tables"] else \
+            f"按构造到得了 accepted 的子表：{auto['accepted_reachable_tables']}"
         unmet.append({"code": "no_autonomous_masked_positive",
-                      "summary": f"自主搜索没有遮蔽正例：{masked['autonomous_search']['totals']['total']} 个候选 0 条通过，记为阻塞。"})
+                      "summary": f"自主搜索没有遮蔽正例：{auto['totals']['total']} 个候选 0 条通过（{reach}），记为阻塞。"})
     unmet.append({"code": "planted_positive_not_pure_real_corpus",
-                  "summary": "预置阳性 planted-k3 的目标与 h_trunc 的来源是 #45 的人工用例；"
-                             f"#42 的 23 条真实边预置后 {findings['corpus_23_planted_reachable']} 条到达 accepted。"})
+                  "summary": "预置行 planted-k3 的目标与 h_trunc 的来源是 #45 的人工用例，只有隐藏引理来自真实语料；"
+                             f"#42 的 23 条真实边预置后 {findings['corpus_23_planted_reachable']} 条到达 accepted，"
+                             "且这 23 行用的是解除遮蔽的诊断行，按构造到不了 accepted。"})
     unmet.append({"code": "depends_on_unmerged_pr58",
                   "summary": "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入，须以合入版本重新验收。"})
 
@@ -619,8 +678,11 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
         {"item": "追踪 #49 遮蔽目标检索的 1 个支持配对，报告是否闭合",
          "status": status("pair_49_traced"), "finding": "闭合" if trace["closes"] else "不闭合"},
         {"item": "另给一条可重放的真实遮蔽正例经同一评分入口，预置阳性与自主搜索分表；未找到则记录阻塞",
-         "status": "partial" if checks["planted_masked_positive_reaches_accepted"] else "not_met",
-         "finding": "预置阳性有 1 条到达 accepted，但不是纯真实语料；自主搜索未找到正例，已记录阻塞，没有用解除遮蔽代替"},
+         "status": "met" if findings["real_masked_positive_found"] else "not_met",
+         "finding": "找到了遮蔽下得到的正例" if findings["real_masked_positive_found"] else
+                    "没有找到真实遮蔽正例，阻塞已记录。预置行 planted-k3 到达 accepted，但它与校准行 hb-full 是同一组评分输入、"
+                    "补证未设遮蔽、目标是人工用例，不算遮蔽正例；#42 的 23 条真实边预置后 0 条通过；"
+                    f"自主搜索 {auto['totals']['total']} 个候选 0 条通过。预置与自主搜索已分表，没有拿未遮蔽的结果充当遮蔽正例"},
     ]
     scores = {"schema": "pm725.multi-premise.int1-scores/v1", "bundle_sha256": bundle["bundle_sha256"],
               "scores": dict(sorted(ctx.scores.items()))}
@@ -660,9 +722,15 @@ def build_with_inputs(bundle: dict[str, Any], *, atlas_mismatch_sha256: str | No
         "candidates_scored": len(ctx.scores),
         "limits": [
             "全部结果只说明计分路径的行为，不是盲测成绩，也不构成任何真实增益或已证定理的结论。",
-            "accepted 仅出现在保管方预置的候选上；自主搜索给出的候选没有一条通过。",
-            "预置阳性 planted-k3 的隐藏引理来自真实语料，但目标与 h_trunc 的来源是 #45 的人工用例；"
-            "#42 的 23 条真实边逐条预置后没有一条到达 accepted。",
+            "accepted 仅出现在保管方由隐藏记录派生的候选上（校准对照与预置行）；自主搜索给出的候选没有一条通过，"
+            "且自主搜索的三张子表都按构造到不了 accepted。",
+            "没有遮蔽下得到的正例。预置行 planted-k3 与校准行 hb-full 是同一组评分输入，补证是保管方一侧未设遮蔽的查询，"
+            "目标与 h_trunc 的来源是 #45 的人工用例；#42 的 23 条真实边逐条预置后没有一条到达 accepted。",
+            "自由陈述按代入 let 后严格归一化的前提文本与隐藏记录对齐，前提名与顺序不参与。文本里写到别的前提名、"
+            "或绑定变量换了名字的同一条陈述对不上（拒绝或未知，不会误通过）；这是本评分入口的限制，不是搜索一侧的外部阻塞。",
+            "传给正式判据的 trajectory_ok 是产生候选的搜索轨迹的防泄漏审计，由评测程序交进来：只有生成器那三条候选做了"
+            "（#34 的 audit_reasoning_trajectory，只查节点编号与泄漏词表）；校准对照与预置行不是搜索产生的，记 not_applicable。"
+            "补证条目自己的推导校验（evidence_derivation）出自同一条补证，只是结构自检，不是独立核验。",
             "V4 取的是保守代理量：除“一步直接应用 + 显式蕴含”外一律不放行；没有对预置候选运行 #34 的 V4 审计。",
             "隐藏记录、补证条目、复核回执与对照证书是保管方提供的受信输入，评分入口只核对自摘要与相互绑定，不重做核验。",
             "记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。",

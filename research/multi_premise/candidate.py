@@ -3,6 +3,9 @@
 候选记录 `pm725.multi-premise.candidate/v1` 携带声明、槽位、版本、来源、**完整有序**的前提列表、
 结论、let 绑定与回执摘要。变体（删前提、倒置、换槽、按 iff 方向拆分等）都由这里的函数显式生成，
 并在 `variant` 字段写明做了什么；没有任何函数会默默丢掉前提。
+
+文件末尾另有一种记录 `pm725.multi-premise.trajectory-audit/v1`：产生某条候选的搜索轨迹的防泄漏审计结果，
+按候选摘要钉在那条候选上，由评测程序交给评分入口（`score_candidate(..., trajectory_audit=…)`）。审计本身不在本包里做。
 """
 
 from __future__ import annotations
@@ -13,8 +16,8 @@ from typing import Any
 from research.amplifier.ir import normalize_statement_strict
 
 from .common import (
-    CANDIDATE_SCHEMA, HIDDEN_SCHEMA, SHA256, SOURCE_RECORD_SCHEMA, TEXT_FORMS, ContractError, HopError, digest,
-    exact_keys, non_empty_str, seal, sealed,
+    CANDIDATE_SCHEMA, HIDDEN_SCHEMA, SHA256, SOURCE_RECORD_SCHEMA, TEXT_FORMS, TRAJECTORY_AUDIT_SCHEMA, ContractError,
+    HopError, digest, exact_keys, non_empty_str, seal, sealed,
 )
 
 ORIGINS = ("calibration_control", "planted", "autonomous_search")
@@ -85,6 +88,22 @@ def statement_sha256(doc: dict[str, Any]) -> str:
     return digest({
         "text_form": doc["text_form"],
         "premises": [{"name": p["name"], "key": normalize_statement_strict(t)} for p, t in zip(doc["premises"], flat["premises"])],
+        "conclusion": normalize_statement_strict(flat["conclusion"]),
+    })
+
+
+def unnamed_statement_sha256(doc: dict[str, Any]) -> str:
+    """不看前提名、也不看前提顺序的陈述摘要：文本形态、前提键的多重集（代入 let 后严格归一化）、结论。
+
+    只用于没有声明的自由陈述。前提名（binder 名）在 Lean 里没有逻辑含义，自由陈述也没有哪份源码可以给它定名，
+    所以它与隐藏记录是不是同一条陈述按这个摘要判断；带声明的候选仍按 `statement_sha256` 与回执逐项绑定。
+    口径与 `check_full_reconstruction` 相同：前提按集合比较。文本相同的两条前提在这里不合并（多重集），
+    那种情形评分入口另按 `premise_text_collision` 记未知。
+    """
+    flat = self_contained(doc)
+    return digest({
+        "text_form": doc["text_form"],
+        "premises": sorted(normalize_statement_strict(t) for t in flat["premises"]),
         "conclusion": normalize_statement_strict(flat["conclusion"]),
     })
 
@@ -423,3 +442,47 @@ def withheld_statement(*, candidate_id: str, origin: str, generator: str, slot: 
         "receipts": {"semantic_record_sha256": None, "source_recheck_sha256": None},
     }
     return validate_candidate(seal(body, "candidate_sha256"))
+
+
+# ---------------------------------------------------------------------------
+# 产生候选的搜索轨迹的防泄漏审计记录
+# ---------------------------------------------------------------------------
+
+_AUDIT_KEYS = {"schema", "candidate_sha256", "auditor", "valid", "findings", "trajectory_sha256", "audit_sha256"}
+
+
+def trajectory_audit_record(candidate: dict[str, Any], *, auditor: str, valid: bool, findings: dict[str, list[str]],
+                            trajectory: Any) -> dict[str, Any]:
+    """把一次防泄漏审计的结果钉在一条候选上，交给评分入口的 `trajectory_audit`。
+
+    审计本身不在本包里做：`auditor` 写明是谁做的（例如 `research.amplifier.replay_bench.audit_reasoning_trajectory`），
+    `valid` 与 `findings` 原样取自它的输出，`trajectory` 是它读过的那部分轨迹（只记摘要）。
+    记录按 `candidate_sha256` 绑定：换一条候选（哪怕只换编号）这份审计就不再适用。
+    它由构造候选的评测程序填写，与补证、回执一样是保管方一侧的受信输入。
+    """
+    body = {
+        "schema": TRAJECTORY_AUDIT_SCHEMA, "candidate_sha256": validate_candidate(candidate)["candidate_sha256"],
+        "auditor": auditor, "valid": valid, "findings": {k: list(v) for k, v in sorted(findings.items())},
+        "trajectory_sha256": digest(trajectory),
+    }
+    return validate_trajectory_audit(seal(body, "audit_sha256"))
+
+
+def validate_trajectory_audit(audit: Any) -> dict[str, Any]:
+    """审计记录的形状检查。`valid` 为真却还列着发现项的记录自相矛盾，按契约错误拒收。"""
+    exact_keys(audit, "trajectory audit", _AUDIT_KEYS)
+    if audit["schema"] != TRAJECTORY_AUDIT_SCHEMA or not sealed(audit, "audit_sha256"):
+        raise ContractError("trajectory audit: schema or self-digest mismatch")
+    non_empty_str(audit["auditor"], "trajectory audit.auditor")
+    for key in ("candidate_sha256", "trajectory_sha256"):
+        if not isinstance(audit[key], str) or not SHA256.fullmatch(audit[key]):
+            raise ContractError(f"trajectory audit.{key} must be a lowercase SHA-256")
+    if not isinstance(audit["valid"], bool):
+        raise ContractError("trajectory audit.valid must be a boolean")
+    findings = audit["findings"]
+    if not isinstance(findings, dict) or not all(
+            isinstance(v, list) and all(isinstance(x, str) and x for x in v) for v in findings.values()):
+        raise ContractError("trajectory audit.findings must map each finding kind to a list of non-empty strings")
+    if audit["valid"] and any(findings.values()):
+        raise ContractError("trajectory audit: valid is true but findings are listed")
+    return audit
