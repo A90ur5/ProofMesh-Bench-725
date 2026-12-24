@@ -14,7 +14,7 @@
 - 未执行 `atlas_entries_binding`（`not_run`）：no pm-atlas re-index was supplied to this receipt; the command line executes it per run when pm-atlas is available and reports the result in its own output
 - 未执行 `upstream_recheck_from_source`（`not_available`）：PR #58 未合入 dev，pm-atlas 尚无 --semantic-out
 
-`atlas_entries_binding` 在报告里记未执行：它要用 pm-atlas 重新索引，结果随运行环境而定，由 `cli run` / `cli recheck` / `cli export-inputs` / `cli atlas-check` 逐次执行。`cli run` 的结果写进 `run-status.json`，`cli export-inputs` 的写进 `inputs-manifest.json`，`cli recheck` / `cli atlas-check` 的只在各自的输出里；重新索引与记录不一致时回执为 `failed`，候选不晋升。
+`atlas_entries_binding` 在报告里记未执行：它要用 pm-atlas 重新索引，结果随运行环境而定，由 `cli run` / `cli recheck` / `cli export-inputs` / `cli atlas-check` 逐次执行。`cli run` 的结果写进 `run-status.json`，`cli export-inputs` 的写进 `inputs-manifest.json`，`cli recheck` / `cli atlas-check` 的只在各自的输出里；重新索引与记录不一致时，该次运行构造的回执全部为 `failed`（含取自内核导出、自身不带图谱摘要的记录的回执），没有候选晋升；有 pm-atlas 但重新索引没有跑成时记未执行并写明原因。
 
 全部候选按复核状态计数：`failed` 2，`missing` 6，`not_run` 1，`required_checks_passed` 47，`unbound` 44。通过的 3 条里，3 条建立在有未执行项的回执上，0 条建立在每一项都执行了的回执上。
 
