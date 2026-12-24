@@ -651,6 +651,7 @@ INT-2 对接（第 9 节）另有 17 个测试：
 | `arm_output_missing`、`arm_output_unreadable` | 冻结：一组没有 `arm_output.json`；有但不是合法 JSON |
 | `arm_output_not_encodable` | 冻结（拒收）或评分（该组 `tampered`）：一行里有编不成 UTF-8 的文本 |
 | `file_unreadable`、`not_serializable` | 任何一步读文件失败时的默认代码；要逐字节比对的文档里有 NaN |
+| `directory_unreadable` | 任何一步列目录失败（`tree_files`）：运行目录里某一层目录列不出来，例如权限位全清。不当作里面没有文件。清单、冻结直接拒收；评分时出在冻结目录里，该组整组 `tampered`；全范围复算时出在三组输入、输出或 `public/` 里，记为一条问题 |
 | `freeze_receipt_schema`、`freeze_receipt_digest_mismatch` | 评分、复算：留存回执形状不对、自摘要对不上。它们出现在 `held_freeze_receipt_invalid` 的细节里 |
 | `frozen_output_unreadable` | 评分：冻结目录里一组的输出读不了，该组整组 `tampered` |
 | `item_order_changed`、`item_set_changed_after_freeze` | 评分：重算的冻结记录与留存回执的题序、题集不同。管线里前面的格式检查会先以 `item_order_mismatch`、`item_set_mismatch` 拦下，这两个只在直接调用比对函数的用例里出现 |

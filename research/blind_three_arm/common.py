@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import os
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
@@ -124,21 +125,39 @@ def coded(fn):
 def tree_files(root: Path, *, skip: Collection[str] = ()) -> dict[str, str]:
     """目录内全部文件的 `相对 POSIX 路径 -> 原始字节 SHA-256`；符号链接一律拒收。
 
-    `skip` 里列的相对路径整条跳过：不打开、不求摘要，也不对它套符号链接那条规矩（它是什么都不看）。
+    `skip` 里列的相对路径整条跳过：不打开、不求摘要，也不对它套符号链接那条规矩。
+    对它只看目录项本身的类型（是不是一个真目录），不顺着符号链接去查另一头：另一头在哪、查不查得到，都不影响结果。
     比的是确切的路径：`skip` 里的路径若是个目录，目录下的文件不在 `skip` 里，照样进结果；
     它的上级目录是符号链接时也照样拒收。只有样例清单用这个参数（`sample.tree_manifest`），别的调用都不跳过任何路径。
+
+    用 `os.scandir` 自己逐层列目录，不用 `Path.rglob`：Python 3.9 的 `rglob` 会顺着每个目录项查一次类型，
+    符号链接的另一头查不了时，它不报错，而是把所在目录剩下的部分悄悄丢掉，于是同一棵目录在不同版本的解释器下清单不同。
+    哪一层目录列不出来，就以 `directory_unreadable` 拒收，不当作“里面没有文件”。
     """
     if not root.is_dir():
         raise Int3Error("directory_missing", root.name)
+    found: list[tuple[tuple[str, ...], str, bool, bool]] = []
+    pending: list[tuple[tuple[str, ...], str]] = [((), os.fspath(root))]
+    while pending:
+        parts, directory = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    child = (*parts, entry.name)
+                    is_link = entry.is_symlink()
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append((child, entry.path))
+                    if "/".join(child) not in skip:
+                        found.append((child, entry.path, is_link, entry.is_file(follow_symlinks=False)))
+        except OSError as exc:
+            raise Int3Error("directory_unreadable", f"{'/'.join(parts) or root.name}: {exc.__class__.__name__}") from exc
     out: dict[str, str] = {}
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root).as_posix()
-        if rel in skip:
-            continue
-        if path.is_symlink():
+    for child, path, is_link, is_file in sorted(found):
+        rel = "/".join(child)
+        if is_link:
             raise Int3Error("symlink_rejected", rel)
-        if path.is_file():
-            out[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if is_file:
+            out[rel] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     return out
 
 
