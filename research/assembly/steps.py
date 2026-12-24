@@ -273,7 +273,10 @@ def compare_candidate_sets(frozen: dict[str, Any], fresh: dict[str, Any]) -> dic
 
 
 _EXPLICIT = re.compile(r"^(binary_missing:\w+|lean_unavailable|module_not_on_this_sha:[\w.]+|symlink_not_permitted|checkout_dirty:\w+|python_too_old)")
+# 顺序即优先级。前两条排在二进制之前：INT-1 那条跳过原因里也有“pm-atlas”字样，但它说的是平台，不是缺二进制。
 _KEYWORDS = (("不含 referenced_decls", "pm_atlas_output_outdated"),
+             ("Windows 上不能直接执行", "platform_not_supported"),
+             ("目录权限位挡不住", "permission_bits_not_enforced"),
              ("PM_ATLAS_BIN", "binary_missing:PM_ATLAS_BIN"), ("pm-atlas", "binary_missing:PM_ATLAS_BIN"),
              ("PM_MATH_CORE_BIN", "binary_missing:PM_MATH_CORE_BIN"), ("pm-math-core", "binary_missing:PM_MATH_CORE_BIN"),
              ("PM_PARITY_LAB_BIN", "binary_missing:PM_PARITY_LAB_BIN"), ("pm-parity-lab", "binary_missing:PM_PARITY_LAB_BIN"),
@@ -352,7 +355,8 @@ def build_chain(ctx: Context) -> dict[str, Any]:
         hop("3_candidate", [{"score": r1["candidate_sha256"], "score_replay": r2["candidate_sha256"]}], {}),
         hop("4_fixed_source_recheck", [{"live_receipt": recheck["receipt_sha256"], "score": r1["source_recheck_sha256"],
                                         "score_replay": r2["source_recheck_sha256"]}],
-            {"kernel_card_source": recheck["kernel_card_source"]}, recheck["kernel_card_source"] == "live_kernel"),
+            {"kernel_card_source": recheck["kernel_card_source"], "receipt_status": recheck["receipt_status"]},
+            recheck["kernel_card_source"] == "live_kernel" and recheck["receipt_status"] in catalog.INT1_RECEIPT_STATUS.values()),
         hop("5_kernel_evidence", [{"bundle_live": run["bundle_sha256"], "bundle_exported_inputs": export["bundle_sha256"]},
                                   {"evidence_score": r1["evidence_sha256"], "evidence_score_replay": r2["evidence_sha256"]}],
             {"evidence_mode": run["evidence_mode"]}, run["evidence_mode"] == "live_kernel" and run["bundle_matches_committed"] is True),
@@ -628,6 +632,9 @@ def h_int1_run(ctx: Context, proc: Completed) -> dict[str, Any]:
         for r in report["calibration"]["rows"]}
     outputs["chain_candidate"] = {k: scored[k] for k in ("candidate_id", "final_class", "reason_codes", "score_sha256", "receipts",
                                                          "counts_as_search_success")}
+    # INT-1 自己写的两处“固定源复核执行到哪”：这条候选的计分所依据的回执，以及本次运行的范围。原样转录，不参与本步结论。
+    outputs["chain_candidate"]["recheck"] = scored.get("recheck")
+    outputs["fixed_source_recheck"] = status.get("fixed_source_recheck")
     checks = [expect("evidence_mode", "live_kernel", status["evidence_mode"]),
               expect("calibration_checks_met", True, status["calibration_checks_met"]),
               *(expect(k, True, status[k]) for k in ("bundle_matches_committed", "replay_matches_committed", "report_matches_committed"))]
@@ -650,10 +657,10 @@ def h_int1_atlas_check(ctx: Context, proc: Completed) -> dict[str, Any]:
 
 
 def receipt_sub_checks(receipt: dict[str, Any]) -> dict[str, Any]:
-    """回执里逐项检查的执行数，以及回执自己标成没有执行的子项（原样转录，不改判）。
+    """回执里逐项检查的执行数，以及逐项读到的、状态不是 `passed` 的子项（原样转录，不改判）。
 
-    回执整体 `status = passed` 时，里面仍可能有 `not_run`、`not_available` 的子项；
-    只记整体状态会把“没有执行”读成“通过”，所以执行数与未执行的子项并列记下。
+    这是工具自己逐项读出来的一份；INT-1 在回执顶层另有它自己列的 `executed_checks` / `unexecuted_checks`，
+    两份并列记进报告，由 `receipt_expectations` 核对它们说的是同一件事。
     """
     listed = [c for c in receipt.get("checks") or [] if isinstance(c, dict)]
     not_executed = [{"check": str(c.get("id")), "status": str(c.get("status")), "reason": c.get("detail") or c.get("reason")}
@@ -665,6 +672,34 @@ def receipt_sub_checks(receipt: dict[str, Any]) -> dict[str, Any]:
     return {"listed": len(listed), "passed": sum(c.get("status") == "passed" for c in listed), "not_passed": not_executed}
 
 
+def receipt_coverage(receipt: dict[str, Any]) -> dict[str, Any]:
+    """INT-1 在回执顶层自己列的执行范围：必过项、已执行、未执行（带状态与原因）、不适用。原样转录。"""
+    return {k: receipt[k] for k in ("required_checks", "executed_checks", "unexecuted_checks", "not_applicable_checks")}
+
+
+def receipt_expectations(receipt: dict[str, Any]) -> list[dict[str, Any]]:
+    """回执的状态说的不得比它自己列出的多。这里只比较回执里的字段，不重做任何一项复核。
+
+    - `receipt_status`：回执列了没有执行的项时，状态只能是“必过项全过”；一项不落时才能是整体通过。
+      所以列着未执行项却写 `passed` 的回执、`failed` 或 `not_run` 的回执，都在这一条上对不上。
+    - `required_checks_not_passed`：清单固定的必过项加上回执自己声明的必过项，逐项都要在回执里是 `passed`。
+    - `receipt_items_failed`：逐项里不得有 `failed`。
+    - `unexecuted_checks_listed`：逐项读到的没有执行的子项，要与回执顶层列出的未执行项是同一批。
+    """
+    coverage, items = receipt_coverage(receipt), receipt_sub_checks(receipt)
+    listed_unexecuted = sorted(str(u.get("id")) for u in coverage["unexecuted_checks"])
+    want = catalog.INT1_RECEIPT_STATUS["required_only" if listed_unexecuted else "all_executed"]
+    passed = {c.get("id") for c in receipt.get("checks") or [] if isinstance(c, dict) and c.get("status") == "passed"}
+    required = sorted(set(catalog.INT1_REQUIRED_CHECKS) | {str(c) for c in coverage["required_checks"]})
+    return [
+        expect("receipt_status", want, receipt["status"]),
+        expect("required_checks_not_passed", [], [c for c in required if c not in passed]),
+        expect("receipt_items_failed", [], sorted(x["check"] for x in items["not_passed"] if x["status"] == "failed")),
+        expect("unexecuted_checks_listed",
+               sorted(x["check"] for x in items["not_passed"] if x["status"] in catalog.INT1_UNEXECUTED_STATUSES), listed_unexecuted),
+    ]
+
+
 def h_int1_recheck(ctx: Context, proc: Completed) -> dict[str, Any]:
     if proc.problem:
         return outcome("failed", proc.problem)
@@ -672,9 +707,13 @@ def h_int1_recheck(ctx: Context, proc: Completed) -> dict[str, Any]:
     receipt = doc["receipt"]
     outputs = {"kernel_card_source": doc["kernel_card_source"], "receipt_sha256": receipt["receipt_sha256"],
                "record_sha256": receipt["record_sha256"], "receipt_status": receipt["status"],
-               "receipt_checks": receipt_sub_checks(receipt)}
-    checks = [expect("receipt_status", "passed", receipt["status"]), expect("kernel_card_source", "live_kernel", doc["kernel_card_source"])]
-    if proc.exit_code == 3:
+               "receipt_coverage": receipt_coverage(receipt), "receipt_checks": receipt_sub_checks(receipt),
+               # 本次运行另外执行了什么（有 pm-atlas 时 INT-1 现场核对图谱摘要，结果不写进回执）。原样转录，不参与本步结论。
+               "fixed_source_recheck": doc.get("fixed_source_recheck")}
+    checks = [*receipt_expectations(receipt), expect("kernel_card_source", "live_kernel", doc["kernel_card_source"])]
+    # 退出码 3 有两种：内核导出取自证据包文件（没有槽位 Lean），或回执是 `not_run`。只有前一种是“不可用”；
+    # 内核导出明明取自现场而命令仍以 3 退出，是必过项没有执行，按失败记。
+    if proc.exit_code == 3 and doc["kernel_card_source"] != "live_kernel":
         return outcome("not_available", "lean_unavailable", outputs, checks)
     return broken(proc) and outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks) or settle(outputs, checks)
 
@@ -689,7 +728,10 @@ def h_int1_export(ctx: Context, proc: Completed) -> dict[str, Any]:
                        {"bundle_sha256": manifest.get("bundle_sha256"), "candidate_ids": sorted(c["candidate_id"] for c in manifest["candidates"])})
     outputs = {"bundle_sha256": manifest["bundle_sha256"], "evidence_mode": manifest["evidence_mode"],
                "candidate_id": entry["candidate_id"], "expected_final_class": entry["expected_final_class"],
-               "expected_score_sha256": entry["expected_score_sha256"], "score_arguments": entry["score_arguments"]}
+               "expected_score_sha256": entry["expected_score_sha256"], "score_arguments": entry["score_arguments"],
+               # 这条候选导出的输入所依据的回执：编号、状态与没有执行的项，INT-1 写在清单里，原样转录。
+               "recheck_receipt": {k: entry.get(k) for k in ("recheck_receipt", "recheck_receipt_sha256", "expected_recheck_status",
+                                                             "expected_recheck_unexecuted_checks")}}
     checks = [expect("expected_final_class", "accepted", entry["expected_final_class"])]
     for field in ("bundle_sha256", "expected_score_sha256"):
         if not is_sha256(outputs[field]):
@@ -702,6 +744,7 @@ def h_int1_score(ctx: Context, proc: Completed) -> dict[str, Any]:
         return broken(proc)
     doc = json_from_stdout(proc.stdout)
     outputs = {k: doc[k] for k in ("candidate_id", "final_class", "reason_codes", "score_sha256", "receipts")}
+    outputs["recheck"] = doc.get("recheck")  # 计分所依据的回执状态与没有执行的项，INT-1 自己写的，原样转录
     want = ctx.outputs("int1.export_inputs")
     return settle(outputs, [expect("final_class", "accepted", doc["final_class"]),
                             expect_digest("score_sha256", want["expected_score_sha256"], doc["score_sha256"])])
@@ -772,22 +815,59 @@ def h_int2_verify(ctx: Context, proc: Completed) -> dict[str, Any]:
     return settle(outputs, [expect("verified", True, outputs["verified"])])
 
 
+_ENV_RECORD_PATH = re.compile(r"^environment/[\w.-]+\.json$")
+_ENV_RECORD_MAX_BYTES = 65536
+
+
+def int3_environment_records(run_dir: Path, listed: Any) -> dict[str, Any] | None:
+    """INT-3 写在运行目录里的环境记录（各阶段用了哪套 INT-2 结构校验、各调用几次），按它自己写的内容转录。
+
+    INT-3 说明这些文件不进任何摘要、没有摘要保护、没有哪个阶段读它，不能当证据；所以这里只转录，
+    任何一步的通过与否都不看它。只读 INT-3 的输出里点名、说已写成的那几个路径；不是普通文件、太大或读不出来的，
+    记下读不到的原因，不猜内容。
+    """
+    if not isinstance(listed, list):
+        return None
+    out: dict[str, Any] = {}
+    for item in listed:
+        rel = item.get("path") if isinstance(item, dict) else None
+        if not isinstance(rel, str) or not _ENV_RECORD_PATH.match(rel) or item.get("written") is not True:
+            continue
+        path = run_dir.joinpath(*rel.split("/"))
+        try:
+            if path.is_symlink() or not path.is_file():
+                out[rel] = {"not_read": "not_a_plain_file"}
+            elif path.stat().st_size > _ENV_RECORD_MAX_BYTES:
+                out[rel] = {"not_read": f"larger_than_{_ENV_RECORD_MAX_BYTES}_bytes"}
+            else:
+                out[rel] = {"content": load_json(path)}
+        except (OSError, ValueError) as exc:
+            out[rel] = {"not_read": type(exc).__name__}
+    return out
+
+
 def h_int3_run(ctx: Context, proc: Completed) -> dict[str, Any]:
     if proc.problem:
         return outcome("failed", proc.problem)
     doc = json_from_stdout(proc.stdout)
     keys = ("ok", "status", "verify_ok", "matches_committed_sample", "release_sha256", "arm_input_sha256", "freeze_receipt_sha256",
             "report_sha256", "tree_sha256", "file_count", "integrity_issues", "verify_issues", "arms", "error_code",
-            "verify_anchored", "verify_conclusion", "verify_anchor_origin", "int2_pack_sha256", "int2_frozen_sha256")
+            "verify_anchored", "verify_conclusion", "verify_anchor_origin", "int2_pack_sha256", "int2_frozen_sha256",
+            "environment_records")
     outputs = {k: doc[k] for k in keys if k in doc}
-    # INT-3 自己把这一项标成“只打印”，因为它随 INT-2 在不在而变；对同一个 SHA 它是定值，所以这里记下来。
-    outputs["int2_validator"] = doc.get("int2_validator_stdout_only")
+    # 这次用了哪套 INT-2 结构校验。它随 INT-2 在不在而变，对同一个 SHA 是定值。先读新键，新键不在才读旧别名。
+    present = [k for k in catalog.INT3_VALIDATOR_KEYS if doc.get(k) is not None]
+    outputs["int2_validator"] = doc[present[0]] if present else None
+    outputs["int2_validator_key"] = present[0] if present else None
     outputs["int2_on_this_sha"] = ctx.module_available(catalog.INT2)
+    outputs["environment_record_files"] = int3_environment_records(ctx.out("int3"), doc.get("environment_records"))
     checks = [expect(k, True, doc.get(k)) for k in ("ok", "verify_ok", "matches_committed_sample")]
     checks.append(expect("status", "synthetic_offline_only", doc.get("status")))
     checks.append(expect("verify_anchored", True, doc.get("verify_anchored")))
     if outputs["int2_on_this_sha"]:  # INT-2 在本 SHA 上时，INT-3 必须真的调用了它的结构校验，不能只用自带的镜像
         checks.append(expect("int2_validator", catalog.INT3_VALIDATOR_WITH_INT2, outputs["int2_validator"]))
+    if len(present) > 1:  # 新旧两个键都在时必须同值；不同就说不清 INT-3 到底用了哪一套
+        checks.append(expect("int2_validator_legacy_alias", outputs["int2_validator"], doc[present[1]]))
     if proc.exit_code != 0:
         return outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks)
     for field in ("freeze_receipt_sha256", "release_sha256", "report_sha256"):
@@ -802,7 +882,7 @@ def h_int3_verify(ctx: Context, proc: Completed) -> dict[str, Any]:
         return outcome("failed", proc.problem)
     doc = json_from_stdout(proc.stdout)
     keys = ("ok", "scope", "anchored", "conclusion", "anchors", "checks_executed", "checks_skipped", "checks", "issues", "recomputed",
-            "error_code")
+            "error_code", "int2_validator", "environment_record")  # 末两项只转录：这次复算用的结构校验，以及带 --no-write 时没有写环境记录
     outputs = {k: doc[k] for k in keys if k in doc}
     # ok 只说目录内自洽；anchored 才说明两个外部摘要都给了并且对上。两项都要为真。
     checks = [expect("ok", True, doc.get("ok")), expect("anchored", True, doc.get("anchored"))]

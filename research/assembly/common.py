@@ -96,6 +96,8 @@ _REASON_TEXT = {
     "nested_assembly_run": "当前进程本身由总装工具的测试步骤启动，不再嵌套运行测试步骤",
     "lean_unavailable": "没有与槽位匹配的 Lean（需要 leanprover/lean4:v4.36.0，githash 与 slot.json 一致）",
     "symlink_not_permitted": "本机不允许创建符号链接，无法构造该负例",
+    "platform_not_supported": "这条用例在本机的操作系统上不能执行（用例自己写明的平台限制）",
+    "permission_bits_not_enforced": "本机的目录权限位挡不住读写（管理员账户或 Windows），无法构造该负例",
     "git_unavailable": "不在 Git 检出目录里，或 git 命令不可用，取不到 HEAD",
     "slot_source_digest_mismatch": "槽位固定的 Lean 源文件散列与 slot.json 不符",
     "timeout": "超过单步时间上限",

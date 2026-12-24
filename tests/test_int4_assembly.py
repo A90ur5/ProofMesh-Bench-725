@@ -54,7 +54,23 @@ RECEIPTS = {"semantic_record_sha256": "1" * 64, "candidate_sha256": "2" * 64, "s
             "evidence_sha256": "4" * 64}
 UNITTEST_OK = "test_a (test_x.T.test_a) ... ok\n\n" + "-" * 70 + "\nRan 5 tests in 1.234s\n\nOK\n"
 REFUSAL = "Traceback (most recent call last):\n  ...\nValueError: changed freeze or custodian key\n"
-INT1_UNMET_IDS = ["int1:unmet:pair_49_does_not_close", "int1:issue_acceptance:1:partial"]  # FakeWorld 的 INT-1 自报的两条
+# FakeWorld 的 INT-1 自报的三条：两条未过项、一条没有全过的验收项。判定按条数不设上限，报几条就挡几条。
+INT1_UNMET_IDS = ["int1:unmet:pair_49_does_not_close", "int1:unmet:fixed_source_recheck_not_fully_executed", "int1:issue_acceptance:1:partial"]
+INT1_UNEXECUTED = [{"id": "atlas_entries_binding", "status": "not_run", "reason": "pm-atlas re-index not supplied"},
+                   {"id": "upstream_recheck_from_source", "status": "not_available", "reason": "PR #58 未合入 dev"}]
+INT3_ENV_RECORDS = ("environment/freeze.json", "environment/score.json", "environment/verify.json")
+
+
+def fake_receipt() -> dict:
+    """与 INT-1 的固定源复核回执同形：必过项全过，另有两个附加项没有执行，所以状态不是 `passed`。"""
+    required = list(catalog.INT1_REQUIRED_CHECKS)
+    return {"receipt_sha256": RECEIPTS["source_recheck_sha256"], "record_sha256": RECEIPTS["semantic_record_sha256"],
+            "status": "required_checks_passed", "required_checks": list(required), "executed_checks": list(required),
+            "unexecuted_checks": copy.deepcopy(INT1_UNEXECUTED), "not_applicable_checks": [],
+            "checks": [{"id": c, "status": "passed", "detail": f"{c} ok"} for c in required],
+            "atlas_entries_binding": {"status": "not_run", "detail": "pm-atlas re-index not supplied"},
+            "upstream_recheck_from_source": {"status": "not_available", "reason": "PR #58 未合入 dev"},
+            "kernel_independence": "independent_of_record"}
 
 
 class FakeWorld:
@@ -196,31 +212,50 @@ class FakeWorld:
         return 0, "", ""
 
     def _probe(self, test_id: str) -> dict:
-        module, gate = test_id.split(".")[0], self.gates.get(test_id, "")
+        module, gates = test_id.split(".")[0], self.gates.get(test_id, "").split("+")
         if test_id in self.tweak.get("test_outcomes", {}):
             return {"requested": test_id, "id": test_id, **self.tweak["test_outcomes"][test_id]}
         if module in INT_TEST_MODULES and not self.has(INT_TEST_MODULES[module]):
             return {"requested": test_id, "id": test_id, "outcome": "not_found", "message": f"no test module {module}"}
         if module in catalog.MODERN_PYTHON_TEST_MODULES and self.python < (3, 10):  # INT-2 的实现在 3.9 上一导入就报错
             return {"requested": test_id, "id": test_id, "outcome": "error", "message": "TypeError: zip() takes no keyword arguments"}
-        if gate == "lean" and not self.lean:
+        if "lean" in gates and not self.lean:
             return {"requested": test_id, "id": test_id + ".test_x", "outcome": "skipped", "message": "Lean 槽位不可用：elan not found"}
-        if gate == "PM_ATLAS_BIN" and "PM_ATLAS_BIN" not in self.env:
+        if "PM_ATLAS_BIN" in gates and "PM_ATLAS_BIN" not in self.env:
             if module == "test_m1_atlas_and_amplifier":
                 return {"requested": test_id, "id": test_id, "outcome": "error",
                         "message": "FileNotFoundError: pm-atlas binary not found; build it or set PM_ATLAS_BIN"}
             return {"requested": test_id, "id": test_id, "outcome": "skipped", "message": "PM_ATLAS_BIN 未设置：需要 pm-atlas"}
-        if gate in ("PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN") and gate not in self.env:
-            return {"requested": test_id, "id": test_id, "outcome": "skipped", "message": f"{gate} 未设置"}
-        if gate == "symlink" and not self.symlinks:
+        for gate in gates:
+            if gate in ("PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN") and gate not in self.env:
+                return {"requested": test_id, "id": test_id, "outcome": "skipped", "message": f"{gate} 未设置"}
+        if "symlink" in gates and not self.symlinks:
             return {"requested": test_id, "id": test_id, "outcome": "skipped", "message": "symlink creation not permitted on this platform"}
         return {"requested": test_id, "id": test_id, "outcome": "ok", "message": ""}  # 静默门控的用例缺条件时也走到这里：照样报 ok
 
     def _int1(self, a: list[str], opt) -> tuple[int, str, str]:
         sub = a[a.index("research.multi_premise.cli") + 1]
         mode = "live_kernel" if self.lean else "committed_artifact"
+        receipt = fake_receipt()
         score = {"candidate_id": "hb-full", "final_class": "accepted", "reason_codes": ["e1_full_reconstruction"],
-                 "score_sha256": "5" * 64, "receipts": dict(RECEIPTS), "counts_as_search_success": False}
+                 "score_sha256": "5" * 64, "receipts": dict(RECEIPTS), "counts_as_search_success": False,
+                 "recheck": {"present": True, "status": receipt["status"], "executed_checks": receipt["executed_checks"],
+                             "unexecuted_checks": [{"id": u["id"], "status": u["status"]} for u in receipt["unexecuted_checks"]],
+                             "not_applicable_checks": []}}
+
+        def scope(describes: str) -> dict:
+            """INT-1 各子命令输出里的 `fixed_source_recheck`：回执里列的范围，加上本次运行有没有用 pm-atlas 另外核对。"""
+            atlas_ran = "PM_ATLAS_BIN" in self.env
+            sha = catalog.ATLAS_ENTRIES_SHA256
+            still = [u for u in receipt["unexecuted_checks"] if not (atlas_ran and u["id"] == "atlas_entries_binding")]
+            return {"describes": describes, "receipt_sha256": receipt["receipt_sha256"], "receipt_status": receipt["status"],
+                    "executed_in_receipt": receipt["executed_checks"], "unexecuted_in_receipt": receipt["unexecuted_checks"],
+                    "not_applicable_in_receipt": [],
+                    "atlas_entries_binding_this_run": {"expected_atlas_entries_sha256": sha, "error": None if atlas_ran else "pm-atlas not found",
+                                                       "reindexed_atlas_entries_sha256": sha if atlas_ran else None,
+                                                       "status": "passed" if atlas_ran else "not_run"},
+                    "unexecuted_this_run": still, "every_check_executed_this_run": not still}
+
         if sub == "run":
             rows = dict(INT1_ROWS)
             rows.update(self.tweak.get("int1_rows", {}))
@@ -229,7 +264,9 @@ class FakeWorld:
                 "evidence_mode": mode, "bundle_sha256": "6" * 64, "report_sha256": "7" * 64, "bundle_matches_committed": live,
                 "replay_matches_committed": live, "report_matches_committed": True, "calibration_checks_met": True,
                 "candidates_scored": 100, "findings": {"pair_49_closes": False},
-                "issue_acceptance": [{"item": "x", "status": "partial"}], "unmet_items": ["pair_49_does_not_close"]})
+                "fixed_source_recheck": scope("public_sample_receipt"),
+                "issue_acceptance": [{"item": "x", "status": "partial"}],
+                "unmet_items": ["pair_49_does_not_close", "fixed_source_recheck_not_fully_executed"]})
             write_json(opt("--out-dir") / "int1-report.json", {
                 "scores_sha256": "8" * 64, "inputs": {"semantic_record": {"record_sha256": RECEIPTS["semantic_record_sha256"]}},
                 "calibration": {"rows": [{"candidate_id": cid, "group": g, "matches_expectation": True,
@@ -241,19 +278,17 @@ class FakeWorld:
             sha = catalog.ATLAS_ENTRIES_SHA256
             return 0, json.dumps({"expected_atlas_entries_sha256": sha, "reindexed_atlas_entries_sha256": sha, "error": None, "status": "passed"}), ""
         if sub == "recheck":
-            receipt = {"receipt_sha256": RECEIPTS["source_recheck_sha256"], "record_sha256": RECEIPTS["semantic_record_sha256"], "status": "passed",
-                       "checks": [{"id": "slot_binding", "status": "passed", "detail": "slot ok"},
-                                  {"id": "kernel_declaration", "status": "passed", "detail": "kernel ok"}],
-                       "atlas_entries_binding": {"status": "not_run", "detail": "pm-atlas re-index not supplied"},
-                       "upstream_recheck_from_source": {"status": "not_available", "reason": "PR #58 未合入 dev"},
-                       "kernel_independence": "independent_of_record"}
             write_json(opt("--out"), receipt)
-            return (0 if self.lean else 3), json.dumps({"kernel_card_source": mode, "receipt": receipt}), ""
+            return (0 if self.lean else 3), json.dumps({"kernel_card_source": mode, "receipt": receipt,
+                                                        "fixed_source_recheck": scope("receipt_in_this_output")}), ""
         if sub == "export-inputs":
             write_json(opt("--out-dir") / "inputs-manifest.json", {
                 "bundle_sha256": "6" * 64, "evidence_mode": "committed_artifact",
                 "candidates": [{"candidate_id": "hb-full", "expected_final_class": "accepted", "expected_score_sha256": "5" * 64,
-                                "score_arguments": ["--hidden", "hb-full/hidden.json"]}]})
+                                "score_arguments": ["--hidden", "hb-full/hidden.json"],
+                                "recheck_receipt": "public_sample_receipt", "recheck_receipt_sha256": receipt["receipt_sha256"],
+                                "expected_recheck_status": receipt["status"],
+                                "expected_recheck_unexecuted_checks": score["recheck"]["unexecuted_checks"]}]})
             return 0, "{}", ""
         replayed = dict(score, score_sha256=self.tweak.get("replay_score_sha256", score["score_sha256"]))
         return 0, json.dumps(replayed), ""
@@ -279,7 +314,13 @@ class FakeWorld:
         return 0, f"verified {R}\n", ""
 
     def _int3(self, a: list[str]) -> tuple[int, str, str]:
+        label = catalog.INT3_VALIDATOR_WITH_INT2 if self.has(catalog.INT2) else INT3_MIRROR_ONLY
         if "run" in a:
+            calls = 3 if self.has(catalog.INT2) else 0
+            for rel in INT3_ENV_RECORDS:  # INT-3 各阶段写在运行目录里的环境记录：自报，不进任何摘要
+                write_json(Path(a[a.index("--out-dir") + 1]) / rel, {
+                    "schema": "pm-int3/environment-record/v1", "stage": Path(rel).stem, "int2_validator": label, "authenticated": False,
+                    "in_any_digest": False, "int2_structural_check_calls": {"local_mirror": 3, "research_ranked_replay_freeze": calls}})
             return 0, json.dumps({"ok": True, "status": "synthetic_offline_only", "verify_ok": True, "matches_committed_sample": True,
                                   "release_sha256": "1" * 64, "arm_input_sha256": "2" * 64, "freeze_receipt_sha256": "3" * 64,
                                   "report_sha256": "4" * 64, "tree_sha256": "5" * 64, "file_count": 91, "integrity_issues": [],
@@ -287,29 +328,94 @@ class FakeWorld:
                                   "verify_anchored": True, "verify_conclusion": "consistent_with_supplied_freeze_digest",
                                   "verify_anchor_origin": "same_process_one_command_run", "int2_pack_sha256": "6" * 64,
                                   "int2_frozen_sha256": {"A": "7" * 64, "B": "8" * 64, "C": "9" * 64},
-                                  "int2_validator_stdout_only": (catalog.INT3_VALIDATOR_WITH_INT2 if self.has(catalog.INT2)
-                                                                 else INT3_MIRROR_ONLY)}), ""
+                                  "environment_records": [{"path": rel, "written": True, "reason": None, "in_tree_sha256": False,
+                                                           "older_record": "replaced_or_absent"} for rel in INT3_ENV_RECORDS],
+                                  "int2_validator": label, "int2_validator_stdout_only": label}), ""
         ok = a[a.index("--expected-freeze-sha256") + 1] == "3" * 64 and a[a.index("--expected-release-sha256") + 1] == "1" * 64
         state = "matched" if ok else "mismatch"
         return (0 if ok else 3), json.dumps({
             "ok": ok, "scope": "custodian_and_frozen_only", "checks": {}, "issues": [], "recomputed": {}, "anchored": ok,
             "conclusion": "consistent_with_supplied_freeze_digest" if ok else "inconsistent",
             "anchors": {"freeze_receipt_sha256": {"expected": "3" * 64, "state": state}, "release_sha256": {"expected": "1" * 64, "state": state}},
-            "checks_executed": 11, "checks_skipped": INT3_SKIPPED}), ""
+            "checks_executed": 11, "checks_skipped": INT3_SKIPPED, "int2_validator": label,
+            "environment_record": {"path": "environment/verify_custody_only.json", "written": False, "reason": "no_write_requested",
+                                   "in_tree_sha256": False, "older_record": "not_touched"}}), ""
 
 
 _BINARY_ENVS = ("PM_ATLAS_BIN", "PM_MATH_CORE_BIN", "PM_PARITY_LAB_BIN")
 
 
-def _signs(node: ast.AST) -> set[str]:
-    """一段代码里的门控迹象：skip、symlink，或某个二进制环境变量名。"""
+def _env_name(node: ast.AST) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and node.value in _BINARY_ENVS else None
+
+
+def _removals(func: ast.AST) -> tuple[set[int], dict[str, tuple[str, bool]]]:
+    """一个函数里“只为把二进制环境变量拿掉”的引用。拿掉变量是让用例不随本机装了哪个二进制而变，不是依赖它。
+
+    返回（不算门控迹象的常量节点，{参数名: (环境变量名, 参数取什么真假时照样拿掉)}）：
+    - `os.environ.pop("PM_X_BIN", …)` 与 `k != "PM_X_BIN"` 是拿掉；
+    - 拿掉的那一句直接套在 `if 参数:` 或 `if not 参数:` 里、且参数的默认值正好让它被拿掉时，默认调用不依赖这个二进制；
+      调用方显式传这个参数、传的又不是“照样拿掉”的常量，才算碰到二进制（由 `_switched_on` 在调用处判断）；
+    - 套在别的条件里、套了不止一层条件、或默认值不拿掉的，看不懂，照旧算门控迹象。
+    """
+    candidates: dict[int, str] = {}
+    for sub in ast.walk(func):
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr == "pop" and sub.args and _env_name(sub.args[0]):
+            candidates[id(sub.args[0])] = sub.args[0].value
+        elif isinstance(sub, ast.Compare) and len(sub.ops) == 1 and isinstance(sub.ops[0], ast.NotEq):
+            candidates.update({id(c): c.value for c in (sub.left, *sub.comparators) if _env_name(c)})
+    defaults: dict[str, object] = {}
+    if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        args = func.args
+        positional = args.posonlyargs + args.args
+        pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults)) + list(zip(args.kwonlyargs, args.kw_defaults))
+        defaults = {a.arg: d.value for a, d in pairs if isinstance(d, ast.Constant)}
+    guards: dict[int, list[tuple[str, bool] | None]] = {}
+    for sub in ast.walk(func):
+        if not isinstance(sub, ast.If):
+            continue
+        negated = isinstance(sub.test, ast.UnaryOp) and isinstance(sub.test.op, ast.Not)
+        name = sub.test.operand if negated else sub.test
+        known = (name.id, not negated) if isinstance(name, ast.Name) and name.id in defaults else None
+        for branch, guard in ((sub.body, known), (sub.orelse, None)):
+            for stmt in branch:
+                for inner in ast.walk(stmt):
+                    if id(inner) in candidates:
+                        guards.setdefault(id(inner), []).append(guard)
+    ignored, switches = set(), {}
+    for node_id, env in candidates.items():
+        seen = guards.get(node_id, [])
+        if not seen:
+            ignored.add(node_id)
+        elif len(seen) == 1 and seen[0] is not None and bool(defaults[seen[0][0]]) == seen[0][1]:
+            ignored.add(node_id)
+            switches[seen[0][0]] = (env, seen[0][1])
+    return ignored, switches
+
+
+def _docstrings(node: ast.AST) -> set[int]:
+    """函数与类的文档字符串：说明文字里提到环境变量名不是读它。"""
+    out: set[int] = set()
+    for sub in ast.walk(node):
+        body = getattr(sub, "body", None) if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else None
+        if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+            out.add(id(body[0].value))
+    return out
+
+
+def _signs(node: ast.AST, ignored: set[int] = frozenset()) -> set[str]:
+    """一段代码里的门控迹象：skip、symlink，或某个二进制环境变量名。
+
+    不算的两种：文档字符串里的提及；`ignored` 里的常量（只为拿掉变量的引用，见 `_removals`）。
+    """
     names: set[str] = set()
+    ignored = set(ignored) | _docstrings(node)
     for sub in ast.walk(node):
         if isinstance(sub, ast.Attribute):
             names.add(sub.attr)
         elif isinstance(sub, ast.Name):
             names.add(sub.id)
-        elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+        elif isinstance(sub, ast.Constant) and isinstance(sub.value, str) and id(sub) not in ignored:
             names.update(env for env in _BINARY_ENVS if env in sub.value)
     out = names & set(_BINARY_ENVS)
     if names & {"skipTest", "SkipTest", "skipIf", "skipUnless"}:
@@ -323,17 +429,39 @@ def _called(node: ast.AST) -> set[str]:
     return {sub.attr if isinstance(sub, ast.Attribute) else sub.id for sub in ast.walk(node) if isinstance(sub, (ast.Attribute, ast.Name))}
 
 
+def _switched_on(node: ast.AST, switches: dict[str, dict[str, tuple[str, bool]]]) -> set[str]:
+    """调用了“默认把二进制变量拿掉”的辅助函数、却显式传参让它不拿掉：这样的调用碰到了本机的二进制。"""
+    out: set[str] = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Call) and isinstance(sub.func, (ast.Attribute, ast.Name)):
+            callee = sub.func.attr if isinstance(sub.func, ast.Attribute) else sub.func.id
+            for keyword in sub.keywords:
+                env, removes_when = switches.get(callee, {}).get(keyword.arg, (None, None))
+                if env and not (isinstance(keyword.value, ast.Constant) and bool(keyword.value.value) == removes_when):
+                    out.add(env)
+    return out
+
+
 def scan_gates(path: Path) -> dict[str, set[str]]:
     """一个测试文件里带门控迹象的用例：{用例编号: 迹象}。迹象沿辅助函数、类装饰器和 setUp/setUpClass 传到用例上。"""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     helpers: dict[str, set[str]] = {}
     calls: dict[str, set[str]] = {}
+    switches: dict[str, dict[str, tuple[str, bool]]] = {}
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
-    for node in [n for n in tree.body if isinstance(n, functions)] + [m for c in classes for m in c.body if isinstance(m, functions)]:
-        if not node.name.startswith("test"):
-            helpers[node.name] = helpers.get(node.name, set()) | _signs(node)
-            calls[node.name] = calls.get(node.name, set()) | _called(node)
+    helper_nodes = [node for node in [n for n in tree.body if isinstance(n, functions)] + [m for c in classes for m in c.body if isinstance(m, functions)]
+                    if not node.name.startswith("test")]
+    removed = {id(node): _removals(node) for node in helper_nodes}
+    for node in helper_nodes:
+        switches.setdefault(node.name, {}).update(removed[id(node)][1])
+
+    def own(node: ast.AST, ignored: set[int] = frozenset()) -> set[str]:
+        return _signs(node, ignored) | _switched_on(node, switches)
+
+    for node in helper_nodes:
+        helpers[node.name] = helpers.get(node.name, set()) | own(node, removed[id(node)][0])
+        calls[node.name] = calls.get(node.name, set()) | _called(node)
     changed = True
     while changed:
         changed = False
@@ -344,7 +472,7 @@ def scan_gates(path: Path) -> dict[str, set[str]]:
                     changed = True
 
     def with_helpers(node: ast.AST) -> set[str]:
-        return _signs(node).union(*(helpers[c] for c in _called(node) & set(helpers)))
+        return own(node, _removals(node)[0]).union(*(helpers[c] for c in _called(node) & set(helpers)))
 
     out: dict[str, set[str]] = {}
     for cls in classes:
@@ -393,7 +521,8 @@ class StatusSemanticsTests(Base):
         self.assertEqual({everything[i]["status"] for i in (alias, full_chain, phase2)}, {"passed"})
         no_links = self.world("nolinks", symlinks=False).report("r")
         self.assertIs(no_links["deterministic"]["symlinks_permitted"], False)
-        got = {t["id"]: t for t in self.assert_step(no_links, "tests.gated", "skipped", "tests_not_run:8")["outputs"]["tests"]}
+        got = {t["id"]: t for t in self.assert_step(no_links, "tests.gated", "skipped", "tests_not_run:11")["outputs"]["tests"]}
+        self.assertEqual(sum("symlink" in t["gate"].split("+") for t in got.values()), 10)  # 另有 1 条是静默门控
         self.assertEqual((got[alias]["unittest_outcome"], got[alias]["status"], got[alias]["reason_code"]),
                          ("ok", "not_available", "silent_gate_unmet:symlink"))
         self.assertIn("替身", got[alias]["reason"])
@@ -553,6 +682,15 @@ class StatusSemanticsTests(Base):
             ({"outcome": "skipped", "message": "本机无创建符号链接权限，无法构造悬空链接负例"}, absent, ("skipped", "symlink_not_permitted")),
             ({"outcome": "skipped", "message": "symlink creation not permitted on this platform"}, absent, ("skipped", "symlink_not_permitted")),
             ({"outcome": "skipped", "message": "Lean 槽位不可用：elan not found"}, absent, ("skipped", "lean_unavailable")),
+            # INT-1 的平台跳过：原文里有“pm-atlas”字样，但说的是 Windows 上跑不了，不是缺二进制
+            ({"outcome": "skipped", "message": "用带 #! 行的脚本充当 pm-atlas，Windows 上不能直接执行；该路径未在 Windows 上运行"}, absent,
+             ("skipped", "platform_not_supported")),
+            # INT-3 的权限位跳过（管理员账户或 Windows 上目录权限位挡不住）；它的链接跳过仍归到符号链接
+            ({"outcome": "skipped", "message": "本机的目录权限位挡不住列目录（管理员账户或 Windows），无法构造“列不出来的目录”"}, absent,
+             ("skipped", "permission_bits_not_enforced")),
+            ({"outcome": "skipped", "message": "本机的目录权限位挡不住写入（管理员账户或 Windows），无法用只读目录构造这一种情况；上面的替身用例已覆盖同一条路径"},
+             absent, ("skipped", "permission_bits_not_enforced")),
+            ({"outcome": "skipped", "message": "本机不能创建符号链接或硬链接，无法构造这一种改法：OSError"}, absent, ("skipped", "symlink_not_permitted")),
             ({"outcome": "skipped", "message": "module_not_on_this_sha:research.ranked_replay：INT-2 未合入"}, absent,
              ("skipped", "module_not_on_this_sha:research.ranked_replay")),
             ({"outcome": "skipped", "message": "checkout_dirty:research：research/ 有未提交改动"}, absent, ("skipped", "checkout_dirty:research")),
@@ -616,10 +754,16 @@ class StatusSemanticsTests(Base):
                     self.assertIn(f"def {parts[2]}(", source, test_id)
 
     # 扫描会看到、但不是门控的用例：它们自己把环境变量改掉来测解析逻辑，或只把二进制当占位参数，断言与有没有二进制无关。
+    # 最后一条是 INT-1 的：它把变量指到一个不存在的路径，测的正是“默认不读本机的 pm-atlas”。
     SEEN_BUT_NOT_GATED = {
         "test_m3_review_fixes.TestRound3Provenance.test_missing_pm_atlas_binary_is_never_verified",
         "test_m3_review_fixes.TestRound3Provenance.test_pm_atlas_bin_never_resolved_from_path_or_cwd",
         "test_m3_review_fixes.TestRound3Provenance.test_unsafe_rel_path_and_oversize_source_rejected",
+        "test_int1_multi_premise.CliTests.test_cli_tests_do_not_inherit_the_ambient_pm_atlas",
+    }
+    # 在清单里（另有别的门控），但碰到的二进制变量指向用例自己写的替身脚本，不是本机的二进制：这一项不要求清单声明。
+    STAND_IN_BINARY = {
+        "test_int1_multi_premise.CliTests.test_a_disagreeing_pm_atlas_binary_gives_the_same_answer_through_run_export_and_recheck": {"PM_ATLAS_BIN"},
     }
 
     def test_every_gate_seen_in_the_test_tree_is_in_the_catalogue(self) -> None:
@@ -636,7 +780,10 @@ class StatusSemanticsTests(Base):
                 seen.update(scan_gates(path))
         missing = sorted(t for t in seen if t not in self.SEEN_BUT_NOT_GATED and not any(t == c or t.startswith(c + ".") for c in catalogued))
         self.assertEqual(missing, [])
-        self.assertLessEqual(self.SEEN_BUT_NOT_GATED, set(seen))  # 例外清单不留已经不存在的条目
+        # 例外清单不留已经不存在的条目。只查测试文件在本 SHA 上的那些：INT-1 的测试文件合入之前不在
+        here = {t for t in self.SEEN_BUT_NOT_GATED | set(self.STAND_IN_BINARY) if (REPO_ROOT / "tests" / f"{t.split('.')[0]}.py").is_file()}
+        self.assertLessEqual(here, set(seen))
+        self.assertLessEqual(set(self.STAND_IN_BINARY), set(catalogued))
         self.assertIn("test_int4_assembly.RealStepTests", catalogued)
         # 不跳过却依赖二进制或符号链接的用例（静默门控），清单里必须标出 silent_gates
         spec = {t["id"]: t for t in doc["tests"]}
@@ -644,8 +791,8 @@ class StatusSemanticsTests(Base):
             entry = spec.get(test_id)
             if entry is None or test_id in self.SEEN_BUT_NOT_GATED:
                 continue
-            for sign in sorted(signs - {"skip"}):
-                declared = set(entry.get("silent_gates", [])) | {entry["gate"]}
+            for sign in sorted(signs - {"skip"} - self.STAND_IN_BINARY.get(test_id, set())):
+                declared = set(entry.get("silent_gates", [])) | set(entry["gate"].split("+"))  # 几个条件用 + 连起来
                 self.assertIn(sign, declared, f"{test_id} touches {sign} but the catalogue entry does not declare it")
         # 扫描器自身：对一个小样本给出预期结果
         sample = self.tmp / "test_scan_sample_int4.py"
@@ -662,11 +809,33 @@ class StatusSemanticsTests(Base):
             "    def test_one(self):\n        pass\n\n"
             "class C(unittest.TestCase):\n"
             "    def setUp(self):\n        self.bin = os.environ['PM_ATLAS_BIN']\n"
-            "    def test_two(self):\n        pass\n", encoding="utf-8")
+            "    def test_two(self):\n        pass\n\n"
+            # 默认把变量拿掉的辅助函数：默认调用不算碰到二进制，显式要求留着本机的二进制才算；文档字符串里提到变量名也不算。
+            "class D(unittest.TestCase):\n"
+            "    def run_cli(self, *argv, ambient=False):\n"
+            "        \"\"\"默认拿掉 PM_ATLAS_BIN。\"\"\"\n"
+            "        if not ambient:\n            os.environ.pop('PM_ATLAS_BIN', None)\n"
+            "    def keep_unless(self, *argv, isolate=False):\n"
+            "        if isolate:\n            os.environ.pop('PM_PARITY_LAB_BIN', None)\n"
+            "    def odd(self, flag):\n"
+            "        if flag > 1:\n            os.environ.pop('PM_MATH_CORE_BIN', None)\n"
+            "    def test_isolated(self):\n        self.run_cli('x')\n"
+            "    def test_isolated_explicitly(self):\n        self.run_cli('x', ambient=False)\n"
+            "    def test_ambient(self):\n        self.run_cli('x', ambient=True)\n"
+            "    def test_ambient_by_variable(self):\n        self.run_cli('x', ambient=self.flag)\n"
+            "    def test_default_keeps_it(self):\n        self.keep_unless('x')\n"
+            "    def test_unreadable_condition(self):\n        self.odd(2)\n"
+            "    def test_filters(self):\n"
+            "        \"\"\"提到 PM_MATH_CORE_BIN。\"\"\"\n"
+            "        env = {k: v for k, v in os.environ.items() if k != 'PM_ATLAS_BIN'}\n",
+            encoding="utf-8")
         self.assertEqual(scan_gates(sample), {
             "test_scan_sample_int4.A.test_skip": {"skip"}, "test_scan_sample_int4.A.test_silent": {"PM_MATH_CORE_BIN"},
             "test_scan_sample_int4.A.test_link": {"symlink"}, "test_scan_sample_int4.B.test_one": {"skip"},
-            "test_scan_sample_int4.C.test_two": {"PM_ATLAS_BIN"}})
+            "test_scan_sample_int4.C.test_two": {"PM_ATLAS_BIN"},
+            "test_scan_sample_int4.D.test_ambient": {"PM_ATLAS_BIN"}, "test_scan_sample_int4.D.test_ambient_by_variable": {"PM_ATLAS_BIN"},
+            "test_scan_sample_int4.D.test_default_keeps_it": {"PM_PARITY_LAB_BIN"},
+            "test_scan_sample_int4.D.test_unreadable_condition": {"PM_MATH_CORE_BIN"}})
 
     def test_changed_candidate_set_fails_and_reports_the_common_sample(self) -> None:
         rep = self.world(tweak={"drop_candidate": True}).report("run")
@@ -817,6 +986,102 @@ class StatusSemanticsTests(Base):
         self.assertIn("INT-3 的输出没有给出检查的执行数与跳过数", text)
         self.assertNotIn("跳过 0 项", text)
 
+    def test_int3_validator_label_is_read_from_the_new_key_with_the_legacy_alias_as_fallback(self) -> None:
+        both = self.assert_step(self.world("both").report("r"), "int3.run", "passed")
+        self.assertEqual((both["outputs"]["int2_validator"], both["outputs"]["int2_validator_key"]), (catalog.INT3_VALIDATOR_WITH_INT2, "int2_validator"))
+        self.assertEqual({e["field"]: e["ok"] for e in both["expectations"] if e["field"].startswith("int2_validator")},
+                         {"int2_validator": True, "int2_validator_legacy_alias": True})
+        self.assertEqual(catalog.INT3_VALIDATOR_KEYS, ("int2_validator", "int2_validator_stdout_only"))
+        # INT-3 删掉旧别名之后：只有新键，照常通过，不再有别名这一条期望
+        new_only = self.world("new", tweak={"after": {INT3_CLI + " run": edits_stdout(lambda d: d.pop("int2_validator_stdout_only"))}}).report("r")
+        got = self.assert_step(new_only, "int3.run", "passed")
+        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_validator_key"]), (catalog.INT3_VALIDATOR_WITH_INT2, "int2_validator"))
+        self.assertNotIn("int2_validator_legacy_alias", [e["field"] for e in got["expectations"]])
+        self.assertIn("读自输出的 `int2_validator`", report.render_markdown(new_only))
+        # 更早的 INT-3 只有旧键：退回去读它，并在报告里写明读的是旧别名
+        old_only = self.world("old", tweak={"after": {INT3_CLI + " run": edits_stdout(lambda d: d.pop("int2_validator"))}}).report("r")
+        got = self.assert_step(old_only, "int3.run", "passed")
+        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_validator_key"]),
+                         (catalog.INT3_VALIDATOR_WITH_INT2, "int2_validator_stdout_only"))
+        self.assertIn("读自输出的 `int2_validator_stdout_only`", report.render_markdown(old_only))
+        # 新键在但值是空：不算读到，退回旧别名；两个都读不到时记 None，INT-2 在本 SHA 上就对不上
+        null_new = self.world("null", tweak={"after": {INT3_CLI + " run": edits_stdout(put("int2_validator", None))}}).report("r")
+        self.assertEqual(self.assert_step(null_new, "int3.run", "passed")["outputs"]["int2_validator_key"], "int2_validator_stdout_only")
+        neither = self.world("neither", tweak={"after": {INT3_CLI + " run": edits_stdout(
+            lambda d: (d.pop("int2_validator"), d.pop("int2_validator_stdout_only")))}}).report("r")
+        got = self.assert_step(neither, "int3.run", "failed", "expectation_mismatch:int2_validator")
+        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_validator_key"]), (None, None))
+        # 保管端复算自己报的标签也转录；带 --no-write 时 INT-3 不写环境记录，原因照它说的记
+        custody = self.step(self.world("c").report("r"), "int3.verify_custody")["outputs"]
+        self.assertEqual((custody["int2_validator"], custody["environment_record"]["written"], custody["environment_record"]["reason"]),
+                         (catalog.INT3_VALIDATOR_WITH_INT2, False, "no_write_requested"))
+
+    def test_int3_environment_records_are_transcribed_and_never_decide_anything(self) -> None:
+        """INT-3 的环境记录不进任何摘要、没有摘要保护：报告按它写的内容转录，但任何一步的结论都不看它。"""
+        rep = self.world().report("r")
+        run = self.assert_step(rep, "int3.run", "passed")
+        files = run["outputs"]["environment_record_files"]
+        self.assertEqual(sorted(files), sorted(INT3_ENV_RECORDS))
+        self.assertEqual({rel: (f["content"]["stage"], f["content"]["int2_validator"], f["content"]["int2_structural_check_calls"]) for rel, f in files.items()},
+                         {rel: (Path(rel).stem, catalog.INT3_VALIDATOR_WITH_INT2, {"local_mirror": 3, "research_ranked_replay_freeze": 3})
+                          for rel in INT3_ENV_RECORDS})
+        self.assertEqual([r["path"] for r in run["outputs"]["environment_records"]], list(INT3_ENV_RECORDS))
+        self.assertNotIn("environment", " ".join(e["field"] for e in run["expectations"]))
+        text = report.render_markdown(rep)
+        self.assertIn("**不是证据**；这里只转录，任何一步的结论都不看它", text)
+        self.assertIn(f"`environment/freeze.json`：`{catalog.INT3_VALIDATOR_WITH_INT2}`，local_mirror 3 次、research_ranked_replay_freeze 3 次", text)
+
+        def rewrite(change):
+            """INT-3 跑完之后把运行目录里的环境记录改掉；命令自己的输出不动。"""
+            def hook(argv, code, out, err):
+                change(Path(argv[argv.index("--out-dir") + 1]) / "environment")
+                return code, out, err
+            return {"after": {INT3_CLI + " run": hook}}
+
+        def claims_the_mirror(env: Path) -> None:
+            for path in env.glob("*.json"):
+                write_json(path, dict(load_json(path), int2_validator=INT3_MIRROR_ONLY, authenticated=True, verdict="passed, anchored"))
+
+        def breaks_them(env: Path) -> None:
+            (env / "freeze.json").unlink()
+            (env / "score.json").write_text("{not json", encoding="utf-8")
+            (env / "verify.json").unlink()
+            (env / "verify.json").mkdir()
+
+        # 记录被改成另一套校验、还写上“已通过”：转录出来的就是改过的内容，这一步和后面的步骤结论不变
+        tampered = self.world("t", tweak=rewrite(claims_the_mirror)).report("r")
+        got = self.assert_step(tampered, "int3.run", "passed")
+        self.assertEqual({f["content"]["int2_validator"] for f in got["outputs"]["environment_record_files"].values()}, {INT3_MIRROR_ONLY})
+        self.assertEqual((got["outputs"]["int2_validator"], got["expectations"]), (catalog.INT3_VALIDATOR_WITH_INT2, run["expectations"]))
+        self.assert_step(tampered, "int3.verify_custody", "passed")
+        self.assertEqual({s["status"] for s in tampered["deterministic"]["steps"]}, {"passed"})
+        self.assertEqual(tampered["deterministic"]["totals"]["module_unmet_items"], rep["deterministic"]["totals"]["module_unmet_items"])
+        # 记录被删、写成乱码、换成目录：记下读不到的原因，不猜内容，结论同样不变
+        broken = self.world("b", tweak=rewrite(breaks_them)).report("r")
+        got = self.assert_step(broken, "int3.run", "passed")
+        self.assertEqual(got["outputs"]["environment_record_files"], {
+            "environment/freeze.json": {"not_read": "not_a_plain_file"}, "environment/score.json": {"not_read": "JSONDecodeError"},
+            "environment/verify.json": {"not_read": "not_a_plain_file"}})
+        self.assertIn("`environment/freeze.json`：没有读到（`not_a_plain_file`）", report.render_markdown(broken))
+        # 只读 INT-3 的输出里点名、说已写成的路径：没写成的、指到运行目录外面的、不在 environment/ 下的都不读
+        listed = [{"path": "environment/freeze.json", "written": False, "reason": "write_failed_PermissionError"},
+                  {"path": "../int1/run-status.json", "written": True}, {"path": "custodian/freeze_receipt.json", "written": True},
+                  {"path": "environment/sub/x.json", "written": True}, "junk", {"path": 3, "written": True}]
+        out = self.tmp / "direct"
+        (out / "environment").mkdir(parents=True)
+        write_json(out / "environment" / "freeze.json", {"stage": "freeze"})
+        self.assertEqual(steps.int3_environment_records(out, listed), {})
+        self.assertEqual(steps.int3_environment_records(out, [{"path": "environment/freeze.json", "written": True}]),
+                         {"environment/freeze.json": {"content": {"stage": "freeze"}}})
+        (out / "environment" / "big.json").write_text(json.dumps({"x": "y" * 70000}), encoding="utf-8")
+        self.assertEqual(steps.int3_environment_records(out, [{"path": "environment/big.json", "written": True}]),
+                         {"environment/big.json": {"not_read": "larger_than_65536_bytes"}})
+        self.assertIsNone(steps.int3_environment_records(out, None))
+        # 更早的 INT-3 不写环境记录：输出里没有这一项，报告照实说没有转录
+        older = self.world("o", tweak={"after": {INT3_CLI + " run": edits_stdout(lambda d: d.pop("environment_records"))}}).report("r")
+        self.assertIsNone(self.assert_step(older, "int3.run", "passed")["outputs"]["environment_record_files"])
+        self.assertIn("INT-3 的输出没有点名已写成的环境记录，没有转录", report.render_markdown(older))
+
     def test_int3_without_int2_on_this_sha_is_recorded_as_mirror_only(self) -> None:
         rep = self.world(modules={catalog.INT1, catalog.INT3}).report("run")
         got = self.assert_step(rep, "int3.run", "passed")
@@ -829,20 +1094,103 @@ class StatusSemanticsTests(Base):
 
     def test_recheck_receipt_parts_that_did_not_run_are_listed_not_folded_into_passed(self) -> None:
         rep = self.world().report("run")
-        got = self.assert_step(rep, "int1.recheck", "passed")["outputs"]["receipt_checks"]
-        self.assertEqual((got["listed"], got["passed"]), (2, 2))
+        step = self.assert_step(rep, "int1.recheck", "passed")
+        out, got = step["outputs"], step["outputs"]["receipt_checks"]
+        # 回执的状态原样记下：必过项全过，不是整体通过；INT-1 自己列的已执行与未执行项并列在报告里
+        self.assertEqual(out["receipt_status"], "required_checks_passed")
+        self.assertEqual(out["receipt_coverage"], {"required_checks": list(catalog.INT1_REQUIRED_CHECKS), "executed_checks": list(catalog.INT1_REQUIRED_CHECKS),
+                                                   "unexecuted_checks": INT1_UNEXECUTED, "not_applicable_checks": []})
+        self.assertEqual((got["listed"], got["passed"]), (7, 7))
         self.assertEqual(got["not_passed"], [
             {"check": "atlas_entries_binding", "status": "not_run", "reason": "pm-atlas re-index not supplied"},
             {"check": "upstream_recheck_from_source", "status": "not_available", "reason": "PR #58 未合入 dev"}])
+        self.assertEqual({e["field"]: (e["expected"], e["actual"]) for e in step["expectations"]}, {
+            "receipt_status": ("required_checks_passed", "required_checks_passed"), "required_checks_not_passed": ([], []),
+            "receipt_items_failed": ([], []), "kernel_card_source": ("live_kernel", "live_kernel"),
+            "unexecuted_checks_listed": (["atlas_entries_binding", "upstream_recheck_from_source"],) * 2})
+        # 本次运行另外执行了什么，照 INT-1 的输出转录：有 pm-atlas 时图谱核对现场做了，#58 那一项仍然没有
+        scope = out["fixed_source_recheck"]
+        self.assertEqual((scope["describes"], scope["atlas_entries_binding_this_run"]["status"], [u["id"] for u in scope["unexecuted_this_run"]],
+                          scope["every_check_executed_this_run"]), ("receipt_in_this_output", "passed", ["upstream_recheck_from_source"], False))
         text = report.render_markdown(rep)
-        self.assertIn("列出的检查 2 项，通过 2 项；回执自己标为没有通过或没有执行的子项 2 个", text)
-        self.assertIn("`upstream_recheck_from_source` = `not_available`（PR #58 未合入 dev）", text)
-        # 逐项检查里有没过的：同样列出来，整步的结论仍只跟回执自己的 status 走
-        failing = edits_stdout(put("receipt.checks.1.status", "failed"))
-        rep = self.world("f", tweak={"after": {INT1_CLI + " recheck": failing}}).report("run")
-        got = self.step(rep, "int1.recheck")["outputs"]["receipt_checks"]
-        self.assertEqual((got["listed"], got["passed"], got["not_passed"][0]), (2, 1, {"check": "kernel_declaration", "status": "failed", "reason": "kernel ok"}))
+        self.assertIn("回执状态 `required_checks_passed`（只说必过项全过，**不是整体通过**）", text)
+        self.assertIn("INT-1 在回执里列出的已执行项 7 个：`slot_binding`、", text)
+        self.assertIn("INT-1 在回执里列出的未执行项 2 个：`atlas_entries_binding` = `not_run`（pm-atlas re-index not supplied）；"
+                      "`upstream_recheck_from_source` = `not_available`（PR #58 未合入 dev）", text)
+        self.assertIn("工具逐项读到：列出的检查 7 项，通过 7 项；状态不是 `passed` 的子项 2 个", text)
+        self.assertIn("`atlas_entries_binding` 现场核对 `passed`；本次运行仍未执行：`upstream_recheck_from_source` = `not_available`", text)
+        # 没有 pm-atlas 时，INT-1 说本次运行两项都没有执行；回执不变，这一步的结论也不变
+        world = self.world("noatlas")
+        del world.env["PM_ATLAS_BIN"]
+        bare = self.assert_step(world.report("run"), "int1.recheck", "passed")["outputs"]
+        self.assertEqual(([u["id"] for u in bare["fixed_source_recheck"]["unexecuted_this_run"]], bare["receipt_coverage"]),
+                         (["atlas_entries_binding", "upstream_recheck_from_source"], out["receipt_coverage"]))
+        # 同一份回执也写在 INT-1 的运行状态、导出清单与重放计分里，一并转录
+        self.assertEqual(self.step(rep, "int1.run")["outputs"]["fixed_source_recheck"]["describes"], "public_sample_receipt")
+        self.assertEqual(self.step(rep, "int1.run")["outputs"]["chain_candidate"]["recheck"]["status"], "required_checks_passed")
+        self.assertEqual(self.step(rep, "int1.export_inputs")["outputs"]["recheck_receipt"], {
+            "recheck_receipt": "public_sample_receipt", "recheck_receipt_sha256": RECEIPTS["source_recheck_sha256"],
+            "expected_recheck_status": "required_checks_passed",
+            "expected_recheck_unexecuted_checks": [{"id": u["id"], "status": u["status"]} for u in INT1_UNEXECUTED]})
+        self.assertEqual([u["id"] for u in self.step(rep, "int1.score_replay")["outputs"]["recheck"]["unexecuted_checks"]],
+                         ["atlas_entries_binding", "upstream_recheck_from_source"])
         self.assertEqual(steps.receipt_sub_checks({"status": "passed"}), {"listed": 0, "passed": 0, "not_passed": []})
+
+    def test_a_receipt_cannot_claim_more_than_it_lists(self) -> None:
+        """回执的状态只能是它自己列出的执行范围撑得起的那一个；对不上、必过项没过、清单不成形，这一步都是 failed。"""
+        def everything_ran(doc):  # 两个附加项也都执行并通过：这时（也只有这时）状态才能是 passed
+            receipt = doc["receipt"]
+            receipt["atlas_entries_binding"]["status"] = receipt["upstream_recheck_from_source"]["status"] = "passed"
+            receipt["executed_checks"] += ["atlas_entries_binding", "upstream_recheck_from_source"]
+            receipt["unexecuted_checks"], receipt["status"] = [], "passed"
+
+        def drops_a_required_check(doc):  # 回执把一条必过项连同自己的声明一起拿掉
+            receipt = doc["receipt"]
+            receipt["checks"] = [c for c in receipt["checks"] if c["id"] != "kernel_text_bridge"]
+            receipt["required_checks"].remove("kernel_text_bridge")
+            receipt["executed_checks"].remove("kernel_text_bridge")
+
+        def hides_the_unexecuted(doc):  # 顶层清单清空并改成 passed，逐项里那两项却还是没有执行
+            doc["receipt"]["unexecuted_checks"], doc["receipt"]["status"] = [], "passed"
+
+        cases = {
+            "all_executed_and_passed": (everything_ran, "passed", None),
+            "plain_passed_with_unexecuted_items_listed": (put("receipt.status", "passed"), "failed", "expectation_mismatch:receipt_status"),
+            "status_not_run": (put("receipt.status", "not_run"), "failed", "expectation_mismatch:receipt_status"),
+            "status_failed": (put("receipt.status", "failed"), "failed", "expectation_mismatch:receipt_status"),
+            "status_unknown_word": (put("receipt.status", "ok"), "failed", "expectation_mismatch:receipt_status"),
+            "required_only_status_with_nothing_unexecuted": (lambda d: (everything_ran(d), put("receipt.status", "required_checks_passed")(d)),
+                                                             "failed", "expectation_mismatch:receipt_status"),
+            "a_required_check_failed": (put("receipt.checks.4.status", "failed"), "failed", "expectation_mismatch:required_checks_not_passed"),
+            "a_required_check_not_run": (put("receipt.checks.0.status", "not_run"), "failed", "expectation_mismatch:required_checks_not_passed"),
+            "a_required_check_dropped": (drops_a_required_check, "failed", "expectation_mismatch:required_checks_not_passed"),
+            "an_additional_item_failed": (put("receipt.atlas_entries_binding.status", "failed"), "failed", "expectation_mismatch:receipt_items_failed"),
+            "unexecuted_items_hidden_from_the_list": (hides_the_unexecuted, "failed", "expectation_mismatch:unexecuted_checks_listed"),
+            "one_unexecuted_item_left_out_of_the_list": (lambda d: d["receipt"]["unexecuted_checks"].pop(), "failed",
+                                                         "expectation_mismatch:unexecuted_checks_listed"),
+            "no_coverage_lists_at_all": (lambda d: d["receipt"].pop("unexecuted_checks"), "failed", "output_unparseable"),
+        }
+        for number, (name, (change, status, code)) in enumerate(cases.items()):
+            with self.subTest(case=name):
+                rep = self.world(f"r{number}", tweak={"after": {INT1_CLI + " recheck": edits_stdout(change)}}).report("run")
+                got = self.assert_step(rep, "int1.recheck", status, code)
+                if status == "failed":
+                    self.assertEqual(report.exit_code_for(rep), 1)
+                    self.assert_step(rep, "int1.score_replay", "not_available", "dependency_not_passed:int1.recheck")
+                    self.assert_step(rep, "chain.candidate", "not_available", "dependency_not_passed:int1.recheck")
+                if name == "all_executed_and_passed":
+                    self.assertEqual((got["outputs"]["receipt_status"], got["outputs"]["receipt_coverage"]["unexecuted_checks"]), ("passed", []))
+                    self.assertIn("回执状态 `passed`（回执里每一项都执行并通过）", report.render_markdown(rep))
+                if name == "a_required_check_dropped":
+                    bad = {e["field"]: e["actual"] for e in got["expectations"] if not e["ok"]}
+                    self.assertEqual(bad, {"required_checks_not_passed": ["kernel_text_bridge"]})  # 清单固定的必过项，回执自己删不掉
+        # 退出码 3 只有在内核导出取自证据包文件（没有槽位 Lean）时才是“不可用”；取自现场还以 3 退出，是必过项没有执行
+        rep = self.world("x3", tweak={"after": {INT1_CLI + " recheck": exits(3)}}).report("run")
+        self.assert_step(rep, "int1.recheck", "failed", "nonzero_exit:3")
+        offline = self.world("off", lean=False).report("run")
+        got = self.assert_step(offline, "int1.recheck", "not_available", "lean_unavailable")
+        self.assertEqual((got["exit_code"], got["outputs"]["kernel_card_source"], got["outputs"]["receipt_status"]),
+                         (3, "committed_artifact", "required_checks_passed"))
 
     def test_every_reason_code_has_a_fixed_human_text(self) -> None:
         rep = self.world(binaries=False, lean=False, modules=False).report("run", only=["atlas.index", "relation_evidence.k3", "int1.run"])
@@ -963,10 +1311,17 @@ class FailureDirectionTests(Base):
         ("int1.atlas_check", INT1_CLI + " atlas-check", edits_stdout(put("reindexed_atlas_entries_sha256", None)),
          "failed", "expectation_mismatch:reindexed_atlas_entries_sha256"),
         ("int1.recheck", INT1_CLI + " recheck", exits(1), "failed", "nonzero_exit:1"),
-        ("int1.recheck", INT1_CLI + " recheck", exits(3), "not_available", "lean_unavailable"),
+        ("int1.recheck", INT1_CLI + " recheck", exits(3), "failed", "nonzero_exit:3"),  # 内核导出取自现场而命令自称未运行：不是“缺 Lean”
+        ("int1.recheck", INT1_CLI + " recheck", lambda a, c, o, e: edits_stdout(put("kernel_card_source", "committed_artifact"))(a, 3, o, e),
+         "not_available", "lean_unavailable"),
+        ("int1.recheck", INT1_CLI + " recheck", lambda a, c, o, e: edits_stdout(put("kernel_card_source", "supplied_bundle_file"))(a, 3, o, e),
+         "not_available", "lean_unavailable"),
         ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("kernel_card_source", "committed_artifact")),
          "failed", "expectation_mismatch:kernel_card_source"),
         ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("receipt.status", "failed")), "failed", "expectation_mismatch:receipt_status"),
+        ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("receipt.status", "passed")), "failed", "expectation_mismatch:receipt_status"),
+        ("int1.recheck", INT1_CLI + " recheck", edits_stdout(put("receipt.checks.2.status", "failed")),
+         "failed", "expectation_mismatch:required_checks_not_passed"),
         ("int1.export_inputs", INT1_CLI + " export-inputs", exits(1), "failed", "nonzero_exit:1"),
         ("int1.export_inputs", INT1_CLI + " export-inputs", edits_file("--out-dir", "inputs-manifest.json", put("candidates.0.expected_final_class", "rejected")),
          "failed", "expectation_mismatch:expected_final_class"),
@@ -996,8 +1351,16 @@ class FailureDirectionTests(Base):
         ("int3.run", INT3_CLI + " run", edits_stdout(put("status", "real_run")), "failed", "expectation_mismatch:status"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("release_sha256", None)), "failed", "digest_missing:release_sha256"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("verify_anchored", False)), "failed", "expectation_mismatch:verify_anchored"),
+        # INT-2 在本 SHA 上，INT-3 却只用了自带的镜像（新旧两个键都这么说，或只有新键这么说）
+        ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: d.update(int2_validator=INT3_MIRROR_ONLY, int2_validator_stdout_only=INT3_MIRROR_ONLY)),
+         "failed", "expectation_mismatch:int2_validator"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("int2_validator", INT3_MIRROR_ONLY)), "failed", "expectation_mismatch:int2_validator"),
+        # 新键说用了真实校验，旧别名说的是另一套：说不清到底用了哪一套
         ("int3.run", INT3_CLI + " run", edits_stdout(put("int2_validator_stdout_only", INT3_MIRROR_ONLY)), "failed",
-         "expectation_mismatch:int2_validator"),  # INT-2 在本 SHA 上，INT-3 却只用了自带的镜像
+         "expectation_mismatch:int2_validator_legacy_alias"),
+        # 两个键都没有：读不到用了哪一套，不能当作用了真实校验
+        ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: (d.pop("int2_validator"), d.pop("int2_validator_stdout_only"))),
+         "failed", "expectation_mismatch:int2_validator"),
         ("int3.verify_custody", INT3_CLI + " verify", exits(3), "failed", "nonzero_exit:3"),
         ("int3.verify_custody", INT3_CLI + " verify", exits(4), "failed", "nonzero_exit:4"),  # INT-3 的“没有给外部摘要”
         ("int3.verify_custody", INT3_CLI + " verify", edits_stdout(put("ok", False)), "failed", "expectation_mismatch:ok"),
@@ -1104,6 +1467,9 @@ class FailureDirectionTests(Base):
         self.assertEqual(steps.h_chain(Outputs(done), None)["status"], "passed")
         cases = [
             ("4_fixed_source_recheck", "int1.recheck", "kernel_card_source", "committed_artifact"),
+            ("4_fixed_source_recheck", "int1.recheck", "kernel_card_source", "supplied_bundle_file"),
+            ("4_fixed_source_recheck", "int1.recheck", "receipt_status", "failed"),
+            ("4_fixed_source_recheck", "int1.recheck", "receipt_status", "not_run"),
             ("5_kernel_evidence", "int1.run", "evidence_mode", "committed_artifact"),
             ("5_kernel_evidence", "int1.run", "bundle_matches_committed", None),
             ("5_kernel_evidence", "int1.run", "bundle_matches_committed", False),
@@ -1588,8 +1954,22 @@ class DecideTests(Base):
         self.assertNotIn("没有阻塞项", text)
         gates["acknowledged_module_unmet_items"] = [INT1_UNMET_IDS[0], "int1:unmet:some_other_item"]  # 只签了一条；签别的不算
         sessions = self.decisions(gates=gates)
-        self.assertEqual(self.codes(sessions), {"module_unmet_item:" + INT1_UNMET_IDS[1]})
+        self.assertEqual(self.codes(sessions), {"module_unmet_item:" + i for i in INT1_UNMET_IDS[1:]})
         self.assertEqual({v["decision"] for v in sessions.values()}, {"conditional"})
+        # 固定源复核没有全部执行这一条是 INT-1 自己报的未过项：与别的一样逐条阻塞，签认了才放行
+        self.assertIn("module_unmet_item:int1:unmet:fixed_source_recheck_not_fully_executed", self.codes(sessions))
+        # 工具不认识的未过项照样转录并阻塞：条数和名字都不写死，模块报几条就是几条
+        more = lambda doc: doc["unmet_items"].extend(["an_item_added_after_this_tool_was_written", "and_another"])
+        rep = self.world("more", tweak={"after": {INT1_CLI + " run": edits_file("--out-dir", "run-status.json", more)}}).report("r")
+        listed = [i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"]]
+        self.assertEqual(listed, INT1_UNMET_IDS[:2] + ["int1:unmet:an_item_added_after_this_tool_was_written", "int1:unmet:and_another"] + INT1_UNMET_IDS[2:])
+        self.assertEqual({s["status"] for s in rep["deterministic"]["steps"]}, {"passed"})  # 转录，不改判：步骤照样全过
+        blocked = self.decisions(rep=rep, gates=self.met(rep, acknowledge=False), rerun=None)
+        self.assertLessEqual({"module_unmet_item:" + i for i in listed}, self.codes(blocked))
+        self.assertNotIn("go", {v["decision"] for v in blocked.values()})
+        none = self.world("none", tweak={"after": {INT1_CLI + " run": edits_file("--out-dir", "run-status.json", lambda doc: doc.update(
+            unmet_items=[], issue_acceptance=[{"item": "x", "status": "met"}]))}}).report("r")
+        self.assertEqual(none["deterministic"]["totals"]["module_unmet_items"], [])
         # INT-3 运行里若带完整性问题，同样逐条列出
         issue = {"after": {INT3_CLI + " run": edits_stdout(put("integrity_issues", [{"code": "int2_frozen_mismatch", "path": "x"}]))}}
         rep = self.world("i3", tweak=issue).report("r")
@@ -2108,10 +2488,27 @@ class RealStepTests(Base):
             self.assert_step(rep, step_id, "passed")
         chain = self.step(rep, "chain.candidate")["outputs"]
         self.assertEqual((chain["candidate_id"], len(chain["hops"]), all(h["ok"] for h in chain["hops"])), ("hb-full", 6, True))
-        receipt = self.step(rep, "int1.recheck")["outputs"]["receipt_checks"]
+        recheck = self.step(rep, "int1.recheck")["outputs"]
+        receipt, coverage = recheck["receipt_checks"], recheck["receipt_coverage"]
         self.assertGreater(receipt["listed"], 0)  # 真实回执有逐项检查；没执行的子项各带状态
         self.assertEqual(receipt["passed"], receipt["listed"])
         self.assertTrue(all(x["check"] and x["status"] != "passed" for x in receipt["not_passed"]))
+        # 回执的状态与它自己列的执行范围对得上：列了未执行项就不是 passed；必过项都在已执行项里
+        self.assertIn(recheck["receipt_status"], catalog.INT1_RECEIPT_STATUS.values())
+        self.assertEqual(recheck["receipt_status"] == "passed", coverage["unexecuted_checks"] == [])
+        self.assertLessEqual(set(catalog.INT1_REQUIRED_CHECKS), set(coverage["executed_checks"]))
+        self.assertTrue(all(u["id"] and u["status"] in catalog.INT1_UNEXECUTED_STATUSES for u in coverage["unexecuted_checks"]))
+        self.assertEqual(sorted(u["id"] for u in coverage["unexecuted_checks"]), sorted(x["check"] for x in receipt["not_passed"]))
+        self.assertEqual(recheck["fixed_source_recheck"]["receipt_status"], recheck["receipt_status"])
+        self.assertEqual(chain["hops"][3]["digests"]["receipt_status"], recheck["receipt_status"])
+        # INT-1 自报的未过项有几条就转录几条，一条不少（条数不在这里写死）
+        own = self.step(rep, "int1.run")["outputs"]
+        listed = {i["id"] for i in rep["deterministic"]["totals"]["module_unmet_items"]}
+        self.assertTrue(own["unmet_items"])
+        self.assertLessEqual({f"int1:unmet:{code}" for code in own["unmet_items"]}, listed)
+        self.assertEqual(len(listed), len(own["unmet_items"]) + sum(i["status"] != "met" for i in own["issue_acceptance"]))
+        if coverage["unexecuted_checks"]:
+            self.assertIn("int1:unmet:fixed_source_recheck_not_fully_executed", listed)
         rows = {r["row"]: r["outcome"] for r in self.step(rep, "matrix.public_cases")["outputs"]["rows"] if r["row"].startswith("int1:")}
         self.assertEqual(set(rows.values()), {"as_expected"})
         self.assertEqual(len(rows), 7)
@@ -2146,6 +2543,14 @@ class RealStepTests(Base):
         else:
             self.assertNotEqual(run["int2_validator"], catalog.INT3_VALIDATOR_WITH_INT2)
             self.assertTrue(run["int2_validator"])
+        self.assertIn(run["int2_validator_key"], catalog.INT3_VALIDATOR_KEYS)
+        self.assertEqual(custody["int2_validator"], run["int2_validator"])
+        # 环境记录：INT-3 的输出点名写成了哪些，就转录哪些；内容是它自报的，这里只看转录到了
+        written = [r["path"] for r in run["environment_records"] if r["written"] is True]
+        self.assertTrue(written)
+        self.assertEqual(sorted(run["environment_record_files"]), sorted(written))
+        for record in run["environment_record_files"].values():
+            self.assertEqual(record["content"]["int2_validator"], run["int2_validator"])
 
 
 if __name__ == "__main__":
