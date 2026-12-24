@@ -100,7 +100,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 
 - 输出目录必须是新的或空的，并且放在仓库之外（放在仓库里会让工作树变脏，报告的 `git.dirty_at_end` 会记下来，第 8 步也可能因此跑不了）。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
 - `run` 的退出码：`0` 全部步骤 `passed`；`1` 有步骤 `failed`；`3` 没有失败，但有步骤 `skipped` 或 `not_available`；`2` 用法错误（例如输出目录非空、`--only` 给了不存在的步骤）。退出码只说明步骤的状态，**不说明这是不是验收运行**：HEAD 不在基线分支上时，`run` 在标准错误上打印 `NOT AN ACCEPTANCE RUN`，Markdown 报告开头也有同样的提示，即使 26 步全过、退出码是 0。
-- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒，三个模块都在的临时合并上约 335 秒，其中全量单测与门控测试占大部分。
+- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒（`bab759a` 上量的）；三个模块都在的合并上，早先约 335 秒，INT-1 与 INT-3 的测试增多之后（第 16 节第二次合并预演）是 404 秒与 406 秒。全量单测与门控测试占大部分。
 - 子进程一律用 `sys.executable` 和环境变量里的二进制启动，不访问网络，不调用任何模型。
 - `--only <步骤>...` 只跑选中的步骤，其余记 `skipped`（`not_selected`）。带 `--only` 的报告不能用于判定。
 - `--git-base` 是 KB 校验的基线，也是判断 HEAD 是否在 `dev` 上的引用，默认 `origin/dev`（本地没有 `dev` 分支时 `--git-base dev` 会失败）。工具把它解析成提交写进报告的 `git.base_sha`。验收运行不要改这个参数：用 `--git-base HEAD` 会让 KB 的 append-only 检查与自己比较，判定时 `base_sha` 对不上门禁文件确认的 `dev_sha`，不会得到 `go`。
@@ -161,7 +161,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 | INT-2 | PR #63 `353b662` | K `ef3e6cd8…93900`，F `7b924636…2f270`，报告 `e7ed2917…d75e8` |
 | INT-3 | 本地分支 `493c042`（该分支在本单编写期间多次变动；这四个值与 `d3fd510` 上的相同，更早的 `c2a4f24`、`028cdd3`、`29734a6` 上的值不全相同） | `release_sha256 = 70849a26…b5528`，`freeze_receipt_sha256 = 34978e44…8faf4`，`report_sha256 = 10c28350…66313`，`tree_sha256 = d2c84a94…d490f1` |
 
-INT-1、INT-3 两行读自在各自分支的这个提交上直接运行模块命令（`run`、`export-inputs`）的输出，INT-2 一行读自第 16 节 2026-12-24 的合并预演。都不是验收结果。
+INT-1、INT-3 两行读自在各自分支的这个提交上直接运行模块命令（`run`、`export-inputs`）的输出，INT-2 一行读自第 16 节 2026-12-24 的合并预演；第二次合并预演的报告里三行都读到同样的值。都不是验收结果。
 
 ## 7. 门控测试清单
 
@@ -516,7 +516,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 下面的运行**都不是验收运行**，只说明工具跑得通：它们不在合入后的 `dev` 上（每份报告的 `git.head_on_base` 都是 `false`，`run` 打印了 `NOT AN ACCEPTANCE RUN`），并且全部由同一个人在同一台 Linux x86_64 机器上执行，不构成独立复跑。本小节前四组运行所在的提交是本分支的 `bab759adc14ecc9e3869409006cb8405be0e6f7a`，工具版本 `pm725-assembly/0.2.0`。这之后代码改过一次：`acc51b4`（见下面“合并预演”）给第 14、23、24 步增加了记录字段和两条期望，工具版本升为 `0.3.0`，确定性段因此多出字段，`deterministic_sha256` 与 `0.2.0` 的读数不同；各步的状态以及门控、矩阵的计数不受影响；`acc51b4` 另加了 3 条测试，下面的全量单测条数是 `f0a2b2c` 上的读数。耗时是各一次的读数。
 
-再往后又改过一次：`1362d86` 把工具对齐到 INT-1 `ea34ef8` 与 INT-3 `493c042`（第 14 步按回执的真实状态核对，第 14、15、16、23、24 步多了转录字段，门控清单从 35 项补到 42 项），工具版本升为 `0.4.0`。本小节和下面“合并预演”的读数都是在此之前、在各自写明的旧提交上量的，没有重跑；`0.4.0` 上的读数本文还没有记录。
+再往后又改过一次：`1362d86` 把工具对齐到 INT-1 `ea34ef8` 与 INT-3 `493c042`（第 14 步按回执的真实状态核对，第 14、15、16、23、24 步多了转录字段，门控清单从 35 项补到 42 项），工具版本升为 `0.4.0`。本小节和下面“合并预演”的读数都是在此之前、在各自写明的旧提交上量的，没有重跑；`0.4.0` 上的读数只在“第二次合并预演”里。
 
 **本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
@@ -582,6 +582,35 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 - PR #63：README 里公布的 K、F、报告摘要在预演里逐一复现；但它的测试不固定这三个值，本工具按第 6 节的约定也不固定。在一个临时克隆里给 `research/ranked_replay/public_e1.py` 末尾加一行注释，F 就不再是 `7b924636…`（新值取决于追加的字节），它的 18 条测试仍然全过，`int3.run` 也不受影响。合入版本若有字节级改动，README 里的 F 会悄悄过期，需要它的作者或合入时的总装负责人留意。
 - PR #63 的拒绝方式是未捕获的 `ValueError`（退出码 1，带回溯）。别的未捕获异常也是退出码 1，本工具只能靠报错文字区分。
 - 预演用的合并里有未经复核的代码（PR #63 以及尚未提交 PR 的 INT-1、INT-3 本地分支），各模块合入时的内容以届时为准。
+
+### 第二次合并预演（2026-12-24）
+
+**这仍然是本地的合入前预演，不是验收运行，也不是独立复跑。** 两遍都由同一个人在同一台 Linux x86_64 机器上执行，用的是同一份二进制（早先从 `dev@dfa9ed8` 构建的那三个，这次没有重新构建）；被合并的代码都没有合入 `dev`，其中一部分没有经过复核（PR #63，以及尚未提交 PR 的 INT-1、INT-3 本地分支）。
+
+起因是 INT-1 与 INT-3 在上一次预演之后又有改动，本工具的期望值和门控清单跟着对齐（`1362d86`，工具 `0.4.0`；`e7e42dd` 更新本文）。预演分支 `int/preview-assembly` 只存在于本机，在上一次预演的基础上继续以 `--no-ff` 合并：INT-1 本地分支 `ea34ef8`、INT-3 本地分支 `493c042`（中途在 `129aa92` 上合并过一次）、本分支 `e7e42dd`；PR #63 仍是 `353b662`。合并没有冲突，合并提交 `07a83ed`；相对 `dev` 只新增 82 个文件，没有改动任何已有文件。**下面的读数全部出自这个合并提交**（本分支 `e7e42dd`）。本条记录是预演之后用单独的提交加进本文的，那次提交只改本文；两遍预演没有在它之后重跑，所以下面的 HEAD 和摘要对应 `07a83ed`，不对应加入本条记录之后的提交。
+
+预演之前先在合并上跑了四项检查：本单的测试文件 88 条全部执行，失败 0、跳过 0；全量单测 737 条全部执行，失败 0、跳过 0；`runner-v1` 干跑退出码 0（`verdict = not_run`）；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`。
+
+- 第一遍在预演工作树里，`--role assembler`；第二遍在另一个路径下用 `git clone --no-hardlinks` 单独克隆出来、检出同一个提交的检出里，`--role rerunner`（克隆里的 `origin/dev` 从本机取到 `dfa9ed8`）。它只说明工具在一台机器上换一个检出路径，结果不变。
+- 两遍都是 26 步 `passed`，`failed`、`skipped`、`not_available` 各 0 步；退出码 0；404 秒与 406 秒；都打印了 `NOT AN ACCEPTANCE RUN`（`git.head_on_base = false`）。
+- 全量单测 737 条全部执行，跳过 0。门控测试 61 条全部执行并通过（推断的 6 条 pm-atlas 用例 6/6，符号链接负例 1/1）。`tests.matrix` 12 条全部通过。矩阵 25 行符合预期，偏离 0 行，取不到实际值 0 行。`hb-full` 六跳相接。
+- 两份报告的 `deterministic_sha256` 相同（`aa86822a…eaaf907`）。`compare` 比较 2716 个字段，不一致 0 处，缺口 0 个；加 `--same-binaries` 结论相同。`compare` 照角色标记显示 `independent_pair_claimed = true`，这是第 12 节说的局限，**这两遍不是独立复跑**。
+- 23 例 115 候选：与第 8 节的固定值一致，结论仍是不可测（115 个候选全部被 V4 拦截，可计分 0）；重新导出的候选集与冻结集逐条相同，共同样本 23 例 115 候选。
+- `int1.recheck`：回执状态 `required_checks_passed`，不是整体通过。INT-1 在回执里列出已执行 7 项、未执行 2 项（`atlas_entries_binding = not_run`、`upstream_recheck_from_source = not_available`）、不适用 0 项；工具逐项读到 7 项、通过 7 项。INT-1 的输出另报本次运行用 pm-atlas 现场核对了 `atlas_entries_binding`（`passed`），`upstream_recheck_from_source` 仍然没有执行，`every_check_executed_this_run = false`。
+- `int3.run`：结构校验 `research.ranked_replay.freeze+local_mirror`，读自输出的 `int2_validator`，旧别名同值。INT-3 点名写成的 3 份环境记录都转录了：`environment/freeze.json` 记两套校验各调用 3 次，`score.json` 与 `verify.json` 各 6 次。这些是 INT-3 自报的内容，不是证据。`int3.verify_custody`：`anchored = true`，执行检查 11 项，跳过 5 项；带 `--no-write`，没有写环境记录（`no_write_requested`）。
+- INT-1 自报的未过项现在是 6 条，原样进入报告和判定：`int1:unmet:pair_49_does_not_close`、`int1:unmet:no_autonomous_masked_positive`、`int1:unmet:planted_positive_not_pure_real_corpus`、`int1:unmet:depends_on_unmerged_pr58`、`int1:unmet:fixed_source_recheck_not_fully_executed`、`int1:issue_acceptance:4:partial`。第五条是 `ea34ef8` 新报的，工具没有为它改任何判定代码。INT-3 没有报未过项。
+- `decide` 用随附的门禁快照，带上第二遍的报告：四个场次均为 `no_go`。离线单轮 4 条负面事实、8 条证据缺口；付费三组、两轮、公网各 5 条、8 条。8 条证据缺口是 `head_not_on_git_base`、上面 6 条 `module_unmet_item:*`、`gate_snapshot_unconfirmed`。负面事实是 `gate_not_met:int_modules_merged_same_sha`、`gate_not_met:issue35_semantic_export_merged`、`gate_not_met:independent_rerunner`、`gate_not_met:issue36_independent_sealing`，付费三组另加 `gate_not_met:issue40_budget`，两轮另加 `gate_not_met:issue37_recovery`，公网另加 `gate_not_met:issue38_dual_identity_receipts`。
+
+这一次没有做的：
+
+- 没有用手写的全 `met` 门禁文件再判一次。
+- 缺二进制、缺 Lean、旧解释器这几种环境，没有在这个合并上整套重跑。只做了两件小的：在本分支 `e7e42dd` 上（三个模块都不在），本单的测试文件 88 条里跳过 3 条（等三个模块合入），全量单测 508 条里跳过同样 3 条，失败 0；用 Python 3.9.25、空环境（`PATH=/usr/bin:/bin`，没有二进制、没有 Lean）跑本单的测试文件，88 条里跳过 6 条，失败 0。
+- 调试时在一个用完即弃的克隆里（`1362d86` 的合并，不是上面的合并提交）只跑过 INT-1、INT-3 的几步：去掉 `PM_ATLAS_BIN` 后 `int1.recheck` 仍然 `passed`，INT-1 报本次运行两项都没有执行；Python 3.9.25、没有 Lean 时 INT-1 以 3 退出，内核导出取自 `committed_artifact`，这一步记 `not_available`（`lean_unavailable`）。这些只是调试读数。
+
+这一次预演里没有发现 INT-1、INT-2、INT-3 的缺陷。记下的事项：
+
+- INT-1 的三处说的是同一件事：未过项 `depends_on_unmerged_pr58`、回执里的 `upstream_recheck_from_source = not_available`，以及新报的 `fixed_source_recheck_not_fully_executed`。#58 合入之前，这几条会一直在，判定也会一直被它们挡住，除非维护者逐条签认。
+- 上一次预演记下的 PR #63 两点（README 里的 F 不受测试保护；拒绝方式是未捕获的 `ValueError`）没有变化，PR #63 仍是 `353b662`。
 
 ### 复核中发现并已处理的问题
 
