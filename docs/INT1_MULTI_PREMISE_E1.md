@@ -12,11 +12,11 @@
 | 完整 A+B 能通过；分别去掉 A、B 且无替代来源，保留同一结论，正式计分拒绝并指出缺项 | 满足 | `hb-full` → `accepted`（`full_reconstruction`）。候选陈述删 A / 删 B、来源去掉 A / 去掉 B，4 条全部 `rejected` 并点名缺的那条 |
 | 倒置题按独立证书分类；隐藏来源、循环和错槽分别拒绝或标未知；缺固定源复核不得晋升 | 满足 | 证伪 1 条进数学误收分母（0/1），可证 1 条单列，无证书 1 条 `unknown`；隐藏来源 2、循环 3、错槽 1 全部 `rejected`；缺复核 5 种全部 `unknown` |
 | 追踪 #49 遮蔽目标检索的 1 个支持配对，报告是否闭合 | 已追踪，结论为**不闭合** | 三种读法分别为结论不符、前提不符、仅等价改写 |
-| 另给一条可重放的真实遮蔽正例经同一评分入口，预置阳性与自主搜索分表；未找到则记录阻塞 | **部分满足** | 预置阳性 1 条到达 `accepted`，但只有隐藏引理来自真实语料；#42 的 23 条真实边预置后 0 条到达 `accepted`。自主搜索 47 个候选 0 条通过，记为阻塞 |
+| 另给一条可重放的真实遮蔽正例经同一评分入口，预置阳性与自主搜索分表；未找到则记录阻塞 | **未满足**：没有找到，阻塞已记录 | 没有遮蔽下得到的正例。预置行 `planted-k3` 到达 `accepted`，但它与校准行 `hb-full` 是同一组评分输入（只换了候选编号、来源标签与生成器标签），补证是保管方一侧没有设遮蔽的查询，目标是人工用例，不算遮蔽正例。#42 的 23 条真实边预置后 0 条到达 `accepted`。自主搜索 47 个候选 0 条通过，三张子表都按构造到不了 `accepted`。预置与自主搜索已分表 |
 
 后两行里的负面结果是未过项，见「未过项」。
 表里的 `accepted` 都建立在状态为 `required_checks_passed` 的固定源复核回执上：七条必过项全过，
-另有两个附加项没有执行（`atlas_entries_binding`、`upstream_recheck_from_source`）。这不是整体通过，见「固定源复核的规则」与未过项 5。
+另有两个附加项没有执行（`atlas_entries_binding`、`upstream_recheck_from_source`）。这不是整体通过，见「固定源复核的规则」与未过项 6。
 全部数字只描述计分路径的行为，不是盲测成绩，也不构成任何真实增益或已证定理的结论。
 
 ## 范围与不做的事
@@ -26,9 +26,9 @@
 - 读 #58 的公开样例（两前提），转成本包内部的固定源记录；
 - 候选记录带完整有序前提、结论、let 绑定、槽位、声明、版本、来源、回执编号；
 - 固定源复核，产出回执；必过项没有全过、或没有按内容绑定的回执不晋升；回执写明哪些项执行了、哪些没有；
-- 调用 #49 的 `relation_evidence` 现有实现取内核证据，按前提名整理出每条前提的来源；
+- 调用 #49 的 `relation_evidence` 现有实现取内核证据，把返回的轨迹对回候选的每条前提；
 - 一个评分入口 `score_candidate`，内部调用**未改动**的 `check_full_reconstruction`；
-- 校准矩阵、#49 配对追踪、预置阳性与自主搜索两张表，以及可逐字节复现的报告。
+- 校准矩阵、#49 配对追踪、预置候选与自主搜索两张表，以及可逐字节复现的报告。
 
 没做，也不该在这里做：
 
@@ -42,7 +42,11 @@
 
 ## 逐跳字段表
 
-前提在各跳之间**只按名字对齐**（`声明 + 前提名` ↔ 补证轨迹路径 `/前提名`），不按位置，也不做文本模糊匹配。
+带声明的候选，前提在各跳之间**只按名字对齐**（`声明 + 前提名` ↔ 补证轨迹路径 `/前提名`），不按位置，也不做文本模糊匹配。
+不带声明的自由陈述没有自己的补证，借用的是保管方对隐藏声明的那一条，轨迹路径用的是隐藏声明的前提名；
+自由陈述自己的前提名没有逻辑含义，所以它**按前提文本对齐**：代入 let 绑定并按 `normalize_statement_strict` 取键后，
+与隐藏记录里文本相同的那条前提共用一条轨迹路径，前提名与顺序不参与（`scoring._trace_names`，结果的逐跳记录里写着 `aligned_by`）。
+这是精确匹配，不是模糊匹配：文本对不上的前提没有轨迹路径，任一侧有两条文本相同的前提时不猜，记 `unknown`。
 同一次计分里隐藏记录与候选必须是同一种文本形态（`static_source` 或 `kernel_pp`），不同形态不比较。
 
 | 跳 | 模块 | 输入 → 输出 | 带着走的字段 | 丢前提时怎么发现 |
@@ -51,12 +55,12 @@
 | 2 固定源复核 | `recheck.py` | 记录 + 内核导出 → `source-recheck/v1` 回执 | `record_sha256`、`status`、`executed_checks`、`unexecuted_checks`、`not_applicable_checks`、逐项检查、`premise_names`、`binding{statement_sha256,source,version,relation}`、三个摘要 | `kernel_premise_names` 比较个数与顺序；`kernel_text_bridge` 逐条比较前提与结论文本 |
 | 3 候选 | `candidate.py` | 记录 → `candidate/v1` | `candidate_id`、来源类别、声明、槽位、版本、来源、有序 `premises[{index,name,text}]`、结论、`let_bindings`、关系、变体说明、`receipts{semantic_record_sha256, source_recheck_sha256}` | 生成处断言前提名列表不变；变体必须显式写明，且标签只来自固定词表 |
 | 4 补证 | `evidence.py` | 候选 + #49 结果 → 每条前提一行来源 | `discharged`（来源种类、来源名、嵌套子前提）/ `open`（缺失原因）/ `not_evaluated` / `no_evidence` | 输出行数必须等于前提数、顺序相同，否则 `HopError` |
-| 5 计分 | `scoring.py` | 隐藏记录 + 候选 + 证据 + 回执 → `score/v1` | 结论、原因码、缺项（名、文本、类别）、正式判据原始结果、候选与隐藏记录的身份字段（声明、槽位、版本、来源、陈述摘要）、逐跳前提名、全部回执摘要、`recheck{status,executed_checks,unexecuted_checks,…}` | 传给判据的列表必须与记录逐条相同；判据返回的两个元数必须等于前提数；隐藏记录与候选的陈述摘要必须等于回执里被复核的那条 |
+| 5 计分 | `scoring.py` | 隐藏记录 + 候选 + 证据 + 回执（+ 轨迹审计）→ `score/v1` | 结论、原因码、缺项（名、文本、类别）、正式判据原始结果、候选与隐藏记录的身份字段（声明、槽位、版本、来源、陈述摘要）、逐跳前提名与对齐依据、全部回执摘要、`recheck{status,executed_checks,unexecuted_checks,…}`、`trajectory_audit{required,status,auditor,findings,…}` | 传给判据的列表必须与记录逐条相同；判据返回的两个元数必须等于前提数；隐藏记录的陈述摘要必须等于回执里被复核的那条，带声明的候选也一样，自由陈述则与隐藏记录比不看前提名的陈述摘要 |
 
 第 4 跳有一点要说明：`relation_evidence` 的请求只接受声明名与槽位，陈述由它自己从内核读取。
 所以传过去的是候选的声明、槽位与源码摘要（`evidence.query_for_candidate`）；
 「候选记录里的前提文本就是内核里的那条陈述」由第 2 跳的回执担保，评分时再按内容核对（见「晋升条件」），返回的轨迹按前提名对回候选。
-没有声明的自由陈述目前无法提交给它（见阻塞 5）。
+没有声明的自由陈述目前无法提交给它（见阻塞 5），只能借保管方对隐藏声明的补证，按前提文本对回（见上）。
 
 「只取第一个前提」在每一跳都有对应的测试：分别在记录、文本提取、补证整理、判据入参处注入截断，
 测试要求得到 `ContractError` / `HopError`，或结果不是 `accepted` 且点名缺的前提。
@@ -72,6 +76,8 @@
   这与固定源复核 `kernel_text_bridge` 在记录一侧做的改写是同一个函数。传给判据的仍是固定源记录这一种文本形态，只是不再依赖记录外的绑定。
 - 陈述摘要 `statement_sha256` = 文本形态 + 有序的（前提名，代入后按 `normalize_statement_strict` 取键）+ 结论。
   判等口径与正式判据相同：只差空白或多余括号不算不同；前提名、顺序、文本、let 绑定任何一处不同都算不同。
+- 自由陈述另用一个不看前提名与顺序的摘要 `unnamed_statement_sha256` = 文本形态 + 排序后的前提键 + 结论键，只用来把自由陈述与隐藏记录相比。
+  前提名是 binder 名，自由陈述猜不猜中它，不影响这是不是同一条陈述；隐藏记录自己与回执仍按带名字的摘要逐项比较。
 
 ### 固定源复核的规则
 
@@ -219,7 +225,7 @@
 一致的结果不写进回执，原因是回执的自摘要覆盖这一项的状态，候选登记的回执编号、每条计分结果的摘要、报告摘要都跟着它变。
 写进去的话，同一份输入在有 `pm-atlas` 和没有 `pm-atlas` 的环境里会得到两份不同的报告，
 「与已提交产物逐字节一致」这条每个环境都在跑的检查就只能在其中一种环境里成立。
-所以规则是：**运行时的观察只能收紧回执，不能放宽它。** 代价是只要没有发现不一致，报告里这一项就记 `not_run`，已列为未过项 5。
+所以规则是：**运行时的观察只能收紧回执，不能放宽它。** 代价是只要没有发现不一致，报告里这一项就记 `not_run`，已列为未过项 6。
 `cli atlas-check` 仍可单独执行同一项核对。
 
 #### 回执里不改变状态的两处
@@ -233,9 +239,20 @@
 
 | 参数 | 取法 |
 | :--- | :--- |
-| `trajectory_ok` | 补证为 `supported`、内核检查与独立重编译俱在、公理只含白名单，且由它导出的推导通过 #34 的 `verify_derivation`。有隐藏依赖、目标自证，或没有完成的推导时为假 |
+| `trajectory_ok` | **产生这条候选的搜索轨迹**的防泄漏审计结论，由评测程序随候选交进来（`score_candidate(..., trajectory_audit=…)`）。标为自主搜索的候选：审计有效为真，审计无效或没有交为假。不是搜索产生的候选（校准对照、预置行、诊断读法）没有这样的轨迹，记 `not_applicable`，按约定取真 |
 | `cross_slot_unaligned` | 候选槽位 ≠ 隐藏记录槽位，或补证报告 `slot_mismatch` / `source_version_mismatch` |
 | `v4_trivial_bridge` | fail-closed：只有「补证是一步直接应用 `one_step_application`，且**隐藏记录**的关系标签为 `explicit_implication`」才为假 |
+
+第一项在判据契约里的含义是「防泄漏审计通过」（`reconstruction.py` 的入参说明）。本包不做审计，只接收结论：
+审计记录 `trajectory-audit/v1`（`candidate.trajectory_audit_record`）写明审计者、结论、发现项与被审轨迹的摘要，按候选摘要钉在一条候选上，
+换一条候选（哪怕只换编号）就不适用。结果的 `trajectory_audit` 写着 `required`、`status`（`passed` / `failed` / `not_supplied` / `not_applicable`）、审计者与发现项。
+已提交结果里只有生成器的 3 条候选带审计（#34 的 `audit_reasoning_trajectory`，只查路线里的节点编号是否都在去标识图里、文本里有没有泄漏词表里的词），
+其余 44 条自主搜索候选没有可用的审计，如实记 `not_supplied`。
+
+这一项原来的取法是「由补证条目导出的推导通过 #34 的 `verify_derivation`」。那不是对产生候选的轨迹的审计：
+推导是从同一条补证自己生成的，校验只可能在节点重号、步数不符这类结构问题上失败，而真正的轨迹审计没有入口。
+现在这项自检单列为结果里的 `reconstruction.evidence_derivation{ok,basis}`，**不传给判据**，不通过时不晋升（见「晋升条件」第 7 条）。
+它只是补证条目的结构自检，不是独立核验。
 
 第三项是保守代理量，不是 #34 的 V4 审计本身。关系标签只读保管方隐藏记录里的那一个；候选自报的标签不参与（结果里记作 `candidate_relation_not_used`）。
 没有放行时分两种：
@@ -249,16 +266,23 @@
 
 1. 候选不是变体。变体标签是白名单：只有 `variant: null` 可以晋升，词表里的五种标签都不行，词表外的标签是契约错误。
 2. 回执的状态是 `required_checks_passed` 或 `passed`（必过项全过，执行了的附加项没有失败），并且按内容绑定：
-   隐藏记录与候选的陈述摘要、候选的来源与版本，都等于回执 `binding` 里被复核的那条。
+   隐藏记录的陈述摘要与关系标签、候选的来源与版本，都等于回执 `binding` 里被复核的那条；带声明的候选，陈述摘要（含前提名与顺序）也要等于它。
+   自由陈述用的是隐藏声明的回执，绑定分两段：隐藏记录与回执逐项相同，自由陈述与隐藏记录按不看前提名的陈述摘要相同。
    只把候选登记的回执编号改成一份必过项全过的回执，过不了这一条。
    `required_checks_passed` 的回执不是整体通过，结果的 `recheck.unexecuted_checks` 列着没执行的项。
 3. 补证是关于这条声明、这个槽位、这份源码摘要、**这道题的目标**的。针对别的目标的补证不参与任何结论，包括拒绝。
 4. 每条前提都有内核核验过的事实来源；轨迹里没有候选没列出的顶层前提，也没有任何仍缺的前提（含嵌套）。
 5. 来源声明（含嵌套来源）不是被隐藏声明，也不传递依赖它。保管方一侧的查询不设遮蔽，核验器不查这一条，评分入口按依赖闭包自己查。
 6. 补证钉在回执核对过的那份源码摘要上。
+7. 补证条目的推导自检通过（`evidence_derivation.ok`，见上一节）。
+
+正式判据自己还要求 `trajectory_ok` 为真：标为自主搜索的候选没有交轨迹审计时判据给 `invalid_derivation`，结论 `unknown`（`trajectory_not_verified`）；
+审计结论为无效时 `rejected`（`policy_trajectory_audit_failed`）。给不是搜索产生的候选交审计是契约错误。
 
 标为自主搜索的候选若就是被隐藏的声明，或带着保管方那条记录的编号，直接 `rejected`（`policy_candidate_is_hidden_declaration`）：
-那是照抄答案，不是搜索结果。所以 `counts_as_search_success` 只可能出现在不带声明的自由陈述上。
+那是照抄答案，不是搜索结果，带着审计也一样。所以 `counts_as_search_success` 只可能出现在不带声明的自由陈述上，
+并且要同时满足三条：结论是 `accepted`、来源标为自主搜索、有一份钉在这条候选上且结论有效的轨迹审计。
+已提交结果里没有任何候选满足；测试用合成的自由陈述与合成的审计记录走到过，那是合成检查，不进任何表。
 
 ### 信任边界
 
@@ -268,7 +292,9 @@
   `cli score` 从文件读这四份文档，同样不把它们与已提交证据包对照。
 - **候选记录，不受信**：凡是会放宽结论的字段都不单独采信。关系标签不用；变体标签只会收紧；回执编号要与内容一致才有效；
   倒置标签要与由隐藏记录重算出的倒置陈述逐项相同，否则是契约错误。
-- **`origin` 字段**由构造候选记录的评测程序填写，评分入口只拒绝与它矛盾的情形（见上）。
+- **`origin` 字段与轨迹审计**由构造候选记录的评测程序填写，是受信输入。单凭 `origin` 标成自主搜索不算搜索成功，还要有审计（见上）；
+  但评分入口不重做审计，也核对不了交来的审计是不是真的审过产生这条候选的那条轨迹：它只核对记录的形状、自摘要、与候选的绑定，以及「有效」与发现项不矛盾。
+  伪造一份有效的审计记录，照抄的自由陈述仍会被计入搜索成功。防这一点要靠评测程序自己产生审计，像 `calibration.py` 对生成器候选做的那样。
 - **证书的绑定**：候选的陈述必须正是「隐藏记录对调该前提」得到的那一条；证书按（隐藏声明，被对调的前提）对应。
   证书里的内核陈述与候选的静态文本不直接比较。
 
@@ -294,21 +320,24 @@
 | `policy_slot_mismatch` | rejected | 候选槽位与隐藏记录不同，或核验器报告 `slot_mismatch` / `source_version_mismatch`（原始原因见 `evidence.reason`） | 真实；`source_version_mismatch` 为合成 |
 | `policy_disallowed_axiom` | rejected | 来源用了白名单以外的公理 | 真实 |
 | `policy_candidate_is_hidden_declaration` | rejected | 标为自主搜索的候选就是被隐藏声明，或出自保管方那条记录 | 合成 |
+| `e1_invalid_derivation` + `policy_trajectory_audit_failed` | rejected | 陈述与来源都对，但产生这条候选的搜索轨迹没过防泄漏审计（未知节点或泄漏词） | 合成 |
 | `inversion_certified_invalid` | 不改结论 | 倒置陈述已被证书证伪；计入数学误收分母（`math_false_accept_sample: true`） | 真实 |
 | `inversion_certified_true_not_equivalent` | 不改结论 | 倒置陈述可证；不进分母，单列，不声称与原命题等价 | 真实 |
 | `inversion_uncertified` | unknown | 倒置陈述没有证书，不下结论 | 真实 |
 | `fixed_source_recheck_missing` / `_unbound` / `_failed` / `_not_run` | unknown | 没有回执 / 回执不属于该候选或不是关于隐藏声明的 / 复核未过（含 `pm-atlas` 重新索引与记录不一致，此时同槽位不带图谱摘要的记录的回执也算）/ 内核对照未运行 | 真实；`pm-atlas` 不一致为合成 |
 | `hidden_statement_differs_from_fixed_source` | unknown | 隐藏记录的陈述或关系标签与回执里被复核的不同（例如被截断） | 合成 |
 | `candidate_variant_not_fixed_source` | unknown | 候选带变体标签 | 合成 |
-| `candidate_premises_differ_from_fixed_source` / `candidate_statement_differs_from_fixed_source` | unknown | 候选的前提名列表 / 陈述摘要与回执里被复核的不同 | 合成 |
+| `candidate_premises_differ_from_fixed_source` / `candidate_statement_differs_from_fixed_source` | unknown | 带声明的候选：前提名列表 / 陈述摘要与回执里被复核的不同。自由陈述只有后一个：它与隐藏记录的不看前提名的陈述摘要不同 | 合成 |
 | `candidate_source_differs_from_fixed_source` / `candidate_version_differs_from_fixed_source` | unknown | 候选的来源 / 版本字段与回执里被复核的不同 | 合成 |
 | `evidence_missing` / `evidence_not_bound` | unknown | 没有补证 / 补证是别的声明、槽位或源码摘要的 | 真实 |
 | `evidence_goal_not_bound` | unknown | 补证针对的不是本题目标 | 合成（用真实证据配另一目标） |
 | `evidence_source_not_pinned` / `evidence_trace_not_covered_by_candidate` / `evidence_supported_with_open_premises` | unknown | 补证请求没有带回执核对过的源码摘要 / 轨迹有候选没列的顶层前提 / 标为支持却还列着缺来源的前提 | 合成 |
 | `evidence_inconclusive:<原因>` / `evidence_insufficient:<原因>` | unknown | 核验器没有得出结论（预算、超时等），或没有指出具体缺哪条前提 | 真实 |
 | `evidence_not_kernel_verified` / `premise_not_covered_by_evidence` / `premise_source_kind_unsupported` / `premise_source_isolation_unverified` | unknown | 标为支持但缺两次核验记录或公理越界 / 有前提不在轨迹里 / 来源不是事实来源 / 没有依赖闭包，无法确认来源不依赖隐藏声明 | 合成 |
-| `premise_names_differ_from_hidden` | unknown | 补证是关于隐藏声明的，而候选的（前提名，文本）与隐藏记录不逐对相同，按名对回来源会错位 | 合成 |
-| `v4_proxy_not_released:<情形>` / `trajectory_not_verified` | unknown | V4 代理量放不了行（等式改写、对称、关系未标注）/ #34 的推导校验没通过 | 合成 |
+| `premise_names_differ_from_hidden` | unknown | 只对带声明的候选：补证是关于隐藏声明的，而候选的（前提名，文本）与隐藏记录不逐对相同，按名对回来源会错位。自由陈述按文本对齐，不会得到这个码 | 合成 |
+| `v4_proxy_not_released:<情形>` | unknown | V4 代理量放不了行（等式改写、对称、关系未标注） | 合成 |
+| `trajectory_not_verified` | unknown | 标为自主搜索的候选陈述与来源都对，但没有交产生它的轨迹的防泄漏审计 | 合成 |
+| `evidence_derivation_not_verified` | unknown | 补证轨迹表示不成 #34 的推导，或表示出来通不过 `verify_derivation`（补证条目的结构自检） | 合成 |
 | `hidden_degenerate` | unknown | 隐藏引理没有前提，不是有效的 E1 题 | 真实 |
 | `candidate_statement_withheld` | unknown | 候选没有给出陈述 | 真实 |
 | `text_form_mismatch` / `premise_text_collision` | unknown | 两边文本形态不同 / 两条前提文本相同，被判据合并 | 合成 |
@@ -345,7 +374,9 @@ python3 -m unittest tests.test_int1_multi_premise -v
 ```
 
 命令都在仓库根目录执行。`export-inputs` 不带 `--candidate-id` 时导出全部候选；`inputs-manifest.json` 里列着每条的
-`score` 参数（文件路径相对于导出目录，带证书的候选多一个 `--certificate`）与预期的结果摘要。
+`score` 参数（文件路径相对于导出目录，带证书的候选多一个 `--certificate`，带轨迹审计的候选多一个 `--trajectory-audit`）与预期的结果摘要。
+已提交结果里带轨迹审计的只有生成器的 3 条候选（`generator-k3:0` 至 `generator-k3:2`），导出目录里多一个 `trajectory_audit.json`；
+重放时少交这个文件，得到的就不是清单里的那个结果摘要。
 
 `export-inputs` 读的是什么：只读 `--bundle` 指向的证据包文件，缺省就是仓库目录里的 `data/kernel-evidence.json`。
 它**从不调用 Lean**，本机装没装 Lean 都一样，输出里固定写 `live_kernel_run: not_run`。
@@ -412,18 +443,18 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 
 | 文件 | SHA-256 |
 | :--- | :--- |
-| `research/multi_premise/data/int1-report.json` | `b70137b9bd95e077e2d822bec7058bb789af215f81eafc6ae7706c8532468454` |
-| `research/multi_premise/data/int1-report.md` | `ec0fd11c821af5abad3afcc140c1440b8099899e4e2ce39e57a789ef36a2009b` |
+| `research/multi_premise/data/int1-report.json` | `b7417c672e5c313c6fccbd3812ca47c41a1bd76b0875a5b4c5d4bb9a9b727b0a` |
+| `research/multi_premise/data/int1-report.md` | `40b07f18fdb0d30589d6165136f7c7ca8015123ac339815b2dddf1f3c03080e8` |
 | `research/multi_premise/data/kernel-evidence.json` | `80d587ad4e3827725bb3ddb9e28d09b29db81071b694f84aad57d74164b5e1f2` |
 | `research/multi_premise/data/kernel-evidence.replay.lean` | `d2da15310aa79778080b6ba114bb2d9bdb4613fbd855cb479330581e6ac150db` |
 
-报告自摘要 `b9b9c77b97faf4c697eafdd6d4851a5e7428e066a85433de89d88813e9274eac`，
+报告自摘要 `55c9874985e521b46c9f97b855d0da5f63ad536288f36313310d73a9f2503c31`，
 证据包自摘要 `a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936`。
 这些文件不含时间、耗时、路径或主机信息。
 
-逐候选的完整计分结果 `int1-scores.json`（共 100 个候选，约 0.60 MB）**不入库**：它比仓库里现有的任何文件都大，
-而 `run`（含 `--offline`）每次都逐字节重新生成它。报告里记着它的自摘要 `d216cd09670b6912d76d0d184a5c99895155592f2e068c13ca7fb21314edb04d`，
-以及每个候选的精简行（结论、原因码、缺项、正式判据状态、证据去向、复核状态与未执行项、该条结果的摘要）。
+逐候选的完整计分结果 `int1-scores.json`（共 100 个候选，641190 字节，约 0.61 MB）**不入库**：它比仓库里现有的任何文件都大，
+而 `run`（含 `--offline`）每次都逐字节重新生成它。报告里记着它的自摘要 `c77d1404332ef3d40afa318a308ee934116617b62a766792c4850f3c296ebc75`，
+以及每个候选的精简行（结论、原因码、缺项、正式判据状态、证据去向、复核状态与未执行项、轨迹审计状态、该条结果的摘要）。
 
 ### 槽位与人工对照模块
 
@@ -515,22 +546,28 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 | 把 iff 按 mp 方向读成蕴含 | `sub D a b = D.zero` ⊢ `a = b` | rejected | `invalid_derivation`（`relation_equivalence_only`） |
 
 第三种读法的陈述与被隐藏引理逐字相同；它被拒是因为这只是 iff 的一个方向，V4 口径下属于等价改写。
-仅作诊断：若不设 V4 标志，同一输入会得到 `full_reconstruction`。这说明该配对不是有效的遮蔽题：
+仅作诊断：若不设 V4 标志、并假定轨迹审计通过，同一输入会得到 `full_reconstruction`
+（这三种读法标为自主搜索，没有交轨迹审计，计分时传给判据的 `trajectory_ok` 是假；第三种读法被拒的确定理由是等价改写，与审计无关）。这说明该配对不是有效的遮蔽题：
 可见的 iff 定理直接证明了目标，根本用不到被隐藏的引理，而被隐藏引理本身就是这条 iff 的 mp 方向。
 #49 文档对这条配对的判断（「只是等价改写」）与此一致。后两种读法是对同一候选的改写，不是检索给出的候选。
 
-### 三、遮蔽正例
+### 三、遮蔽正例：预置候选与自主搜索分表
 
-**表 1 预置阳性**（保管方照抄隐藏引理的陈述，不是搜索找到的，不计入任何搜索成功或增益）
+**没有遮蔽下得到的正例。** 下面两张表分开列，哪一张都没有给出一条。
 
-| 题 | 分母 | accepted | rejected | unknown |
-| :--- | ---: | ---: | ---: | ---: |
-| 遮蔽 k3 恒等式（两前提），目标为 #45 的人工目标 | 1 | 1 | 0 | 0 |
-| #42 的 23 条真实边，逐条预置隐藏引理自己的陈述 | 23 | 0 | 4 | 19 |
+**表 1 预置候选**（保管方照抄隐藏引理的陈述，不是搜索找到的；补证都不是在遮蔽下取得的。不算遮蔽正例，不计入任何搜索成功或增益）
 
-- `planted-k3` 经同一入口得到 `accepted`，`counts_as_search_success` 为假。内核证据在保管方一侧
-  （查询 `k3-after-evidence`）；求解侧的遮蔽查询 `int1-masked-solver` 结果是 `insufficient:candidate_statement_withheld`，
-  即遮蔽确实生效。**它不是纯真实语料的题**：隐藏引理是真实语料定理，目标与 `h_trunc` 的来源是 #45 的人工用例。
+| 题 | 分母 | accepted | rejected | unknown | 是否遮蔽正例 |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| k3 恒等式（两前提）换上预置标签，目标为 #45 的人工目标 | 1 | 1 | 0 | 0 | 否 |
+| #42 的 23 条真实边，逐条预置隐藏引理自己的陈述 | 23 | 0 | 4 | 19 | 否 |
+
+- `planted-k3` 经同一入口得到 `accepted`，`counts_as_search_success` 为假。**它不是遮蔽正例，也不是校准之外的新证据**：
+  - 它与校准行 `hb-full` 是同一组评分输入。隐藏记录、补证条目、复核回执三样逐字相同，候选记录只有 `candidate_id`、`generator`、`origin` 三个字段不同；
+    两条计分结果除这三处与由它们算出的两个摘要外逐项相同（报告的 `scoring_inputs_compared_with` 是现算的，测试另核了一遍）。
+  - 计分用的补证是保管方一侧的查询 `k3-after-evidence`，遮蔽名单为空，不是在遮蔽下取得的（报告的 `kernel_evidence_query.obtained_under_masking: false`）。
+  - 求解侧另有一条设了遮蔽的查询 `int1-masked-solver`，结果是 `insufficient:candidate_statement_withheld`。它只说明遮蔽之后求解侧拿不到这条陈述，不参与这一行的计分。
+  - 隐藏引理是真实语料定理，但目标与 `h_trunc` 的来源是 #45 的人工用例。
 - 23 条真实边里，隐藏引理 18 条没有前提（`hidden_degenerate`），5 条只有 1 条前提，**没有两前提的隐藏引理**。
   有前提的 5 条：3 条核验器点名前提缺来源（rejected），1 条只是定义展开（第 11 例，rejected，`relation_definitional_unfolding_only`），
   1 条核验器报告结论对不上目标（unknown）。
@@ -544,16 +581,28 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 | 来源 | 候选数 | accepted | rejected | unknown | 搜索成功 | 按构造能否到达 accepted |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
 | k3 遮蔽目标检索（#49 `goal_directed_blind` 同法；38 条安全可见语料命题加 1 条人工补证引理） | 39 | 0 | 39 | 0 | 0 | 不能：候选是已有可见声明，与隐藏引理同陈述即属泄漏 |
-| k3 桥接生成器 `discover_routes`（人工搭的三点小图） | 3 | 0 | 3 | 0 | 0 | 能：自由陈述，配保管方的补证与回执 |
+| k3 桥接生成器 `discover_routes`（人工搭的三点小图） | 3 | 0 | 3 | 0 | 0 | 不能：生成器的桥接只有一个 `premise` 字段，包出来的陈述恒为单前提，隐藏引理有 2 条前提 |
 | 配对所在用例的 #34 原始候选 | 5 | 0 | 0 | 5 | 0 | 不能：候选只有被隐藏声明的名字，没有陈述 |
 | 合计 | 47 | 0 | 42 | 5 | 0 | — |
 
-三张子表里只有生成器那一张在结构上可能出现通过：它的候选拿到了保管方对隐藏声明的补证与同一份回执，挡住它们的只是陈述本身
-（2 个 `partial_premise_match`，各缺另一条前提；1 个 `premise_mismatch`）。这条路径确实可达，测试用一条合成的自由陈述
-（与隐藏引理逐项相同）走到了 `accepted` 并计入搜索成功；那是合成检查，不是测量结果，不进任何表。
+**三张子表都按构造到不了 `accepted`**（报告的 `accepted_reachable_tables` 为空）。所以合计的 0/47 是逐表原因的清点，不是对搜索能力的测量，
+不能读成「搜了 47 个都没搜到」。
+
+生成器那一张要单独说明。它的候选是自由陈述，拿到了保管方对隐藏声明的补证、同一份回执，以及各自有效的轨迹审计；
+挡住它们的是陈述本身：`discovery.py` 的 `bridge_lemma` 只有一个 `premise` 字段，这里的适配只能把它包成单前提陈述，
+而单前提陈述对两前提的隐藏引理，正式判据只可能给 `partial_premise_match`、`premise_mismatch` 或 `conclusion_mismatch`。
+实测 3 个候选是 2 个 `partial_premise_match`（各命中一条前提，缺另一条）和 1 个 `premise_mismatch`。
+这份文档的上一版把这一行写成「能」，那是错的：当时说的是评分入口有一条自由陈述能通过的路径，不是这个生成器能给出能通过的候选。
+
+自由陈述这条计分路径本身是可达的：测试用合成的自由陈述（与隐藏引理同陈述，前提名随手起，带合成的有效审计）走到了 `accepted` 并计入搜索成功。
+那是合成检查，不是测量结果，不进任何表，也不代表任何现有搜索程序能给出这样的候选。
 在 `pm-atlas` 重新索引不一致的运行里，这条路径与别的晋升路径一样被拦住：它用的那份回执也是 `failed`。
 
-没有找到自主搜索的正例。阻塞（代码位置见 `data/int1-report.md`）：
+轨迹审计的覆盖（报告的 `trajectory_audits`）：47 个自主搜索候选里 3 条 `passed`（生成器），44 条 `not_supplied`（检索 39 条与 #34 原始候选 5 条没有可用的审计）。
+这 44 条都因别的原因先被拒绝或标未知（39 条结论不符，5 条没有陈述），没有一条走到需要审计才能决定的地方。
+#49 配对的三种读法也标为自主搜索、同样没有审计（不在这张表里）。
+
+没有找到自主搜索的正例。阻塞（代码位置见 `data/int1-report.md`），都是搜索一侧或上游的限制：
 
 1. `generator_single_premise`：现有生成器只产出单前提桥接 `F ⇒ B`，两前提引理不在其输出空间内。实测 3 个候选都是单前提。
 2. `retrieval_only_proposes_existing_declarations`：遮蔽检索只能把已有可见声明当候选。39 条的陈述都与 k3 恒等式不同；
@@ -563,11 +612,12 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 5. `no_kernel_check_for_free_statements`：`relation_evidence` 的候选必须是已编译声明，
    没有对自由陈述 S 核验「可见材料 + S ⊢ 目标」的入口。即使将来生成器给出正确的两前提陈述，
    目前也只能靠保管方持有的同陈述声明来取证。
-6. `free_statement_must_reuse_hidden_binder_names`：由于上一条，自由陈述借用的是保管方对隐藏声明的补证，轨迹路径用的是隐藏声明的前提名。
-   候选的前提名、顺序与文本须与隐藏记录逐项相同才可能晋升；陈述正确但前提名不同的候选会停在 `unknown`（`premise_names_differ_from_hidden`）。
-   现有生成器不给前提名。
 
-没有用解除遮蔽的结果顶替：表 2 没有任何一行的候选用到被隐藏声明的陈述。
+上一版还列过第 6 条 `free_statement_must_reuse_hidden_binder_names`（自由陈述的前提名须与隐藏记录相同）。
+那不是外部阻塞，是本评分入口自己当时的规则：与隐藏引理逐字相同、只是前提名不同的自由陈述会停在 `unknown`。
+这条规则已改掉（自由陈述按前提文本对齐，见「逐跳字段表」），这一条也从阻塞清单里删除；剩下的限制写在「未覆盖」里。
+
+没有用解除遮蔽的结果顶替：表 2 没有任何一行的候选用到被隐藏声明的陈述；表 1 用到了，所以表 1 不算遮蔽正例。
 
 ## 未覆盖
 
@@ -576,7 +626,16 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 - let 绑定的代入是整词文本替换，只在 k3 样例上验证过；绑定名与陈述里别的标识符重名时会替换错，结果是陈述对不上（拒绝或未知），不会误通过。
 - 隐藏引理有两条文本完全相同的前提时，判据的集合比较会把它们合并，本入口直接给 `unknown`（`premise_text_collision`），没有处理。
 - 传递依赖的隔离只对内核证据包里的来源声明做了；取自 #49 语料报告的证据行没有依赖闭包，遇到可见声明来源时给 `unknown`。
-- 自由陈述候选只有在前提名与隐藏记录相同时才可能晋升（阻塞 6）。
+- 自由陈述与隐藏记录按前提文本对齐（代入 let 后严格归一化，精确相等）。前提名与顺序不参与，但别的写法差异都算不同：
+  前提文本里写到别的前提名、绑定变量换了名字、或逻辑等价但写法不同的同一条陈述对不上，结果是拒绝或未知，不会误通过。
+  这是本评分入口的限制，不是搜索一侧的外部阻塞。
+- 自由陈述的补证仍是保管方对隐藏声明的那一条（阻塞 5）：通过说明的是「这条陈述就是隐藏引理，而隐藏引理有内核核验过的来源」，
+  不是「内核核验了这条自由陈述」。
+- 轨迹审计由评测程序交进来，评分入口不重做（见「信任边界」）。已提交结果里只有生成器的 3 条候选做了审计，
+  用的是 #34 的 `audit_reasoning_trajectory`，它只查路线的节点编号与泄漏词表，不查候选是怎么算出来的。
+  44 条自主搜索候选没有审计（`not_supplied`）。审计无效、审计未交这两条路径只有合成输入走到过。
+- `evidence_derivation` 只是补证条目的结构自检（推导由同一条补证生成），不是独立核验；它不通过的情形只有合成输入走到过。
+- 生成器那张子表只有 3 个候选、一张人工搭的三点小图，说明不了生成器在别的图上的行为；它到不了 `accepted` 是由适配方式决定的。
 - 23 条真实边里有前提的 5 条，没有用带源码摘要与依赖闭包的现场查询重跑，所以那张表到不了 `accepted`（见表 1 的说明）。
 - 证伪的倒置陈述在本入口里没有到达 `accepted` 的路径，数学误收这一项没有对接受条件形成压力测试。
 - 评分入口信任保管方输入（见「信任边界」）；`cli score` 不把输入文件与已提交证据包对照。
@@ -602,21 +661,25 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 
 ## 未过项
 
-报告的 `unmet_items` 列前五条，命令行每次运行都会打印。
+报告的 `unmet_items` 列前六条，命令行每次运行都会打印。
 
 1. **#49 的支持配对不闭合**（`pair_49_does_not_close`）。三种读法都未通过，且该题本身不是有效的遮蔽题。
-2. **没有自主搜索的遮蔽正例**（`no_autonomous_masked_positive`）。47 个候选 0 条通过，6 条阻塞如上。
-3. **预置阳性不是纯真实语料**（`planted_positive_not_pure_real_corpus`）。`planted-k3` 的目标与一条来源是人工用例；
+2. **没有可重放的真实遮蔽正例**（`no_real_masked_positive`）。issue 的这一项未满足。预置行 `planted-k3` 与校准行 `hb-full` 是同一组评分输入，
+   补证不是在遮蔽下取得的，不能算；自主搜索也没有找到。阻塞已记录，没有拿未遮蔽的结果充当遮蔽正例。
+3. **没有自主搜索的遮蔽正例**（`no_autonomous_masked_positive`）。47 个候选 0 条通过，5 条阻塞如上。
+   三张子表都按构造到不了 `accepted`，这个 0 是清点，不是测量。
+4. **预置行不是纯真实语料**（`planted_positive_not_pure_real_corpus`）。`planted-k3` 的目标与一条来源是人工用例；
    23 条真实边预置后 0 条到达 `accepted`，其中没有两前提的隐藏引理，且这 23 行按构造到不了 `accepted`。
-4. **依赖的 #58 尚未合入**（`depends_on_unmerged_pr58`）。固定源记录取自 PR #58 头提交 `10ff89ae4735` 上的公开样例（逐字节副本，来源见
+5. **依赖的 #58 尚未合入**（`depends_on_unmerged_pr58`）。固定源记录取自 PR #58 头提交 `10ff89ae4735` 上的公开样例（逐字节副本，来源见
    `fixtures/pr58/PROVENANCE.json`）。#58 的 `recheck_from_source` 与 `semantic-index` 侧车没有接入。
-5. **固定源复核没有全部执行**（`fixed_source_recheck_not_fully_executed`）。回执状态是 `required_checks_passed`，不是整体通过：
+6. **固定源复核没有全部执行**（`fixed_source_recheck_not_fully_executed`）。回执状态是 `required_checks_passed`，不是整体通过：
    `atlas_entries_binding` 在报告里记 `not_run`（只在有 `pm-atlas` 的运行里现场执行，结果只在该次运行的输出里），
    `upstream_recheck_from_source` 为 `not_available`。3 条 `accepted` 全部建立在这样的回执上。
-6. **关系标签没有独立复核。** `explicit_implication` 来自 #58 的静态抽取，样例里也注明待人工判定；本入口原样使用。
+7. **关系标签没有独立复核。** `explicit_implication` 来自 #58 的静态抽取，样例里也注明待人工判定；本入口原样使用。
    样例同样把「let 绑定 t1/t2/t3 是否视为结论的一部分」列为待人工判定；本入口按「是」处理（代入后比较），这是保守取法。
-7. **V4 用的是保守代理量**，没有对预置候选运行 #34 的 V4 审计。
-8. **数学误收分母只有 1**，且该样本没有到达 `accepted` 的路径。
+8. **V4 用的是保守代理量**，没有对预置候选运行 #34 的 V4 审计。
+9. **数学误收分母只有 1**，且该样本没有到达 `accepted` 的路径。
+10. **轨迹审计只覆盖生成器的 3 条候选**，且评分入口不重做审计；自由陈述的补证仍是保管方对隐藏声明的那一条（见「未覆盖」）。
 
 ## #58 合入后的重新验收
 
