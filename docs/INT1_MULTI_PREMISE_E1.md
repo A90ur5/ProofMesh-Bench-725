@@ -49,6 +49,7 @@
 前提名与顺序不参与（`scoring._trace_names`，结果的逐跳记录里写着 `aligned_by`）。
 这是精确匹配，不是模糊匹配：文本对不上的前提没有轨迹路径，任一侧有两条文本相同的前提时不猜，记 `unknown`。
 只要有一个前提名被文本写到，就不按文本对齐，改按名字，名字对不上记 `unknown`；规则见「自由陈述什么时候可以不看前提名」。
+文本里有没写出来的项（如 Lean 打印器省掉的 `⋯`）、或 let 绑定碰到前提时，按文本、按名字都不对齐，记 `unknown`；规则见其后两小节。
 同一次计分里隐藏记录与候选必须是同一种文本形态（`static_source` 或 `kernel_pp`），不同形态不比较。
 
 | 跳 | 模块 | 输入 → 输出 | 带着走的字段 | 丢前提时怎么发现 |
@@ -79,7 +80,8 @@
 - 陈述摘要 `statement_sha256` = 文本形态 + 有序的（前提名，代入后按 `normalize_statement_strict` 取键）+ 结论。
   判等口径与正式判据相同：只差空白或多余括号不算不同；前提名、顺序、文本、let 绑定任何一处不同都算不同。
 - 自由陈述另用一个不看前提名与顺序的摘要 `unnamed_statement_sha256` = 文本形态 + 排序后的前提键 + 结论键，只用来把自由陈述与隐藏记录相比，
-  并且只在两边的文本都不写到任何前提名时才用（见下一小节）。这时前提名只是 binder 名，自由陈述猜不猜中它，不影响这是不是同一条陈述。
+  并且只在两边的文本都不写到任何前提名、没有没写出来的项、let 绑定也不碰前提时才用（见下面三小节）。
+  这时前提名只是 binder 名，自由陈述猜不猜中它，不影响这是不是同一条陈述。
   隐藏记录自己与回执仍按带名字的摘要逐项比较。
 
 ### 自由陈述什么时候可以不看前提名
@@ -104,36 +106,136 @@
 
 第 2、3 步里被写到的名字列在逐跳记录的 `referenced_premise_names` 里（只在自由陈述、且确有名字被写到时才有这一项）。
 
-怎样算「完整的标识符记号」（`candidate.mentions_identifier`）。Lean 的标识符可以带点、撇号、下划线与 Unicode 字母，所以：
+这四步之前还有两条一律不下结论的规则，见后面两小节：文本里有没写出来的项（`⋯`、`_`、`by …` 等），或 let 绑定碰到前提。
+那两种情形下名字逐对相同也不行。
+
+怎样算「完整的标识符记号」（`candidate.mentions_identifier`）。哪些字符算标识符字符，照抄 Lean 4 的 `Lean.isIdFirst` / `Lean.isIdRest`：
+ASCII 字母数字、下划线、撇号，加上 Lean 认的希腊字母、带变音符的拉丁字母、类字母符号与下标（码位区间在 `candidate.LEAN_ID_REST`）。
+不用 Python 的 `\w`：它把 `ᶜ`、`ᵀ`、`ᵒᵖ`、`²`、`λ`、`Π`、`Σ` 也算成字母数字，而 Lean 不把它们当标识符字符，`h1ᶜ` 是对 `h1` 取补，写到的就是 `h1`。
+最初用的是 `\w`，这几种写法因此漏掉了，对调名字后的陈述会通过；现已改正。
 
 | 文本 | 是否算写到 `h1` | 原因 |
 | :--- | :--- | :--- |
 | `P h1`、`(h1)`、`¬h1`、`@h1 x` | 算 | 前后都不是标识符字符 |
 | `h1.symm`、`h1.1` | 算 | 对 `h1` 取字段，引用的就是 `h1` |
+| `h1ᶜ`、`h1ᵀ`、`h1²`、`h1⁻¹`、`λh1` | 算 | 紧挨着的字符在 Lean 里不是标识符字符 |
 | `«h1»` | 算 | 与 `h1` 是同一个标识符，比较前去掉 `«»` |
-| `h10`、`h1'`、`h1_x`、`h₁₀`（对 `h₁`） | 不算 | 是别的标识符 |
-| `foo.h1`、`x.h1.symm` | 不算 | 前面紧挨着点：是 `foo` 的字段或别的命名空间里的名字 |
-| `h1!`、`h1?` | 算 | 在 Lean 里是别的标识符，这里宁可多报 |
+| `h10`、`h1'`、`h1_x`、`h₁₀`（对 `h₁`）、`h1é` | 不算 | 是别的标识符 |
+| `foo.h1`、`x.h1.symm` | 不算 | 点紧跟在标识符字符之后：是 `foo` 的字段或别的命名空间里的名字 |
+| `(f x).h1`、`.h1`、`a...h1` | 算 | 点前面不是标识符字符，说不准，按写到处理 |
+| `h1!`、`h1?` | 算 | 在 Lean 里是别的标识符，这里按写到处理 |
 
-这条规则宁可多报，多报的代价只是一个 `unknown`：
+有意多报的几处，代价只是一个 `unknown`：
 
+- 上表最后两行；
 - 文本里的绑定变量恰好与某个前提名同名（`∀ h1, …`）也算写到；
 - 候选拿陈述里出现的标识符当前提名（例如把前提叫作 `lam`，在 Lean 里它会遮住后面文本里的变量 `lam`）也算；
-- 不是普通标识符的前提名（带点、空白、`!`、`✝` 等）没法按记号核对，一律算被写到。
+- 不是普通标识符的前提名（带点、空白、`!`、`✝`、上标等）没法按记号核对，一律算被写到。
 
-已提交结果没有走到这条规则：证据包里 48 条声明的前提与结论都不写自己的前提名，计分的 3 条自由陈述（生成器的三条）没有一条触发它
-（报告的 `premise_name_reference_scan`，现算）。它只由测试里的合成陈述覆盖
-（`test_free_statement_whose_text_refers_to_a_premise_name_is_bound_by_name`、`test_identifier_matcher_finds_whole_lean_identifiers_only`）。
-带声明的候选不走这条规则，它本来就按名字与回执逐项绑定。
+这条规则并不是只会多报：它只看得见写出来的前提名。看不见的情形见下面两小节，其中一类至今没有处理。
 
-加这条规则前后，已提交的 100 个候选的结论、原因码、缺项与每条计分结果的摘要逐条相同（accepted 3，rejected 64，unknown 33），
+### 文本里没写出来的项
+
+陈述的文本里可以有一项没有写出来，这一项可以指向某条前提而不出现它的名字。最常见的是 Lean 打印器的省略。
+内核文本（`kernel_pp`）由 `Evidence.lean` 用缺省选项的 `ppExpr` 打印，其中 `pp.proofs` 为假：凡不是单个名字的证明项都印成 `⋯`。
+槽位工具链上的实际输出：
+
+```
+theorem probe (h1 : 1 = 2) (h2 : 3 = 4) (h3 : P h1.symm) (h4 : P h2) : P (Eq.trans h1 rfl)
+印出来是：  h3 : P ⋯      h4 : P h2      结论 P ⋯
+```
+
+所以 `h3 : P h1.symm` 印出来是 `h3 : P ⋯`。文本里没有前提名，按记号查不到引用；把 `h1`、`h2` 对调后的另一条陈述印出来一模一样，
+原先会被当成隐藏引理通过。这时退回按名字比较也不成立：`P ⋯` 里省掉的可以是 `h1.symm`，也可以是 `h2.symm`，
+名字、文本、顺序都相同的两段文本可以是两条不同的陈述。
+
+规则（`candidate.omitted_term_markers`）：隐藏记录或候选的任何一段前提、结论文本里（let 绑定代入前后都查）有下面的记号时，
+自由陈述一律 `unknown`，原因码 `free_statement_text_omits_a_term`，名字逐对相同也不行；不拒绝，也不晋升。
+
+| 记号 | 是什么 |
+| :--- | :--- |
+| `⋯` | Lean 打印器省掉的项：证明项、过深的项、超出步数的项 |
+| `…`、`..`（含 `...`） | 省略号；`{ s with .. }` 里的 `..` 是「其余照填」。区间记法 `a...b` 也算（多报） |
+| 单独的 `_`，`?m.5`、`?_`、`?a` | 待填的洞与元变量，由合一或上下文填上。`fun _ => 0` 里的 `_` 也算（多报） |
+| `by …` | 策略块。`by assumption`、`by simp [*]` 取到哪条前提，由上下文里前提的类型与顺序决定 |
+| `‹A›` | 按类型在上下文里找一条假设 |
+| `sorry` | 没有给出的项 |
+
+`x_1`、`_y`、`xs.get? i`、`xs[i]?`、`by_parts`、`x.by` 不算。找到的记号列在逐跳记录的 `omitted_term_markers` 里（只在自由陈述、且确有时才有这一项）。
+
+**仍然看不见、没有处理的一类。** 打印器对隐式参数与实例参数不留任何记号：`def R {a b : Nat} {h : a = b} : Prop` 之下，
+`(h5 : @R 1 2 h1)` 印出来是 `h5 : R`；`[inst : Fact p]` 这样的前提被实例查找用到时，文本里也没有它。
+这样的引用从文本里看不出来：两条不同的陈述印出来的文本相同，本入口仍会把它们当成同一条。
+要补上得换一种比较方式（比较内核导出的表达式树，或让导出把隐式参数全印出来），那要改 #45 的 `Evidence.lean`，本分支没有做。
+
+### 自由陈述与 let 绑定
+
+let 绑定写在陈述的冒号之后，只管结论，管不到前提。而代入（`candidate.self_contained`）是整词文本替换，对前提文本也照样替换。
+候选的 let 绑定是候选自己交来的，等于一条它自己定的改写规则：
+
+```
+隐藏引理：        (h1 : A) (h2 : B) (h3 : P h2) : C
+交来的自由陈述：  (h1 : A) (h2 : B) (h3 : P h1) : C    外加 let h1 := h2
+```
+
+后一条的前提说的是 `P h1`，是另一条陈述。但代入之后它的前提文本成了 `P (h2)`，与隐藏引理逐字相同，带名字的陈述摘要也相同，
+原先就这样通过了：上一小节按名字的规则已经发现 `h1` 被写到，随后却被代入绕了过去。不写前提名时也一样，
+前提 `X t` 加上 `let t := c` 会被当成隐藏引理的 `X c`。
+
+规则（`candidate.let_binding_conflicts`）：出现下面任何一种情形，自由陈述一律 `unknown`，
+原因码 `free_statement_let_binding_not_comparable`；不拒绝，也不晋升。
+
+| 情形 | 含义 |
+| :--- | :--- |
+| `candidate_let` | 自由陈述自己带 let 绑定（任何一条，哪怕只用在结论里或根本没用上）。自由陈述要把陈述写全 |
+| `hidden_let_named_like_a_premise` | 隐藏记录的 let 绑定名与某个前提名相同（两边的前提名都算） |
+| `hidden_let_in_premise_text` | 隐藏记录的 let 绑定名出现在它自己的前提文本里，代入会改写这条前提 |
+| `hidden_let_token_boundary_unclear` | 隐藏记录的结论或 let 取值里，整词替换认出的绑定名位置与按 Lean 的记号边界认出的不一致：`tᶜ` 不会被替换（Lean 里它是对 `t` 取补），`t?` 会被替换（Lean 里它是另一个标识符），`«t»` 替换后引号还留着 |
+
+找到的情形列在逐跳记录的 `let_binding_conflicts` 里，格式是 `<情形>:<绑定名>`（只在自由陈述、且确有时才有这一项）。
+`free_statement()` 从不写 let 绑定；带 let 绑定的自由陈述只能是从文件交来的，它仍通得过形状检查，结论是 `unknown`，不是契约错误。
+隐藏记录的 let 绑定不碰前提时照常代入后比较，自由陈述把结论写全就可以通过（#58 样例的三个绑定就是这样）。
+带声明的候选不走这条规则：它按声明、来源与回执逐项绑定。let 代入本身不做作用域分析的限制没有变，见「未覆盖」。
+
+三条规则的先后：先看 let 绑定，再看没写出来的项，最后看前提名；`free_statement_binding` 的 `blocked_by` 写明是哪一条拦下的，
+三份清单（`referenced_premise_names`、`omitted_term_markers`、`let_binding_conflicts`）每次都给全。
+
+### 这三条规则与已提交的结果
+
+已提交结果没有走到这三条规则中的任何一条（报告的 `premise_name_reference_scan`，现算）：
+
+- 证据包里 48 条声明的前提与结论都不写自己的前提名，也都没有上面那些记号；
+- 计分的 3 条自由陈述（生成器的三条）没有一条写到前提名、带那些记号或带 let 绑定；
+- 带 let 绑定的记录只有 #58 的公开样例（3 个绑定），没有一个碰到前提。
+
+以上都是按文本查的，查不到隐式参数与实例参数。带槽位 Lean 时，测试另在内核里直接查一遍，不看文本
+（`test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on`，没有 Lean 时跳过）：
+48 条声明里，没有哪一条前提出现在别的 binder（变量或前提）的类型里或结论的表达式里，隐式参数与实例参数也算在内。
+所以已提交的声明里没有依赖型假设。
+
+这三条规则只由测试里的合成陈述覆盖：
+
+- `test_free_statement_whose_text_refers_to_a_premise_name_is_bound_by_name`、`test_identifier_matcher_finds_whole_lean_identifiers_only`；
+- `test_free_statement_with_a_term_the_text_does_not_spell_out_is_never_bound`；
+- `test_free_statement_is_not_compared_through_let_bindings_that_touch_premises`；
+- `test_score_subcommand_does_not_accept_the_three_reviewed_free_statements`（同样的输入从文件经 `score` 子命令）；
+- `test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms`（带 Lean 时：标识符字符的码位区间与工具链逐个相同，
+  打印器确实把 `P h1.symm` 印成 `P ⋯`、把隐式参数那一条印成 `R`）。
+
+带声明的候选不走这三条规则，它本来就按名字与回执逐项绑定。
+
+加这三条规则前后，已提交的 100 个候选的结论、原因码、缺项与每条计分结果的摘要逐条相同（accepted 3，rejected 64，unknown 33），
 逐候选计分文件的自摘要也没有变；变的是报告的说明文字与下面几个新增字段，所以报告摘要变了。
 
-这条规则带来的输出变化只有新增，没有改名或删除：
+这三条规则带来的输出变化只有新增，没有改名或删除：
 
-- 原因码 `free_statement_references_premise_name`（结论 `unknown`），也会出现在 `recheck.blocks_promotion` 里；
-- 逐跳记录 `relation_evidence` 一跳的 `aligned_by` 多一个取值 `not_aligned`；同一跳多一项 `referenced_premise_names`（只在上述情形出现）；
-- 报告多一个顶层字段 `premise_name_reference_scan`；`pair_trace` 多三项 `accepted_reachable`、`recheck_blocks_promotion`、
+- 原因码 `free_statement_references_premise_name`、`free_statement_text_omits_a_term`、`free_statement_let_binding_not_comparable`
+  （结论都是 `unknown`），也会出现在 `recheck.blocks_promotion` 里；
+- 逐跳记录 `relation_evidence` 一跳的 `aligned_by` 多一个取值 `not_aligned`；同一跳多三项 `referenced_premise_names`、
+  `omitted_term_markers`、`let_binding_conflicts`（各自只在上述情形出现）；
+- 报告多一个顶层字段 `premise_name_reference_scan`（后两条规则的扫描结果也在里面：`kernel_declarations_with_an_omitted_term_marker`、
+  `free_statements_with_an_omitted_term_marker`、`free_statements_with_a_let_binding_conflict`、`free_statements_carrying_let_bindings`、
+  `public_sample_record`、`candidates_with_related_reason_codes`）；`pair_trace` 多三项 `accepted_reachable`、`recheck_blocks_promotion`、
   `accepted_unreachable_because`（见「二、#49 遮蔽目标检索的 1 个支持配对」）。
 
 ### 固定源复核的规则
@@ -326,6 +428,8 @@
    隐藏记录的陈述摘要与关系标签、候选的来源与版本，都等于回执 `binding` 里被复核的那条；带声明的候选，陈述摘要（含前提名与顺序）也要等于它。
    自由陈述用的是隐藏声明的回执，绑定分两段：隐藏记录与回执逐项相同；自由陈述与隐藏记录，在两边文本都不写前提名时按不看前提名的陈述摘要相同，
    有前提名被写到时按带名字的陈述摘要相同且（前提名，文本）逐对相同，否则不绑定（`free_statement_references_premise_name`）。
+   任何一边的文本里有没写出来的项、或 let 绑定碰到前提时一律不绑定
+   （`free_statement_text_omits_a_term`、`free_statement_let_binding_not_comparable`）。
    只把候选登记的回执编号改成一份必过项全过的回执，过不了这一条。
    `required_checks_passed` 的回执不是整体通过，结果的 `recheck.unexecuted_checks` 列着没执行的项。
 3. 补证是关于这条声明、这个槽位、这份源码摘要、**这道题的目标**的。针对别的目标的补证不参与任何结论，包括拒绝。
@@ -385,7 +489,7 @@
 | `fixed_source_recheck_missing` / `_unbound` / `_failed` / `_not_run` | unknown | 没有回执 / 回执不属于该候选或不是关于隐藏声明的 / 复核未过（含 `pm-atlas` 重新索引与记录不一致，此时同槽位不带图谱摘要的记录的回执也算）/ 内核对照未运行 | 真实；`pm-atlas` 不一致为合成 |
 | `hidden_statement_differs_from_fixed_source` | unknown | 隐藏记录的陈述或关系标签与回执里被复核的不同（例如被截断） | 合成 |
 | `candidate_variant_not_fixed_source` | unknown | 候选带变体标签 | 合成 |
-| `candidate_premises_differ_from_fixed_source` / `candidate_statement_differs_from_fixed_source` | unknown | 带声明的候选：前提名列表 / 陈述摘要与回执里被复核的不同。自由陈述只有后一个：文本不写前提名时，它与隐藏记录的不看前提名的陈述摘要不同（文本写到前提名时见 `free_statement_references_premise_name`） | 合成 |
+| `candidate_premises_differ_from_fixed_source` / `candidate_statement_differs_from_fixed_source` | unknown | 带声明的候选：前提名列表 / 陈述摘要与回执里被复核的不同。自由陈述只有后一个：文本不写前提名时，它与隐藏记录的不看前提名的陈述摘要不同（文本写到前提名、有没写出来的项、或 let 绑定碰到前提时，见下面三个 `free_statement_…` 原因码） | 合成 |
 | `candidate_source_differs_from_fixed_source` / `candidate_version_differs_from_fixed_source` | unknown | 候选的来源 / 版本字段与回执里被复核的不同 | 合成 |
 | `evidence_missing` / `evidence_not_bound` | unknown | 没有补证 / 补证是别的声明、槽位或源码摘要的 | 真实 |
 | `evidence_goal_not_bound` | unknown | 补证针对的不是本题目标 | 合成（用真实证据配另一目标） |
@@ -394,6 +498,8 @@
 | `evidence_not_kernel_verified` / `premise_not_covered_by_evidence` / `premise_source_kind_unsupported` / `premise_source_isolation_unverified` | unknown | 标为支持但缺两次核验记录或公理越界 / 有前提不在轨迹里 / 来源不是事实来源 / 没有依赖闭包，无法确认来源不依赖隐藏声明 | 合成 |
 | `premise_names_differ_from_hidden` | unknown | 只对带声明的候选：补证是关于隐藏声明的，而候选的（前提名，文本）与隐藏记录不逐对相同，按名对回来源会错位。自由陈述不会得到这个码，它对应的是下一行 | 合成 |
 | `free_statement_references_premise_name` | unknown | 只对自由陈述：隐藏记录或候选的某个前提名作为完整的标识符记号出现在任何一边的前提或结论文本里（依赖型假设），而候选的（前提名，文本）与隐藏记录不逐对相同，或带名字的陈述摘要不同。按文本比较不成立，按名字又对不上，不下结论；回执一关也记这个码 | 合成 |
+| `free_statement_text_omits_a_term` | unknown | 只对自由陈述：隐藏记录或候选的前提或结论文本里有没写出来的项（Lean 打印器省掉的 `⋯`，`…`、`..`，待填的 `_`、`?m`，`by …`，`‹A›`，`sorry`）。那一项可以指向某条前提而不出现它的名字，文本没有把陈述写全；名字逐对相同也不下结论；回执一关也记这个码 | 合成 |
+| `free_statement_let_binding_not_comparable` | unknown | 只对自由陈述：自由陈述自己带 let 绑定，或隐藏记录的 let 绑定名与某个前提名相同、出现在前提文本里，或代入用的整词边界与 Lean 的记号边界不一致。代入 let 会改写前提文本或换错位置，比较不可靠，不下结论；回执一关也记这个码 | 合成 |
 | `v4_proxy_not_released:<情形>` | unknown | V4 代理量放不了行（等式改写、对称、关系未标注） | 合成 |
 | `trajectory_not_verified` | unknown | 标为自主搜索的候选陈述与来源都对，但没有交产生它的轨迹的防泄漏审计 | 合成 |
 | `evidence_derivation_not_verified` | unknown | 补证轨迹表示不成 #34 的推导，或表示出来通不过 `verify_derivation`（补证条目的结构自检） | 合成 |
@@ -502,12 +608,12 @@ issue 层面的状态在报告的 `issue_acceptance` 里，未过项在 `unmet_i
 
 | 文件 | SHA-256 |
 | :--- | :--- |
-| `research/multi_premise/data/int1-report.json` | `51d8454504aadc7d4798552e25836bfb0b6a769c6f86d7027e91dc48b1e35ff1` |
-| `research/multi_premise/data/int1-report.md` | `ea2fa0cfe0a39d933415b4c747608fde40219ffb486e2d123dc08d796e42a0a4` |
+| `research/multi_premise/data/int1-report.json` | `c923ced604478b642cd75c5b14bc5581fbfff7553d03f1c7ce135710905a8df5` |
+| `research/multi_premise/data/int1-report.md` | `c351afc4149acef760efa9efb15ec99c6d8e3bbd8ac8038cfb2df3b0b60090b5` |
 | `research/multi_premise/data/kernel-evidence.json` | `80d587ad4e3827725bb3ddb9e28d09b29db81071b694f84aad57d74164b5e1f2` |
 | `research/multi_premise/data/kernel-evidence.replay.lean` | `d2da15310aa79778080b6ba114bb2d9bdb4613fbd855cb479330581e6ac150db` |
 
-报告自摘要 `a039bd6c06aec079cca06ce2895b7d144cdb175edf7ee24d39f4f9b12fcf6ca7`，
+报告自摘要 `f5a65b1d8448dec25af0d805b8d7fba9e1eabafaf6eafa6992846ee22ee324ae`，
 证据包自摘要 `a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936`。
 这些文件不含时间、耗时、路径或主机信息。
 
@@ -701,15 +807,24 @@ k3 恒等式的前提与结论都不写前提名，所以这里前提名可以�
   取值里的变量被别的绑定遮住时，代入后的文本说的也不再是原来那条陈述。多数情形的结果是陈述对不上（拒绝或未知），但这一点没有保证：
   实测 `let t := c` 加结论 `∀ c, f t c`，与不带 let 的结论 `∀ c, f (c) c` 得到同一个陈述摘要，而前者的 `t` 指的是外层的 `c`，两条陈述含义不同
   （测试 `test_let_substitution_is_textual_and_not_scope_aware` 记着这一点）。这种情形没有处理。
+  自由陈述自己带的 let 绑定现在一律不参与比较（见「自由陈述与 let 绑定」），所以对自由陈述，这种遮蔽只可能出在保管方的隐藏记录一侧；
+  带声明的候选两侧都还可能出。
   已提交结果里只有 #58 样例的记录带 let 绑定，它的前提、结论与三个绑定的取值里都没有绑定变量，不受影响。
 - 隐藏引理有两条文本完全相同的前提时，判据的集合比较会把它们合并，本入口直接给 `unknown`（`premise_text_collision`），没有处理。
 - 传递依赖的隔离只对内核证据包里的来源声明做了；取自 #49 语料报告的证据行没有依赖闭包，遇到可见声明来源时给 `unknown`。
-- 自由陈述与隐藏记录怎么比，取决于文本里有没有写到前提名（规则见「自由陈述什么时候可以不看前提名」）：
+- 自由陈述与隐藏记录怎么比，由三条规则决定（见「自由陈述什么时候可以不看前提名」及其后两小节）：
+  - let 绑定碰到前提（含自由陈述自己带 let 绑定）：结论是 `unknown`（`free_statement_let_binding_not_comparable`）。
+  - 任何一边的文本里有没写出来的项（`⋯`、`…`、`..`、`_`、`?m`、`by …`、`‹A›`、`sorry`）：结论是 `unknown`（`free_statement_text_omits_a_term`），
+    名字逐对相同也不行。
   - 两边的前提名都不作为完整的标识符记号出现在任何一边的前提或结论文本里：按前提文本对齐（代入 let 后严格归一化，精确相等），前提名与顺序不参与。
   - 只要有一个前提名被写到：候选的（前提名，文本）必须与隐藏记录逐对相同，带名字的陈述摘要也必须相同，
-    否则结论是 `unknown`（`free_statement_references_premise_name`），不拒绝，也不晋升。
-  - 这条规则只由合成用例覆盖：已提交语料里没有带依赖型假设的声明（48 条声明里 0 条），没有真实样例。
-    「有没有写到」只按文本里的记号判断，不解析 Lean 语法，宁可多报：绑定变量与某个前提名同名、前提名不是普通标识符，都会落到 `unknown`。
+    否则结论是 `unknown`（`free_statement_references_premise_name`）。三种 `unknown` 都不拒绝，也不晋升。
+  - **仍会误收的一类：** 打印器不留任何记号的隐式参数与实例参数（`{h : a = b}`、`[inst : Fact p]`）也可以指向某条前提，从文本里看不出来。
+    这样的两条不同陈述印出来的文本相同，本入口仍会把它们当成同一条。没有处理；要补上得比较内核导出的表达式树，或让导出把隐式参数印出来。
+  - 这三条规则只由合成用例覆盖：已提交语料里没有带依赖型假设的声明。按文本查，48 条声明里 0 条写到自己的前提名、0 条带那些记号；
+    带槽位 Lean 时测试另在内核里查了一遍（含隐式参数与实例参数），也是 0 条。没有真实样例。
+  - 规则只按文本里的记号判断，不解析 Lean 语法。有意多报的写法（绑定变量与某个前提名同名、`h1!`、`(f x).h1`、`fun _ => 0`、区间记法 `a...b`、
+    不是普通标识符的前提名）都会落到 `unknown`。
   - 漏判仍在：绑定变量换了名字、被写到的前提整体换名、或逻辑等价但写法不同的同一条陈述对不上，结果是拒绝或未知。
   - 以上都是本评分入口的限制，不是搜索一侧的外部阻塞。
 - 自由陈述的补证仍是保管方对隐藏声明的那一条（阻塞 5）：通过说明的是「这条陈述就是隐藏引理，而隐藏引理有内核核验过的来源」，
@@ -809,10 +924,18 @@ k3 恒等式的前提与结论都不写前提名，所以这里前提名可以�
 21. **轨迹审计的范围有限。** 评分入口不重做轨迹审计，核对不了交来的审计是不是真的审过产生这条候选的轨迹；
     伪造一份有效的审计记录，照抄的自由陈述仍会被计入搜索成功。已提交结果里只有生成器的 3 条候选做了审计，
     且 #34 的审计只查节点编号与泄漏词表；审计无效、审计未交、推导自检不通过这三条路径只有合成输入走到过。
-22. **自由陈述的比较仍有缺口，补上的那一处只有合成用例。** 两边文本都不写前提名时，它与隐藏记录的回执绑定（`unnamed_statement_sha256`）
-    和轨迹对齐只看代入 let 后的前提文本与结论，前提名不参与。文本写到某个前提名（依赖型假设）时，文本相同而名字所指不同的两条陈述
-    原先会被当成同一条；现在这种情形退回按名字的精确绑定，名字对不上记 `unknown`（`free_statement_references_premise_name`）。
-    这条规则没有任何已提交的候选走到，没有真实样例，只按文本里的记号判断，不解析 Lean 语法。
+22. **自由陈述的比较仍有缺口，补上的三处只有合成用例。** 两边文本都不写前提名时，它与隐藏记录的回执绑定（`unnamed_statement_sha256`）
+    和轨迹对齐只看代入 let 后的前提文本与结论，前提名不参与。这种比较有三处原先会把两条不同的陈述当成同一条，现在都记 `unknown`：
+    - 文本写到某个前提名（依赖型假设）时，文本相同而名字所指不同。现在退回按名字的精确绑定，名字对不上记
+      `free_statement_references_premise_name`。判断「写到」用的标识符字符原先取 Python 的 `\w`，漏掉 `h1ᶜ`、`h1²`、`λh1` 这类写法，现改为照抄 Lean 4。
+    - 文本里有没写出来的项。内核文本里 Lean 打印器把 `h3 : P h1.symm` 印成 `h3 : P ⋯`，文本里没有前提名，上一条规则看不见。
+      现在只要有 `⋯`、`_`、`by …` 这类记号就记 `free_statement_text_omits_a_term`，名字逐对相同也不行。
+    - 自由陈述自己带 let 绑定。代入会改写前提文本，把上面按名字的规则绕过去。现在带 let 绑定的自由陈述、以及隐藏记录的 let 绑定碰到前提的情形，
+      都记 `free_statement_let_binding_not_comparable`。
+
+    **仍会误收的一类没有处理：** 打印器不留任何记号的隐式参数与实例参数也可以指向某条前提，这样的两条不同陈述印出来的文本相同，
+    本入口仍会把它们当成同一条（见「文本里没写出来的项」）。
+    这三条规则没有任何已提交的候选走到，没有真实样例，只按文本里的记号判断，不解析 Lean 语法。
     漏判仍在：绑定变量换名、被写到的前提整体换名、或等价但写法不同的同一条陈述对不上（拒绝或未知）。
     此外它的补证仍是保管方对隐藏声明的那一条，通过说明的是「这条陈述就是隐藏引理」，不是「内核核验了这条自由陈述」。
 23. **#49 语料报告证据行的「内核核验过」是推定的，不是读出来的。** `corpus_row_evidence` 给每条 `supported` 的语料行写死
