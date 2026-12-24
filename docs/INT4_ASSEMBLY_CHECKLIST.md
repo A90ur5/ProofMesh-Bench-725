@@ -100,7 +100,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 
 - 输出目录必须是新的或空的，并且放在仓库之外（放在仓库里会让工作树变脏，报告的 `git.dirty_at_end` 会记下来，第 8 步也可能因此跑不了）。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
 - `run` 的退出码：`0` 全部步骤 `passed`；`1` 有步骤 `failed`；`3` 没有失败，但有步骤 `skipped` 或 `not_available`；`2` 用法错误（例如输出目录非空、`--only` 给了不存在的步骤）。退出码只说明步骤的状态，**不说明这是不是验收运行**：HEAD 不在基线分支上，或者 `--git-base` 不是默认的 `origin/dev` 时，`run` 在标准错误上打印 `NOT AN ACCEPTANCE RUN`，Markdown 报告开头也有同样的提示，即使 26 步全过、退出码是 0。
-- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒（`bab759a` 上量的）；三个模块都在的合并上，早先约 335 秒，INT-1 与 INT-3 的测试增多之后（第 16 节第二次合并预演）是 404 秒与 406 秒。全量单测与门控测试占大部分。
+- 单步时间上限默认 1800 秒（`--timeout`）。耗时只供安排时间参考，是一台 Linux 机器上各一次的读数，不是基准：本分支上全部步骤 162 秒（`bab759a` 上量的）；三个模块都在的合并上，早先约 335 秒，INT-1 与 INT-3 的测试增多之后（第 16 节第二次合并预演）是 404 秒与 406 秒（`07a83ed`，工具 `0.4.0`），`0.5.0` 上重跑是 408 秒与 410 秒（`297c474`）。全量单测与门控测试占大部分。
 - 子进程一律用 `sys.executable` 和环境变量里的二进制启动，不访问网络，不调用任何模型。
 - `--only <步骤>...` 只跑选中的步骤，其余记 `skipped`（`not_selected`）。带 `--only` 的报告不能用于判定。
 - `--git-base` 是 KB 校验的基线，也是判断 HEAD 是否在 `dev` 上的引用，默认 `origin/dev`（本地没有 `dev` 分支时 `--git-base dev` 会失败）。工具把它解析成提交写进报告的 `git.base_sha`。验收运行不要改这个参数，它只供调试用。用 `--git-base HEAD` 会让 KB 的 append-only 检查与自己比较，HEAD 也会被读成“在基线上”（`head_on_base = true`），合入前的提交因此看上去和合入后的一样。所以只要基线引用不是默认的 `origin/dev`，`run` 就打印 `NOT AN ACCEPTANCE RUN`，判定单记一条缺项 `git_base_not_default`，不会得到 `go`。
@@ -523,7 +523,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 再往后又改过一次：`1362d86` 把工具对齐到 INT-1 `ea34ef8` 与 INT-3 `493c042`（第 14 步按回执的真实状态核对，第 14、15、16、23、24 步多了转录字段，门控清单从 35 项补到 42 项），工具版本升为 `0.4.0`。本小节和下面“合并预演”的读数都是在此之前、在各自写明的旧提交上量的，没有重跑；`0.4.0` 上的读数只在“第二次合并预演”里。
 
-之后按又一轮复核再改过一次，工具版本升为 `0.5.0`（改了什么见“复核中发现并已处理的问题”的最后一段）。第 12、14、17、23 步多了期望，报告的 `totals` 多了 `module_unmet_items_unreadable`，一部分未过项的编号带上了内容摘要，所以 `0.5.0` 的 `deterministic_sha256` 与此前各版本的读数都不同。下面凡是写明旧提交的读数都没有在 `0.5.0` 上重跑，文中出现的旧编号（例如 `int1:issue_acceptance:4:partial`）是当时工具给的编号。
+之后按又一轮复核再改过一次，工具版本升为 `0.5.0`（改了什么见“复核中发现并已处理的问题”的最后一段）。第 12、14、17、23 步多了期望，报告的 `totals` 多了 `module_unmet_items_unreadable`，一部分未过项的编号带上了内容摘要，所以 `0.5.0` 的 `deterministic_sha256` 与此前各版本的读数都不同。下面凡是写明旧提交的读数都没有在 `0.5.0` 上重跑，文中出现的旧编号（例如 `int1:issue_acceptance:4:partial`）是当时工具给的编号；`0.5.0` 上的读数只在“第二次合并预演”里写明 `297c474` 的那一小节。
 
 **本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
@@ -592,9 +592,20 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 ### 第二次合并预演（2026-12-24）
 
-**这仍然是本地的合入前预演，不是验收运行，也不是独立复跑。** 两遍都由同一个人在同一台 Linux x86_64 机器上执行，用的是同一份二进制（早先从 `dev@dfa9ed8` 构建的那三个，这次没有重新构建）；被合并的代码都没有合入 `dev`，其中一部分没有经过复核（PR #63，以及尚未提交 PR 的 INT-1、INT-3 本地分支）。
+**这仍然是本地的合入前预演，不是验收运行，也不是独立复跑。** 每一轮的两遍都由同一个人在同一台 Linux x86_64 机器上执行，用的是同一份二进制（早先从 `dev@dfa9ed8` 构建的那三个，没有重新构建）；被合并的代码都没有合入 `dev`，其中一部分没有经过复核（PR #63，以及尚未提交 PR 的 INT-1、INT-3 本地分支）。
 
-起因是 INT-1 与 INT-3 在上一次预演之后又有改动，本工具的期望值和门控清单跟着对齐（`1362d86`，工具 `0.4.0`；`e7e42dd` 更新本文）。预演分支 `int/preview-assembly` 只存在于本机，在上一次预演的基础上继续以 `--no-ff` 合并：INT-1 本地分支 `ea34ef8`、INT-3 本地分支 `493c042`（中途在 `129aa92` 上合并过一次）、本分支 `e7e42dd`；PR #63 仍是 `353b662`。合并没有冲突，合并提交 `07a83ed`；相对 `dev` 只新增 82 个文件，没有改动任何已有文件。**下面的读数全部出自这个合并提交**（本分支 `e7e42dd`）。本条记录是预演之后用单独的提交加进本文的，那次提交只改本文；两遍预演没有在它之后重跑，所以下面的 HEAD 和摘要对应 `07a83ed`，不对应加入本条记录之后的提交。
+这一条记着同一天的两轮读数，出自两个不同的合并提交，不能混着读：
+
+| 读数 | 出自预演分支的合并提交 | 当时本分支的提交 | 工具版本 | `deterministic_sha256` |
+| :--- | :--- | :--- | :--- | :--- |
+| 第一轮（下面“`07a83ed` 上的读数”） | `07a83ed` | `e7e42dd` | `0.4.0` | `aa86822a…eaaf907` |
+| 第二轮（下面“`297c474` 上的读数”） | `297c474` | `47e5c76` | `0.5.0` | `6097ab3a…00ab6cd9` |
+
+预演分支 `int/preview-assembly` 只存在于本机，一路以 `--no-ff` 合并。两个合并提交之间还有一个 `9bb3fe2`（合并本分支 `eb416b6`，那次提交只改本文），本文没有记它上面的任何读数。三个模块在两轮里是同一批提交：INT-1 `ea34ef8`、PR #63 `353b662`、INT-3 `493c042`；两轮之间变的只有本分支（工具、测试、本文）。两个小节都是事后用只改本文的提交写进来的，26 步预演没有在那些提交之后重跑，所以两个小节里的 HEAD 和摘要分别对应 `07a83ed` 与 `297c474`，不对应写入这些文字的提交。
+
+#### `07a83ed` 上的读数（本分支 `e7e42dd`，工具 `0.4.0`）
+
+起因是 INT-1 与 INT-3 在上一次预演之后又有改动，本工具的期望值和门控清单跟着对齐（`1362d86`，工具 `0.4.0`；`e7e42dd` 更新本文）。预演分支 `int/preview-assembly` 只存在于本机，在上一次预演的基础上继续以 `--no-ff` 合并：INT-1 本地分支 `ea34ef8`、INT-3 本地分支 `493c042`（中途在 `129aa92` 上合并过一次）、本分支 `e7e42dd`；PR #63 仍是 `353b662`。合并没有冲突，合并提交 `07a83ed`；相对 `dev` 只新增 82 个文件，没有改动任何已有文件。**这一小节的读数全部出自这个合并提交**（本分支 `e7e42dd`，工具 `0.4.0`），没有在之后的任何提交上重跑。
 
 预演之前先在合并上跑了四项检查：本单的测试文件 88 条全部执行，失败 0、跳过 0；全量单测 737 条全部执行，失败 0、跳过 0；`runner-v1` 干跑退出码 0（`verdict = not_run`）；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`。
 
@@ -608,13 +619,36 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 - INT-1 自报的未过项现在是 6 条，原样进入报告和判定：`int1:unmet:pair_49_does_not_close`、`int1:unmet:no_autonomous_masked_positive`、`int1:unmet:planted_positive_not_pure_real_corpus`、`int1:unmet:depends_on_unmerged_pr58`、`int1:unmet:fixed_source_recheck_not_fully_executed`、`int1:issue_acceptance:4:partial`。第五条是 `ea34ef8` 新报的，工具没有为它改任何判定代码。INT-3 没有报未过项。
 - `decide` 用随附的门禁快照，带上第二遍的报告：四个场次均为 `no_go`。离线单轮 4 条负面事实、8 条证据缺口；付费三组、两轮、公网各 5 条、8 条。8 条证据缺口是 `head_not_on_git_base`、上面 6 条 `module_unmet_item:*`、`gate_snapshot_unconfirmed`。负面事实是 `gate_not_met:int_modules_merged_same_sha`、`gate_not_met:issue35_semantic_export_merged`、`gate_not_met:independent_rerunner`、`gate_not_met:issue36_independent_sealing`，付费三组另加 `gate_not_met:issue40_budget`，两轮另加 `gate_not_met:issue37_recovery`，公网另加 `gate_not_met:issue38_dual_identity_receipts`。
 
-这一次没有做的：
+这一遍没有做的：
 
 - 没有用手写的全 `met` 门禁文件再判一次。
 - 缺二进制、缺 Lean、旧解释器这几种环境，没有在这个合并上整套重跑。只做了两件小的：在本分支 `e7e42dd` 上（三个模块都不在），本单的测试文件 88 条里跳过 3 条（等三个模块合入），全量单测 508 条里跳过同样 3 条，失败 0；用 Python 3.9.25、空环境（`PATH=/usr/bin:/bin`，没有二进制、没有 Lean）跑本单的测试文件，88 条里跳过 6 条，失败 0。
 - 调试时在一个用完即弃的克隆里（`1362d86` 的合并，不是上面的合并提交）只跑过 INT-1、INT-3 的几步：去掉 `PM_ATLAS_BIN` 后 `int1.recheck` 仍然 `passed`，INT-1 报本次运行两项都没有执行；Python 3.9.25、没有 Lean 时 INT-1 以 3 退出，内核导出取自 `committed_artifact`，这一步记 `not_available`（`lean_unavailable`）。这些只是调试读数。
 
-这一次预演里没有发现 INT-1、INT-2、INT-3 的缺陷。记下的事项：
+#### `297c474` 上的读数（本分支 `47e5c76`，工具 `0.5.0`）
+
+起因是推送之前的又一轮复核（见“复核中发现并已处理的问题”的最后一段）：`373b6e1` 改工具和测试，`47e5c76` 更新本文。预演分支在 `9bb3fe2` 上再以 `--no-ff` 合并本分支 `47e5c76`，没有冲突，合并提交 `297c474`；相对 `dev` 仍然只新增 82 个文件，没有改动任何已有文件。**这一小节的读数全部出自这个合并提交。**
+
+预演之前先在合并上跑了四项检查：本单的测试文件 92 条全部执行，失败 0、跳过 0；全量单测 741 条全部执行，失败 0、跳过 0；`runner-v1` 干跑退出码 0；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`。
+
+- 第一遍在预演工作树里，`--role assembler`；第二遍在另一个路径下用 `git clone --no-hardlinks` 新克隆出来、检出同一个提交的检出里，`--role rerunner`（克隆里的 `origin/dev` 从本机取到 `dfa9ed8`）。它只说明工具在一台机器上换一个检出路径，结果不变。
+- 两遍都是 26 步 `passed`，`failed`、`skipped`、`not_available` 各 0 步；退出码 0；408 秒与 410 秒；都用默认的 `--git-base origin/dev`，都打印了 `NOT AN ACCEPTANCE RUN`（`git.head_on_base = false`）；两遍开始和结束时工作树都是干净的。
+- 全量单测 741 条全部执行，跳过 0（比第一轮多的 4 条是本单这一轮新增的用例）。门控测试 61 条全部执行并通过（推断的 6 条 pm-atlas 用例 6/6，符号链接负例 1/1）。矩阵 25 行符合预期，偏离 0 行，取不到实际值 0 行。`hb-full` 六跳相接。
+- 两份报告的 `deterministic_sha256` 相同（`6097ab3a27c5f43357b4b7c5eb3a09f77a367e357f2a5fad45c2a91900ab6cd9`）。它与第一轮的不同是预期之内的：HEAD 不同，工具版本不同，`0.5.0` 的报告多了期望和字段。`compare` 比较 2772 个字段，不一致 0 处，缺口 0 个；加 `--same-binaries` 结论相同。`compare` 照角色标记显示 `independent_pair_claimed = true`，这是第 12 节说的局限，**这两遍不是独立复跑**。
+- 23 例 115 候选：与第 8 节的固定值一致，结论仍是不可测（115 个候选全部被拦截，可计分 0）；重新导出的候选集与冻结集逐条相同，共同样本 23 例 115 候选。
+- `int1.recheck`：回执状态 `required_checks_passed`，不是整体通过；回执摘要 `f8b017e1…bff82942`，与第一轮是同一份回执。`0.5.0` 新加的各条期望在真实回执上全部成立：工具逐项读到 9 个子项（`checks` 里 7 项全是 `passed`，顶层单列的 `atlas_entries_binding = not_run`、`upstream_recheck_from_source = not_available`），由此推出的状态就是 `required_checks_passed`；读不出的子项 0 个，重复 0 个，清单之外的状态词 0 个；未执行 2 项、不适用 0 项、已执行 7 项，与回执顶层三份清单各是同一批。INT-1 输出的 `fixed_source_recheck` 转述的回执状态与回执相同，本次运行的图谱核对是 `passed`，`every_check_executed_this_run = false`。
+- `int1.run`：`unmet_items`、`issue_acceptance` 都是列表；`fixed_source_recheck.receipt_status` 与 `hb-full` 计分里的回执状态同为 `required_checks_passed`。`chain.candidate` 第 4 跳：现场回执、计分、导出清单、重放计分四处的回执摘要相同，四处的回执状态同为 `required_checks_passed`。
+- `int3.run`：`integrity_issues`、`verify_issues` 都是空列表。结构校验标签 `research.ranked_replay.freeze+local_mirror`，读自输出的 `int2_validator`。3 份环境记录的标签都与它相同，`environment/freeze.json` 记两套校验各调用 3 次，`score.json` 与 `verify.json` 各 6 次，所以 Markdown 报告里没有出现“留意”。这些仍然是 INT-3 自报的内容：工具没有“INT-2 的校验被调用过”的证据，报告里现在明写了这一句。`int3.verify_custody`：`anchored = true`，执行检查 11 项，跳过 5 项；没有写环境记录（`no_write_requested`）。
+- 模块自报的未过项仍是 INT-1 的那 6 条，`totals.module_unmet_items_unreadable` 为空，编号没有重复。前 5 条的编号不变；第 6 条的编号现在带内容摘要，是 `int1:issue_acceptance:4:partial:91225df3db630a11`（第一轮的工具给的是 `int1:issue_acceptance:4:partial`，条目内容没有变）。INT-3 没有报未过项。
+- `decide` 用随附的门禁快照，带上第二遍的报告：四个场次均为 `no_go`，阻塞项的条数和代码与第一轮相同，只有上面那一条未过项的编号换了。离线单轮 4 条负面事实、8 条证据缺口；付费三组、两轮、公网各 5 条、8 条。8 条证据缺口是 `head_not_on_git_base`、6 条 `module_unmet_item:*`、`gate_snapshot_unconfirmed`；负面事实与第一轮逐条相同。不带复跑报告再判一次，证据缺口各多一条 `no_independent_rerun_report`（各 9 条），结论同样是 `no_go`。这一轮新加的阻塞项（`git_base_not_default`、`module_unmet_items_unreadable:*`、`module_unmet_item_ids_not_unique`）在真实输出上一条也没有出现。
+
+这一遍没有做的：
+
+- 没有用真实模块、整套 26 步跑一遍 `--git-base HEAD`，也没有用手写的全 `met` 门禁文件再判一次。`--git-base HEAD` 只有两种读数：FakeWorld 的用例，以及一条真实子进程用例（只跑 `selfcheck.runner_dry_run` 一步，核对标准错误、Markdown 和判定里的 `git_base_not_default`），后者在本合并上执行并通过。
+- 复核给的构造输入没有在这个合并上用真实模块重放：它们是在 FakeWorld 里改模块输出，修改前在 `eb416b6` 的导出上、修改后在本分支提交 `373b6e1` 之前的工作树上各跑过一遍（三个模块都不在），是调试读数，不属于上面的预演。
+- 缺二进制、缺 Lean、旧解释器这几种环境，没有在这个合并上重跑，Python 3.9 这一轮完全没有跑。只在本分支 `47e5c76` 上（三个模块都不在，Python 3.13.18，二进制与 Lean 齐备）跑了：本单的测试文件 92 条里跳过 3 条（等三个模块合入），全量单测 512 条里跳过同样 3 条，失败 0。
+
+两遍预演里都没有发现 INT-1、INT-2、INT-3 的缺陷。记下的事项：
 
 - INT-1 的三处说的是同一件事：未过项 `depends_on_unmerged_pr58`、回执里的 `upstream_recheck_from_source = not_available`，以及新报的 `fixed_source_recheck_not_fully_executed`。#58 合入之前，这几条会一直在，判定也会一直被它们挡住，除非维护者逐条签认。
 - 上一次预演记下的 PR #63 两点（README 里的 F 不受测试保护；拒绝方式是未捕获的 `ValueError`）没有变化，PR #63 仍是 `353b662`。
