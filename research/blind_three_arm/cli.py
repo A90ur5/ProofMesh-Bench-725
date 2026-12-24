@@ -15,6 +15,12 @@
 - 4：只有 `verify` 会给。做了的检查都过了，但没有给冻结时另行留存的回执摘要（`--expected-freeze-sha256`），
   结论只是“目录内自洽”（`conclusion = internally_consistent_only_not_anchored`），不算通过：
   连保管端留存的回执一起被重做的运行，在目录内同样自洽。
+  `--expected-freeze-sha256` 有意保持可选（PR #63 把它的预期摘要设成必填）：不给时仍是非零退出、不报通过，
+  同时保管人看得到目录内自洽这一步的结果。`verify` 只有一条路给 0：做了的检查都过，而且给了的冻结摘要对上了。
+
+`freeze`、`score`、`verify`、`run` 的输出里有 `int2_validator`（这次用的是哪套 INT-2 结构校验）和
+`environment_record(s)`（同一件事写进了运行目录的哪个文件、写成没有）。那几个文件在 `environment/` 下，
+随环境而变，不进任何摘要，也没有哪个阶段读它们（见 `envrecord.py`）。
 """
 
 from __future__ import annotations
@@ -25,7 +31,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import int2_binding, pipeline, sample, sim_arms
+from . import envrecord, int2_binding, pipeline, sample, sim_arms
 from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_NOT_ANCHORED, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
 
 
@@ -115,8 +121,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
             # INT-2（PR #63 @ 353b662）绑定元组的第一项：三份冻结快照的摘要，另行留存用。
             "int2_frozen_sha256": result["frozen"]["int2_frozen_sha256"],
             "int2_pack_sha256": result["frozen"]["int2_pack_sha256"],
-            # 用了哪套结构校验（#63 未合入时是本地镜像）；随环境而变，只打印，不进任何文件。
-            "int2_validator_stdout_only": int2_binding.validator_label(),
+            # 用了哪套结构校验（#63 未合入时是本地镜像）；随环境而变。除了打印在这里，三个阶段各自把它写进了
+            # environment/<阶段>.json（environment_records 说写在哪、写成没有）。那几个文件不进 tree_sha256，
+            # 也没有哪个阶段读它们；file_count 数的是进了摘要的文件。
+            "int2_validator": envrecord.current_validator(),
+            "environment_records": result["environment_records"],
             "report_sha256": result["scored"]["report_sha256"],
             "integrity_issues": result["scored"]["integrity_issues"],
             "verify_ok": result["verify_ok"],
@@ -163,14 +172,14 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
     int2_binding.real_freeze_module()  # 接口变了就在写出任何东西之前停下
     result = pipeline.freeze_phase(args.run_dir, now=args.now, expected_release_sha256=args.expected_release_sha256)
-    _emit({**result, "int2_validator_stdout_only": int2_binding.validator_label()})
+    _emit({**result, "int2_validator": envrecord.current_validator()})
     return EXIT_OK
 
 
 def _cmd_score(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
     result = pipeline.score_phase(args.run_dir, expected_freeze_sha256=args.expected_freeze_sha256)
-    _emit(result)
+    _emit({**result, "int2_validator": envrecord.current_validator()})
     return EXIT_OK if result["integrity_ok"] else EXIT_INTEGRITY
 
 
@@ -183,11 +192,22 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         custody_only=args.custody_only,
         write=not args.no_write,
     )
-    keys = ("ok", "anchored", "conclusion", "anchors", "scope", "checks", "checks_executed", "checks_skipped", "issues", "recomputed")
-    _emit({k: report[k] for k in keys})
-    if not report["ok"]:
+    keys = ("ok", "anchored", "conclusion", "anchors", "scope", "checks", "checks_executed", "checks_skipped", "issues", "recomputed",
+            "environment_record")
+    _emit({**{k: report[k] for k in keys}, "int2_validator": envrecord.current_validator()})
+    return verify_exit_code(report)
+
+
+def verify_exit_code(report: dict[str, Any]) -> int:
+    """`verify` 的退出码。给 0 的路只有一条：做了的检查都过（`ok`），而且对着调用方给的冻结摘要核对上了（`anchored`）。
+
+    `anchored` 只在给了 `--expected-freeze-sha256` 且它等于留存回执的摘要时为真（`pipeline.anchor_state`）；
+    没给就是 `not_supplied`，最好的结果是 4。这个参数有意不设成必填（PR #63 的做法是必填）：
+    不给时仍是非零退出、不报通过，同时保管人看得到目录内自洽这一步的结果，并被明白告知它没有锚。
+    """
+    if report["ok"] is not True:
         return EXIT_INTEGRITY
-    return EXIT_OK if report["anchored"] else EXIT_NOT_ANCHORED
+    return EXIT_OK if report["anchored"] is True else EXIT_NOT_ANCHORED
 
 
 def _cmd_refresh_sample(args: argparse.Namespace) -> int:
@@ -239,7 +259,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--expected-freeze-sha256", default=None, help="冻结时另行留存的回执摘要；不给时最好的结果是退出码 4（只是目录内自洽）")
     s.add_argument("--expected-release-sha256", default=None, help="发布时另行留存的发布摘要")
     s.add_argument("--custody-only", action="store_true", help="不核对 public/ 与 arms/（它们可以已不存在）；report/ 仍要在，它是比对对象")
-    s.add_argument("--no-write", action="store_true", help="只输出结果，不写复算报告文件（custody-only 的结果另写 *_custody_only.json）")
+    s.add_argument("--no-write", action="store_true", help="只输出结果，不写复算报告文件和环境记录（custody-only 的结果另写 *_custody_only.json）")
     s.set_defaults(func=_cmd_verify)
 
     s = sub.add_parser("refresh-sample", help="维护用：重新生成仓内样例的冻结输出与预期产物")

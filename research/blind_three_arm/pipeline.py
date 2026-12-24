@@ -9,6 +9,9 @@
 | `verify_phase` | 保管端 | `custodian/`、`frozen/` 作输入，`report/` 作比对对象（默认另核对 `public/`、`arms/`） | 两份复算报告 |
 
 单机上这些目录在同一棵树里，角色隔离靠“各阶段不读别人的目录”来体现；真实运行时它们在不同机器上。
+
+冻结、评分、复算三个阶段写完自己的产物之后，各自另写一份环境记录 `environment/<阶段>.json`（`envrecord.py`）：
+这一阶段用的是哪套 INT-2 结构校验。它随环境而变，不进任何摘要，也没有哪个阶段读它；上表因此没有列它。
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from benchmarks.blind.blindlib import leakcheck
 from benchmarks.blind.blindlib import seal as blind_seal
 from benchmarks.blind.blindlib.verify import verify_run
 
-from . import arm_io, int2_binding
+from . import arm_io, envrecord, int2_binding
 from .billing import arm_billing
 from .common import (
     ARMS,
@@ -248,6 +251,7 @@ def freeze_phase(
     `public/` 自洽、三组输入与 `public/` 相同；连 `public/` 一起被换掉的情况要到保管端评分时才会暴露。
     """
     out = Path(out_dir)
+    int2_calls_before = int2_binding.structural_check_calls()
     if (out / "frozen").exists() and any((out / "frozen").iterdir()):
         raise Int3Error("already_frozen", "frozen/ is not empty; a run is frozen exactly once")
     pub = _load_public(out)
@@ -286,6 +290,11 @@ def freeze_phase(
     dump_json(out / "frozen" / "int2" / INT2_PACK_FILE, pack_view)
     write_bytes(out / "frozen" / "freeze_receipt.json", receipt_bytes)
     write_bytes(held_path, receipt_bytes)
+    # 环境记录（用了哪套 INT-2 结构校验）：最后写，不进任何摘要，写不出来也不影响冻结。
+    # 返回值里只有“写在哪、写成没有”，不带随环境而变的内容：同一批输入的冻结结果在任何环境下都相同。
+    environment_record = envrecord.record_stage(
+        out, envrecord.STAGE_FREEZE, calls_before=int2_calls_before, freeze_receipt_sha256=receipt["freeze_receipt_sha256"]
+    )
     return {
         "freeze_receipt_sha256": receipt["freeze_receipt_sha256"],
         "arm_freeze_sha256": receipt["arm_freeze_sha256"],
@@ -293,6 +302,7 @@ def freeze_phase(
         # 三份快照的摘要就是 INT-2 绑定元组的第一项；它们也在保管端留存的回执里。
         "int2_pack_sha256": digest_obj(pack_view),
         "int2_frozen_sha256": {arm: receipt["arms"][arm]["int2_binding"]["frozen_sha256"] for arm in ARMS},
+        "environment_record": environment_record,
     }
 
 
@@ -444,6 +454,7 @@ def score_phase(out_dir: str | Path, *, expected_freeze_sha256: str | None = Non
     要由读报告的人拿自己留存的摘要去比报告里的 `bindings.freeze_receipt_sha256`。
     """
     out = Path(out_dir)
+    int2_calls_before = int2_binding.structural_check_calls()
     custody = load_custody(out)
     held = _load_held(out)
     anchor = anchor_state(expected_freeze_sha256, held.get("freeze_receipt_sha256") if isinstance(held, dict) else None)
@@ -453,6 +464,10 @@ def score_phase(out_dir: str | Path, *, expected_freeze_sha256: str | None = Non
     for rel, doc in derived["files"].items():
         dump_json(out / rel, doc)
     report = derived["report"]
+    # 环境记录在评分产物之后写；评分的任何结论都不取自它（本函数和 `derive_scores` 都不读 `environment/`）。
+    environment_record = envrecord.record_stage(
+        out, envrecord.STAGE_SCORE, calls_before=int2_calls_before, freeze_receipt_sha256=held["freeze_receipt_sha256"]
+    )
     return {
         "integrity_ok": report["integrity_ok"],
         # 完整文本（保管端用）；脱敏报告里只有代码与组/匿名题号。
@@ -461,6 +476,7 @@ def score_phase(out_dir: str | Path, *, expected_freeze_sha256: str | None = Non
         "freeze_receipt_sha256": held["freeze_receipt_sha256"],
         "out_of_band_freeze_digest": anchor["state"],
         "files_written": len(derived["files"]),
+        "environment_record": environment_record,
     }
 
 
@@ -517,8 +533,12 @@ def verify_phase(
     输入是 `custodian/` 与 `frozen/`；`report/deidentified_report.json` 是比对对象，必须在。
     `custody_only=True` 时不看 `public/` 与 `arms/`（它们可以已经不在了）；默认还会核对这两处与重建结果一致。
     两种范围的复算报告写在不同的文件里，窄范围的结果不会盖掉全范围的。
+
+    返回值是写盘的那份复算报告，外加一项 `environment_record`（环境记录写在哪、写成没有）。这一项只在返回值里，
+    不在写盘的报告里：环境记录随环境而变，复算报告不引用它，复算也不读它。
     """
     out = Path(out_dir)
+    int2_calls_before = int2_binding.structural_check_calls()
     issues: list[str] = []
     checks: dict[str, bool] = {}
     skipped: list[dict[str, str]] = []
@@ -734,7 +754,14 @@ def verify_phase(
         suffix = "_custody_only" if custody_only else ""
         dump_json(out / "custodian" / f"verify_report{suffix}.json", report)
         dump_json(out / "report" / f"verify_summary{suffix}.json", summary)
-    return report
+    environment_record = envrecord.record_stage(
+        out,
+        envrecord.STAGE_VERIFY_CUSTODY_ONLY if custody_only else envrecord.STAGE_VERIFY,
+        calls_before=int2_calls_before,
+        freeze_receipt_sha256=held["freeze_receipt_sha256"],
+        write_record=write,
+    )
+    return {**report, "environment_record": environment_record}
 
 
 # ---------------------------------------------------------------- 一条命令跑完（仅合成样例）
@@ -768,6 +795,8 @@ def run_all(
         "published": published,
         "frozen": frozen,
         "scored": scored,
+        # 三个阶段各自的环境记录写在哪、写成没有。记录本身不进 tree_sha256。
+        "environment_records": [frozen["environment_record"], scored["environment_record"], verified["environment_record"]],
         "verify_ok": verified["ok"],
         "verify_issues": verified["issues"],
         "verify_anchored": verified["anchored"],

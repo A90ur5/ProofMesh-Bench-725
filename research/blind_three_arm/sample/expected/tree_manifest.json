@@ -93,6 +93,15 @@
     "report/deidentified_report.json": "6a5a5be721e2247866f000904f13b488de8551061905db05236c59b030c45f20",
     "report/verify_summary.json": "ea81934c043c12e42a2c995124b17fb2469cfe394282a1ea7da46e8817e74863"
   },
+  "not_in_tree_sha256": {
+    "paths": [
+      "environment/freeze.json",
+      "environment/score.json",
+      "environment/verify.json",
+      "environment/verify_custody_only.json"
+    ],
+    "reason": "environment_dependent_record_of_which_int2_structural_validator_ran"
+  },
   "schema": "pm-int3/sample-tree/v1",
   "status": "synthetic_offline_only",
   "tree_sha256": "d2c84a9481590e13e76a7bd4f7c8aadb2492a2b8bc6719a466e03e9c01d490f1"

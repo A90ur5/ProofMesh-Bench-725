@@ -115,12 +115,30 @@ def real_freeze_module() -> Any | None:
 
 
 def validator_label() -> str:
-    """当前用的是哪套校验。结果随环境而变，只许打印，不许写进任何带摘要的文档。"""
+    """当前用的是哪套校验。结果随环境而变：只许打印，或写进环境记录（`envrecord.py`，不进任何摘要）；
+    不许写进任何带摘要的文档，也不许拿它做判定。"""
     return REAL_LABEL if real_freeze_module() is not None else MIRROR_LABEL
+
+
+# 本进程里两套结构校验各被调用了多少次（调用即计数，接受还是拒收都算）。只供环境记录如实写下
+# “这一阶段实际跑了哪一套、各几次”，不参与任何判定，也不进任何带摘要的文档。
+CHECKER_MIRROR = "local_mirror"
+CHECKER_REAL = "research_ranked_replay_freeze"
+_STRUCTURAL_CHECK_CALLS = {CHECKER_MIRROR: 0, CHECKER_REAL: 0}
+
+
+def structural_check_calls() -> dict[str, int]:
+    """到此刻为止的调用次数（副本）。阶段函数在开头和结尾各取一次，差值就是这一阶段的次数。"""
+    return dict(_STRUCTURAL_CHECK_CALLS)
+
+
+def _count(checker: str) -> None:
+    _STRUCTURAL_CHECK_CALLS[checker] += 1
 
 
 def validate_snapshot(pack_view: Any, snapshot: Any) -> None:
     """结构校验：镜像总要过；`research.ranked_replay.freeze` 可导入时它也要过。"""
+    _count(CHECKER_MIRROR)
     try:
         mirror.validate(pack_view, snapshot)
     except ValueError as exc:
@@ -128,6 +146,7 @@ def validate_snapshot(pack_view: Any, snapshot: Any) -> None:
     real = real_freeze_module()
     if real is None:
         return
+    _count(CHECKER_REAL)
     try:
         real.validate(pack_view, snapshot)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -252,11 +271,13 @@ def build_snapshot(arm_output: dict[str, Any], *, pack_view: dict[str, Any], run
         "version_sha256": model_version_digest(run_config, arm),
     }
     real = real_freeze_module()
+    _count(CHECKER_MIRROR)
     try:
         snapshot = mirror.freeze_ranked(pack_view, rows, **params)
     except ValueError as exc:
         raise Int3Error("int2_snapshot_invalid", f"{arm}: {exc}") from exc
     if real is not None:
+        _count(CHECKER_REAL)
         try:
             theirs = real.freeze_ranked(pack_view, rows, **params)
         except (ValueError, KeyError, TypeError, AttributeError) as exc:

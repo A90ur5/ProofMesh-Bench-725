@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import pipeline, sim_arms
+from . import envrecord, pipeline, sim_arms
 from .common import ARMS, SIMULATION_STATUS, digest_obj, dump_json, read_bytes, read_json, sha256_hex, tree_files, write_bytes
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -43,13 +43,20 @@ EXPECTED_COPIES = (
 
 
 def tree_manifest(run_dir: Path) -> dict[str, Any]:
-    files = tree_files(run_dir)
+    """运行目录的摘要清单。环境记录（`envrecord.ENVIRONMENT_FILES` 列出的那几个确切路径）不进清单，也不进 `tree_sha256`：
+
+    它们记的是这次用了哪套 INT-2 结构校验，随环境而变；放进来的话，仓内样例在 #63 合入前后就不能逐字节复现。
+    清单里的 `not_in_tree_sha256` 写明了排除的是哪几个路径和原因。排除按路径逐个比，`environment/` 下别的文件照样进清单。
+    `file_count` 数的是进了摘要的文件。
+    """
+    files = {rel: sha for rel, sha in tree_files(run_dir).items() if rel not in envrecord.ENVIRONMENT_FILES}
     return {
         "schema": "pm-int3/sample-tree/v1",
         "status": SIMULATION_STATUS,
         "file_count": len(files),
         "files": files,
         "tree_sha256": digest_obj(files),
+        "not_in_tree_sha256": {"paths": list(envrecord.ENVIRONMENT_FILES), "reason": envrecord.EXCLUSION_REASON},
     }
 
 
