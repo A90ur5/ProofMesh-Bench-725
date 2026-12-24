@@ -3911,6 +3911,41 @@ class TestEnvironmentRecord(_Staged):
                 # 四个路径本身一次都没有被打开；留存回执是作为清单里的文件读的，不是顺着链接读的。
                 self.assertEqual([p for p in read_paths if p in {os.path.abspath(path) for path in records}], [])
                 self.assertEqual(held.read_bytes(), held_bytes)
+
+        # 第八、九种是复核在 Python 3.9 上复现的，都是“符号链接的另一头查不了”：另一头在一个进不去的目录里，
+        # 或者另一头的名字长过系统上限。3.9 的 `Path.rglob` 会顺着链接去查类型：前一种它不报错，而是把 `environment/`
+        # 里排在链接后面的子目录悄悄丢掉，子目录里的文件不进清单，比对报“一致”；后一种直接抛 `OSError`。
+        # 现在逐层用 `os.scandir` 列目录，不顺着链接查。子目录放三个，一个建在链接之前、两个建在之后：
+        # 目录项按什么顺序列出来随文件系统而定，这样无论哪种顺序都至少有一个排在链接后面。
+        locked = self.tmp / "locked"
+        (locked / "inner").mkdir(parents=True)
+        (locked / "inner" / "x").write_bytes(b"{}\n")
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o700)
+        planted = [run / env / name / "extra.json" for name in ("0-first", "hidden", "zz-last")]
+
+        def plant(path: Path) -> None:
+            path.parent.mkdir()
+            path.write_bytes(b"{}\n")
+
+        for name, target in {"symlink_into_unsearchable_directory": locked / "inner" / "x", "symlink_with_overlong_target": "a" * 300}.items():
+            with self.subTest(shape=name):
+                plant(planted[0])
+                try:
+                    replace_each(lambda path: os.symlink(target, path))
+                except (OSError, NotImplementedError) as exc:
+                    self.skipTest(f"本机不能创建符号链接，无法构造这一种情况：{exc.__class__.__name__}")
+                for path in planted[1:]:
+                    plant(path)
+                with _spy_on_reads() as read_paths:
+                    manifest = sample.tree_manifest(run)
+                    got = sample.compare_with_expected(run)
+                self.assertEqual(got, [f"unexpected: {env}/{path.parent.name}/extra.json" for path in planted])
+                self.assertEqual(manifest["file_count"], 94)
+                self.assertEqual([p for p in read_paths if p in {os.path.abspath(path) for path in records}], [])
+                for path in planted:
+                    shutil.rmtree(path.parent)
+                self.assertEqual((sample.tree_manifest(run), sample.compare_with_expected(run)), (committed, []))
         # 跳过的只是那四个路径。`environment` 本身被换成符号链接，和树里别的符号链接一样拒收，不顺着进去。
         shutil.rmtree(run / env)
         try:
@@ -4097,6 +4132,65 @@ class TestDetectionCodes(_Staged):
 
         _edit(_output(run, "A", "frozen"), refuse)
         self.assertEqual(pipeline.score_phase(run)["integrity_issues"], [f"status_changed_after_freeze: A/{target['anon']}"])
+
+    def _unlistable(self, directory: Path) -> None:
+        """在 `directory` 处建一个列不出来的目录（权限位全清），里面放一个文件；权限位挡不住时跳过。"""
+        directory.mkdir()
+        (directory / "extra.json").write_bytes(b"{}\n")
+        os.chmod(directory, 0)
+        self.addCleanup(os.chmod, directory, 0o700)
+        try:
+            os.listdir(directory)
+        except OSError:
+            return
+        self.skipTest("本机的目录权限位挡不住列目录（管理员账户或 Windows），无法构造“列不出来的目录”")
+
+    def test_a_directory_that_cannot_be_listed_is_rejected_not_treated_as_empty(self):
+        # 复核查样例清单时带出来的同一个根源：`Path.rglob` 碰到列不出来的目录不报错，当它是空的。
+        # 改用 `os.scandir` 之前，下面每一处藏一个文件，评分和复算都照样通过（3.13 和 3.9 都是）。
+        digests = {"expected_freeze_sha256": self.freeze_result["freeze_receipt_sha256"], "expected_release_sha256": self.published["release_sha256"]}
+        clean = pipeline.verify_phase(self.copy("scored"), write=False, **digests)
+        self.assertEqual((clean["ok"], clean["issues"]), (True, []))
+
+        def locked_copy(rel: str) -> Path:
+            run = self.copy("scored")
+            self._unlistable(run / rel)
+            return run
+
+        # 清单：拒收，细节写的是相对路径；根目录本身列不出来时写目录名。
+        run = locked_copy("report/hidden")
+        self.assertEqual(self.assertCode("directory_unreadable", sample.tree_manifest, run).detail, "report/hidden: PermissionError")
+        self.assertCode("directory_unreadable", sample.compare_with_expected, run)
+        self.assertEqual(self.assertCode("directory_unreadable", tree_files, run / "report" / "hidden").detail, "hidden: PermissionError")
+        # 冻结：一组的输入或输出目录下有列不出来的子目录，拒收，不写冻结目录。
+        for rel in ("arms/A/input/hidden", "arms/C/output/hidden"):
+            run = self.copy("staged")
+            self._unlistable(run / rel)
+            self.assertCode("directory_unreadable", pipeline.freeze_phase, run, now=NOW)
+            self.assertFalse((run / "frozen").exists())
+        # 评分：冻结目录里一组的输出目录下有列不出来的子目录，该组整组 tampered。
+        run = locked_copy("frozen/arms/A/hidden")
+        scored = pipeline.score_phase(run, expected_freeze_sha256=digests["expected_freeze_sha256"])
+        self.assertEqual((scored["integrity_ok"], scored["integrity_issues"]), (False, ["directory_unreadable: A: frozen output cannot be read"]))
+        self.assertEqual(_report(run)["arms"]["A"]["tamper_code"], "directory_unreadable")
+        # 全范围复算：三组的输入、输出和 `public/`，各记一条，对应的检查不通过。
+        for rel, issues, failed in (
+            ("arms/A/input/hidden", {"directory_unreadable: A", "arm_inputs_differ: the three arm input directories do not have the same digest"}, "arm_inputs_identical_ok"),
+            ("arms/B/output/hidden", {"directory_unreadable: B"}, "arm_outputs_match_frozen_ok"),
+            ("public/hidden", {"directory_unreadable: public"}, "public_release_ok"),
+        ):
+            with self.subTest(where=rel):
+                verified = pipeline.verify_phase(locked_copy(rel), write=False, **digests)
+                self.assertEqual((verified["ok"], set(verified["issues"])), (False, issues))
+                self.assertIn(failed, {k for k, v in verified["checks"].items() if not v})
+        # 保管端自己的目录列不出来：复算做不下去，命令行以退出码 3 结束，带同一个代码。
+        run = locked_copy("custodian/blind/hidden")
+        from research.blind_three_arm import cli
+
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = cli.main(["verify", "--run-dir", str(run), "--no-write", "--expected-freeze-sha256", digests["expected_freeze_sha256"]])
+        doc = json.loads(out.getvalue())
+        self.assertEqual((rc, doc["ok"], doc["error_code"]), (3, False, "directory_unreadable"))
 
 
 if __name__ == "__main__":
