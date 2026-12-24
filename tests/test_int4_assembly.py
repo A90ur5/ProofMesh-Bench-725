@@ -539,8 +539,8 @@ class StatusSemanticsTests(Base):
         self.assertEqual({everything[i]["status"] for i in (alias, full_chain, phase2)}, {"passed"})
         no_links = self.world("nolinks", symlinks=False).report("r")
         self.assertIs(no_links["deterministic"]["symlinks_permitted"], False)
-        got = {t["id"]: t for t in self.assert_step(no_links, "tests.gated", "skipped", "tests_not_run:11")["outputs"]["tests"]}
-        self.assertEqual(sum("symlink" in t["gate"].split("+") for t in got.values()), 10)  # 另有 1 条是静默门控
+        got = {t["id"]: t for t in self.assert_step(no_links, "tests.gated", "skipped", "tests_not_run:12")["outputs"]["tests"]}
+        self.assertEqual(sum("symlink" in t["gate"].split("+") for t in got.values()), 11)  # 另有 1 条是静默门控
         self.assertEqual((got[alias]["unittest_outcome"], got[alias]["status"], got[alias]["reason_code"]),
                          ("ok", "not_available", "silent_gate_unmet:symlink"))
         self.assertIn("替身", got[alias]["reason"])
