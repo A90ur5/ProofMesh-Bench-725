@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D04/work/lean.dump",
+    "-i",
+    "HeathBrownAlgebraicKit",
+    "-r",
+    "Parity725.HeathBrownKit.bilinear_breaks_obstruction"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D04/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.413,
+  "peak_tree_rss_bytes": 432943104,
+  "peak_tree_rss_mib": 412.89,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/D04_dump.log"
+}

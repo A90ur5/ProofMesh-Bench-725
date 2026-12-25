@@ -1,0 +1,43 @@
+=== GROUP convolution (HeathBrownAlgebraicKit) source_435=passed names=4 ===
+  group dump exit=0 wall=0.413s
+  group tr exit=0 wall=0.208s
+  group check.py exit=0 wall=2.081s rss_mib=186.52
+  C01 (Parity725.HeathBrownKit.vaughan_four_term_identity): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  C02 (Parity725.HeathBrownKit.heath_brown_k2_identity): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  C03 (Parity725.HeathBrownKit.heath_brown_k3_identity): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  C04 (Parity725.HeathBrownKit.heath_brown_k4_identity): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+=== GROUP conditional (HeathBrownAlgebraicKit) source_435=passed names=4 ===
+  group dump exit=0 wall=0.411s
+  group tr exit=0 wall=0.415s
+  group check.py exit=0 wall=2.479s rss_mib=217.74
+  D01 (Parity725.HeathBrownKit.sub_eq_zero_iff): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  D02 (Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  D03 (Parity725.HeathBrownKit.selberg_farkas_obstruction): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  D04 (Parity725.HeathBrownKit.bilinear_breaks_obstruction): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+=== GROUP sieve (CircleMethodSieveKit) source_435=passed names=4 ===
+  group dump exit=0 wall=0.413s
+  group tr exit=0 wall=0.621s
+  group check.py exit=0 wall=3.322s rss_mib=234.39
+  S01 (Parity725.CircleMethodSieveKit.variance_identity_int): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  S02 (Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  S03 (Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem', 'ml.Base.Choice.eps']
+  S04 (Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+=== GROUP multi_premise (Covers) source_435=passed names=4 ===
+  group dump exit=0 wall=0.823s
+  group tr exit=0 wall=1.036s
+  group check.py exit=0 wall=4.58s rss_mib=334.75
+  M01 (Parity725.cover0): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem', 'ml.Base.Choice.eps']
+  M02 (Parity725.cover1): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem', 'ml.Base.Choice.eps']
+  M03 (Parity725.cover2): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem', 'ml.Base.Choice.eps']
+  M04 (Parity725.cover3): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem', 'ml.Base.Choice.eps']
+=== GROUP prime (PrimitiveBridgeSample) source_435=passed names=4 ===
+  group dump exit=0 wall=1.853s
+  group tr exit=0 wall=2.064s
+  group check.py exit=0 wall=7.249s rss_mib=396.29
+  P01 (Parity725.PrimitiveBridgeSample.goldbach_witness_four): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem', 'ml.Base.Choice.eps']
+  P02 (Parity725.PrimitiveBridgeSample.witness_ge_four): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  P03 (Parity725.PrimitiveBridgeSample.witness_cast_int): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem']
+  P04 (Parity725.PrimitiveBridgeSample.witness_cast_real): src=passed tr=translated antt=passed axioms=['Prim.Axiom.lem', 'ml.Base.Choice.eps']
+=== DONE ===
+{"source_435": {"passed": 20}, "translation": {"translated": 20}, "antt": {"passed": 20}}
+both group+item passed: 20 per-item passed: 20

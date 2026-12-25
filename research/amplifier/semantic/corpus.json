@@ -1,0 +1,19 @@
+{
+  "schema": "pm-amplifier/semantic-corpus/v1",
+  "corpus_id": "kb-lean-kits-v4.36.0_mathlib-fc4f59e5",
+  "description": "固定语料清单：#35 语义提取与适配层的唯一输入语料（仓内 Lean 4.36.0 工具包槽位，MIT 许可）。文件集合由本清单锁定；atlas_entries_sha256 由报告绑定。",
+  "slots": [
+    {
+      "slot_id": "v4.36.0_mathlib-fc4f59e5",
+      "root": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5",
+      "files": [
+        "CircleMethodSieveKit.lean",
+        "HeathBrownAlgebraicKit.lean",
+        "PrimitiveBridgeSample.lean",
+        "VaughanConsumer.lean"
+      ],
+      "license": "MIT",
+      "note": "PrimitiveBridgeSample.lean 依赖 Mathlib，本机无法编译，Tier-2 内核对照标为 kernel_unavailable；Tier-1 静态抽取仍覆盖。"
+    }
+  ]
+}

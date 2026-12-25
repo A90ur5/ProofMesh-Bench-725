@@ -1,0 +1,13 @@
+2010 items to translate (0.0 s)
+2010 items, 727 unfold everywhere (727 because Lean doesn't mark them irreducible) (0.2 s)
+2033 items, 743 unfold everywhere (743 because Lean doesn't mark them irreducible) (0.4 s)
+2039 items, 743 unfold everywhere (743 because Lean doesn't mark them irreducible) (0.4 s)
+2042 items, 743 unfold everywhere (743 because Lean doesn't mark them irreducible) (0.4 s)
+2042 items, 743 unfold everywhere (743 because Lean doesn't mark them irreducible) (0.4 s)
+terms translated (0.4 s)
+60 declarations lose 70 unused codes (0.4 s)
+1918 declarations, 1480 needed (0.4 s)
+tr: 34 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.5 s)
+text made (0.5 s)
+tr: 2042 items, 2 MB, drafts for 1258 of 1380 declarations with a source range, failures by kind {} (see fail.tsv), 0.5 s; slowest Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int._proof_1_1 0.0 s, Lean.Omega.Constraint.combine_sat 0.0 s, Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int._proof_1_4 0.0 s, Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int._proof_1_2 0.0 s, Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound._proof_1_9 0.0 s

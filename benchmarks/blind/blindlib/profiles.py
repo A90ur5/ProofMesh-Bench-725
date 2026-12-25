@@ -22,7 +22,7 @@ PROFILES: dict[str, dict[str, Any]] = {
         "max_items_per_source_family": None,
         "require_negative_subtype_coverage": False,
     },
-    # 公开案例校准集（如公开 ATG 案例）：须复核，但分布由校准目的决定。
+    # 公开案例校准集：须复核，但分布由校准目的决定。
     "calibration": {
         "split": "calibration",
         "family_counts": None,

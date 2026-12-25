@@ -1,0 +1,1 @@
+{"name": "ml", "mounts": {"std": "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/lib", "native": "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/lib/native"}, "native-extensions": ["nat"], "axioms": ["Prim.Axiom.ac", "Prim.Axiom.lem", "ml.Base.Choice.eps"]}

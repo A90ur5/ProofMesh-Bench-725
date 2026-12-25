@@ -1,0 +1,11 @@
+629 items to translate (0.0 s)
+629 items, 293 unfold everywhere (293 because Lean doesn't mark them irreducible) (0.0 s)
+633 items, 295 unfold everywhere (295 because Lean doesn't mark them irreducible) (0.1 s)
+633 items, 295 unfold everywhere (295 because Lean doesn't mark them irreducible) (0.1 s)
+terms translated (0.1 s)
+5 declarations lose 5 unused codes (0.1 s)
+515 declarations, 23 needed (0.1 s)
+tr: 0 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.1 s)
+text made (0.1 s)
+tr: 633 items, 0 MB, drafts for 131 of 409 declarations with a source range, failures by kind {} (see fail.tsv), 0.1 s; slowest Parity725.HeathBrownKit.heath_brown_k4_identity 0.0 s, _private.Init.Prelude.0.Nat.le_of_ble_eq_true.match_1_1 0.0 s, Nat.div.go 0.0 s, Parity725.HeathBrownKit.heath_brown_k3_identity 0.0 s, Nat.div.go.eq_1 0.0 s

@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S04/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S04/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.922,
+  "peak_tree_rss_bytes": 243548160,
+  "peak_tree_rss_mib": 232.27,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/S04_check.log"
+}

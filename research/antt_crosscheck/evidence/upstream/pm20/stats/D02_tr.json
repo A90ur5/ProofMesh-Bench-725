@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/target/release/tr",
+    "run",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work/lean.dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work/out",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/base",
+    "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D02/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.207,
+  "peak_tree_rss_bytes": 6123520,
+  "peak_tree_rss_mib": 5.84,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/D02_tr.log"
+}

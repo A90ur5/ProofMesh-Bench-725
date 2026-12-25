@@ -1,6 +1,10 @@
 //! 并发静态索引、增量缓存与查询引擎（仅使用 `std::thread::scope`，零外部并发 crate）。
 
 use crate::scope::{parse_lean_file, ParsedDecl, ScopeDiagnostic};
+use crate::semantic::{
+    extract_file_semantics, semantic_records_sha256, summarize, SemanticIndex, SemanticIndexEntry,
+    SemanticRecord, SEMANTIC_EXTRACTOR, SEMANTIC_INDEX_SCHEMA,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -14,7 +18,8 @@ pub const ATLAS_SCHEMA_VERSION: u32 = 2;
 /// 0.3.0：原语层改为严格白名单 + 文件内别名展开（fail-closed），单文件解析 panic 隔离。
 pub const ATLAS_GENERATOR: &str = "pm-atlas/0.3.0";
 /// 增量缓存 schema 版本：解析规则变化时递增，旧缓存整体作废以免复用过期条目。
-pub const ATLAS_CACHE_SCHEMA_VERSION: u32 = 4;
+/// v5：缓存条目新增 `semantics`（#35 静态语义记录）。
+pub const ATLAS_CACHE_SCHEMA_VERSION: u32 = 5;
 pub const PRIMITIVE_ONLY: &str = "primitive_only";
 pub const NON_PRIMITIVE: &str = "non_primitive";
 
@@ -34,6 +39,8 @@ pub struct IndexOptions {
     pub roots: Vec<CorpusRootSpec>,
     pub threads: usize,
     pub cache_path: Option<PathBuf>,
+    /// 语义旁路输出路径（`pm-atlas/semantic-index/v1`）；`None` 时不写旁路。
+    pub semantic_out: Option<PathBuf>,
 }
 
 /// 图谱三元组：`[精确类型签名 | 全展开隐式与传递假设 | 底层原语类型层]`。
@@ -132,6 +139,9 @@ pub struct AtlasCacheEntry {
     pub file_has_sorry: bool,
     pub diagnostic: ScopeDiagnostic,
     pub entries: Vec<AtlasEntry>,
+    /// 与 `entries` 一一对应的语义记录（#35）。
+    #[serde(default)]
+    pub semantics: Vec<SemanticRecord>,
 }
 
 /// 增量缓存文件。
@@ -321,6 +331,7 @@ struct WorkerFileResult {
     cache_key: String,
     cache_entry: Option<AtlasCacheEntry>,
     entries: Vec<AtlasEntry>,
+    semantics: Vec<SemanticRecord>,
     byte_len: u64,
     from_cache: bool,
     oversize: bool,
@@ -342,6 +353,7 @@ fn process_one_file(
             cache_key,
             cache_entry: None,
             entries: Vec::new(),
+            semantics: Vec::new(),
             byte_len: 0,
             from_cache: false,
             oversize: false,
@@ -358,6 +370,7 @@ fn process_one_file(
             cache_key,
             cache_entry: None,
             entries: Vec::new(),
+            semantics: Vec::new(),
             byte_len,
             from_cache: false,
             oversize: true,
@@ -380,6 +393,7 @@ fn process_one_file(
             cache_key,
             cache_entry: None,
             entries: Vec::new(),
+            semantics: Vec::new(),
             byte_len,
             from_cache: false,
             oversize: false,
@@ -401,6 +415,7 @@ fn process_one_file(
                 cache_key,
                 cache_entry: Some(hit.clone()),
                 entries: hit.entries.clone(),
+                semantics: hit.semantics.clone(),
                 byte_len,
                 from_cache: true,
                 oversize: false,
@@ -415,11 +430,13 @@ fn process_one_file(
 
     let content = String::from_utf8_lossy(&raw_bytes);
     // 单个坏文件只产生该文件诊断，不拖垮整库（审查 F1）。
-    let parsed = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        parse_lean_file(&content)
+    let (parsed, semantics) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let parsed = parse_lean_file(&content);
+        let semantics = extract_file_semantics(&content, &parsed.decls);
+        (parsed, semantics)
     })) {
         Ok(p) => p,
-        Err(_) => crate::scope::ParsedFile::parse_failed(),
+        Err(_) => (crate::scope::ParsedFile::parse_failed(), Vec::new()),
     };
     let parse_failed = parsed.diagnostic.parse_panicked;
     let has_warning = parsed.diagnostic.has_warning();
@@ -436,11 +453,13 @@ fn process_one_file(
         file_has_sorry: parsed.file_has_sorry,
         diagnostic: parsed.diagnostic,
         entries: entries.clone(),
+        semantics: semantics.clone(),
     };
     WorkerFileResult {
         cache_key,
         cache_entry: Some(cache_entry),
         entries,
+        semantics,
         byte_len,
         from_cache: false,
         oversize: false,
@@ -547,7 +566,7 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
         schema_version: ATLAS_CACHE_SCHEMA_VERSION,
         files: BTreeMap::new(),
     };
-    let mut entries = Vec::new();
+    let mut paired: Vec<(AtlasEntry, SemanticRecord)> = Vec::new();
 
     for res in worker_results {
         stats.bytes_scanned += res.byte_len;
@@ -582,18 +601,31 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
         if let Some(ce) = res.cache_entry {
             next_cache.files.insert(res.cache_key, ce);
         }
-        entries.extend(res.entries);
+        let mut sem = res.semantics.into_iter();
+        for e in res.entries {
+            let record = sem.next().unwrap_or_else(|| {
+                SemanticRecord::unparsed("semantic_missing", "该条目没有对应的语义记录")
+            });
+            paired.push((e, record));
+        }
     }
 
     // 严格确定性排序：确保任意线程数产物一致。
-    entries.sort_by(|a, b| {
-        (&a.slot_id, &a.rel_path, a.line_no, &a.qualified_name).cmp(&(
-            &b.slot_id,
-            &b.rel_path,
-            b.line_no,
-            &b.qualified_name,
-        ))
+    paired.sort_by(|a, b| {
+        (
+            &a.0.slot_id,
+            &a.0.rel_path,
+            a.0.line_no,
+            &a.0.qualified_name,
+        )
+            .cmp(&(
+                &b.0.slot_id,
+                &b.0.rel_path,
+                b.0.line_no,
+                &b.0.qualified_name,
+            ))
     });
+    let (entries, semantics): (Vec<AtlasEntry>, Vec<SemanticRecord>) = paired.into_iter().unzip();
 
     for e in &entries {
         if !e.implicit_scope_assumptions.is_empty() {
@@ -623,6 +655,45 @@ pub fn build_atlas(opts: &IndexOptions) -> Result<AtlasIndex, String> {
             .map_err(|e| format!("failed to serialize cache: {e}"))?;
         fs::write(to_fs_path(cache_path), cache_bytes)
             .map_err(|e| format!("failed to write cache {}: {e}", cache_path.display()))?;
+    }
+
+    if let Some(semantic_path) = &opts.semantic_out {
+        let semantic_entries: Vec<SemanticIndexEntry> = entries
+            .iter()
+            .zip(semantics)
+            .map(|(e, record)| SemanticIndexEntry {
+                entry_id: e.id.clone(),
+                slot_id: e.slot_id.clone(),
+                rel_path: e.rel_path.clone(),
+                line_no: e.line_no,
+                qualified_name: e.qualified_name.clone(),
+                kind: e.kind.clone(),
+                file_sha256: e.file_sha256.clone(),
+                record,
+            })
+            .collect();
+        let records_sha256 = semantic_records_sha256(&semantic_entries);
+        let semantic_index = SemanticIndex {
+            schema: SEMANTIC_INDEX_SCHEMA.to_string(),
+            extractor: SEMANTIC_EXTRACTOR.to_string(),
+            atlas_schema_version: ATLAS_SCHEMA_VERSION,
+            atlas_generator: ATLAS_GENERATOR.to_string(),
+            atlas_entries_sha256: entries_sha256.clone(),
+            records_sha256,
+            stats: summarize(&semantic_entries),
+            records: semantic_entries,
+        };
+        let bytes = serde_json::to_vec_pretty(&semantic_index)
+            .map_err(|e| format!("failed to serialize semantic index: {e}"))?;
+        if let Some(parent) = semantic_path.parent() {
+            let _ = fs::create_dir_all(to_fs_path(parent));
+        }
+        fs::write(to_fs_path(semantic_path), bytes).map_err(|e| {
+            format!(
+                "failed to write semantic index {}: {e}",
+                semantic_path.display()
+            )
+        })?;
     }
 
     Ok(AtlasIndex {
@@ -728,6 +799,7 @@ mod tests {
             }],
             threads: 1,
             cache_path: Some(cache.clone()),
+            semantic_out: None,
         })
         .unwrap();
         let idx4 = build_atlas(&IndexOptions {
@@ -737,6 +809,7 @@ mod tests {
             }],
             threads: 4,
             cache_path: Some(cache.clone()),
+            semantic_out: None,
         })
         .unwrap();
 
@@ -755,6 +828,58 @@ mod tests {
         );
         assert_eq!(qr.total_matched, 1);
         assert_eq!(qr.hits[0].qualified_name, "t1");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn semantic_sidecar_is_bound_to_atlas_and_survives_cache() {
+        let root = make_temp_dir("sem");
+        fs::write(
+            root.join("A.lean"),
+            "theorem t (n : Nat) (h : n = 0) : n ≤ 1 := by omega\ntheorem u : 1 = 1 := rfl\n",
+        )
+        .unwrap();
+        let cache = root.join("atlas_cache.json");
+        let semantic = root.join("semantic.json");
+        let opts = |semantic_out: PathBuf| IndexOptions {
+            roots: vec![CorpusRootSpec {
+                slot_id: "slot_a".into(),
+                root: root.clone(),
+            }],
+            threads: 1,
+            cache_path: Some(cache.clone()),
+            semantic_out: Some(semantic_out),
+        };
+        let idx1 = build_atlas(&opts(semantic.clone())).unwrap();
+        let doc1: SemanticIndex = serde_json::from_slice(&fs::read(&semantic).unwrap()).unwrap();
+        assert_eq!(doc1.schema, SEMANTIC_INDEX_SCHEMA);
+        assert_eq!(doc1.atlas_entries_sha256, idx1.entries_sha256);
+        assert_eq!(
+            doc1.records_sha256,
+            crate::semantic::semantic_records_sha256(&doc1.records)
+        );
+        assert_eq!(doc1.records_sha256.len(), 64);
+        assert_eq!(doc1.records.len(), 2);
+        assert_eq!(doc1.records[0].entry_id, idx1.entries[0].id);
+        assert_eq!(doc1.records[0].qualified_name, "t");
+        assert_eq!(
+            doc1.records[0].record.relation,
+            crate::semantic::SEMANTIC_RELATION_EXPLICIT_IMPLICATION
+        );
+        assert_eq!(doc1.records[0].record.premises.len(), 1);
+        assert_eq!(
+            doc1.records[1].record.relation_reason,
+            "no_premises_plain_statement"
+        );
+        assert_eq!(doc1.stats.explicit_implication, 1);
+        assert_eq!(doc1.stats.total, 2);
+
+        // 走缓存重建：语义记录随缓存条目一起复用，旁路内容逐字段一致。
+        let semantic2 = root.join("semantic2.json");
+        let idx2 = build_atlas(&opts(semantic2.clone())).unwrap();
+        assert_eq!(idx2.stats.cache.cache_hits, 1);
+        let doc2: SemanticIndex = serde_json::from_slice(&fs::read(&semantic2).unwrap()).unwrap();
+        assert_eq!(doc1, doc2);
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -1,0 +1,5 @@
+/tmp/proofmesh-725-issue55-controls/MissingPremise.lean:16:2: error: omega could not prove the goal:
+a possible counterexample may satisfy the constraints
+  0 ≤ a ≤ 3
+where
+ a := ↑N

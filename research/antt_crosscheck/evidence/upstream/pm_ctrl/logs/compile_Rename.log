@@ -1,0 +1,3 @@
+'Parity725.AnTTControls.Rename.original' depends on axioms: [propext, Quot.sound]
+'Parity725.AnTTControls.Rename.renamed' depends on axioms: [propext, Quot.sound]
+'Parity725.AnTTControls.Rename.type_equivalence' depends on axioms: [propext]

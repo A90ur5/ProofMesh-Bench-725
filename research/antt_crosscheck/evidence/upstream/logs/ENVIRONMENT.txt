@@ -1,0 +1,11 @@
+Host: VPS alias 'vps', user chinatsu, x86_64 Linux (Debian, kernel 6.1.0-41-amd64)
+CPU cores: 4 (nproc)
+Memory: 7.4 GiB RAM + 8.0 GiB swap
+Isolated root: /tmp/proofmesh-725-issue55-upstream-k32f
+Rattle commit: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+Mathlib commit: 56a005855ea17e0b0958f73ec801ae140b0a1679
+Lean 4.35.0: Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+Lean 4.36.0 (existing host binary, read-only execution): Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
+Rust: rustc 1.99.0-nightly (d453bdd8f 2026-08-14), cargo 1.99.0-nightly (eb98b54bc 2026-08-11) (channel nightly-2026-08-15)
+Host preinstalled rust (untouched): rustc 1.100.1 (20ddd0171 2026-11-25)
+AnTT build: cargo build --release --locked -p antt -p antt-core -j 4 -> Finished in 19m 14s, exit 0

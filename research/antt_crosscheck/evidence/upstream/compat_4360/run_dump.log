@@ -1,0 +1,4 @@
+=== 4.36.0 run dump on Init.Core and Init.Data.Nat.Basic ===
+13 modules, 5349 constants
+uncaught exception: Nat.gcd isn't in the imported modules
+exit=1

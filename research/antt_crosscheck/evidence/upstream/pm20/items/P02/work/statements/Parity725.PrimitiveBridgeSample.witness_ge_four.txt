@@ -1,0 +1,957 @@
+
+-- built in
+data "Prim.Native.Nat.ℕ" : Type 0 where
+  "Prim.Native.Nat.zero" : "Prim.Native.Nat.ℕ"
+  "Prim.Native.Nat.suc" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+
+symbol "ml.Base.Prop.@{Ω}" ≤ ⊤
+
+data "std.Bool.Bool" : Type 0 where
+  "std.Bool.false" : "std.Bool.Bool"
+  "std.Bool.true" : "std.Bool.Bool"
+
+"ml.Base.Prop.Ω.@unfolding" : Type 0
+"ml.Base.Prop.Ω.@unfolding" = "std.Bool.Bool"
+
+sealed "ml.Base.Prop.Ω" : Sub (Type 0) [Υ "ml.Base.Prop.@{Ω}" ↦ "ml.Base.Prop.Ω.@unfolding"]
+
+record "ml.Base.Notation.LE" {u} (α : Type u) : Type u where
+  le : α → α → "ml.Base.Prop.Ω"
+
+-- built in
+data "Prim.⊥" : Type 0 where
+
+symbol "ml.Base.Prop.@{Refuted}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+"std.Path.◌≡◌" {ℓ} : (A : Type ℓ) → A → A → Type ℓ
+"std.Path.◌≡◌" = λ A a b. Path A a b
+
+"ml.Base.Prop.Fails" : "std.Bool.Bool" → Type 0
+"ml.Base.Prop.Fails" = λ b. "std.Path.◌≡◌" {0} "std.Bool.Bool" b "std.Bool.false"
+
+"ml.Base.Prop.Refuted.@unfolding" : [Υ "ml.Base.Prop.@{Ω}"] → "ml.Base.Prop.Ω" → Type 0
+"ml.Base.Prop.Refuted.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ p. "ml.Base.Prop.Fails" p
+
+sealed "ml.Base.Prop.Refuted" : Sub ("ml.Base.Prop.Ω" → Type 0) [Υ "ml.Base.Prop.@{Refuted}" ↦ "ml.Base.Prop.Refuted.@unfolding" *]
+
+record "ml.Base.Prop.El" (p : "ml.Base.Prop.Ω") : Type 0 where
+  holds : "ml.Base.Prop.Refuted" p → "Prim.⊥"
+
+record "ml.Base.Notation.◌≤◌" {u} (α : Type u) (i : "ml.Base.Notation.LE" {u} α) (a : α) (b : α) : Type 0 where
+  out : "ml.Base.Prop.El" (i.le a b)
+
+symbol "ml.Init.Prelude.@{Nat-Leᵖ}" ≤ ⊤
+
+symbol "ml.Base.Logic.@{Allᵖ}" ≤ ⊤
+
+symbol "ml.Base.Prop.@{⟪◌⟫}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+-- built in
+"Prim.¬◌" {ℓ} : Type ℓ → Type ℓ
+"Prim.¬◌" = λ A. A → "Prim.⊥"
+
+-- built in
+data "Prim.Dec" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.yes" : A → "Prim.Dec" {ℓ} A
+  "Prim.no" : "Prim.¬◌" {ℓ} A → "Prim.Dec" {ℓ} A
+
+-- built in
+"Prim.IsProp" {ℓ} : Type ℓ → Type ℓ
+"Prim.IsProp" = λ A. (x : A) → (y : A) → Path A x y
+
+-- built in
+"Prim.Axiom.Lem" {ℓ} : Type (ℓ + 1)
+"Prim.Axiom.Lem" = (P : Type ℓ) → "Prim.IsProp" {ℓ} P → "Prim.Dec" {ℓ} P
+
+-- built in
+axiom "Prim.Axiom.lem" {ℓ} : "Prim.Axiom.Lem" {ℓ}
+
+-- built in
+data "Prim.∥◌∥₁" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.∣◌∣₁" : A → "Prim.∥◌∥₁" {ℓ} A
+  "Prim.squash₁" : (x : "Prim.∥◌∥₁" {ℓ} A) → (y : "Prim.∥◌∥₁" {ℓ} A) → (i : 𝕀) → "Prim.∥◌∥₁" {ℓ} A [i = 0 ↦ x | i = 1 ↦ y]
+
+symbol "ml.Base.Prop.@{truth}" ≤ ⊤
+
+"ml.Base.Prop.truth.@unfolding" {ℓ} : (A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool"
+"ml.Base.Prop.truth.@unfolding" = λ A. let "truth.@elim" : "Prim.Dec" {ℓ} A → "std.Bool.Bool" = elim "Prim.Dec" {ℓ, 0} A (λ x. "std.Bool.Bool") (λ x. "std.Bool.true") (λ x. "std.Bool.false") in λ x. "truth.@elim" x
+
+sealed "ml.Base.Prop.truth" {ℓ} : Sub ((A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool") [Υ "ml.Base.Prop.@{truth}" ↦ "ml.Base.Prop.truth.@unfolding" {ℓ}]
+
+"ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{Ω}"] → Type ℓ → "ml.Base.Prop.Ω"
+"ml.Base.Prop.⟪◌⟫.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ A. "ml.Base.Prop.truth" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) ("Prim.Axiom.lem" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) (λ x y. ⟨i⟩ "Prim.squash₁" {ℓ} A x y i))
+
+sealed "ml.Base.Prop.⟪◌⟫" {ℓ} : Sub (Type ℓ → "ml.Base.Prop.Ω") [Υ "ml.Base.Prop.@{⟪◌⟫}" ↦ "ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} *]
+
+"ml.Base.Logic.Allᵖ.@unfolding" {u} : (A : Type u) → (A → "ml.Base.Prop.Ω") → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Allᵖ.@unfolding" = λ A P. "ml.Base.Prop.⟪◌⟫" {u} ((x : A) → "ml.Base.Prop.El" (P x))
+
+sealed "ml.Base.Logic.Allᵖ" {u} : Sub ((A : Type u) → (A → "ml.Base.Prop.Ω") → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Allᵖ}" ↦ "ml.Base.Logic.Allᵖ.@unfolding" {u}]
+
+"ml.Init.Prelude.Nat-Leᵖ.@unfolding" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "ml.Base.Prop.Ω"
+"ml.Init.Prelude.Nat-Leᵖ.@unfolding" = λ n a. "ml.Base.Logic.Allᵖ" {0} ("Prim.Native.Nat.ℕ" → "ml.Base.Prop.Ω") (λ x. "ml.Base.Logic.Allᵖ" {0} ("ml.Base.Prop.El" (x n)) (λ x'. "ml.Base.Logic.Allᵖ" {0} ("ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ a1. "ml.Base.Logic.Allᵖ" {0} ("ml.Base.Prop.El" (x a1)) (λ x''. x ("Prim.Native.Nat.suc" a1))))) (λ x''. x a)))
+
+sealed "ml.Init.Prelude.Nat-Leᵖ" : Sub ("Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "ml.Base.Prop.Ω") [Υ "ml.Init.Prelude.@{Nat-Leᵖ}" ↦ "ml.Init.Prelude.Nat-Leᵖ.@unfolding"]
+
+"ml.Init.Prelude.inst_le_nat" : "ml.Base.Notation.LE" {0} "Prim.Native.Nat.ℕ"
+"ml.Init.Prelude.inst_le_nat" = record {le = "ml.Init.Prelude.Nat-Leᵖ"}
+
+symbol "ml.Base.Logic.@{Andᵖ}" ≤ ⊤
+
+"ml.Base.Logic.Andᵖ.@unfolding" : "ml.Base.Prop.Ω" → "ml.Base.Prop.Ω" → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Andᵖ.@unfolding" = λ p q. "ml.Base.Prop.⟪◌⟫" {0} ("ml.Base.Prop.El" p × "ml.Base.Prop.El" q)
+
+sealed "ml.Base.Logic.Andᵖ" : Sub ("ml.Base.Prop.Ω" → "ml.Base.Prop.Ω" → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Andᵖ}" ↦ "ml.Base.Logic.Andᵖ.@unfolding"]
+
+symbol "ml.Base.Logic.@{Eqᵖ}" ≤ ⊤
+
+"ml.Base.Logic.Eqᵖ.@unfolding" {u} : (A : Type u) → A → A → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Eqᵖ.@unfolding" = λ A a b. "ml.Base.Prop.⟪◌⟫" {u} ("std.Path.◌≡◌" {u} A a b)
+
+sealed "ml.Base.Logic.Eqᵖ" {u} : Sub ((A : Type u) → A → A → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Eqᵖ}" ↦ "ml.Base.Logic.Eqᵖ.@unfolding" {u}]
+
+"ml.Base.Nat.Nat-add" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-add" = λ a. let "Nat-add.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ b. "Prim.Native.Nat.ℕ") a (λ b hb. "Prim.Native.Nat.suc" hb) in λ b. "Nat-add.@elim" b
+
+symbol "ml.Mathlib.Algebra.Group.Irreducible.Defs.@{Irreducibleᵖ}" ≤ ⊤
+
+symbol "ml.Base.Logic.@{Orᵖ}" ≤ ⊤
+
+data "std.Logic.◌⊎◌" {ℓ ℓ'} (A : Type ℓ) (B : Type ℓ') : Type (ℓ ⊔ ℓ') where
+  "std.Logic.inl" : A → "std.Logic.◌⊎◌" {ℓ, ℓ'} A B
+  "std.Logic.inr" : B → "std.Logic.◌⊎◌" {ℓ, ℓ'} A B
+
+"ml.Base.Logic.Orᵖ.@unfolding" : "ml.Base.Prop.Ω" → "ml.Base.Prop.Ω" → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Orᵖ.@unfolding" = λ p q. "ml.Base.Prop.⟪◌⟫" {0} ("std.Logic.◌⊎◌" {0, 0} ("ml.Base.Prop.El" p) ("ml.Base.Prop.El" q))
+
+sealed "ml.Base.Logic.Orᵖ" : Sub ("ml.Base.Prop.Ω" → "ml.Base.Prop.Ω" → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Orᵖ}" ↦ "ml.Base.Logic.Orᵖ.@unfolding"]
+
+record "ml.Base.Notation.Mul" {u} (α : Type u) : Type u where
+  mul : α → α → α
+
+record "ml.Base.Notation.One" {u} (α : Type u) : Type u where
+  one : α
+
+record "ml.Mathlib.Algebra.Group.Monoid.NPow" {ℓu_2} (M : Type ℓu_2) : Type ℓu_2 where
+  npow : "Prim.Native.Nat.ℕ" → M → M
+
+record "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu_2} (M : Type ℓu_2) : Type ℓu_2 where
+  to_one : "ml.Base.Notation.One" {ℓu_2} M
+  to_mul : "ml.Base.Notation.Mul" {ℓu_2} M
+  mul_assoc : (a : M) → (b : M) → (c : M) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu_2} M (to_mul.mul (to_mul.mul a b) c) (to_mul.mul a (to_mul.mul b c)))
+  one_mul : (a : M) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu_2} M (to_mul.mul to_one.one a) a)
+  mul_one : (a : M) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu_2} M (to_mul.mul a to_one.one) a)
+  to_n_pow : "ml.Mathlib.Algebra.Group.Monoid.NPow" {ℓu_2} M
+  npow_zero : (x : M) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu_2} M (to_n_pow.npow (\nat 0) x) to_one.one)
+  npow_succ : (n : "Prim.Native.Nat.ℕ") → (x : M) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu_2} M (to_n_pow.npow ("ml.Base.Nat.Nat-add" n (\nat 1)) x) (to_mul.mul (to_n_pow.npow n x) x))
+
+symbol "ml.Base.Logic.@{Existsᵖ}" ≤ ⊤
+
+"ml.Base.Logic.Existsᵖ.@unfolding" {u} : (A : Type u) → (A → "ml.Base.Prop.Ω") → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Existsᵖ.@unfolding" = λ A P. "ml.Base.Prop.⟪◌⟫" {u} ((x : A) × "ml.Base.Prop.El" (P x))
+
+sealed "ml.Base.Logic.Existsᵖ" {u} : Sub ((A : Type u) → (A → "ml.Base.Prop.Ω") → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Existsᵖ}" ↦ "ml.Base.Logic.Existsᵖ.@unfolding" {u}]
+
+record "ml.Mathlib.Algebra.Group.Units.Defs.Units" {ℓu} (α : Type ℓu) (i1 : "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu} α) : Type ℓu where
+  val : α
+  inv : α
+  val_inv : "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (i1.to_mul.mul val inv) i1.to_one.one)
+  inv_val : "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu} α (i1.to_mul.mul inv val) i1.to_one.one)
+
+"ml.Mathlib.Algebra.Group.Units.Defs.IsUnitᵖ" {ℓu_1} : (M : Type ℓu_1) → "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu_1} M → M → "ml.Base.Prop.Ω"
+"ml.Mathlib.Algebra.Group.Units.Defs.IsUnitᵖ" = λ M i1 a. "ml.Base.Logic.Existsᵖ" {ℓu_1} ("ml.Mathlib.Algebra.Group.Units.Defs.Units" {ℓu_1} M i1) (λ u. "ml.Base.Logic.Eqᵖ" {ℓu_1} M u.val a)
+
+record "ml.Mathlib.Algebra.Group.Units.Defs.IsUnit" {ℓu_1} (M : Type ℓu_1) (i1 : "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu_1} M) (a : M) : Type 0 where
+  out : "ml.Base.Prop.El" ("ml.Mathlib.Algebra.Group.Units.Defs.IsUnitᵖ" {ℓu_1} M i1 a)
+
+record "ml.Mathlib.Algebra.Group.Irreducible.Defs.Irreducible" {ℓu_1} (M : Type ℓu_1) (i1 : "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu_1} M) (p : M) : Type ℓu_1 where
+  not_is_unit : "ml.Mathlib.Algebra.Group.Units.Defs.IsUnit" {ℓu_1} M i1 p → "Prim.⊥"
+  is_unit_or_is_unit : (a : M) → (b : M) → "std.Path.◌≡◌" {ℓu_1} M p (i1.to_mul.mul a b) → "ml.Base.Prop.El" ("ml.Base.Logic.Orᵖ" ("ml.Mathlib.Algebra.Group.Units.Defs.IsUnitᵖ" {ℓu_1} M i1 a) ("ml.Mathlib.Algebra.Group.Units.Defs.IsUnitᵖ" {ℓu_1} M i1 b))
+
+"ml.Mathlib.Algebra.Group.Irreducible.Defs.Irreducibleᵖ.@unfolding" {ℓu_1} : (M : Type ℓu_1) → "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu_1} M → M → "ml.Base.Prop.Ω"
+"ml.Mathlib.Algebra.Group.Irreducible.Defs.Irreducibleᵖ.@unfolding" = λ M i1 p. "ml.Base.Prop.⟪◌⟫" {ℓu_1} ("ml.Mathlib.Algebra.Group.Irreducible.Defs.Irreducible" {ℓu_1} M i1 p)
+
+sealed "ml.Mathlib.Algebra.Group.Irreducible.Defs.Irreducibleᵖ" {ℓu_1} : Sub ((M : Type ℓu_1) → "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu_1} M → M → "ml.Base.Prop.Ω") [Υ "ml.Mathlib.Algebra.Group.Irreducible.Defs.@{Irreducibleᵖ}" ↦ "ml.Mathlib.Algebra.Group.Irreducible.Defs.Irreducibleᵖ.@unfolding" {ℓu_1}]
+
+symbol "ml.Base.Explicit.@{≡ᵖ_intro}" ≤ Υ "ml.Base.Logic.@{Eqᵖ}"
+
+symbol "ml.Base.Prop.@{prf}" ≤ ⊤
+
+"ml.Base.Prop.Prf" {ℓ} : Type ℓ → Type 0
+"ml.Base.Prop.Prf" = λ P. "ml.Base.Prop.El" ("ml.Base.Prop.⟪◌⟫" {ℓ} P)
+
+symbol "ml.Base.Prop.@{Prf-of_trunc}" ≤ Υ "ml.Base.Prop.@{Refuted}" ∧ Υ "ml.Base.Prop.@{⟪◌⟫}"
+
+symbol "ml.Base.Prop.@{truth_of}" ≤ Υ "ml.Base.Prop.@{truth}"
+
+-- built in
+"Prim.absurd" {ℓ} : (A : Type ℓ) → "Prim.⊥" → A
+"Prim.absurd" = λ A x. elim "Prim.⊥" {ℓ} (λ x'. A) x
+
+-- built in
+record "Prim.Unit" {ℓ} : Type ℓ where
+
+-- built in
+"Prim.tt" {ℓ} : "Prim.Unit" {ℓ}
+"Prim.tt" = record {}
+
+"std.Bool.code" : "std.Bool.Bool" → Type 0
+"std.Bool.code" = let "code.@elim" : "std.Bool.Bool" → Type 0 = elim "std.Bool.Bool" {1} (λ x. Type 0) "Prim.⊥" ("Prim.Unit" {0}) in λ x. "code.@elim" x
+
+"std.Logic.◌≢◌" {ℓ} : (A : Type ℓ) → A → A → Type ℓ
+"std.Logic.◌≢◌" = λ A a b. "Prim.¬◌" {ℓ} ("std.Path.◌≡◌" {ℓ} A a b)
+
+"std.Path.subst" {ℓ ℓ'} : (A : Type ℓ) → (P : A → Type ℓ') → (x : A) → (y : A) → "std.Path.◌≡◌" {ℓ} A x y → P x → P y
+"std.Path.subst" = λ A P x y p u. coe 0 1 (i. P (p @ i)) u
+
+"std.Bool.true≢false" : "std.Logic.◌≢◌" {0} "std.Bool.Bool" "std.Bool.true" "std.Bool.false"
+"std.Bool.true≢false" = λ e. "std.Path.subst" {0, 0} "std.Bool.Bool" "std.Bool.code" "std.Bool.true" "std.Bool.false" e ("Prim.tt" {0})
+
+"ml.Base.Prop.truth_of.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{truth}"] → (A : Type ℓ) → (d : "Prim.Dec" {ℓ} A) → A → "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d))
+"ml.Base.Prop.truth_of.@unfolding" = λ [Υ "ml.Base.Prop.@{truth}"]. λ A. let "truth_of.@elim" : (d : "Prim.Dec" {ℓ} A) → A → "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d)) = elim "Prim.Dec" {ℓ, ℓ} A (λ d. A → "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d))) (λ x a. "std.Bool.true≢false") (λ n a. "Prim.absurd" {0} ("Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A ("Prim.no" n)))) (n a)) in λ d a. "truth_of.@elim" d a
+
+sealed "ml.Base.Prop.truth_of" {ℓ} : Sub ((A : Type ℓ) → (d : "Prim.Dec" {ℓ} A) → A → "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d))) [Υ "ml.Base.Prop.@{truth_of}" ↦ "ml.Base.Prop.truth_of.@unfolding" {ℓ} *]
+
+"ml.Base.Prop.Prf-of_trunc.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{Refuted}" ∧ Υ "ml.Base.Prop.@{⟪◌⟫}"] → (P : Type ℓ) → "Prim.∥◌∥₁" {ℓ} P → "ml.Base.Prop.Prf" {ℓ} P
+"ml.Base.Prop.Prf-of_trunc.@unfolding" = λ [Υ "ml.Base.Prop.@{Refuted}" ∧ Υ "ml.Base.Prop.@{⟪◌⟫}"]. λ P a. record {holds = "ml.Base.Prop.truth_of" {ℓ} ("Prim.∥◌∥₁" {ℓ} P) ("Prim.Axiom.lem" {ℓ} ("Prim.∥◌∥₁" {ℓ} P) (λ x y. ⟨i⟩ "Prim.squash₁" {ℓ} P x y i)) a}
+
+sealed "ml.Base.Prop.Prf-of_trunc" {ℓ} : Sub ((P : Type ℓ) → "Prim.∥◌∥₁" {ℓ} P → "ml.Base.Prop.Prf" {ℓ} P) [Υ "ml.Base.Prop.@{Prf-of_trunc}" ↦ "ml.Base.Prop.Prf-of_trunc.@unfolding" {ℓ} *]
+
+"ml.Base.Prop.prf.@unfolding" {ℓ} : (P : Type ℓ) → P → "ml.Base.Prop.Prf" {ℓ} P
+"ml.Base.Prop.prf.@unfolding" = λ P a. "ml.Base.Prop.Prf-of_trunc" {ℓ} P ("Prim.∣◌∣₁" a)
+
+sealed "ml.Base.Prop.prf" {ℓ} : Sub ((P : Type ℓ) → P → "ml.Base.Prop.Prf" {ℓ} P) [Υ "ml.Base.Prop.@{prf}" ↦ "ml.Base.Prop.prf.@unfolding" {ℓ}]
+
+"ml.Base.Explicit.≡ᵖ_intro.@unfolding" {ℓ} : [Υ "ml.Base.Logic.@{Eqᵖ}"] → (A : Type ℓ) → (a : A) → (b : A) → "std.Path.◌≡◌" {ℓ} A a b → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓ} A a b)
+"ml.Base.Explicit.≡ᵖ_intro.@unfolding" = λ [Υ "ml.Base.Logic.@{Eqᵖ}"]. λ A a b e. "ml.Base.Prop.prf" {ℓ} ("std.Path.◌≡◌" {ℓ} A a b) e
+
+sealed "ml.Base.Explicit.≡ᵖ_intro" {ℓ} : Sub ((A : Type ℓ) → (a : A) → (b : A) → "std.Path.◌≡◌" {ℓ} A a b → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓ} A a b)) [Υ "ml.Base.Explicit.@{≡ᵖ_intro}" ↦ "ml.Base.Explicit.≡ᵖ_intro.@unfolding" {ℓ} *]
+
+"ml.Base.Nat.Nat-mul" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-mul" = λ a. let "Nat-mul.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ b. "Prim.Native.Nat.ℕ") "Prim.Native.Nat.zero" (λ b hb. "ml.Base.Nat.Nat-add" hb a) in λ b. "Nat-mul.@elim" b
+
+"ml.Base.Nat.Nat-pow" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-pow" = λ m. let "Nat-pow.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ n. "Prim.Native.Nat.ℕ") ("Prim.Native.Nat.suc" "Prim.Native.Nat.zero") (λ n hn. "ml.Base.Nat.Nat-mul" hn m) in λ n. "Nat-pow.@elim" n
+
+-- built in
+data "Prim.Id" {ℓ} (A : Type ℓ) (a : A) : A → Type ℓ where
+  "Prim.refl" : "Prim.Id" {ℓ} A a a
+
+-- built in
+"Prim.J" {ℓ κ} : (A : Type ℓ) → (a : A) → (P : (b : A) → "Prim.Id" {ℓ} A a b → Type κ) → P a "Prim.refl" → (b : A) → (p : "Prim.Id" {ℓ} A a b) → P b p
+"Prim.J" = λ A a P d b p. elim "Prim.Id" {ℓ, κ} A a P d b p
+
+symbol "ml.Base.Codes.@{numeral-apart}" ≤ ⊤
+
+symbol "ml.Base.Codes.@{not_apart}" ≤ ⊤
+
+"ml.Base.Pair.Apart" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → Type 0
+"ml.Base.Pair.Apart" = let "Apart.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → Type 0 = elim "Prim.Native.Nat.ℕ" {1} (λ x. "Prim.Native.Nat.ℕ" → Type 0) (λ x. elim "Prim.Native.Nat.ℕ" {1} (λ x'. Type 0) "Prim.⊥" (λ n hn. "Prim.Unit" {0}) x) (λ m hm x. elim "Prim.Native.Nat.ℕ" {1} (λ x'. Type 0) ("Prim.Unit" {0}) (λ n hn. hm n) x) in λ x x'. "Apart.@elim" x x'
+
+"ml.Base.Codes.not_apart.@unfolding" : (n : "Prim.Native.Nat.ℕ") → "Prim.¬◌" {0} ("ml.Base.Pair.Apart" n n)
+"ml.Base.Codes.not_apart.@unfolding" = let "not_apart.@elim" : (n : "Prim.Native.Nat.ℕ") → "ml.Base.Pair.Apart" n n → "Prim.⊥" = elim "Prim.Native.Nat.ℕ" {0} (λ n. "ml.Base.Pair.Apart" n n → "Prim.⊥") (λ a. a) (λ n hn a. hn a) in λ n a. "not_apart.@elim" n a
+
+sealed "ml.Base.Codes.not_apart" : Sub ((n : "Prim.Native.Nat.ℕ") → "Prim.¬◌" {0} ("ml.Base.Pair.Apart" n n)) [Υ "ml.Base.Codes.@{not_apart}" ↦ "ml.Base.Codes.not_apart.@unfolding"]
+
+"std.Equiv.Fiber" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → (A → B) → B → Type (ℓ ⊔ ℓ')
+"std.Equiv.Fiber" = λ A B f b. (x : A) × "std.Path.◌≡◌" {ℓ'} B (f x) b
+
+"ml.Base.Iter.IsEmb" {ℓ κ} : (A : Type ℓ) → (B : Type κ) → (A → B) → Type (ℓ ⊔ κ)
+"ml.Base.Iter.IsEmb" = λ A B f. (b : B) → "Prim.IsProp" {ℓ ⊔ κ} ("std.Equiv.Fiber" {ℓ, κ} A B f b)
+
+data "ml.Base.Iter.V∞" {ℓ} : Type (ℓ + 1) where
+  "ml.Base.Iter.sup" : (A : Type ℓ) → (A → "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.V∞" {ℓ}
+
+"ml.Base.Iter.IsIter" {ℓ} : "ml.Base.Iter.V∞" {ℓ} → Type (ℓ + 1)
+"ml.Base.Iter.IsIter" = let "IsIter.@elim" : "ml.Base.Iter.V∞" {ℓ} → Type (ℓ + 1) = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 2} (λ x. Type (ℓ + 1)) (λ A f hf. "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} A ("ml.Base.Iter.V∞" {ℓ}) f × ((a : A) → hf a)) in λ x. "IsIter.@elim" x
+
+record "ml.Base.Iter.V⁰" {ℓ} : Type (ℓ + 1) where
+  raw : "ml.Base.Iter.V∞" {ℓ}
+  iter : "ml.Base.Iter.IsIter" {ℓ} raw
+
+symbol "ml.Base.Iter.@{V⁰-out}" ≤ ⊤
+
+-- built in
+"Prim.IsSet" {ℓ} : Type ℓ → Type ℓ
+"Prim.IsSet" = λ A. (x : A) → (y : A) → "Prim.IsProp" {ℓ} (Path A x y)
+
+symbol "ml.Base.Iter.@{V⁰-set}" ≤ ⊤
+
+"ml.Base.Iter.El∞" {ℓ} : "ml.Base.Iter.V∞" {ℓ} → Type ℓ
+"ml.Base.Iter.El∞" = let "El∞.@elim" : "ml.Base.Iter.V∞" {ℓ} → Type ℓ = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 1} (λ x. Type ℓ) (λ A f hf. A) in λ x. "El∞.@elim" x
+
+"ml.Base.Iter.elem∞" {ℓ} : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.El∞" {ℓ} x → "ml.Base.Iter.V∞" {ℓ}
+"ml.Base.Iter.elem∞" = let "elem∞.@elim" : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.El∞" {ℓ} x → "ml.Base.Iter.V∞" {ℓ} = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 1} (λ x. "ml.Base.Iter.El∞" {ℓ} x → "ml.Base.Iter.V∞" {ℓ}) (λ A f hf. f) in λ x. "elem∞.@elim" x
+
+"ml.Base.Iter.Sub" {ℓ} : "ml.Base.Iter.V∞" {ℓ} → "ml.Base.Iter.V∞" {ℓ} → Type (ℓ + 1)
+"ml.Base.Iter.Sub" = λ x y. (a : "ml.Base.Iter.El∞" {ℓ} x) → "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y) ("ml.Base.Iter.elem∞" {ℓ} x a)
+
+"ml.Base.Iter.Same" {ℓ} : "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ} → Type (ℓ + 1)
+"ml.Base.Iter.Same" = λ x y. "ml.Base.Iter.Sub" {ℓ} x.raw y.raw × "ml.Base.Iter.Sub" {ℓ} y.raw x.raw
+
+symbol "ml.Base.Iter.@{Same-prop}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{elem∞-emb}" ≤ ⊤
+
+"ml.Base.Iter.elem∞-emb.@unfolding" {ℓ} : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x)
+"ml.Base.Iter.elem∞-emb.@unfolding" = let "elem∞-emb.@elim" : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x) = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 1} (λ x. "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x)) (λ A f hf h. h.0) in λ x h. "elem∞-emb.@elim" x h
+
+sealed "ml.Base.Iter.elem∞-emb" {ℓ} : Sub ((x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x)) [Υ "ml.Base.Iter.@{elem∞-emb}" ↦ "ml.Base.Iter.elem∞-emb.@unfolding" {ℓ}]
+
+"std.HLevel.×_prop" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → "Prim.IsProp" {ℓ} A → "Prim.IsProp" {ℓ'} B → "Prim.IsProp" {ℓ ⊔ ℓ'} (A × B)
+"std.HLevel.×_prop" = λ A B h k u v. ⟨i⟩ record {0 = h u.0 v.0 @ i; 1 = k u.1 v.1 @ i}
+
+"std.Path.fun_ext" {ℓ ℓ'} : (A : Type ℓ) → (B : A → Type ℓ') → (f : (x : A) → B x) → (g : (x : A) → B x) → ((x : A) → "std.Path.◌≡◌" {ℓ'} (B x) (f x) (g x)) → "std.Path.◌≡◌" {ℓ ⊔ ℓ'} ((x : A) → B x) f g
+"std.Path.fun_ext" = λ A B f g h. ⟨i⟩ λ x. h x @ i
+
+"std.HLevel.Π_prop" {ℓ ℓ'} : (A : Type ℓ) → (B : A → Type ℓ') → ((x : A) → "Prim.IsProp" {ℓ'} (B x)) → "Prim.IsProp" {ℓ ⊔ ℓ'} ((x : A) → B x)
+"std.HLevel.Π_prop" = λ A B h f g. "std.Path.fun_ext" {ℓ, ℓ'} A (λ x. B x) (λ x. f x) (λ x. g x) (λ x. h x (f x) (g x))
+
+"ml.Base.Iter.Same-prop.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("ml.Base.Iter.Same" {ℓ} x y)
+"ml.Base.Iter.Same-prop.@unfolding" = λ x y. "std.HLevel.×_prop" {ℓ + 1, ℓ + 1} ((x' : "ml.Base.Iter.El∞" {ℓ} x.raw) → "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y.raw) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y.raw) ("ml.Base.Iter.elem∞" {ℓ} x.raw x')) ((x' : "ml.Base.Iter.El∞" {ℓ} y.raw) → "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x.raw) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x.raw) ("ml.Base.Iter.elem∞" {ℓ} y.raw x')) ("std.HLevel.Π_prop" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x.raw) (λ x'. "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y.raw) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y.raw) ("ml.Base.Iter.elem∞" {ℓ} x.raw x')) (λ a. "ml.Base.Iter.elem∞-emb" {ℓ} y.raw y.iter ("ml.Base.Iter.elem∞" {ℓ} x.raw a))) ("std.HLevel.Π_prop" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y.raw) (λ x'. "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x.raw) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x.raw) ("ml.Base.Iter.elem∞" {ℓ} y.raw x')) (λ a. "ml.Base.Iter.elem∞-emb" {ℓ} x.raw x.iter ("ml.Base.Iter.elem∞" {ℓ} y.raw a)))
+
+sealed "ml.Base.Iter.Same-prop" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("ml.Base.Iter.Same" {ℓ} x y)) [Υ "ml.Base.Iter.@{Same-prop}" ↦ "ml.Base.Iter.Same-prop.@unfolding" {ℓ}]
+
+symbol "ml.Base.Iter.@{of_same}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{V⁰-path}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{IsIter-prop}" ≤ ⊤
+
+"std.HLevel.prop→set" {ℓ} : (A : Type ℓ) → "Prim.IsProp" {ℓ} A → "Prim.IsSet" {ℓ} A
+"std.HLevel.prop→set" = λ A h a b p q. ⟨j i⟩ hcom 0 1 A [i = 0 ↦ k. h a a @ k | i = 1 ↦ k. h a b @ k | j = 0 ↦ k. h a (p @ i) @ k | j = 1 ↦ k. h a (q @ i) @ k] a
+
+"std.HProp.IsProp-prop" {ℓ} : (A : Type ℓ) → "Prim.IsProp" {ℓ} ("Prim.IsProp" {ℓ} A)
+"std.HProp.IsProp-prop" = λ A p q. ⟨i⟩ λ x y. "std.HLevel.prop→set" {ℓ} A p x y (p x y) (q x y) @ i
+
+"ml.Base.Iter.IsIter-prop.@unfolding" {ℓ} : (x : "ml.Base.Iter.V∞" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("ml.Base.Iter.IsIter" {ℓ} x)
+"ml.Base.Iter.IsIter-prop.@unfolding" = let "IsIter-prop.@elim" : (x : "ml.Base.Iter.V∞" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("ml.Base.Iter.IsIter" {ℓ} x) = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 1} (λ x. "Prim.IsProp" {ℓ + 1} ("ml.Base.Iter.IsIter" {ℓ} x)) (λ A f hf. "std.HLevel.×_prop" {ℓ + 1, ℓ + 1} ((x : "ml.Base.Iter.V∞" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("std.Equiv.Fiber" {ℓ, ℓ + 1} A ("ml.Base.Iter.V∞" {ℓ}) f x)) ((x : A) → "ml.Base.Iter.IsIter" {ℓ} (f x)) ("std.HLevel.Π_prop" {ℓ + 1, ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) (λ x. "Prim.IsProp" {ℓ + 1} ("std.Equiv.Fiber" {ℓ, ℓ + 1} A ("ml.Base.Iter.V∞" {ℓ}) f x)) (λ b. "std.HProp.IsProp-prop" {ℓ + 1} ("std.Equiv.Fiber" {ℓ, ℓ + 1} A ("ml.Base.Iter.V∞" {ℓ}) f b))) ("std.HLevel.Π_prop" {ℓ, ℓ + 1} A (λ x. "ml.Base.Iter.IsIter" {ℓ} (f x)) (λ a. hf a))) in λ x. "IsIter-prop.@elim" x
+
+sealed "ml.Base.Iter.IsIter-prop" {ℓ} : Sub ((x : "ml.Base.Iter.V∞" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("ml.Base.Iter.IsIter" {ℓ} x)) [Υ "ml.Base.Iter.@{IsIter-prop}" ↦ "ml.Base.Iter.IsIter-prop.@unfolding" {ℓ}]
+
+"std.Path.PathP" {ℓ} : (A : 𝕀 → Type ℓ) → A 0 → A 1 → Type ℓ
+"std.Path.PathP" = λ A a b. PathP (i. A i) a b
+
+"std.HLevel.is_prop→PathP" {ℓ} : (B : 𝕀 → Type ℓ) → ((i : 𝕀) → "Prim.IsProp" {ℓ} (B i)) → (b₀ : B 0) → (b₁ : B 1) → "std.Path.PathP" {ℓ} B b₀ b₁
+"std.HLevel.is_prop→PathP" = λ B h b₀ b₁. ⟨i⟩ h i (coe 0 i (j. B j) b₀) (coe 1 i (j. B j) b₁) @ i
+
+"ml.Base.Iter.V⁰-path.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x.raw y.raw → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y
+"ml.Base.Iter.V⁰-path.@unfolding" = λ x y p. ⟨i⟩ record {raw = p @ i; iter = "std.HLevel.is_prop→PathP" {ℓ + 1} (λ (j : 𝕀). "ml.Base.Iter.IsIter" {ℓ} (p @ j)) (λ (j : 𝕀). "ml.Base.Iter.IsIter-prop" {ℓ} (p @ j)) x.iter y.iter @ i}
+
+sealed "ml.Base.Iter.V⁰-path" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x.raw y.raw → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) [Υ "ml.Base.Iter.@{V⁰-path}" ↦ "ml.Base.Iter.V⁰-path.@unfolding" {ℓ}]
+
+symbol "ml.Base.Iter.@{ext∞}" ≤ ⊤
+
+symbol "std.Equiv.@{sq}" ≤ ⊤
+
+symbol "std.Equiv.@{line}" ≤ Υ "std.Equiv.@{sq}"
+
+symbol "std.Equiv.@{Fiber-path}" ≤ Υ "std.Equiv.@{line}"
+
+record "std.Equiv.Iso" {ℓ ℓ'} (A : Type ℓ) (B : Type ℓ') : Type (ℓ ⊔ ℓ') where
+  fun : A → B
+  inv : B → A
+  rinv : (b : B) → "std.Path.◌≡◌" {ℓ'} B (fun (inv b)) b
+  linv : (a : A) → "std.Path.◌≡◌" {ℓ} A (inv (fun a)) a
+
+"std.Equiv.sq.@unfolding" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → (I : "std.Equiv.Iso" {ℓ, ℓ'} A B) → (b : B) → "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b → 𝕀 → 𝕀 → A
+"std.Equiv.sq.@unfolding" = λ A B I b fib. λ (j : 𝕀) (k : 𝕀). hcom k j A [k = 0 ↦ j'. I.inv (fib.1 @ j') | k = 1 ↦ x. fib.0] (I.linv fib.0 @ k)
+
+sealed "std.Equiv.sq" {ℓ ℓ'} : Sub ((A : Type ℓ) → (B : Type ℓ') → (I : "std.Equiv.Iso" {ℓ, ℓ'} A B) → (b : B) → "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b → 𝕀 → 𝕀 → A) [Υ "std.Equiv.@{sq}" ↦ "std.Equiv.sq.@unfolding" {ℓ, ℓ'}]
+
+"std.Equiv.line.@unfolding" {ℓ ℓ'} : [Υ "std.Equiv.@{sq}"] → (A : Type ℓ) → (B : Type ℓ') → (I : "std.Equiv.Iso" {ℓ, ℓ'} A B) → (b : B) → "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b → "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b → 𝕀 → 𝕀 → A
+"std.Equiv.line.@unfolding" = λ [Υ "std.Equiv.@{sq}"]. λ A B I b fib₀ fib₁. λ (i : 𝕀) (k : 𝕀). hcom 0 k A [i = 0 ↦ k'. "std.Equiv.sq" {ℓ, ℓ'} A B I b fib₀ 1 k' | i = 1 ↦ k'. "std.Equiv.sq" {ℓ, ℓ'} A B I b fib₁ 1 k'] (I.inv b)
+
+sealed "std.Equiv.line" {ℓ ℓ'} : Sub ((A : Type ℓ) → (B : Type ℓ') → (I : "std.Equiv.Iso" {ℓ, ℓ'} A B) → (b : B) → "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b → "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b → 𝕀 → 𝕀 → A) [Υ "std.Equiv.@{line}" ↦ "std.Equiv.line.@unfolding" {ℓ, ℓ'} *]
+
+"std.Equiv.Fiber-path.@unfolding" {ℓ ℓ'} : [Υ "std.Equiv.@{line}"] → (A : Type ℓ) → (B : Type ℓ') → (I : "std.Equiv.Iso" {ℓ, ℓ'} A B) → (b : B) → (fib₀ : "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b) → (fib₁ : "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b) → "std.Path.◌≡◌" {ℓ ⊔ ℓ'} ("std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b) fib₀ fib₁
+"std.Equiv.Fiber-path.@unfolding" = λ [Υ "std.Equiv.@{line}"]. λ A B I b fib₀ fib₁. ⟨i⟩ let aux : 𝕀 → A = λ (j : 𝕀). hcom j 0 A [j = 1 ↦ k. "std.Equiv.line" {ℓ, ℓ'} A B I b fib₀ fib₁ i k | i = 0 ↦ k. "std.Equiv.sq" {ℓ, ℓ'} A B I b fib₀ j k | i = 1 ↦ k. "std.Equiv.sq" {ℓ, ℓ'} A B I b fib₁ j k] (I.linv ("std.Equiv.line" {ℓ, ℓ'} A B I b fib₀ fib₁ i 1) @ j) in record {0 = "std.Equiv.line" {ℓ, ℓ'} A B I b fib₀ fib₁ i 1; 1 = ⟨j⟩ hcom 0 1 B [i = 0 ↦ m. I.rinv (fib₀.1 @ j) @ m | i = 1 ↦ m. I.rinv (fib₁.1 @ j) @ m | j = 0 ↦ m. I.rinv (I.fun ("std.Equiv.line" {ℓ, ℓ'} A B I b fib₀ fib₁ i 1)) @ m | j = 1 ↦ m. I.rinv b @ m] (I.fun (aux j))}
+
+sealed "std.Equiv.Fiber-path" {ℓ ℓ'} : Sub ((A : Type ℓ) → (B : Type ℓ') → (I : "std.Equiv.Iso" {ℓ, ℓ'} A B) → (b : B) → (fib₀ : "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b) → (fib₁ : "std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b) → "std.Path.◌≡◌" {ℓ ⊔ ℓ'} ("std.Equiv.Fiber" {ℓ, ℓ'} A B I.fun b) fib₀ fib₁) [Υ "std.Equiv.@{Fiber-path}" ↦ "std.Equiv.Fiber-path.@unfolding" {ℓ, ℓ'} *]
+
+"std.Equiv.IsContr" {ℓ} : Type ℓ → Type ℓ
+"std.Equiv.IsContr" = λ A. (x : A) × ((x' : A) → "std.Path.◌≡◌" {ℓ} A x' x)
+
+"std.Equiv.IsEquiv" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → (A → B) → Type (ℓ ⊔ ℓ')
+"std.Equiv.IsEquiv" = λ A B f. (b : B) → "std.Equiv.IsContr" {ℓ ⊔ ℓ'} ("std.Equiv.Fiber" {ℓ, ℓ'} A B f b)
+
+"std.Equiv.◌≃◌" {ℓ ℓ'} : Type ℓ → Type ℓ' → Type (ℓ ⊔ ℓ')
+"std.Equiv.◌≃◌" = λ A B. (x : A → B) × "std.Equiv.IsEquiv" {ℓ, ℓ'} A B x
+
+"std.Equiv.iso_to_equiv" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → "std.Equiv.Iso" {ℓ, ℓ'} A B → "std.Equiv.◌≃◌" {ℓ, ℓ'} A B
+"std.Equiv.iso_to_equiv" = λ A B I. record {0 = I.fun; 1 = λ b. record {0 = record {0 = I.inv b; 1 = I.rinv b}; 1 = λ fib. "std.Equiv.Fiber-path" {ℓ, ℓ'} A B I b fib record {0 = I.inv b; 1 = I.rinv b}}}
+
+"std.Path.fst_path" {ℓ ℓ'} : (A : Type ℓ) → (B : A → Type ℓ') → (u : (x : A) × B x) → (v : (x : A) × B x) → "std.Path.◌≡◌" {ℓ ⊔ ℓ'} ((x : A) × B x) u v → "std.Path.◌≡◌" {ℓ} A u.0 v.0
+"std.Path.fst_path" = λ A B u v p. ⟨i⟩ (p @ i).0
+
+"std.Path.refl" {ℓ} : (A : Type ℓ) → (a : A) → "std.Path.◌≡◌" {ℓ} A a a
+"std.Path.refl" = λ A a. ⟨x⟩ a
+
+"std.Path.◌∙◌" {ℓ} : (A : Type ℓ) → (a : A) → (b : A) → (c : A) → "std.Path.◌≡◌" {ℓ} A a b → "std.Path.◌≡◌" {ℓ} A b c → "std.Path.◌≡◌" {ℓ} A a c
+"std.Path.◌∙◌" = λ A a b c p q. ⟨i⟩ hcom 0 1 A [i = 0 ↦ x. a | i = 1 ↦ j. q @ j] (p @ i)
+
+"ml.Base.Iter.ext∞.@where.e" {ℓ} : (A : Type ℓ) → (f : A → "ml.Base.Iter.V∞" {ℓ}) → (B : Type ℓ) → (g : B → "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} ("ml.Base.Iter.sup" A f)) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f)) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} ("ml.Base.Iter.sup" B g)) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g)) → "ml.Base.Iter.Sub" {ℓ} ("ml.Base.Iter.sup" A f) ("ml.Base.Iter.sup" B g) → "ml.Base.Iter.Sub" {ℓ} ("ml.Base.Iter.sup" B g) ("ml.Base.Iter.sup" A f) → "std.Equiv.◌≃◌" {ℓ, ℓ} A B
+"ml.Base.Iter.ext∞.@where.e" = λ A f B g ef eg s t. "std.Equiv.iso_to_equiv" {ℓ, ℓ} ("ml.Base.Iter.El∞" {ℓ} ("ml.Base.Iter.sup" A f)) ("ml.Base.Iter.El∞" {ℓ} ("ml.Base.Iter.sup" B g)) record {fun = λ a. (s a).0; inv = λ b. (t b).0; rinv = λ b. "std.Path.fst_path" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} ("ml.Base.Iter.sup" B g)) (λ x. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) x) (g b)) record {0 = (s (t b).0).0; 1 = "std.Path.◌∙◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) (s (t b).0).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) (t b).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) b) (s (t b).0).1 (t b).1} record {0 = b; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) b)} (eg (g b) record {0 = (s (t b).0).0; 1 = "std.Path.◌∙◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) (s (t b).0).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) (t b).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) b) (s (t b).0).1 (t b).1} record {0 = b; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) b)}); linv = λ a. "std.Path.fst_path" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} ("ml.Base.Iter.sup" A f)) (λ x. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) x) (f a)) record {0 = (t (s a).0).0; 1 = "std.Path.◌∙◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) (t (s a).0).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) (s a).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) a) (t (s a).0).1 (s a).1} record {0 = a; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) a)} (ef (f a) record {0 = (t (s a).0).0; 1 = "std.Path.◌∙◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) (t (s a).0).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" B g) (s a).0) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) a) (t (s a).0).1 (s a).1} record {0 = a; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f) a)})}
+
+"ml.Base.Iter.ext∞.@unfolding" {ℓ} : (x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y) → "ml.Base.Iter.Sub" {ℓ} x y → "ml.Base.Iter.Sub" {ℓ} y x → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y
+"ml.Base.Iter.ext∞.@unfolding" = let "ext∞.@elim" : (x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y) → "ml.Base.Iter.Sub" {ℓ} x y → "ml.Base.Iter.Sub" {ℓ} y x → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 1} (λ x. (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y) → "ml.Base.Iter.Sub" {ℓ} x y → "ml.Base.Iter.Sub" {ℓ} y x → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y) (λ A f hf y ef eg s t. elim "ml.Base.Iter.V∞" {ℓ, ℓ + 1} (λ y'. "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} ("ml.Base.Iter.sup" A f)) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} ("ml.Base.Iter.sup" A f)) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y') ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y') → "ml.Base.Iter.Sub" {ℓ} ("ml.Base.Iter.sup" A f) y' → "ml.Base.Iter.Sub" {ℓ} y' ("ml.Base.Iter.sup" A f) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.sup" A f) y') (λ B g hg ef' eg' s' t'. ⟨i⟩ "ml.Base.Iter.sup" (V i A B ("ml.Base.Iter.ext∞.@where.e" {ℓ} A f B g ef' eg' s' t')) (λ v. hcom 0 1 ("ml.Base.Iter.V∞" {ℓ}) [i = 0 ↦ j. (s' v).1 @ j | i = 1 ↦ x. g v] (g (vproj i A B ("ml.Base.Iter.ext∞.@where.e" {ℓ} A f B g ef' eg' s' t') v)))) y ef eg s t) in λ x y ef eg s t. "ext∞.@elim" x y ef eg s t
+
+sealed "ml.Base.Iter.ext∞" {ℓ} : Sub ((x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} x) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} ("ml.Base.Iter.El∞" {ℓ} y) ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} y) → "ml.Base.Iter.Sub" {ℓ} x y → "ml.Base.Iter.Sub" {ℓ} y x → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y) [Υ "ml.Base.Iter.@{ext∞}" ↦ "ml.Base.Iter.ext∞.@unfolding" {ℓ}]
+
+"ml.Base.Iter.of_same.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "ml.Base.Iter.Same" {ℓ} x y → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y
+"ml.Base.Iter.of_same.@unfolding" = λ x y s. "ml.Base.Iter.V⁰-path" {ℓ} x y ("ml.Base.Iter.ext∞" {ℓ} x.raw y.raw ("ml.Base.Iter.elem∞-emb" {ℓ} x.raw x.iter) ("ml.Base.Iter.elem∞-emb" {ℓ} y.raw y.iter) s.0 s.1)
+
+sealed "ml.Base.Iter.of_same" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "ml.Base.Iter.Same" {ℓ} x y → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) [Υ "ml.Base.Iter.@{of_same}" ↦ "ml.Base.Iter.of_same.@unfolding" {ℓ}]
+
+symbol "ml.Base.Iter.@{to_same}" ≤ ⊤
+
+"ml.Base.Iter.to_same.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y → "ml.Base.Iter.Same" {ℓ} x y
+"ml.Base.Iter.to_same.@unfolding" = λ x y p. "std.Path.subst" {ℓ + 1, ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Iter.Same" {ℓ} x) x y p record {0 = λ a. record {0 = a; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x.raw a)}; 1 = λ a. record {0 = a; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x.raw a)}}
+
+sealed "ml.Base.Iter.to_same" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y → "ml.Base.Iter.Same" {ℓ} x y) [Υ "ml.Base.Iter.@{to_same}" ↦ "ml.Base.Iter.to_same.@unfolding" {ℓ}]
+
+"std.Path.conn" {ℓ} : (A : Type ℓ) → (x : A) → (y : A) → (p : "std.Path.◌≡◌" {ℓ} A x y) → Ext (i j. A) [i = 0 ↦ x | j = 0 ↦ x | i = 1 ↦ p @ j]
+"std.Path.conn" = λ A x y p. ⟨i j⟩ hcom 0 j A [i = 0 ↦ x'. x | i = 1 ↦ k. p @ k] x
+
+"std.Path.path_j" {ℓ ℓ'} : (A : Type ℓ) → (x : A) → (P : (y : A) → "std.Path.◌≡◌" {ℓ} A x y → Type ℓ') → P x ("std.Path.refl" {ℓ} A x) → (y : A) → (p : "std.Path.◌≡◌" {ℓ} A x y) → P y p
+"std.Path.path_j" = λ A x P d y p. coe 0 1 (i. P ("std.Path.conn" {ℓ} A x y p @ i 1) (⟨j⟩ "std.Path.conn" {ℓ} A x y p @ i j)) d
+
+"std.HLevel.straighten" {ℓ} : (A : Type ℓ) → (a : A) → (f : (x : A) → "std.Path.◌≡◌" {ℓ} A a x → "std.Path.◌≡◌" {ℓ} A a x) → (b : A) → (p : "std.Path.◌≡◌" {ℓ} A a b) → "std.Path.PathP" {ℓ} (λ (i : 𝕀). "std.Path.◌≡◌" {ℓ} A a (p @ i)) (f a ("std.Path.refl" {ℓ} A a)) (f b p)
+"std.HLevel.straighten" = λ A a f b p. "std.Path.path_j" {ℓ, ℓ} A a (λ b' p'. "std.Path.PathP" {ℓ} (λ (i : 𝕀). "std.Path.◌≡◌" {ℓ} A a (p' @ i)) (f a ("std.Path.refl" {ℓ} A a)) (f b' p')) ("std.Path.refl" {ℓ} ("std.Path.◌≡◌" {ℓ} A a a) (f a ("std.Path.refl" {ℓ} A a))) b p
+
+"std.HLevel.collapsible→set" {ℓ} : (A : Type ℓ) → (f : (x : A) → (y : A) → "std.Path.◌≡◌" {ℓ} A x y → "std.Path.◌≡◌" {ℓ} A x y) → ((x : A) → (y : A) → (p : "std.Path.◌≡◌" {ℓ} A x y) → (q : "std.Path.◌≡◌" {ℓ} A x y) → "std.Path.◌≡◌" {ℓ} ("std.Path.◌≡◌" {ℓ} A x y) (f x y p) (f x y q)) → "Prim.IsSet" {ℓ} A
+"std.HLevel.collapsible→set" = λ A f c a b p q. ⟨j i⟩ hcom 0 1 A [j = 0 ↦ k. "std.HLevel.straighten" {ℓ} A a (f a) b p @ i @ k | j = 1 ↦ k. "std.HLevel.straighten" {ℓ} A a (f a) b q @ i @ k | i = 0 ↦ k. f a a ("std.Path.refl" {ℓ} A a) @ k | i = 1 ↦ k. c a b p q @ j @ k] a
+
+"std.Path.ap" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → (f : A → B) → (x : A) → (y : A) → "std.Path.◌≡◌" {ℓ} A x y → "std.Path.◌≡◌" {ℓ'} B (f x) (f y)
+"std.Path.ap" = λ A B f x y p. ⟨i⟩ f (p @ i)
+
+"ml.Base.Iter.V⁰-set.@unfolding" {ℓ} : "Prim.IsSet" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ})
+"ml.Base.Iter.V⁰-set.@unfolding" = "std.HLevel.collapsible→set" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (λ x y p. "ml.Base.Iter.of_same" {ℓ} x y ("ml.Base.Iter.to_same" {ℓ} x y p)) (λ x y p q. "std.Path.ap" {ℓ + 1, ℓ + 1} ("ml.Base.Iter.Same" {ℓ} x y) ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) ("ml.Base.Iter.of_same" {ℓ} x y) ("ml.Base.Iter.to_same" {ℓ} x y p) ("ml.Base.Iter.to_same" {ℓ} x y q) ("ml.Base.Iter.Same-prop" {ℓ} x y ("ml.Base.Iter.to_same" {ℓ} x y p) ("ml.Base.Iter.to_same" {ℓ} x y q)))
+
+sealed "ml.Base.Iter.V⁰-set" {ℓ} : Sub ("Prim.IsSet" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ})) [Υ "ml.Base.Iter.@{V⁰-set}" ↦ "ml.Base.Iter.V⁰-set.@unfolding" {ℓ}]
+
+symbol "ml.Base.Prop.@{Prf-out}" ≤ ⊤
+
+symbol "ml.Base.Prop.@{Prf-rec}" ≤ ⊤
+
+symbol "ml.Base.Prop.@{Prf-trunc}" ≤ Υ "ml.Base.Prop.@{Refuted}" ∧ Υ "ml.Base.Prop.@{⟪◌⟫}"
+
+symbol "ml.Base.Prop.@{of_truth}" ≤ Υ "ml.Base.Prop.@{truth}"
+
+"ml.Base.Prop.of_truth.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{truth}"] → (A : Type ℓ) → (d : "Prim.Dec" {ℓ} A) → "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d)) → A
+"ml.Base.Prop.of_truth.@unfolding" = λ [Υ "ml.Base.Prop.@{truth}"]. λ A. let "of_truth.@elim" : (d : "Prim.Dec" {ℓ} A) → "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d)) → A = elim "Prim.Dec" {ℓ, ℓ} A (λ d. "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d)) → A) (λ a x. a) (λ x e. "Prim.absurd" {ℓ} A (e ("std.Path.refl" {0} "std.Bool.Bool" ("ml.Base.Prop.truth" {ℓ} A ("Prim.no" x))))) in λ d e. "of_truth.@elim" d e
+
+sealed "ml.Base.Prop.of_truth" {ℓ} : Sub ((A : Type ℓ) → (d : "Prim.Dec" {ℓ} A) → "Prim.¬◌" {0} ("ml.Base.Prop.Fails" ("ml.Base.Prop.truth" {ℓ} A d)) → A) [Υ "ml.Base.Prop.@{of_truth}" ↦ "ml.Base.Prop.of_truth.@unfolding" {ℓ} *]
+
+"ml.Base.Prop.Prf-trunc.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{Refuted}" ∧ Υ "ml.Base.Prop.@{⟪◌⟫}"] → (P : Type ℓ) → "ml.Base.Prop.Prf" {ℓ} P → "Prim.∥◌∥₁" {ℓ} P
+"ml.Base.Prop.Prf-trunc.@unfolding" = λ [Υ "ml.Base.Prop.@{Refuted}" ∧ Υ "ml.Base.Prop.@{⟪◌⟫}"]. λ P e. "ml.Base.Prop.of_truth" {ℓ} ("Prim.∥◌∥₁" {ℓ} P) ("Prim.Axiom.lem" {ℓ} ("Prim.∥◌∥₁" {ℓ} P) (λ x y. ⟨i⟩ "Prim.squash₁" {ℓ} P x y i)) e.holds
+
+sealed "ml.Base.Prop.Prf-trunc" {ℓ} : Sub ((P : Type ℓ) → "ml.Base.Prop.Prf" {ℓ} P → "Prim.∥◌∥₁" {ℓ} P) [Υ "ml.Base.Prop.@{Prf-trunc}" ↦ "ml.Base.Prop.Prf-trunc.@unfolding" {ℓ} *]
+
+-- built in
+"Prim.∥∥₁_rec" {ℓ κ} : (A : Type ℓ) → (P : Type κ) → "Prim.IsProp" {κ} P → (A → P) → "Prim.∥◌∥₁" {ℓ} A → P
+"Prim.∥∥₁_rec" = λ A P h f x. elim "Prim.∥◌∥₁" {ℓ, κ} A (λ x'. P) (λ a. f a) (λ x' hx y hy. ⟨i⟩ h hx hy @ i) x
+
+"std.Logic.∥∥₁_elim" {ℓ κ} : (A : Type ℓ) → (P : Type κ) → "Prim.∥◌∥₁" {ℓ} A → "Prim.IsProp" {κ} P → (A → P) → P
+"std.Logic.∥∥₁_elim" = λ A P e hP f. "Prim.∥∥₁_rec" {ℓ, κ} A P hP f e
+
+"ml.Base.Prop.Prf-rec.@unfolding" {ℓ κ} : (P : Type ℓ) → (Q : Type κ) → "Prim.IsProp" {κ} Q → (P → Q) → "ml.Base.Prop.Prf" {ℓ} P → Q
+"ml.Base.Prop.Prf-rec.@unfolding" = λ P Q hQ f e. "std.Logic.∥∥₁_elim" {ℓ, κ} P Q ("ml.Base.Prop.Prf-trunc" {ℓ} P e) hQ f
+
+sealed "ml.Base.Prop.Prf-rec" {ℓ κ} : Sub ((P : Type ℓ) → (Q : Type κ) → "Prim.IsProp" {κ} Q → (P → Q) → "ml.Base.Prop.Prf" {ℓ} P → Q) [Υ "ml.Base.Prop.@{Prf-rec}" ↦ "ml.Base.Prop.Prf-rec.@unfolding" {ℓ, κ}]
+
+"ml.Base.Prop.Prf-out.@unfolding" {ℓ} : (P : Type ℓ) → "Prim.IsProp" {ℓ} P → "ml.Base.Prop.Prf" {ℓ} P → P
+"ml.Base.Prop.Prf-out.@unfolding" = λ P hP. "ml.Base.Prop.Prf-rec" {ℓ, ℓ} P P hP (λ a. a)
+
+sealed "ml.Base.Prop.Prf-out" {ℓ} : Sub ((P : Type ℓ) → "Prim.IsProp" {ℓ} P → "ml.Base.Prop.Prf" {ℓ} P → P) [Υ "ml.Base.Prop.@{Prf-out}" ↦ "ml.Base.Prop.Prf-out.@unfolding" {ℓ}]
+
+"ml.Base.Iter.V⁰-out.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y
+"ml.Base.Iter.V⁰-out.@unfolding" = λ x y p. "ml.Base.Prop.Prf-out" {ℓ + 1} (Path ("ml.Base.Iter.V⁰" {ℓ}) x y) ("ml.Base.Iter.V⁰-set" {ℓ} x y) p
+
+sealed "ml.Base.Iter.V⁰-out" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) [Υ "ml.Base.Iter.@{V⁰-out}" ↦ "ml.Base.Iter.V⁰-out.@unfolding" {ℓ}]
+
+symbol "ml.Base.Pair.@{numeral}" ≤ ⊤
+
+symbol "ml.Base.Pair.@{sing}" ≤ ⊤
+
+record "ml.Base.Iter.Coded" {ℓ} (α : Type ℓ) : Type (ℓ + 1) where
+  code : α → "ml.Base.Iter.V⁰" {ℓ}
+  inj : (a : α) → (b : α) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (code a) (code b)) → "Prim.Id" {ℓ} α a b
+
+symbol "ml.Base.Iter.@{code_emb}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{Coded→path}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{Id→path}" ≤ ⊤
+
+"ml.Base.Iter.Id→path.@unfolding" {ℓ} : (A : Type ℓ) → (a : A) → (b : A) → "Prim.Id" {ℓ} A a b → "std.Path.◌≡◌" {ℓ} A a b
+"ml.Base.Iter.Id→path.@unfolding" = λ A a b e. "Prim.J" {ℓ, ℓ} A a (λ x x'. "std.Path.◌≡◌" {ℓ} A a x) ("std.Path.refl" {ℓ} A a) b e
+
+sealed "ml.Base.Iter.Id→path" {ℓ} : Sub ((A : Type ℓ) → (a : A) → (b : A) → "Prim.Id" {ℓ} A a b → "std.Path.◌≡◌" {ℓ} A a b) [Υ "ml.Base.Iter.@{Id→path}" ↦ "ml.Base.Iter.Id→path.@unfolding" {ℓ}]
+
+"ml.Base.Iter.Coded→path.@unfolding" {ℓ} : (α : Type ℓ) → (c : "ml.Base.Iter.Coded" {ℓ} α) → (a : α) → (b : α) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (c.code a) (c.code b) → "std.Path.◌≡◌" {ℓ} α a b
+"ml.Base.Iter.Coded→path.@unfolding" = λ α c a b p. "ml.Base.Iter.Id→path" {ℓ} α a b (c.inj a b ("ml.Base.Prop.prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (c.code a) (c.code b)) p))
+
+sealed "ml.Base.Iter.Coded→path" {ℓ} : Sub ((α : Type ℓ) → (c : "ml.Base.Iter.Coded" {ℓ} α) → (a : α) → (b : α) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (c.code a) (c.code b) → "std.Path.◌≡◌" {ℓ} α a b) [Υ "ml.Base.Iter.@{Coded→path}" ↦ "ml.Base.Iter.Coded→path.@unfolding" {ℓ}]
+
+symbol "ml.Base.Iter.@{raw_path_prop}" ≤ Υ "ml.Base.Iter.@{V⁰-path}"
+
+"ml.Base.Iter.raw_path_prop.@unfolding" {ℓ} : [Υ "ml.Base.Iter.@{V⁰-path}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → (b : "ml.Base.Iter.V∞" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x.raw b)
+"ml.Base.Iter.raw_path_prop.@unfolding" = λ [Υ "ml.Base.Iter.@{V⁰-path}"]. λ x b p q. let y : "ml.Base.Iter.V⁰" {ℓ} = record {raw = b; iter = "std.Path.subst" {ℓ + 1, ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.IsIter" {ℓ}) x.raw b p x.iter} in ⟨k i⟩ ("ml.Base.Iter.V⁰-set" {ℓ} x y ("ml.Base.Iter.V⁰-path" {ℓ} x y p) ("ml.Base.Iter.V⁰-path" {ℓ} x y q) @ k @ i).raw
+
+sealed "ml.Base.Iter.raw_path_prop" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (b : "ml.Base.Iter.V∞" {ℓ}) → "Prim.IsProp" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x.raw b)) [Υ "ml.Base.Iter.@{raw_path_prop}" ↦ "ml.Base.Iter.raw_path_prop.@unfolding" {ℓ} *]
+
+"std.Path.Σ_path" {ℓ ℓ'} : (A : Type ℓ) → (B : A → Type ℓ') → (u : (x : A) × B x) → (v : (x : A) × B x) → (p : "std.Path.◌≡◌" {ℓ} A u.0 v.0) → "std.Path.PathP" {ℓ'} (λ (i : 𝕀). B (p @ i)) u.1 v.1 → "std.Path.◌≡◌" {ℓ ⊔ ℓ'} ((x : A) × B x) u v
+"std.Path.Σ_path" = λ A B u v p q. ⟨i⟩ record {0 = p @ i; 1 = q @ i}
+
+"std.HLevel.Σ_prop_path" {ℓ ℓ'} : (A : Type ℓ) → (B : A → Type ℓ') → ((x : A) → "Prim.IsProp" {ℓ'} (B x)) → (u : (x : A) × B x) → (v : (x : A) × B x) → "std.Path.◌≡◌" {ℓ} A u.0 v.0 → "std.Path.◌≡◌" {ℓ ⊔ ℓ'} ((x : A) × B x) u v
+"std.HLevel.Σ_prop_path" = λ A B h u v p. "std.Path.Σ_path" {ℓ, ℓ'} A (λ x. B x) u v p ("std.HLevel.is_prop→PathP" {ℓ'} (λ (i : 𝕀). B (p @ i)) (λ (i : 𝕀). h (p @ i)) u.1 v.1)
+
+"std.Path.sym" {ℓ} : (A : Type ℓ) → (a : A) → (b : A) → "std.Path.◌≡◌" {ℓ} A a b → "std.Path.◌≡◌" {ℓ} A b a
+"std.Path.sym" = λ A a b p. ⟨i⟩ hcom 0 1 A [i = 0 ↦ j. p @ j | i = 1 ↦ x. a] a
+
+"ml.Base.Iter.code_emb.@unfolding" {ℓ} : (α : Type ℓ) → (c : "ml.Base.Iter.Coded" {ℓ} α) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} α ("ml.Base.Iter.V∞" {ℓ}) (λ a. (c.code a).raw)
+"ml.Base.Iter.code_emb.@unfolding" = λ α c b u v. "std.HLevel.Σ_prop_path" {ℓ, ℓ + 1} α (λ x. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) (c.code x).raw b) (λ a. "ml.Base.Iter.raw_path_prop" {ℓ} (c.code a) b) u v ("ml.Base.Iter.Coded→path" {ℓ} α c u.0 v.0 ("ml.Base.Iter.V⁰-path" {ℓ} (c.code u.0) (c.code v.0) ("std.Path.◌∙◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) (c.code u.0).raw b (c.code v.0).raw u.1 ("std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) (c.code v.0).raw b v.1))))
+
+sealed "ml.Base.Iter.code_emb" {ℓ} : Sub ((α : Type ℓ) → (c : "ml.Base.Iter.Coded" {ℓ} α) → "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} α ("ml.Base.Iter.V∞" {ℓ}) (λ a. (c.code a).raw)) [Υ "ml.Base.Iter.@{code_emb}" ↦ "ml.Base.Iter.code_emb.@unfolding" {ℓ}]
+
+"ml.Base.Iter.sup⁰" {ℓ} : (α : Type ℓ) → "ml.Base.Iter.Coded" {ℓ} α → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Iter.sup⁰" = λ α c. record {raw = "ml.Base.Iter.sup" α (λ a. (c.code a).raw); iter = record {0 = "ml.Base.Iter.code_emb" {ℓ} α c; 1 = λ a. (c.code a).iter}}
+
+"ml.Base.Pair.sing.@unfolding" {ℓ} : "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Pair.sing.@unfolding" = λ x. "ml.Base.Iter.sup⁰" {ℓ} ("Prim.Unit" {ℓ}) record {code = λ x'. x; inj = λ a b x'. "Prim.refl"}
+
+sealed "ml.Base.Pair.sing" {ℓ} : Sub ("ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ}) [Υ "ml.Base.Pair.@{sing}" ↦ "ml.Base.Pair.sing.@unfolding" {ℓ}]
+
+symbol "ml.Base.Pair.@{∅⁰}" ≤ ⊤
+
+data "std.Logic.Empty" {ℓ} : Type ℓ where
+
+"ml.Base.Pair.∅⁰.@unfolding" {ℓ} : "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Pair.∅⁰.@unfolding" = "ml.Base.Iter.sup⁰" {ℓ} ("std.Logic.Empty" {ℓ}) record {code = λ x. elim "std.Logic.Empty" {ℓ, ℓ + 1} (λ x'. "ml.Base.Iter.V⁰" {ℓ}) x; inj = λ a. elim "std.Logic.Empty" {ℓ, ℓ} (λ a'. (b : "std.Logic.Empty" {ℓ}) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (elim "std.Logic.Empty" {ℓ, ℓ + 1} (λ x. "ml.Base.Iter.V⁰" {ℓ}) a') (elim "std.Logic.Empty" {ℓ, ℓ + 1} (λ x. "ml.Base.Iter.V⁰" {ℓ}) b)) → "Prim.Id" {ℓ} ("std.Logic.Empty" {ℓ}) a' b) a}
+
+sealed "ml.Base.Pair.∅⁰" {ℓ} : Sub ("ml.Base.Iter.V⁰" {ℓ}) [Υ "ml.Base.Pair.@{∅⁰}" ↦ "ml.Base.Pair.∅⁰.@unfolding" {ℓ}]
+
+"ml.Base.Pair.numeral.@unfolding" {ℓ} : "Prim.Native.Nat.ℕ" → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Pair.numeral.@unfolding" = let "numeral.@elim" : "Prim.Native.Nat.ℕ" → "ml.Base.Iter.V⁰" {ℓ} = elim "Prim.Native.Nat.ℕ" {ℓ + 1} (λ x. "ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.∅⁰" {ℓ}) (λ n hn. "ml.Base.Pair.sing" {ℓ} hn) in λ x. "numeral.@elim" x
+
+sealed "ml.Base.Pair.numeral" {ℓ} : Sub ("Prim.Native.Nat.ℕ" → "ml.Base.Iter.V⁰" {ℓ}) [Υ "ml.Base.Pair.@{numeral}" ↦ "ml.Base.Pair.numeral.@unfolding" {ℓ}]
+
+symbol "ml.Base.Pair.@{numeral-inj}" ≤ Υ "ml.Base.Pair.@{numeral}"
+
+symbol "ml.Base.Pair.@{sing-inj}" ≤ Υ "ml.Base.Pair.@{sing}"
+
+"ml.Base.Iter.El⁰" {ℓ} : "ml.Base.Iter.V⁰" {ℓ} → Type ℓ
+"ml.Base.Iter.El⁰" = λ x. "ml.Base.Iter.El∞" {ℓ} x.raw
+
+"ml.Base.Iter.elem∞-iter" {ℓ} : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → (a : "ml.Base.Iter.El∞" {ℓ} x) → "ml.Base.Iter.IsIter" {ℓ} ("ml.Base.Iter.elem∞" {ℓ} x a)
+"ml.Base.Iter.elem∞-iter" = let "elem∞-iter.@elim" : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → (a : "ml.Base.Iter.El∞" {ℓ} x) → "ml.Base.Iter.IsIter" {ℓ} ("ml.Base.Iter.elem∞" {ℓ} x a) = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 1} (λ x. "ml.Base.Iter.IsIter" {ℓ} x → (a : "ml.Base.Iter.El∞" {ℓ} x) → "ml.Base.Iter.IsIter" {ℓ} ("ml.Base.Iter.elem∞" {ℓ} x a)) (λ A f hf h. h.1) in λ x h. "elem∞-iter.@elim" x h
+
+"ml.Base.Iter.elem" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → "ml.Base.Iter.El⁰" {ℓ} x → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Iter.elem" = λ x a. record {raw = "ml.Base.Iter.elem∞" {ℓ} x.raw a; iter = "ml.Base.Iter.elem∞-iter" {ℓ} x.raw x.iter a}
+
+symbol "ml.Base.Iter.@{member}" ≤ ⊤
+
+"ml.Base.Iter.member.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y → (a : "ml.Base.Iter.El⁰" {ℓ} x) → "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El⁰" {ℓ} y) ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Iter.elem" {ℓ} y) ("ml.Base.Iter.elem" {ℓ} x a)
+"ml.Base.Iter.member.@unfolding" = λ x y p a. "std.Path.subst" {ℓ + 1, ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (λ w. "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El⁰" {ℓ} w) ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Iter.elem" {ℓ} w) ("ml.Base.Iter.elem" {ℓ} x a)) x y p record {0 = a; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Iter.elem" {ℓ} x a)}
+
+sealed "ml.Base.Iter.member" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y → (a : "ml.Base.Iter.El⁰" {ℓ} x) → "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Iter.El⁰" {ℓ} y) ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Iter.elem" {ℓ} y) ("ml.Base.Iter.elem" {ℓ} x a)) [Υ "ml.Base.Iter.@{member}" ↦ "ml.Base.Iter.member.@unfolding" {ℓ}]
+
+"ml.Base.Pair.sing-inj.@unfolding" {ℓ} : [Υ "ml.Base.Pair.@{sing}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y
+"ml.Base.Pair.sing-inj.@unfolding" = λ [Υ "ml.Base.Pair.@{sing}"]. λ x y p. "std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Iter.elem" {ℓ} ("ml.Base.Pair.sing" {ℓ} y) ("ml.Base.Iter.member" {ℓ} ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} y) p ("Prim.tt" {ℓ})).0) ("ml.Base.Iter.elem" {ℓ} ("ml.Base.Pair.sing" {ℓ} x) ("Prim.tt" {ℓ})) ("ml.Base.Iter.member" {ℓ} ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} y) p ("Prim.tt" {ℓ})).1
+
+sealed "ml.Base.Pair.sing-inj" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) [Υ "ml.Base.Pair.@{sing-inj}" ↦ "ml.Base.Pair.sing-inj.@unfolding" {ℓ} *]
+
+symbol "ml.Base.Pair.@{sing≢∅⁰}" ≤ Υ "ml.Base.Pair.@{sing}" ∧ Υ "ml.Base.Pair.@{∅⁰}"
+
+"ml.Base.Pair.sing≢∅⁰.@unfolding" {ℓ} : [Υ "ml.Base.Pair.@{sing}" ∧ Υ "ml.Base.Pair.@{∅⁰}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.∅⁰" {ℓ}))
+"ml.Base.Pair.sing≢∅⁰.@unfolding" = λ [Υ "ml.Base.Pair.@{sing}" ∧ Υ "ml.Base.Pair.@{∅⁰}"]. λ x p. let x' : "std.Logic.Empty" {ℓ} = ("ml.Base.Iter.member" {ℓ} ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.∅⁰" {ℓ}) p ("Prim.tt" {ℓ})).0 in elim "std.Logic.Empty" {ℓ, 0} (λ x''. "Prim.⊥") x'
+
+sealed "ml.Base.Pair.sing≢∅⁰" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.∅⁰" {ℓ}))) [Υ "ml.Base.Pair.@{sing≢∅⁰}" ↦ "ml.Base.Pair.sing≢∅⁰.@unfolding" {ℓ} *]
+
+"ml.Base.Pair.numeral-inj.@unfolding" {ℓ} : [Υ "ml.Base.Pair.@{numeral}"] → (m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.numeral" {ℓ} m) ("ml.Base.Pair.numeral" {ℓ} n) → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" m n
+"ml.Base.Pair.numeral-inj.@unfolding" = λ [Υ "ml.Base.Pair.@{numeral}"]. let "numeral-inj.@elim" : (m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.numeral" {ℓ} m) ("ml.Base.Pair.numeral" {ℓ} n) → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" m n = elim "Prim.Native.Nat.ℕ" {ℓ + 1} (λ m. (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.numeral" {ℓ} m) ("ml.Base.Pair.numeral" {ℓ} n) → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" m n) (λ n p. elim "Prim.Native.Nat.ℕ" {ℓ + 1} (λ n'. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.numeral" {ℓ} (\nat 0)) ("ml.Base.Pair.numeral" {ℓ} n') → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" (\nat 0) n') (λ p'. "std.Path.refl" {0} "Prim.Native.Nat.ℕ" (\nat 0)) (λ n' hn p'. "Prim.absurd" {0} ("std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" (\nat 0) ("Prim.Native.Nat.suc" n')) ("ml.Base.Pair.sing≢∅⁰" {ℓ} ("ml.Base.Pair.numeral" {ℓ} n') ("std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.numeral" {ℓ} (\nat 0)) ("ml.Base.Pair.numeral" {ℓ} ("Prim.Native.Nat.suc" n')) p'))) n p) (λ m hm n p. elim "Prim.Native.Nat.ℕ" {ℓ + 1} (λ n'. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.numeral" {ℓ} ("Prim.Native.Nat.suc" m)) ("ml.Base.Pair.numeral" {ℓ} n') → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("Prim.Native.Nat.suc" m) n') (λ p'. "Prim.absurd" {0} ("std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("Prim.Native.Nat.suc" m) (\nat 0)) ("ml.Base.Pair.sing≢∅⁰" {ℓ} ("ml.Base.Pair.numeral" {ℓ} m) p')) (λ n' hn p'. "std.Path.ap" {0, 0} "Prim.Native.Nat.ℕ" "Prim.Native.Nat.ℕ" (λ x. "Prim.Native.Nat.suc" x) m n' (hm n' ("ml.Base.Pair.sing-inj" {ℓ} (elim "Prim.Native.Nat.ℕ" {ℓ + 1} (λ x. "ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.∅⁰" {ℓ}) (λ n'' hn'. "ml.Base.Pair.sing" {ℓ} hn') m) (elim "Prim.Native.Nat.ℕ" {ℓ + 1} (λ x. "ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.∅⁰" {ℓ}) (λ n'' hn'. "ml.Base.Pair.sing" {ℓ} hn') n') p'))) n p) in λ m n p. "numeral-inj.@elim" m n p
+
+sealed "ml.Base.Pair.numeral-inj" {ℓ} : Sub ((m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.numeral" {ℓ} m) ("ml.Base.Pair.numeral" {ℓ} n) → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" m n) [Υ "ml.Base.Pair.@{numeral-inj}" ↦ "ml.Base.Pair.numeral-inj.@unfolding" {ℓ} *]
+
+"ml.Base.Codes.numeral-apart.@unfolding" : (m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n)) → "Prim.¬◌" {0} ("ml.Base.Pair.Apart" m n)
+"ml.Base.Codes.numeral-apart.@unfolding" = λ m n p a. "ml.Base.Codes.not_apart" n ("std.Path.subst" {0, 0} "Prim.Native.Nat.ℕ" (λ k. "ml.Base.Pair.Apart" k n) m n ("ml.Base.Pair.numeral-inj" {0} m n ("ml.Base.Iter.V⁰-out" {0} ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n) p)) a)
+
+sealed "ml.Base.Codes.numeral-apart" : Sub ((m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n)) → "Prim.¬◌" {0} ("ml.Base.Pair.Apart" m n)) [Υ "ml.Base.Codes.@{numeral-apart}" ↦ "ml.Base.Codes.numeral-apart.@unfolding"]
+
+symbol "ml.Base.Codes.@{numeral-pred}" ≤ ⊤
+
+-- built in
+"Prim.Native.Nat.pred" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"Prim.Native.Nat.pred" = let "pred.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ x. "Prim.Native.Nat.ℕ") "Prim.Native.Nat.zero" (λ n hn. n) in λ x. "pred.@elim" x
+
+"ml.Base.Codes.numeral-pred.@unfolding" : (m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.suc" m)) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.suc" n))) → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n))
+"ml.Base.Codes.numeral-pred.@unfolding" = λ m n p. "ml.Base.Prop.prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.pred" ("Prim.Native.Nat.suc" m))) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.pred" ("Prim.Native.Nat.suc" n)))) ("std.Path.ap" {0, 1} "Prim.Native.Nat.ℕ" ("ml.Base.Iter.V⁰" {0}) (λ k. "ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.pred" k)) ("Prim.Native.Nat.suc" m) ("Prim.Native.Nat.suc" n) ("ml.Base.Pair.numeral-inj" {0} ("Prim.Native.Nat.suc" m) ("Prim.Native.Nat.suc" n) ("ml.Base.Iter.V⁰-out" {0} ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.suc" m)) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.suc" n)) p)))
+
+sealed "ml.Base.Codes.numeral-pred" : Sub ((m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.suc" m)) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.suc" n))) → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n))) [Υ "ml.Base.Codes.@{numeral-pred}" ↦ "ml.Base.Codes.numeral-pred.@unfolding"]
+
+"ml.Base.Codes.ℕ_inj" : (m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n)) → "Prim.Id" {0} "Prim.Native.Nat.ℕ" m n
+"ml.Base.Codes.ℕ_inj" = let "ℕ_inj.@elim" : (m : "Prim.Native.Nat.ℕ") → (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n)) → "Prim.Id" {0} "Prim.Native.Nat.ℕ" m n = elim "Prim.Native.Nat.ℕ" {0} (λ m. (n : "Prim.Native.Nat.ℕ") → "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} m) ("ml.Base.Pair.numeral" {0} n)) → "Prim.Id" {0} "Prim.Native.Nat.ℕ" m n) (λ n p. elim "Prim.Native.Nat.ℕ" {0} (λ n'. "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} (\nat 0)) ("ml.Base.Pair.numeral" {0} n')) → "Prim.Id" {0} "Prim.Native.Nat.ℕ" (\nat 0) n') (λ p'. "Prim.refl") (λ n' hn p'. "Prim.absurd" {0} ("Prim.Id" {0} "Prim.Native.Nat.ℕ" (\nat 0) ("Prim.Native.Nat.suc" n')) ("ml.Base.Codes.numeral-apart" "Prim.Native.Nat.zero" ("Prim.Native.Nat.suc" n') p' ("Prim.tt" {0}))) n p) (λ m hm n p. elim "Prim.Native.Nat.ℕ" {0} (λ n'. "ml.Base.Prop.Prf" {1} ("std.Path.◌≡◌" {1} ("ml.Base.Iter.V⁰" {0}) ("ml.Base.Pair.numeral" {0} ("Prim.Native.Nat.suc" m)) ("ml.Base.Pair.numeral" {0} n')) → "Prim.Id" {0} "Prim.Native.Nat.ℕ" ("Prim.Native.Nat.suc" m) n') (λ p'. "Prim.absurd" {0} ("Prim.Id" {0} "Prim.Native.Nat.ℕ" ("Prim.Native.Nat.suc" m) (\nat 0)) ("ml.Base.Codes.numeral-apart" ("Prim.Native.Nat.suc" m) "Prim.Native.Nat.zero" p' ("Prim.tt" {0}))) (λ n' hn p'. "Prim.J" {0, 0} "Prim.Native.Nat.ℕ" m (λ x x'. "Prim.Id" {0} "Prim.Native.Nat.ℕ" ("Prim.Native.Nat.suc" m) ("Prim.Native.Nat.suc" x)) "Prim.refl" n' (hm n' ("ml.Base.Codes.numeral-pred" m n' p'))) n p) in λ m n p. "ℕ_inj.@elim" m n p
+
+"ml.Base.Codes.ℕ_coded" : "ml.Base.Iter.Coded" {0} "Prim.Native.Nat.ℕ"
+"ml.Base.Codes.ℕ_coded" = record {code = "ml.Base.Pair.numeral" {0}; inj = "ml.Base.Codes.ℕ_inj"}
+
+"ml.Base.Codes.El-coded" : (p : "ml.Base.Prop.Ω") → "ml.Base.Iter.Coded" {0} ("ml.Base.Prop.El" p)
+"ml.Base.Codes.El-coded" = λ p. record {code = λ x. "ml.Base.Pair.∅⁰" {0}; inj = λ a b x. "Prim.refl"}
+
+"ml.Base.Explicit.El-coded'" : (p : "ml.Base.Prop.Ω") → "ml.Base.Iter.Coded" {0} ("ml.Base.Prop.El" p)
+"ml.Base.Explicit.El-coded'" = λ p. "ml.Base.Codes.El-coded" p
+
+symbol "ml.Base.Explicit.@{≡ᵖ_elim}" ≤ Υ "ml.Base.Logic.@{Eqᵖ}"
+
+symbol "ml.Base.Iter.@{Coded→set}" ≤ ⊤
+
+"ml.Base.Iter.Coded→set.@unfolding" {ℓ} : (α : Type ℓ) → "ml.Base.Iter.Coded" {ℓ} α → "Prim.IsSet" {ℓ} α
+"ml.Base.Iter.Coded→set.@unfolding" = λ α c. "std.HLevel.collapsible→set" {ℓ} α (λ a b p. "ml.Base.Iter.Coded→path" {ℓ} α c a b ("std.Path.ap" {ℓ, ℓ + 1} α ("ml.Base.Iter.V⁰" {ℓ}) c.code a b p)) (λ a b p q. "std.Path.ap" {ℓ + 1, ℓ} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (c.code a) (c.code b)) ("std.Path.◌≡◌" {ℓ} α a b) ("ml.Base.Iter.Coded→path" {ℓ} α c a b) ("std.Path.ap" {ℓ, ℓ + 1} α ("ml.Base.Iter.V⁰" {ℓ}) c.code a b p) ("std.Path.ap" {ℓ, ℓ + 1} α ("ml.Base.Iter.V⁰" {ℓ}) c.code a b q) ("ml.Base.Iter.V⁰-set" {ℓ} (c.code a) (c.code b) ("std.Path.ap" {ℓ, ℓ + 1} α ("ml.Base.Iter.V⁰" {ℓ}) c.code a b p) ("std.Path.ap" {ℓ, ℓ + 1} α ("ml.Base.Iter.V⁰" {ℓ}) c.code a b q)))
+
+sealed "ml.Base.Iter.Coded→set" {ℓ} : Sub ((α : Type ℓ) → "ml.Base.Iter.Coded" {ℓ} α → "Prim.IsSet" {ℓ} α) [Υ "ml.Base.Iter.@{Coded→set}" ↦ "ml.Base.Iter.Coded→set.@unfolding" {ℓ}]
+
+"ml.Base.Explicit.≡ᵖ_elim.@unfolding" {ℓ} : [Υ "ml.Base.Logic.@{Eqᵖ}"] → (A : Type ℓ) → "ml.Base.Iter.Coded" {ℓ} A → (a : A) → (b : A) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓ} A a b) → "std.Path.◌≡◌" {ℓ} A a b
+"ml.Base.Explicit.≡ᵖ_elim.@unfolding" = λ [Υ "ml.Base.Logic.@{Eqᵖ}"]. λ A c a b h. "ml.Base.Prop.Prf-out" {ℓ} (Path A a b) ("ml.Base.Iter.Coded→set" {ℓ} A c a b) h
+
+sealed "ml.Base.Explicit.≡ᵖ_elim" {ℓ} : Sub ((A : Type ℓ) → "ml.Base.Iter.Coded" {ℓ} A → (a : A) → (b : A) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓ} A a b) → "std.Path.◌≡◌" {ℓ} A a b) [Υ "ml.Base.Explicit.@{≡ᵖ_elim}" ↦ "ml.Base.Explicit.≡ᵖ_elim.@unfolding" {ℓ} *]
+
+record "ml.Base.Codes.U" {ℓ} : Type (ℓ + 1) where
+  carrier : Type ℓ
+  coded : "ml.Base.Iter.Coded" {ℓ} carrier
+
+"ml.Base.Data.Nat-rec" {u} : (motive : "Prim.Native.Nat.ℕ" → Type u) → motive "Prim.Native.Nat.zero" → ((n : "Prim.Native.Nat.ℕ") → motive n → motive ("Prim.Native.Nat.suc" n)) → (t : "Prim.Native.Nat.ℕ") → motive t
+"ml.Base.Data.Nat-rec" = λ motive z s t. elim "Prim.Native.Nat.ℕ" {u} (λ n. motive n) z (λ n ih. s n ih) t
+
+record "ml.Init.Prelude.PProd" {ℓu ℓv} (α : Type ℓu) (β : Type ℓv) : Type (ℓu ⊔ ℓv) where
+  fst : α
+  snd : β
+
+symbol "ml.Base.Codes.@{Σ_code}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{lift⁰}" ≤ ⊤
+
+record "std.Logic.Lift" {ℓ ℓ'} (A : Type ℓ) : Type (ℓ ⊔ ℓ') where
+  lower : A
+
+"ml.Base.Iter.lift∞" {ℓ κ} : "ml.Base.Iter.V∞" {ℓ} → "ml.Base.Iter.V∞" {ℓ ⊔ κ}
+"ml.Base.Iter.lift∞" = let "lift∞.@elim" : "ml.Base.Iter.V∞" {ℓ} → "ml.Base.Iter.V∞" {ℓ ⊔ κ} = elim "ml.Base.Iter.V∞" {ℓ, (ℓ + 1) ⊔ (κ + 1)} (λ x. "ml.Base.Iter.V∞" {ℓ ⊔ κ}) (λ A f hf. "ml.Base.Iter.sup" ("std.Logic.Lift" {ℓ, κ} A) (λ a. hf a.lower)) in λ x. "lift∞.@elim" x
+
+symbol "ml.Base.Iter.@{lift∞-iter}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{lift∞-inj}" ≤ ⊤
+
+symbol "ml.Base.Iter.@{sub_of_path}" ≤ ⊤
+
+"ml.Base.Iter.sub_of_path.@unfolding" {ℓ} : (x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y → "ml.Base.Iter.Sub" {ℓ} x y
+"ml.Base.Iter.sub_of_path.@unfolding" = λ x y p. "std.Path.subst" {ℓ + 1, ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.Sub" {ℓ} x) x y p (λ a. record {0 = a; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.elem∞" {ℓ} x a)})
+
+sealed "ml.Base.Iter.sub_of_path" {ℓ} : Sub ((x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y → "ml.Base.Iter.Sub" {ℓ} x y) [Υ "ml.Base.Iter.@{sub_of_path}" ↦ "ml.Base.Iter.sub_of_path.@unfolding" {ℓ}]
+
+"ml.Base.Iter.lift∞-inj.@unfolding" {ℓ κ} : (x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ} y → "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.lift∞" {ℓ, κ} x) ("ml.Base.Iter.lift∞" {ℓ, κ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y
+"ml.Base.Iter.lift∞-inj.@unfolding" = let "lift∞-inj.@elim" : (x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ} y → "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.lift∞" {ℓ, κ} x) ("ml.Base.Iter.lift∞" {ℓ, κ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y = elim "ml.Base.Iter.V∞" {ℓ, (ℓ + 1) ⊔ (κ + 1)} (λ x. (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ} y → "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.lift∞" {ℓ, κ} x) ("ml.Base.Iter.lift∞" {ℓ, κ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y) (λ A f hf y hx hy p. elim "ml.Base.Iter.V∞" {ℓ, (ℓ + 1) ⊔ (κ + 1)} (λ y'. "ml.Base.Iter.IsIter" {ℓ} ("ml.Base.Iter.sup" A f) → "ml.Base.Iter.IsIter" {ℓ} y' → "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f)) ("ml.Base.Iter.lift∞" {ℓ, κ} y') → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) ("ml.Base.Iter.sup" A f) y') (λ B g hg hx' hy' p'. "ml.Base.Iter.ext∞" {ℓ} ("ml.Base.Iter.sup" A f) ("ml.Base.Iter.sup" B g) hx'.0 hy'.0 (λ a. let u : "std.Equiv.Fiber" {ℓ ⊔ κ, (ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.El∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" B g))) ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.elem∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" B g))) ("ml.Base.Iter.elem∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f)) record {lower = a}) = "ml.Base.Iter.sub_of_path" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f)) ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" B g)) p' record {lower = a} in record {0 = u.0.lower; 1 = "std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) (f a) (g u.0.lower) (hf a (g u.0.lower) (hx'.1 a) (hy'.1 u.0.lower) ("std.Path.sym" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.elem∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" B g)) u.0) ("ml.Base.Iter.elem∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f)) record {lower = a}) u.1))}) (λ b. let u : "std.Equiv.Fiber" {ℓ ⊔ κ, (ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.El∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f))) ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.elem∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f))) ("ml.Base.Iter.elem∞" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" B g)) record {lower = b}) = "ml.Base.Iter.sub_of_path" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" B g)) ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f)) ("std.Path.sym" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" A f)) ("ml.Base.Iter.lift∞" {ℓ, κ} ("ml.Base.Iter.sup" B g)) p') record {lower = b} in record {0 = u.0.lower; 1 = hf u.0.lower (g b) (hx'.1 u.0.lower) (hy'.1 b) u.1})) y hx hy p) in λ x y hx hy p. "lift∞-inj.@elim" x y hx hy p
+
+sealed "ml.Base.Iter.lift∞-inj" {ℓ κ} : Sub ((x : "ml.Base.Iter.V∞" {ℓ}) → (y : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ} y → "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.lift∞" {ℓ, κ} x) ("ml.Base.Iter.lift∞" {ℓ, κ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) x y) [Υ "ml.Base.Iter.@{lift∞-inj}" ↦ "ml.Base.Iter.lift∞-inj.@unfolding" {ℓ, κ}]
+
+"ml.Base.Iter.lift∞-iter.@unfolding" {ℓ κ} : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} x)
+"ml.Base.Iter.lift∞-iter.@unfolding" = let "lift∞-iter.@elim" : (x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} x) = elim "ml.Base.Iter.V∞" {ℓ, (ℓ + 1) ⊔ (κ + 1)} (λ x. "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} x)) (λ A f hf h. record {0 = λ b u v. "std.HLevel.Σ_prop_path" {ℓ ⊔ κ, (ℓ + 1) ⊔ (κ + 1)} ("std.Logic.Lift" {ℓ, κ} A) (λ x. "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) ("ml.Base.Iter.lift∞" {ℓ, κ} (f x.lower)) b) (λ a. "ml.Base.Iter.raw_path_prop" {ℓ ⊔ κ} record {raw = "ml.Base.Iter.lift∞" {ℓ, κ} (f a.lower); iter = hf a.lower (h.1 a.lower)} b) u v (⟨i⟩ record {lower = (h.0 (f v.0.lower) record {0 = u.0.lower; 1 = "ml.Base.Iter.lift∞-inj" {ℓ, κ} (f u.0.lower) (f v.0.lower) (h.1 u.0.lower) (h.1 v.0.lower) ("std.Path.◌∙◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) (elim "ml.Base.Iter.V∞" {ℓ, (ℓ + 1) ⊔ (κ + 1)} (λ x. "ml.Base.Iter.V∞" {ℓ ⊔ κ}) (λ A' f' hf'. "ml.Base.Iter.sup" ("std.Logic.Lift" {ℓ, κ} A') (λ a. hf' a.lower)) (f u.0.lower)) b (elim "ml.Base.Iter.V∞" {ℓ, (ℓ + 1) ⊔ (κ + 1)} (λ x. "ml.Base.Iter.V∞" {ℓ ⊔ κ}) (λ A' f' hf'. "ml.Base.Iter.sup" ("std.Logic.Lift" {ℓ, κ} A') (λ a. hf' a.lower)) (f v.0.lower)) u.1 ("std.Path.sym" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V∞" {ℓ ⊔ κ}) (elim "ml.Base.Iter.V∞" {ℓ, (ℓ + 1) ⊔ (κ + 1)} (λ x. "ml.Base.Iter.V∞" {ℓ ⊔ κ}) (λ A' f' hf'. "ml.Base.Iter.sup" ("std.Logic.Lift" {ℓ, κ} A') (λ a. hf' a.lower)) (f v.0.lower)) b v.1))} record {0 = v.0.lower; 1 = "std.Path.refl" {ℓ + 1} ("ml.Base.Iter.V∞" {ℓ}) (f v.0.lower)} @ i).0}); 1 = λ a. hf a.lower (h.1 a.lower)}) in λ x h. "lift∞-iter.@elim" x h
+
+sealed "ml.Base.Iter.lift∞-iter" {ℓ κ} : Sub ((x : "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.IsIter" {ℓ} x → "ml.Base.Iter.IsIter" {ℓ ⊔ κ} ("ml.Base.Iter.lift∞" {ℓ, κ} x)) [Υ "ml.Base.Iter.@{lift∞-iter}" ↦ "ml.Base.Iter.lift∞-iter.@unfolding" {ℓ, κ}]
+
+"ml.Base.Iter.lift⁰.@unfolding" {ℓ κ} : "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ ⊔ κ}
+"ml.Base.Iter.lift⁰.@unfolding" = λ x. record {raw = "ml.Base.Iter.lift∞" {ℓ, κ} x.raw; iter = "ml.Base.Iter.lift∞-iter" {ℓ, κ} x.raw x.iter}
+
+sealed "ml.Base.Iter.lift⁰" {ℓ κ} : Sub ("ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ ⊔ κ}) [Υ "ml.Base.Iter.@{lift⁰}" ↦ "ml.Base.Iter.lift⁰.@unfolding" {ℓ, κ}]
+
+symbol "ml.Base.Pair.@{pair}" ≤ ⊤
+
+symbol "ml.Base.Pair.@{former}" ≤ ⊤
+
+symbol "ml.Base.Pair.@{two}" ≤ ⊤
+
+symbol "ml.Base.Pair.@{apart}" ≤ Υ "ml.Base.Pair.@{former}" ∧ Υ "ml.Base.Pair.@{sing}" ∧ Υ "ml.Base.Pair.@{two}"
+
+data "ml.Base.Pair.Two" {ℓ} : Type ℓ where
+  "ml.Base.Pair.left" : "ml.Base.Pair.Two" {ℓ}
+  "ml.Base.Pair.right" : "ml.Base.Pair.Two" {ℓ}
+
+symbol "ml.Base.Iter.@{path→Id}" ≤ ⊤
+
+"ml.Base.Iter.path→Id.@unfolding" {ℓ} : (A : Type ℓ) → (a : A) → (b : A) → "std.Path.◌≡◌" {ℓ} A a b → "Prim.Id" {ℓ} A a b
+"ml.Base.Iter.path→Id.@unfolding" = λ A a b p. coe 0 1 (i. "Prim.Id" {ℓ} A a (p @ i)) "Prim.refl"
+
+sealed "ml.Base.Iter.path→Id" {ℓ} : Sub ((A : Type ℓ) → (a : A) → (b : A) → "std.Path.◌≡◌" {ℓ} A a b → "Prim.Id" {ℓ} A a b) [Υ "ml.Base.Iter.@{path→Id}" ↦ "ml.Base.Iter.path→Id.@unfolding" {ℓ}]
+
+"ml.Base.Iter.by_paths" {ℓ} : (α : Type ℓ) → (code : α → "ml.Base.Iter.V⁰" {ℓ}) → ((a : α) → (b : α) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (code a) (code b) → "std.Path.◌≡◌" {ℓ} α a b) → "ml.Base.Iter.Coded" {ℓ} α
+"ml.Base.Iter.by_paths" = λ α code h. record {code = code; inj = λ a b p. "ml.Base.Iter.path→Id" {ℓ} α a b (h a b ("ml.Base.Iter.V⁰-out" {ℓ} (code a) (code b) p))}
+
+"ml.Base.Pair.pick" {ℓ} : "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Pair.Two" {ℓ} → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Pair.pick" = λ x y. let "pick.@elim" : "ml.Base.Pair.Two" {ℓ} → "ml.Base.Iter.V⁰" {ℓ} = elim "ml.Base.Pair.Two" {ℓ, ℓ + 1} (λ x'. "ml.Base.Iter.V⁰" {ℓ}) x y in λ x'. "pick.@elim" x'
+
+symbol "ml.Base.Pair.@{pick-inj}" ≤ ⊤
+
+"ml.Base.Pair.pick-inj.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) → (a : "ml.Base.Pair.Two" {ℓ}) → (b : "ml.Base.Pair.Two" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y a) ("ml.Base.Pair.pick" {ℓ} x y b) → "std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) a b
+"ml.Base.Pair.pick-inj.@unfolding" = λ x y n. let "pick-inj.@elim" : (a : "ml.Base.Pair.Two" {ℓ}) → (b : "ml.Base.Pair.Two" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y a) ("ml.Base.Pair.pick" {ℓ} x y b) → "std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) a b = elim "ml.Base.Pair.Two" {ℓ, ℓ + 1} (λ a. (b : "ml.Base.Pair.Two" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y a) ("ml.Base.Pair.pick" {ℓ} x y b) → "std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) a b) (λ b p. elim "ml.Base.Pair.Two" {ℓ, ℓ + 1} (λ b'. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y "ml.Base.Pair.left") ("ml.Base.Pair.pick" {ℓ} x y b') → "std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) "ml.Base.Pair.left" b') (λ p'. "std.Path.refl" {ℓ} ("ml.Base.Pair.Two" {ℓ}) "ml.Base.Pair.left") (λ p'. "Prim.absurd" {ℓ} ("std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) "ml.Base.Pair.left" "ml.Base.Pair.right") (n p')) b p) (λ b p. elim "ml.Base.Pair.Two" {ℓ, ℓ + 1} (λ b'. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y "ml.Base.Pair.right") ("ml.Base.Pair.pick" {ℓ} x y b') → "std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) "ml.Base.Pair.right" b') (λ p'. "Prim.absurd" {ℓ} ("std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) "ml.Base.Pair.right" "ml.Base.Pair.left") (n ("std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y "ml.Base.Pair.right") ("ml.Base.Pair.pick" {ℓ} x y "ml.Base.Pair.left") p'))) (λ p'. "std.Path.refl" {ℓ} ("ml.Base.Pair.Two" {ℓ}) "ml.Base.Pair.right") b p) in λ a b p. "pick-inj.@elim" a b p
+
+sealed "ml.Base.Pair.pick-inj" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) → (a : "ml.Base.Pair.Two" {ℓ}) → (b : "ml.Base.Pair.Two" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y a) ("ml.Base.Pair.pick" {ℓ} x y b) → "std.Path.◌≡◌" {ℓ} ("ml.Base.Pair.Two" {ℓ}) a b) [Υ "ml.Base.Pair.@{pick-inj}" ↦ "ml.Base.Pair.pick-inj.@unfolding" {ℓ}]
+
+"ml.Base.Pair.two.@unfolding" {ℓ} : (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Pair.two.@unfolding" = λ x y n. "ml.Base.Iter.sup⁰" {ℓ} ("ml.Base.Pair.Two" {ℓ}) ("ml.Base.Iter.by_paths" {ℓ} ("ml.Base.Pair.Two" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y) ("ml.Base.Pair.pick-inj" {ℓ} x y n))
+
+sealed "ml.Base.Pair.two" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) → "ml.Base.Iter.V⁰" {ℓ}) [Υ "ml.Base.Pair.@{two}" ↦ "ml.Base.Pair.two.@unfolding" {ℓ}]
+
+"ml.Base.Pair.former.@unfolding" {ℓ} : "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Pair.former.@unfolding" = λ x. "ml.Base.Pair.two" {ℓ} ("ml.Base.Pair.sing" {ℓ} x) ("ml.Base.Pair.∅⁰" {ℓ}) ("ml.Base.Pair.sing≢∅⁰" {ℓ} x)
+
+sealed "ml.Base.Pair.former" {ℓ} : Sub ("ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ}) [Υ "ml.Base.Pair.@{former}" ↦ "ml.Base.Pair.former.@unfolding" {ℓ}]
+
+"ml.Base.Pair.apart.@unfolding" {ℓ} : [Υ "ml.Base.Pair.@{former}" ∧ Υ "ml.Base.Pair.@{sing}" ∧ Υ "ml.Base.Pair.@{two}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.former" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} ("ml.Base.Pair.sing" {ℓ} y)))
+"ml.Base.Pair.apart.@unfolding" = λ [Υ "ml.Base.Pair.@{former}" ∧ Υ "ml.Base.Pair.@{sing}" ∧ Υ "ml.Base.Pair.@{two}"]. λ x y p. "ml.Base.Pair.sing≢∅⁰" {ℓ} y ("ml.Base.Iter.member" {ℓ} ("ml.Base.Pair.former" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} ("ml.Base.Pair.sing" {ℓ} y)) p "ml.Base.Pair.right").1
+
+sealed "ml.Base.Pair.apart" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "Prim.¬◌" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.former" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} ("ml.Base.Pair.sing" {ℓ} y)))) [Υ "ml.Base.Pair.@{apart}" ↦ "ml.Base.Pair.apart.@unfolding" {ℓ} *]
+
+"ml.Base.Pair.pair.@unfolding" {ℓ} : "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ}
+"ml.Base.Pair.pair.@unfolding" = λ x y. "ml.Base.Pair.two" {ℓ} ("ml.Base.Pair.former" {ℓ} x) ("ml.Base.Pair.sing" {ℓ} ("ml.Base.Pair.sing" {ℓ} y)) ("ml.Base.Pair.apart" {ℓ} x y)
+
+sealed "ml.Base.Pair.pair" {ℓ} : Sub ("ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ} → "ml.Base.Iter.V⁰" {ℓ}) [Υ "ml.Base.Pair.@{pair}" ↦ "ml.Base.Pair.pair.@unfolding" {ℓ}]
+
+"ml.Base.Codes.Σ_code.@unfolding" {ℓ κ} : (α : Type ℓ) → (β : α → Type κ) → "ml.Base.Iter.Coded" {ℓ} α → ((x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → ((x : α) × β x) → "ml.Base.Iter.V⁰" {ℓ ⊔ κ}
+"ml.Base.Codes.Σ_code.@unfolding" = λ α β a b u. "ml.Base.Pair.pair" {ℓ ⊔ κ} ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code u.0)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b u.0).code u.1))
+
+sealed "ml.Base.Codes.Σ_code" {ℓ κ} : Sub ((α : Type ℓ) → (β : α → Type κ) → "ml.Base.Iter.Coded" {ℓ} α → ((x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → ((x : α) × β x) → "ml.Base.Iter.V⁰" {ℓ ⊔ κ}) [Υ "ml.Base.Codes.@{Σ_code}" ↦ "ml.Base.Codes.Σ_code.@unfolding" {ℓ, κ}]
+
+symbol "ml.Base.Codes.@{Σ_fst}" ≤ Υ "ml.Base.Codes.@{Σ_code}"
+
+symbol "ml.Base.Iter.@{lift⁰-inj}" ≤ Υ "ml.Base.Iter.@{lift⁰}"
+
+"ml.Base.Iter.lift⁰-inj.@unfolding" {ℓ κ} : [Υ "ml.Base.Iter.@{lift⁰}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Iter.lift⁰" {ℓ, κ} x) ("ml.Base.Iter.lift⁰" {ℓ, κ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y
+"ml.Base.Iter.lift⁰-inj.@unfolding" = λ [Υ "ml.Base.Iter.@{lift⁰}"]. λ x y p. "ml.Base.Iter.V⁰-path" {ℓ} x y ("ml.Base.Iter.lift∞-inj" {ℓ, κ} x.raw y.raw x.iter y.iter (⟨i⟩ (p @ i).raw))
+
+sealed "ml.Base.Iter.lift⁰-inj" {ℓ κ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Iter.lift⁰" {ℓ, κ} x) ("ml.Base.Iter.lift⁰" {ℓ, κ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) [Υ "ml.Base.Iter.@{lift⁰-inj}" ↦ "ml.Base.Iter.lift⁰-inj.@unfolding" {ℓ, κ} *]
+
+symbol "ml.Base.Pair.@{pair-fst}" ≤ Υ "ml.Base.Pair.@{pair}" ∧ Υ "ml.Base.Pair.@{two}"
+
+symbol "ml.Base.Pair.@{cases}" ≤ ⊤
+
+"ml.Base.Pair.cases.@unfolding" {ℓ} : (C : Type (ℓ + 1)) → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → (z : "ml.Base.Iter.V⁰" {ℓ}) → "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Pair.Two" {ℓ}) ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y) z → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x z → C) → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y z → C) → C
+"ml.Base.Pair.cases.@unfolding" = λ C x y z x' f g. the ((x'' : "ml.Base.Pair.Two" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y x'') z → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x z → C) → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y z → C) → C) (λ x'' p f' g'. elim "ml.Base.Pair.Two" {ℓ, ℓ + 1} (λ x3. "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y x3) z → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x z → C) → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y z → C) → C) (λ p' f'' g''. f'' p') (λ p' f'' g''. g'' p') x'' p f' g') x'.0 x'.1 f g
+
+sealed "ml.Base.Pair.cases" {ℓ} : Sub ((C : Type (ℓ + 1)) → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → (z : "ml.Base.Iter.V⁰" {ℓ}) → "std.Equiv.Fiber" {ℓ, ℓ + 1} ("ml.Base.Pair.Two" {ℓ}) ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pick" {ℓ} x y) z → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x z → C) → ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y z → C) → C) [Υ "ml.Base.Pair.@{cases}" ↦ "ml.Base.Pair.cases.@unfolding" {ℓ}]
+
+symbol "ml.Base.Pair.@{former-inj}" ≤ Υ "ml.Base.Pair.@{former}" ∧ Υ "ml.Base.Pair.@{two}"
+
+"ml.Base.Pair.former-inj.@unfolding" {ℓ} : [Υ "ml.Base.Pair.@{former}" ∧ Υ "ml.Base.Pair.@{two}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.former" {ℓ} x) ("ml.Base.Pair.former" {ℓ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y
+"ml.Base.Pair.former-inj.@unfolding" = λ [Υ "ml.Base.Pair.@{former}" ∧ Υ "ml.Base.Pair.@{two}"]. λ x y p. "ml.Base.Pair.cases" {ℓ} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) ("ml.Base.Pair.sing" {ℓ} y) ("ml.Base.Pair.∅⁰" {ℓ}) ("ml.Base.Iter.elem" {ℓ} ("ml.Base.Pair.former" {ℓ} x) "ml.Base.Pair.left") ("ml.Base.Iter.member" {ℓ} ("ml.Base.Pair.former" {ℓ} x) ("ml.Base.Pair.former" {ℓ} y) p "ml.Base.Pair.left") (λ q. "std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y x ("ml.Base.Pair.sing-inj" {ℓ} y x q)) (λ q. "Prim.absurd" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) ("ml.Base.Pair.sing≢∅⁰" {ℓ} x ("std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.∅⁰" {ℓ}) ("ml.Base.Iter.elem" {ℓ} ("ml.Base.Pair.former" {ℓ} x) "ml.Base.Pair.left") q)))
+
+sealed "ml.Base.Pair.former-inj" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.former" {ℓ} x) ("ml.Base.Pair.former" {ℓ} y) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x y) [Υ "ml.Base.Pair.@{former-inj}" ↦ "ml.Base.Pair.former-inj.@unfolding" {ℓ} *]
+
+"ml.Base.Pair.pair-fst.@unfolding" {ℓ} : [Υ "ml.Base.Pair.@{pair}" ∧ Υ "ml.Base.Pair.@{two}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → (x' : "ml.Base.Iter.V⁰" {ℓ}) → (y' : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pair" {ℓ} x y) ("ml.Base.Pair.pair" {ℓ} x' y') → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x x'
+"ml.Base.Pair.pair-fst.@unfolding" = λ [Υ "ml.Base.Pair.@{pair}" ∧ Υ "ml.Base.Pair.@{two}"]. λ x y x' y' p. "ml.Base.Pair.cases" {ℓ} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x x') ("ml.Base.Pair.former" {ℓ} x') ("ml.Base.Pair.sing" {ℓ} ("ml.Base.Pair.sing" {ℓ} y')) ("ml.Base.Iter.elem" {ℓ} ("ml.Base.Pair.pair" {ℓ} x y) "ml.Base.Pair.left") ("ml.Base.Iter.member" {ℓ} ("ml.Base.Pair.pair" {ℓ} x y) ("ml.Base.Pair.pair" {ℓ} x' y') p "ml.Base.Pair.left") (λ q. "std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x' x ("ml.Base.Pair.former-inj" {ℓ} x' x q)) (λ q. "Prim.absurd" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x x') ("ml.Base.Pair.apart" {ℓ} x y' ("std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.sing" {ℓ} ("ml.Base.Pair.sing" {ℓ} y')) ("ml.Base.Iter.elem" {ℓ} ("ml.Base.Pair.pair" {ℓ} x y) "ml.Base.Pair.left") q)))
+
+sealed "ml.Base.Pair.pair-fst" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → (x' : "ml.Base.Iter.V⁰" {ℓ}) → (y' : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pair" {ℓ} x y) ("ml.Base.Pair.pair" {ℓ} x' y') → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) x x') [Υ "ml.Base.Pair.@{pair-fst}" ↦ "ml.Base.Pair.pair-fst.@unfolding" {ℓ} *]
+
+"ml.Base.Codes.Σ_fst.@unfolding" {ℓ κ} : [Υ "ml.Base.Codes.@{Σ_code}"] → (α : Type ℓ) → (β : α → Type κ) → (a : "ml.Base.Iter.Coded" {ℓ} α) → (b : (x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → (u : (x : α) × β x) → (v : (x : α) × β x) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (κ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b u) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b v)) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (a.code u.0) (a.code v.0))
+"ml.Base.Codes.Σ_fst.@unfolding" = λ [Υ "ml.Base.Codes.@{Σ_code}"]. λ α β a b u v p. "ml.Base.Prop.prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (a.code u.0) (a.code v.0)) ("ml.Base.Iter.lift⁰-inj" {ℓ, κ} (a.code u.0) (a.code v.0) ("ml.Base.Pair.pair-fst" {ℓ ⊔ κ} ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code u.0)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b u.0).code u.1)) ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code v.0)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b v.0).code v.1)) ("ml.Base.Iter.V⁰-out" {ℓ ⊔ κ} ("ml.Base.Pair.pair" {ℓ ⊔ κ} ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code u.0)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b u.0).code u.1))) ("ml.Base.Pair.pair" {ℓ ⊔ κ} ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code v.0)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b v.0).code v.1))) p)))
+
+sealed "ml.Base.Codes.Σ_fst" {ℓ κ} : Sub ((α : Type ℓ) → (β : α → Type κ) → (a : "ml.Base.Iter.Coded" {ℓ} α) → (b : (x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → (u : (x : α) × β x) → (v : (x : α) × β x) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (κ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b u) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b v)) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (a.code u.0) (a.code v.0))) [Υ "ml.Base.Codes.@{Σ_fst}" ↦ "ml.Base.Codes.Σ_fst.@unfolding" {ℓ, κ} *]
+
+symbol "ml.Base.Codes.@{Σ_snd}" ≤ Υ "ml.Base.Codes.@{Σ_code}"
+
+symbol "ml.Base.Pair.@{pair-snd}" ≤ Υ "ml.Base.Pair.@{pair}" ∧ Υ "ml.Base.Pair.@{two}"
+
+"ml.Base.Pair.pair-snd.@unfolding" {ℓ} : [Υ "ml.Base.Pair.@{pair}" ∧ Υ "ml.Base.Pair.@{two}"] → (x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → (x' : "ml.Base.Iter.V⁰" {ℓ}) → (y' : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pair" {ℓ} x y) ("ml.Base.Pair.pair" {ℓ} x' y') → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y y'
+"ml.Base.Pair.pair-snd.@unfolding" = λ [Υ "ml.Base.Pair.@{pair}" ∧ Υ "ml.Base.Pair.@{two}"]. λ x y x' y' p. "ml.Base.Pair.cases" {ℓ} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y y') ("ml.Base.Pair.former" {ℓ} x') ("ml.Base.Pair.sing" {ℓ} ("ml.Base.Pair.sing" {ℓ} y')) ("ml.Base.Iter.elem" {ℓ} ("ml.Base.Pair.pair" {ℓ} x y) "ml.Base.Pair.right") ("ml.Base.Iter.member" {ℓ} ("ml.Base.Pair.pair" {ℓ} x y) ("ml.Base.Pair.pair" {ℓ} x' y') p "ml.Base.Pair.right") (λ q. "Prim.absurd" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y y') ("ml.Base.Pair.apart" {ℓ} x' y q)) (λ q. "std.Path.sym" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y' y ("ml.Base.Pair.sing-inj" {ℓ} y' y ("ml.Base.Pair.sing-inj" {ℓ} ("ml.Base.Pair.sing" {ℓ} y') ("ml.Base.Pair.sing" {ℓ} y) q)))
+
+sealed "ml.Base.Pair.pair-snd" {ℓ} : Sub ((x : "ml.Base.Iter.V⁰" {ℓ}) → (y : "ml.Base.Iter.V⁰" {ℓ}) → (x' : "ml.Base.Iter.V⁰" {ℓ}) → (y' : "ml.Base.Iter.V⁰" {ℓ}) → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) ("ml.Base.Pair.pair" {ℓ} x y) ("ml.Base.Pair.pair" {ℓ} x' y') → "std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) y y') [Υ "ml.Base.Pair.@{pair-snd}" ↦ "ml.Base.Pair.pair-snd.@unfolding" {ℓ} *]
+
+"ml.Base.Codes.Σ_snd.@unfolding" {ℓ κ} : [Υ "ml.Base.Codes.@{Σ_code}"] → (α : Type ℓ) → (β : α → Type κ) → (a : "ml.Base.Iter.Coded" {ℓ} α) → (b : (x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → (x : α) → (y : β x) → (z : β x) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (κ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b record {0 = x; 1 = y}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b record {0 = x; 1 = z})) → "ml.Base.Prop.Prf" {κ + 1} ("std.Path.◌≡◌" {κ + 1} ("ml.Base.Iter.V⁰" {κ}) ((b x).code y) ((b x).code z))
+"ml.Base.Codes.Σ_snd.@unfolding" = λ [Υ "ml.Base.Codes.@{Σ_code}"]. λ α β a b x y z p. "ml.Base.Prop.prf" {κ + 1} ("std.Path.◌≡◌" {κ + 1} ("ml.Base.Iter.V⁰" {κ}) ((b x).code y) ((b x).code z)) ("ml.Base.Iter.lift⁰-inj" {κ, ℓ} ((b x).code y) ((b x).code z) ("ml.Base.Pair.pair-snd" {ℓ ⊔ κ} ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code x)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b x).code y)) ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code x)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b x).code z)) ("ml.Base.Iter.V⁰-out" {ℓ ⊔ κ} ("ml.Base.Pair.pair" {ℓ ⊔ κ} ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code x)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b x).code y))) ("ml.Base.Pair.pair" {ℓ ⊔ κ} ("ml.Base.Iter.lift⁰" {ℓ, κ} (a.code x)) ("ml.Base.Iter.lift⁰" {κ, ℓ} ((b x).code z))) p)))
+
+sealed "ml.Base.Codes.Σ_snd" {ℓ κ} : Sub ((α : Type ℓ) → (β : α → Type κ) → (a : "ml.Base.Iter.Coded" {ℓ} α) → (b : (x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → (x : α) → (y : β x) → (z : β x) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (κ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b record {0 = x; 1 = y}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b record {0 = x; 1 = z})) → "ml.Base.Prop.Prf" {κ + 1} ("std.Path.◌≡◌" {κ + 1} ("ml.Base.Iter.V⁰" {κ}) ((b x).code y) ((b x).code z))) [Υ "ml.Base.Codes.@{Σ_snd}" ↦ "ml.Base.Codes.Σ_snd.@unfolding" {ℓ, κ} *]
+
+"ml.Base.Codes.Σ_inj" {ℓ κ} : (α : Type ℓ) → (β : α → Type κ) → (a : "ml.Base.Iter.Coded" {ℓ} α) → (b : (x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → (u : (x : α) × β x) → (v : (x : α) × β x) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (κ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b u) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b v)) → "Prim.Id" {ℓ ⊔ κ} ((x : α) × β x) u v
+"ml.Base.Codes.Σ_inj" = λ α β a b u v p. "Prim.J" {ℓ, ℓ ⊔ κ} α u.0 (λ x x'. (z : β x) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (κ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (κ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ κ}) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b u) ("ml.Base.Codes.Σ_code" {ℓ, κ} α β a b record {0 = x; 1 = z})) → "Prim.Id" {ℓ ⊔ κ} ((x'' : α) × β x'') u record {0 = x; 1 = z}) (λ z q. "Prim.J" {κ, ℓ ⊔ κ} (β u.0) u.1 (λ z' x. "Prim.Id" {ℓ ⊔ κ} ((x' : α) × β x') u record {0 = u.0; 1 = z'}) "Prim.refl" z ((b u.0).inj u.1 z ("ml.Base.Codes.Σ_snd" {ℓ, κ} α β a b u.0 u.1 z q))) v.0 (a.inj u.0 v.0 ("ml.Base.Codes.Σ_fst" {ℓ, κ} α β a b u v p)) v.1 p
+
+"ml.Base.Codes.Σ_coded" {ℓ κ} : (α : Type ℓ) → (β : α → Type κ) → "ml.Base.Iter.Coded" {ℓ} α → ((x : α) → "ml.Base.Iter.Coded" {κ} (β x)) → "ml.Base.Iter.Coded" {ℓ ⊔ κ} ((x : α) × β x)
+"ml.Base.Codes.Σ_coded" = λ α β a b. record {code = "ml.Base.Codes.Σ_code" {ℓ, κ} α β a b; inj = "ml.Base.Codes.Σ_inj" {ℓ, κ} α β a b}
+
+"ml.Base.Explicit.Σ_coded'" {ℓ κ} : (A : Type ℓ) → (B : A → Type κ) → "ml.Base.Iter.Coded" {ℓ} A → ((x : A) → "ml.Base.Iter.Coded" {κ} (B x)) → "ml.Base.Iter.Coded" {ℓ ⊔ κ} ((x : A) × B x)
+"ml.Base.Explicit.Σ_coded'" = λ A B a b. "ml.Base.Codes.Σ_coded" {ℓ, κ} A B a b
+
+symbol "ml.Base.Inductive.@{ind_field}" ≤ ⊤
+
+"ml.Base.Inductive.ind_field.@unfolding" {ℓ τ} : (A : Type ℓ) → "ml.Base.Iter.Coded" {ℓ} A → A → "ml.Base.Iter.V⁰" {ℓ ⊔ τ}
+"ml.Base.Inductive.ind_field.@unfolding" = λ A c x. "ml.Base.Iter.lift⁰" {ℓ, τ} (c.code x)
+
+sealed "ml.Base.Inductive.ind_field" {ℓ τ} : Sub ((A : Type ℓ) → "ml.Base.Iter.Coded" {ℓ} A → A → "ml.Base.Iter.V⁰" {ℓ ⊔ τ}) [Υ "ml.Base.Inductive.@{ind_field}" ↦ "ml.Base.Inductive.ind_field.@unfolding" {ℓ, τ}]
+
+symbol "ml.Base.Inductive.@{same_unfield}" ≤ Υ "ml.Base.Inductive.@{ind_field}"
+
+"ml.Base.Inductive.same_unfield.@unfolding" {ℓ τ} : [Υ "ml.Base.Inductive.@{ind_field}"] → (A : Type ℓ) → (c : "ml.Base.Iter.Coded" {ℓ} A) → (x : A) → (y : A) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (τ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (τ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ τ}) ("ml.Base.Inductive.ind_field" {ℓ, τ} A c x) ("ml.Base.Inductive.ind_field" {ℓ, τ} A c y)) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (c.code x) (c.code y))
+"ml.Base.Inductive.same_unfield.@unfolding" = λ [Υ "ml.Base.Inductive.@{ind_field}"]. λ A c x y p. "ml.Base.Prop.prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (c.code x) (c.code y)) ("ml.Base.Iter.lift⁰-inj" {ℓ, τ} (c.code x) (c.code y) ("ml.Base.Iter.V⁰-out" {ℓ ⊔ τ} ("ml.Base.Iter.lift⁰" {ℓ, τ} (c.code x)) ("ml.Base.Iter.lift⁰" {ℓ, τ} (c.code y)) p))
+
+sealed "ml.Base.Inductive.same_unfield" {ℓ τ} : Sub ((A : Type ℓ) → (c : "ml.Base.Iter.Coded" {ℓ} A) → (x : A) → (y : A) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (τ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (τ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ τ}) ("ml.Base.Inductive.ind_field" {ℓ, τ} A c x) ("ml.Base.Inductive.ind_field" {ℓ, τ} A c y)) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (c.code x) (c.code y))) [Υ "ml.Base.Inductive.@{same_unfield}" ↦ "ml.Base.Inductive.same_unfield.@unfolding" {ℓ, τ} *]
+
+"ml.Base.Inductive.same_field" {ℓ τ} : (A : Type ℓ) → (c : "ml.Base.Iter.Coded" {ℓ} A) → (x : A) → (y : A) → "ml.Base.Prop.Prf" {(ℓ + 1) ⊔ (τ + 1)} ("std.Path.◌≡◌" {(ℓ + 1) ⊔ (τ + 1)} ("ml.Base.Iter.V⁰" {ℓ ⊔ τ}) ("ml.Base.Inductive.ind_field" {ℓ, τ} A c x) ("ml.Base.Inductive.ind_field" {ℓ, τ} A c y)) → "Prim.Id" {ℓ} A x y
+"ml.Base.Inductive.same_field" = λ A c x y p. c.inj x y ("ml.Base.Inductive.same_unfield" {ℓ, τ} A c x y p)
+
+"ml.Base.Inductive.same_refl" {ℓ} : (A : Type ℓ) → (a : A) → "Prim.Id" {ℓ} A a a
+"ml.Base.Inductive.same_refl" = λ A a. "Prim.refl"
+
+"ml.Init.Prelude.PProd-coded" {ℓu ℓv} : (α : Type ℓu) → "ml.Base.Iter.Coded" {ℓu} α → (β : Type ℓv) → "ml.Base.Iter.Coded" {ℓv} β → "ml.Base.Iter.Coded" {ℓu ⊔ ℓv} ("ml.Init.Prelude.PProd" {ℓu, ℓv} α β)
+"ml.Init.Prelude.PProd-coded" = λ α cα β cβ. let s1 : "ml.Base.Iter.Coded" {ℓu ⊔ ℓv} (α × β) = "ml.Base.Explicit.Σ_coded'" {ℓu, ℓv} α (λ x. β) cα (λ x. cβ) in let s2 : Type (ℓu ⊔ ℓv) = "ml.Init.Prelude.PProd" {ℓu, ℓv} α β in record {code = λ s. "ml.Base.Inductive.ind_field" {ℓu ⊔ ℓv, ℓu ⊔ ℓv} (α × β) s1 record {0 = s.fst; 1 = s.snd}; inj = λ s t p. "Prim.J" {ℓu ⊔ ℓv, ℓu ⊔ ℓv} (α × β) record {0 = s.fst; 1 = s.snd} (λ w x. "Prim.Id" {ℓu ⊔ ℓv} s2 s record {fst = w.0; snd = w.1}) ("ml.Base.Inductive.same_refl" {ℓu ⊔ ℓv} s2 s) record {0 = t.fst; 1 = t.snd} ("ml.Base.Inductive.same_field" {ℓu ⊔ ℓv, ℓu ⊔ ℓv} (α × β) s1 record {0 = s.fst; 1 = s.snd} record {0 = t.fst; 1 = t.snd} p)}
+
+record "ml.Init.Prelude.PUnit" {ℓu} : Type ℓu where
+
+symbol "ml.Base.Inductive.@{ind_nil}" ≤ ⊤
+
+"ml.Base.Inductive.ind_nil.@unfolding" {τ} : "ml.Base.Iter.V⁰" {τ}
+"ml.Base.Inductive.ind_nil.@unfolding" = "ml.Base.Pair.∅⁰" {τ}
+
+sealed "ml.Base.Inductive.ind_nil" {τ} : Sub ("ml.Base.Iter.V⁰" {τ}) [Υ "ml.Base.Inductive.@{ind_nil}" ↦ "ml.Base.Inductive.ind_nil.@unfolding" {τ}]
+
+"ml.Init.Prelude.PUnit-coded" {ℓu} : "ml.Base.Iter.Coded" {ℓu} ("ml.Init.Prelude.PUnit" {ℓu})
+"ml.Init.Prelude.PUnit-coded" = record {code = λ x. "ml.Base.Inductive.ind_nil" {ℓu}; inj = λ s b x. "ml.Base.Inductive.same_refl" {ℓu} ("ml.Init.Prelude.PUnit" {ℓu}) s}
+
+"ml.Init.Prelude.Nat-Below" {ℓu} : (motive : "Prim.Native.Nat.ℕ" → Type ℓu) → ((t : "Prim.Native.Nat.ℕ") → "ml.Base.Iter.Coded" {ℓu} (motive t)) → "Prim.Native.Nat.ℕ" → Type ℓu
+"ml.Init.Prelude.Nat-Below" = λ motive cmotive t. ("ml.Base.Data.Nat-rec" {ℓu + 1} (λ x. "ml.Base.Codes.U" {ℓu}) record {carrier = "ml.Init.Prelude.PUnit" {ℓu}; coded = "ml.Init.Prelude.PUnit-coded" {ℓu}} (λ t1 n_ih. record {carrier = "ml.Init.Prelude.PProd" {ℓu, ℓu} (motive t1) n_ih.carrier; coded = "ml.Init.Prelude.PProd-coded" {ℓu, ℓu} (motive t1) (cmotive t1) n_ih.carrier n_ih.coded}) t).carrier
+
+"ml.Init.Prelude.Nat-cases_on" {ℓu} : (motive : "Prim.Native.Nat.ℕ" → Type ℓu) → (t : "Prim.Native.Nat.ℕ") → motive "Prim.Native.Nat.zero" → ((t1 : "Prim.Native.Nat.ℕ") → motive ("Prim.Native.Nat.suc" t1)) → motive t
+"ml.Init.Prelude.Nat-cases_on" = λ motive t zero' succ. elim "Prim.Native.Nat.ℕ" {ℓu} (λ t1. motive t1) zero' (λ t1 h_. succ t1) t
+
+"ml.Init.Data.Nat.Basic.Nat-zero-add-f" : (x : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {0} (λ x1. "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) x1) x1)) (λ x1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) x1) x1)) x → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) x) x
+"ml.Init.Data.Nat.Basic.Nat-zero-add-f" = λ x f. "ml.Init.Prelude.Nat-cases_on" {0} (λ x1. "ml.Init.Prelude.Nat-Below" {0} (λ x2. "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) x2) x2)) (λ x2. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) x2) x2)) x1 → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) x1) x1) x (λ x'. ⟨x''⟩ "ml.Base.Nat.Nat-add" (\nat 0) (\nat 0)) (λ x1 x2. ⟨i⟩ "Prim.Native.Nat.suc" ("ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-add" (\nat 0) x1) x1 x2.fst @ i)) f
+
+"ml.Init.Prelude.PUnit-unit" {ℓu} : "ml.Init.Prelude.PUnit" {ℓu}
+"ml.Init.Prelude.PUnit-unit" = record {}
+
+"ml.Init.Prelude.Nat-brec_on-go" {ℓu} : (motive : "Prim.Native.Nat.ℕ" → Type ℓu) → (cmotive : (t : "Prim.Native.Nat.ℕ") → "ml.Base.Iter.Coded" {ℓu} (motive t)) → (t : "Prim.Native.Nat.ℕ") → ((t1 : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {ℓu} motive cmotive t1 → motive t1) → "ml.Init.Prelude.PProd" {ℓu, ℓu} (motive t) ("ml.Init.Prelude.Nat-Below" {ℓu} motive cmotive t)
+"ml.Init.Prelude.Nat-brec_on-go" = λ motive cmotive t F_1. elim "Prim.Native.Nat.ℕ" {ℓu} (λ t1. "ml.Init.Prelude.PProd" {ℓu, ℓu} (motive t1) ("ml.Init.Prelude.Nat-Below" {ℓu} motive cmotive t1)) record {fst = F_1 "Prim.Native.Nat.zero" ("ml.Init.Prelude.PUnit-unit" {ℓu}); snd = "ml.Init.Prelude.PUnit-unit" {ℓu}} (λ t1 n_ih. record {fst = F_1 ("Prim.Native.Nat.suc" t1) n_ih; snd = n_ih}) t
+
+"ml.Init.Prelude.Nat-brec_on" {ℓu} : (motive : "Prim.Native.Nat.ℕ" → Type ℓu) → (cmotive : (t : "Prim.Native.Nat.ℕ") → "ml.Base.Iter.Coded" {ℓu} (motive t)) → (t : "Prim.Native.Nat.ℕ") → ((t1 : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {ℓu} motive cmotive t1 → motive t1) → motive t
+"ml.Init.Prelude.Nat-brec_on" = λ motive cmotive t F_1. ("ml.Init.Prelude.Nat-brec_on-go" {ℓu} motive cmotive t F_1).fst
+
+"ml.Init.Data.Nat.Basic.Nat-zero-add" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) n) n
+"ml.Init.Data.Nat.Basic.Nat-zero-add" = λ n. "ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-add" (\nat 0) n) n ("ml.Init.Prelude.Nat-brec_on" {0} (λ n1. "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) n1) n1)) (λ n1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) n1) n1)) n (λ n1 f. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) n1) n1 ("ml.Init.Data.Nat.Basic.Nat-zero-add-f" n1 f)))
+
+"ml.Init.Data.Nat.Basic.Nat-mul-one" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" n (\nat 1)) n
+"ml.Init.Data.Nat.Basic.Nat-mul-one" = λ n. "ml.Init.Data.Nat.Basic.Nat-zero-add" n
+
+symbol "ml.Base.Explicit.@{∀ᵖ_elim}" ≤ Υ "ml.Base.Logic.@{Allᵖ}"
+
+symbol "ml.Base.Prop.@{El-prop}" ≤ ⊤
+
+"std.HLevel.¬_prop" {ℓ} : (A : Type ℓ) → "Prim.IsProp" {ℓ} ("Prim.¬◌" {ℓ} A)
+"std.HLevel.¬_prop" = λ A f g. "std.Path.fun_ext" {ℓ, 0} A (λ x. "Prim.⊥") f g (λ x. "Prim.absurd" {0} ("std.Path.◌≡◌" {0} "Prim.⊥" (f x) (g x)) (f x))
+
+"ml.Base.Prop.El-prop.@unfolding" : (p : "ml.Base.Prop.Ω") → "Prim.IsProp" {0} ("ml.Base.Prop.El" p)
+"ml.Base.Prop.El-prop.@unfolding" = λ p x y. ⟨i⟩ record {holds = "std.HLevel.¬_prop" {0} ("ml.Base.Prop.Refuted" p) x.holds y.holds @ i}
+
+sealed "ml.Base.Prop.El-prop" : Sub ((p : "ml.Base.Prop.Ω") → "Prim.IsProp" {0} ("ml.Base.Prop.El" p)) [Υ "ml.Base.Prop.@{El-prop}" ↦ "ml.Base.Prop.El-prop.@unfolding"]
+
+"ml.Base.Explicit.∀ᵖ_elim.@unfolding" {ℓ} : [Υ "ml.Base.Logic.@{Allᵖ}"] → (A : Type ℓ) → (P : A → "ml.Base.Prop.Ω") → "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {ℓ} A P) → (x : A) → "ml.Base.Prop.El" (P x)
+"ml.Base.Explicit.∀ᵖ_elim.@unfolding" = λ [Υ "ml.Base.Logic.@{Allᵖ}"]. λ A P h. "ml.Base.Prop.Prf-out" {ℓ} ((x : A) → "ml.Base.Prop.El" (P x)) ("std.HLevel.Π_prop" {ℓ, 0} A (λ x. "ml.Base.Prop.El" (P x)) (λ x. "ml.Base.Prop.El-prop" (P x))) h
+
+sealed "ml.Base.Explicit.∀ᵖ_elim" {ℓ} : Sub ((A : Type ℓ) → (P : A → "ml.Base.Prop.Ω") → "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {ℓ} A P) → (x : A) → "ml.Base.Prop.El" (P x)) [Υ "ml.Base.Explicit.@{∀ᵖ_elim}" ↦ "ml.Base.Explicit.∀ᵖ_elim.@unfolding" {ℓ} *]
+
+symbol "ml.Base.Explicit.@{∀ᵖ_intro}" ≤ Υ "ml.Base.Logic.@{Allᵖ}"
+
+"ml.Base.Explicit.∀ᵖ_intro.@unfolding" {ℓ} : [Υ "ml.Base.Logic.@{Allᵖ}"] → (A : Type ℓ) → (P : A → "ml.Base.Prop.Ω") → ((x : A) → "ml.Base.Prop.El" (P x)) → "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {ℓ} A P)
+"ml.Base.Explicit.∀ᵖ_intro.@unfolding" = λ [Υ "ml.Base.Logic.@{Allᵖ}"]. λ A P f. "ml.Base.Prop.prf" {ℓ} ((x : A) → "ml.Base.Prop.El" (P x)) f
+
+sealed "ml.Base.Explicit.∀ᵖ_intro" {ℓ} : Sub ((A : Type ℓ) → (P : A → "ml.Base.Prop.Ω") → ((x : A) → "ml.Base.Prop.El" (P x)) → "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {ℓ} A P)) [Υ "ml.Base.Explicit.@{∀ᵖ_intro}" ↦ "ml.Base.Explicit.∀ᵖ_intro.@unfolding" {ℓ} *]
+
+"ml.Init.Data.Nat.Basic.Nat-add_assoc-f" : (x : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {0} (λ x1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" x2 x'1) x1) ("ml.Base.Nat.Nat-add" x2 ("ml.Base.Nat.Nat-add" x'1 x1)))))) (λ x1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" x2 x'1) x1) ("ml.Base.Nat.Nat-add" x2 ("ml.Base.Nat.Nat-add" x'1 x1)))))) x → (x' : "Prim.Native.Nat.ℕ") → (x'' : "Prim.Native.Nat.ℕ") → let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" x' x'' in "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" s1 x) ("ml.Base.Nat.Nat-add" x' ("ml.Base.Nat.Nat-add" x'' x))
+"ml.Init.Data.Nat.Basic.Nat-add_assoc-f" = λ x f x' x''. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" x' x'' in "ml.Init.Prelude.Nat-cases_on" {0} (λ x1. "ml.Init.Prelude.Nat-Below" {0} (λ x2. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" x3 x'1) x2) ("ml.Base.Nat.Nat-add" x3 ("ml.Base.Nat.Nat-add" x'1 x2)))))) (λ x2. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" x3 x'1) x2) ("ml.Base.Nat.Nat-add" x3 ("ml.Base.Nat.Nat-add" x'1 x2)))))) x1 → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" s1 x1) ("ml.Base.Nat.Nat-add" x' ("ml.Base.Nat.Nat-add" x'' x1))) x (λ x3. ⟨x4⟩ "ml.Base.Nat.Nat-add" s1 (\nat 0)) (λ x1 x2. ⟨i⟩ "Prim.Native.Nat.suc" ("ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-add" s1 x1) ("ml.Base.Nat.Nat-add" x' ("ml.Base.Nat.Nat-add" x'' x1)) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" x' x3) x1) ("ml.Base.Nat.Nat-add" x' ("ml.Base.Nat.Nat-add" x3 x1))) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x4. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" x3 x4) x1) ("ml.Base.Nat.Nat-add" x3 ("ml.Base.Nat.Nat-add" x4 x1)))) x2.fst x') x'') @ i)) f
+
+"ml.Init.Data.Nat.Basic.Nat-add_assoc" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → (k : "Prim.Native.Nat.ℕ") → let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" n m) k in let s2 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" n ("ml.Base.Nat.Nat-add" m k) in "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" s1 s2
+"ml.Init.Data.Nat.Basic.Nat-add_assoc" = λ n m k. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" n m) k in let s2 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" n ("ml.Base.Nat.Nat-add" m k) in "ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" s1 s2 ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" n x) k) ("ml.Base.Nat.Nat-add" n ("ml.Base.Nat.Nat-add" x k))) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" x x1) k) ("ml.Base.Nat.Nat-add" x ("ml.Base.Nat.Nat-add" x1 k)))) ("ml.Init.Prelude.Nat-brec_on" {0} (λ n1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ k1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" m1 k1) n1) ("ml.Base.Nat.Nat-add" m1 ("ml.Base.Nat.Nat-add" k1 n1)))))) (λ n1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ k1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" m1 k1) n1) ("ml.Base.Nat.Nat-add" m1 ("ml.Base.Nat.Nat-add" k1 n1)))))) k (λ n1 f. "ml.Base.Explicit.∀ᵖ_intro" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ k1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" m1 k1) n1) ("ml.Base.Nat.Nat-add" m1 ("ml.Base.Nat.Nat-add" k1 n1)))) (λ k1. "ml.Base.Explicit.∀ᵖ_intro" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" k1 x) n1) ("ml.Base.Nat.Nat-add" k1 ("ml.Base.Nat.Nat-add" x n1))) (λ x. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" k1 x) n1) ("ml.Base.Nat.Nat-add" k1 ("ml.Base.Nat.Nat-add" x n1)) ("ml.Init.Data.Nat.Basic.Nat-add_assoc-f" n1 f k1 x))))) n) m)
+
+symbol "ml.Base.Lemmas.@{Eq-symm}" ≤ ⊤
+
+"ml.Base.Lemmas.Eq-symm.@unfolding" {u} : (α : Type u) → (a : α) → (b : α) → "std.Path.◌≡◌" {u} α a b → "std.Path.◌≡◌" {u} α b a
+"ml.Base.Lemmas.Eq-symm.@unfolding" = λ α a b h. "std.Path.sym" {u} α a b h
+
+sealed "ml.Base.Lemmas.Eq-symm" {u} : Sub ((α : Type u) → (a : α) → (b : α) → "std.Path.◌≡◌" {u} α a b → "std.Path.◌≡◌" {u} α b a) [Υ "ml.Base.Lemmas.@{Eq-symm}" ↦ "ml.Base.Lemmas.Eq-symm.@unfolding" {u}]
+
+"ml.Init.Data.Nat.Basic.Nat-succ-add-f" : (x : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {0} (λ x1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x2) x1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x2 x1))))) (λ x1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x2) x1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x2 x1))))) x → (x' : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x') x) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x' x))
+"ml.Init.Data.Nat.Basic.Nat-succ-add-f" = λ x f x'. "ml.Init.Prelude.Nat-cases_on" {0} (λ x1. "ml.Init.Prelude.Nat-Below" {0} (λ x2. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x3) x2) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x3 x2))))) (λ x2. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x3) x2) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x3 x2))))) x1 → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x') x1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x' x1))) x (λ x''. ⟨x3⟩ "ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x') (\nat 0)) (λ x1 x2. ⟨i⟩ "Prim.Native.Nat.suc" ("ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x') x1) ("ml.Base.Nat.Nat-add" x' ("ml.Base.Nat.Nat-add" x1 (\nat 1))) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x3) x1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x3 x1))) x2.fst x') @ i)) f
+
+"ml.Init.Data.Nat.Basic.Nat-succ-add" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" n) m) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" n m))
+"ml.Init.Data.Nat.Basic.Nat-succ-add" = λ n m. "ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" n) m) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" n m)) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x) m) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x m))) ("ml.Init.Prelude.Nat-brec_on" {0} (λ n1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" m1) n1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" m1 n1))))) (λ n1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" m1) n1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" m1 n1))))) m (λ n1 f. "ml.Base.Explicit.∀ᵖ_intro" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" m1) n1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" m1 n1))) (λ x. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("Prim.Native.Nat.suc" x) n1) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" x n1)) ("ml.Init.Data.Nat.Basic.Nat-succ-add-f" n1 f x)))) n)
+
+"ml.Init.Data.Nat.Basic.Nat-add_comm-f" : (x : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {0} (λ x1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x2 x1) ("ml.Base.Nat.Nat-add" x1 x2)))) (λ x1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x2 x1) ("ml.Base.Nat.Nat-add" x1 x2)))) x → (x' : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x' x) ("ml.Base.Nat.Nat-add" x x')
+"ml.Init.Data.Nat.Basic.Nat-add_comm-f" = λ x f x'. "ml.Init.Prelude.Nat-cases_on" {0} (λ x1. "ml.Init.Prelude.Nat-Below" {0} (λ x2. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x3 x2) ("ml.Base.Nat.Nat-add" x2 x3)))) (λ x2. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x3 x2) ("ml.Base.Nat.Nat-add" x2 x3)))) x1 → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x' x1) ("ml.Base.Nat.Nat-add" x1 x')) x (λ x''. "ml.Base.Lemmas.Eq-symm" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" (\nat 0) x') ("ml.Base.Nat.Nat-add" x' (\nat 0)) ("ml.Init.Data.Nat.Basic.Nat-zero-add" x')) (λ x1 x2. coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x' ("ml.Base.Nat.Nat-add" x1 (\nat 1))) ("ml.Init.Data.Nat.Basic.Nat-succ-add" x1 x' @ i)) (⟨i⟩ "Prim.Native.Nat.suc" ("ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-add" x' x1) ("ml.Base.Nat.Nat-add" x1 x') ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x3 x1) ("ml.Base.Nat.Nat-add" x1 x3)) x2.fst x') @ i))) f
+
+"ml.Init.Data.Nat.Basic.Nat-add_comm" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" n m) ("ml.Base.Nat.Nat-add" m n)
+"ml.Init.Data.Nat.Basic.Nat-add_comm" = λ n m. "ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-add" n m) ("ml.Base.Nat.Nat-add" m n) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x m) ("ml.Base.Nat.Nat-add" m x)) ("ml.Init.Prelude.Nat-brec_on" {0} (λ n1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" m1 n1) ("ml.Base.Nat.Nat-add" n1 m1)))) (λ n1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" m1 n1) ("ml.Base.Nat.Nat-add" n1 m1)))) m (λ n1 f. "ml.Base.Explicit.∀ᵖ_intro" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" m1 n1) ("ml.Base.Nat.Nat-add" n1 m1)) (λ x. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" x n1) ("ml.Base.Nat.Nat-add" n1 x) ("ml.Init.Data.Nat.Basic.Nat-add_comm-f" n1 f x)))) n)
+
+"ml.Init.Data.Nat.Basic.Nat-add_left_comm" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → (k : "Prim.Native.Nat.ℕ") → let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" m ("ml.Base.Nat.Nat-add" n k) in "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" n ("ml.Base.Nat.Nat-add" m k)) s1
+"ml.Init.Data.Nat.Basic.Nat-add_left_comm" = λ n m k. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" m ("ml.Base.Nat.Nat-add" n k) in coe 0 1 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-add_assoc" n m k @ i) s1) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Init.Data.Nat.Basic.Nat-add_comm" n m @ i) k) s1) ("ml.Init.Data.Nat.Basic.Nat-add_assoc" m n k))
+
+"ml.Init.Data.Nat.Basic.Nat-rec_aux" {ℓu} : (motive : "Prim.Native.Nat.ℕ" → Type ℓu) → motive (\nat 0) → ((t : "Prim.Native.Nat.ℕ") → motive t → motive ("ml.Base.Nat.Nat-add" t (\nat 1))) → (t : "Prim.Native.Nat.ℕ") → motive t
+"ml.Init.Data.Nat.Basic.Nat-rec_aux" = λ motive zero' succ t. elim "Prim.Native.Nat.ℕ" {ℓu} (λ t1. motive t1) zero' (λ t1 n_ih. succ t1 n_ih) t
+
+"ml.Init.Data.Nat.Basic.Nat-add-succ" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" n ("Prim.Native.Nat.suc" m)) ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" n m))
+"ml.Init.Data.Nat.Basic.Nat-add-succ" = λ n m. ⟨x⟩ "ml.Base.Nat.Nat-add" n ("Prim.Native.Nat.suc" m)
+
+"ml.Init.Data.Nat.Basic.Nat-add_right_comm" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → (k : "Prim.Native.Nat.ℕ") → let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" n k) m in "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" n m) k) s1
+"ml.Init.Data.Nat.Basic.Nat-add_right_comm" = λ n m k. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" n k) m in coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-add_assoc" n m k @ i) s1) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" n ("ml.Init.Data.Nat.Basic.Nat-add_comm" m k @ i)) s1) (coe 0 1 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-add_assoc" n k m @ i) s1) (⟨x⟩ s1)))
+
+"ml.Init.Data.Nat.Basic.Nat-mul-succ" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" n ("Prim.Native.Nat.suc" m)) ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" n m) n)
+"ml.Init.Data.Nat.Basic.Nat-mul-succ" = λ n m. ⟨x⟩ "ml.Base.Nat.Nat-mul" n ("Prim.Native.Nat.suc" m)
+
+"ml.Init.Data.Nat.Basic.Nat-succ-mul" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" n) m) ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" n m) m)
+"ml.Init.Data.Nat.Basic.Nat-succ-mul" = λ n m. "ml.Init.Data.Nat.Basic.Nat-rec_aux" {0} (λ m1. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" n) m1) ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" n m1) m1)) (⟨x⟩ "ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" n) (\nat 0)) (λ m1 ih. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" m1 (\nat 1) in let s2 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" n s1) s1 in let s3 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" n m1 in let s4 : "Prim.Native.Nat.ℕ" = "Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" s3 m1) n) in coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-mul-succ" ("Prim.Native.Nat.suc" n) m1 @ i) s2) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-add-succ" ("ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" n) m1) n @ i) s2) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" (ih @ i) n)) s2) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" s4 ("ml.Base.Nat.Nat-add" ("ml.Init.Data.Nat.Basic.Nat-mul-succ" n m1 @ i) s1)) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" s4 ("ml.Init.Data.Nat.Basic.Nat-add-succ" ("ml.Base.Nat.Nat-add" s3 n) m1 @ i)) (⟨i⟩ "Prim.Native.Nat.suc" ("ml.Init.Data.Nat.Basic.Nat-add_right_comm" s3 m1 n @ i))))))) m
+
+"ml.Init.Data.Nat.Basic.Nat-zero-mul-f" : (x : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {0} (λ x1. "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) x1) (\nat 0))) (λ x1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) x1) (\nat 0))) x → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) x) (\nat 0)
+"ml.Init.Data.Nat.Basic.Nat-zero-mul-f" = λ x f. "ml.Init.Prelude.Nat-cases_on" {0} (λ x1. "ml.Init.Prelude.Nat-Below" {0} (λ x2. "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) x2) (\nat 0))) (λ x2. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) x2) (\nat 0))) x1 → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) x1) (\nat 0)) x (λ x'. ⟨x''⟩ "ml.Base.Nat.Nat-mul" (\nat 0) (\nat 0)) (λ x1 x2. coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-mul-succ" (\nat 0) x1 @ i) (\nat 0)) (⟨i⟩ "ml.Base.Nat.Nat-add" ("ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-mul" (\nat 0) x1) (\nat 0) x2.fst @ i) (\nat 0))) f
+
+"ml.Init.Data.Nat.Basic.Nat-zero-mul" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) n) (\nat 0)
+"ml.Init.Data.Nat.Basic.Nat-zero-mul" = λ n. "ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-mul" (\nat 0) n) (\nat 0) ("ml.Init.Prelude.Nat-brec_on" {0} (λ n1. "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) n1) (\nat 0))) (λ n1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) n1) (\nat 0))) n (λ n1 f. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 0) n1) (\nat 0) ("ml.Init.Data.Nat.Basic.Nat-zero-mul-f" n1 f)))
+
+"ml.Init.Data.Nat.Basic.Nat-left_distrib" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → (k : "Prim.Native.Nat.ℕ") → let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" m k in "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" n s1) ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" n m) ("ml.Base.Nat.Nat-mul" n k))
+"ml.Init.Data.Nat.Basic.Nat-left_distrib" = λ n m k. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" m k in "ml.Init.Data.Nat.Basic.Nat-rec_aux" {0} (λ n1. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" n1 s1) ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" n1 m) ("ml.Base.Nat.Nat-mul" n1 k))) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-zero-mul" s1 @ i) ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" (\nat 0) m) ("ml.Base.Nat.Nat-mul" (\nat 0) k))) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" (\nat 0) ("ml.Base.Nat.Nat-add" ("ml.Init.Data.Nat.Basic.Nat-zero-mul" m @ i) ("ml.Base.Nat.Nat-mul" (\nat 0) k))) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" (\nat 0) ("ml.Base.Nat.Nat-add" (\nat 0) ("ml.Init.Data.Nat.Basic.Nat-zero-mul" k @ i))) (⟨x⟩ \nat 0)))) (λ n1 ih. let s2 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" n1 m in let s3 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" n1 k in let s4 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-add" s3 k in coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" (coe 0 1 (i1. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" n1) s1) ("ml.Base.Nat.Nat-add" (ih @ i1) s1)) ("ml.Init.Data.Nat.Basic.Nat-succ-mul" n1 s1) @ i) ("ml.Base.Nat.Nat-add" ("ml.Init.Data.Nat.Basic.Nat-succ-mul" n1 m @ i) ("ml.Init.Data.Nat.Basic.Nat-succ-mul" n1 k @ i))) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-add_assoc" s2 s3 s1 @ i) ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-add" s2 m) s4)) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" s2 ("ml.Base.Nat.Nat-add" s3 s1)) ("ml.Init.Data.Nat.Basic.Nat-add_assoc" s2 m s4 @ i)) (⟨i⟩ "ml.Base.Nat.Nat-add" s2 ("ml.Init.Data.Nat.Basic.Nat-add_left_comm" s3 m k @ i))))) n
+
+"ml.Init.Data.Nat.Basic.Nat-mul_assoc-f" : (x : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {0} (λ x1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" x2 x'1) x1) ("ml.Base.Nat.Nat-mul" x2 ("ml.Base.Nat.Nat-mul" x'1 x1)))))) (λ x1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" x2 x'1) x1) ("ml.Base.Nat.Nat-mul" x2 ("ml.Base.Nat.Nat-mul" x'1 x1)))))) x → (x' : "Prim.Native.Nat.ℕ") → (x'' : "Prim.Native.Nat.ℕ") → let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" x' x'' in "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" s1 x) ("ml.Base.Nat.Nat-mul" x' ("ml.Base.Nat.Nat-mul" x'' x))
+"ml.Init.Data.Nat.Basic.Nat-mul_assoc-f" = λ x f x' x''. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" x' x'' in "ml.Init.Prelude.Nat-cases_on" {0} (λ x1. "ml.Init.Prelude.Nat-Below" {0} (λ x2. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" x3 x'1) x2) ("ml.Base.Nat.Nat-mul" x3 ("ml.Base.Nat.Nat-mul" x'1 x2)))))) (λ x2. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x'1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" x3 x'1) x2) ("ml.Base.Nat.Nat-mul" x3 ("ml.Base.Nat.Nat-mul" x'1 x2)))))) x1 → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" s1 x1) ("ml.Base.Nat.Nat-mul" x' ("ml.Base.Nat.Nat-mul" x'' x1))) x (λ x3. ⟨x4⟩ "ml.Base.Nat.Nat-mul" s1 (\nat 0)) (λ x1 x2. let s2 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" x' ("ml.Base.Nat.Nat-mul" x'' x1) in coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-mul" s1 x1) s2 ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" x' x3) x1) ("ml.Base.Nat.Nat-mul" x' ("ml.Base.Nat.Nat-mul" x3 x1))) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x4. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" x3 x4) x1) ("ml.Base.Nat.Nat-mul" x3 ("ml.Base.Nat.Nat-mul" x4 x1)))) x2.fst x') x'') @ i) s1) ("ml.Init.Data.Nat.Basic.Nat-left_distrib" x' ("ml.Base.Nat.Nat-mul" x'' x1) x'' @ i)) (⟨x3⟩ "ml.Base.Nat.Nat-add" s2 s1)) f
+
+"ml.Init.Data.Nat.Basic.Nat-mul_assoc" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → (k : "Prim.Native.Nat.ℕ") → let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" n m) k in let s2 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" n ("ml.Base.Nat.Nat-mul" m k) in "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" s1 s2
+"ml.Init.Data.Nat.Basic.Nat-mul_assoc" = λ n m k. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" n m) k in let s2 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-mul" n ("ml.Base.Nat.Nat-mul" m k) in "ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" s1 s2 ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" n x) k) ("ml.Base.Nat.Nat-mul" n ("ml.Base.Nat.Nat-mul" x k))) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" x x1) k) ("ml.Base.Nat.Nat-mul" x ("ml.Base.Nat.Nat-mul" x1 k)))) ("ml.Init.Prelude.Nat-brec_on" {0} (λ n1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ k1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" m1 k1) n1) ("ml.Base.Nat.Nat-mul" m1 ("ml.Base.Nat.Nat-mul" k1 n1)))))) (λ n1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ k1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" m1 k1) n1) ("ml.Base.Nat.Nat-mul" m1 ("ml.Base.Nat.Nat-mul" k1 n1)))))) k (λ n1 f. "ml.Base.Explicit.∀ᵖ_intro" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ k1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" m1 k1) n1) ("ml.Base.Nat.Nat-mul" m1 ("ml.Base.Nat.Nat-mul" k1 n1)))) (λ k1. "ml.Base.Explicit.∀ᵖ_intro" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" k1 x) n1) ("ml.Base.Nat.Nat-mul" k1 ("ml.Base.Nat.Nat-mul" x n1))) (λ x. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" k1 x) n1) ("ml.Base.Nat.Nat-mul" k1 ("ml.Base.Nat.Nat-mul" x n1)) ("ml.Init.Data.Nat.Basic.Nat-mul_assoc-f" n1 f k1 x))))) n) m)
+
+"ml.Init.Data.Nat.Basic.Nat-mul-zero" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" n (\nat 0)) (\nat 0)
+"ml.Init.Data.Nat.Basic.Nat-mul-zero" = λ n. ⟨x⟩ "ml.Base.Nat.Nat-mul" n (\nat 0)
+
+"ml.Init.Data.Nat.Basic.Nat-mul_comm-f" : (x : "Prim.Native.Nat.ℕ") → "ml.Init.Prelude.Nat-Below" {0} (λ x1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x2 x1) ("ml.Base.Nat.Nat-mul" x1 x2)))) (λ x1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x2. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x2 x1) ("ml.Base.Nat.Nat-mul" x1 x2)))) x → (x' : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x' x) ("ml.Base.Nat.Nat-mul" x x')
+"ml.Init.Data.Nat.Basic.Nat-mul_comm-f" = λ x f x'. "ml.Init.Prelude.Nat-cases_on" {0} (λ x1. "ml.Init.Prelude.Nat-Below" {0} (λ x2. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x3 x2) ("ml.Base.Nat.Nat-mul" x2 x3)))) (λ x2. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x3 x2) ("ml.Base.Nat.Nat-mul" x2 x3)))) x1 → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x' x1) ("ml.Base.Nat.Nat-mul" x1 x')) x (λ x''. coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x' (\nat 0)) ("ml.Init.Data.Nat.Basic.Nat-zero-mul" x' @ i)) ("ml.Init.Data.Nat.Basic.Nat-mul-zero" x')) (λ x1 x2. coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-mul-succ" x' x1 @ i) ("ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" x1) x')) (coe 1 0 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-add" ("ml.Base.Nat.Nat-mul" x' x1) x') ("ml.Init.Data.Nat.Basic.Nat-succ-mul" x1 x' @ i)) (⟨i⟩ "ml.Base.Nat.Nat-add" ("ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-mul" x' x1) ("ml.Base.Nat.Nat-mul" x1 x') ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x3. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x3 x1) ("ml.Base.Nat.Nat-mul" x1 x3)) x2.fst x') @ i) x'))) f
+
+"ml.Init.Data.Nat.Basic.Nat-mul_comm" : (n : "Prim.Native.Nat.ℕ") → (m : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" n m) ("ml.Base.Nat.Nat-mul" m n)
+"ml.Init.Data.Nat.Basic.Nat-mul_comm" = λ n m. "ml.Base.Explicit.≡ᵖ_elim" {0} "Prim.Native.Nat.ℕ" "ml.Base.Codes.ℕ_coded" ("ml.Base.Nat.Nat-mul" n m) ("ml.Base.Nat.Nat-mul" m n) ("ml.Base.Explicit.∀ᵖ_elim" {0} "Prim.Native.Nat.ℕ" (λ x. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x m) ("ml.Base.Nat.Nat-mul" m x)) ("ml.Init.Prelude.Nat-brec_on" {0} (λ n1. "ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" m1 n1) ("ml.Base.Nat.Nat-mul" n1 m1)))) (λ n1. "ml.Base.Explicit.El-coded'" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" m1 n1) ("ml.Base.Nat.Nat-mul" n1 m1)))) m (λ n1 f. "ml.Base.Explicit.∀ᵖ_intro" {0} "Prim.Native.Nat.ℕ" (λ m1. "ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" m1 n1) ("ml.Base.Nat.Nat-mul" n1 m1)) (λ x. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" x n1) ("ml.Base.Nat.Nat-mul" n1 x) ("ml.Init.Data.Nat.Basic.Nat-mul_comm-f" n1 f x)))) n)
+
+"ml.Init.Data.Nat.Basic.Nat-one-mul" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 1) n) n
+"ml.Init.Data.Nat.Basic.Nat-one-mul" = λ n. coe 0 1 (i. "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Init.Data.Nat.Basic.Nat-mul_comm" n (\nat 1) @ i) n) ("ml.Init.Data.Nat.Basic.Nat-mul-one" n)
+
+"ml.Init.Data.Nat.Basic.Nat-pow-zero" : (n : "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-pow" n (\nat 0)) (\nat 1)
+"ml.Init.Data.Nat.Basic.Nat-pow-zero" = λ n. ⟨x⟩ "ml.Base.Nat.Nat-pow" n (\nat 0)
+
+record "ml.Mathlib.Algebra.Group.Monoid.CommMonoid" {ℓu_2} (M : Type ℓu_2) : Type ℓu_2 where
+  to_monoid : "ml.Mathlib.Algebra.Group.Monoid.Monoid" {ℓu_2} M
+  mul_comm : (a : M) → (b : M) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {ℓu_2} M (to_monoid.to_mul.mul a b) (to_monoid.to_mul.mul b a))
+
+"ml.Mathlib.Algebra.Group.Nat.Defs.Nat-inst_comm_monoid" : "ml.Mathlib.Algebra.Group.Monoid.CommMonoid" {0} "Prim.Native.Nat.ℕ"
+"ml.Mathlib.Algebra.Group.Nat.Defs.Nat-inst_comm_monoid" = record {to_monoid = record {to_one = record {one = "Prim.Native.Nat.suc" "Prim.Native.Nat.zero"}; to_mul = record {mul = "ml.Base.Nat.Nat-mul"}; mul_assoc = λ a b c. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" ("ml.Base.Nat.Nat-mul" a b) c) ("ml.Base.Nat.Nat-mul" a ("ml.Base.Nat.Nat-mul" b c)) ("ml.Init.Data.Nat.Basic.Nat-mul_assoc" a b c); one_mul = λ a. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" (\nat 1) a) a ("ml.Init.Data.Nat.Basic.Nat-one-mul" a); mul_one = λ a. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" a (\nat 1)) a ("ml.Init.Data.Nat.Basic.Nat-mul-one" a); to_n_pow = record {npow = λ a b. "ml.Base.Nat.Nat-pow" b a}; npow_zero = λ a. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-pow" a (\nat 0)) (\nat 1) ("ml.Init.Data.Nat.Basic.Nat-pow-zero" a); npow_succ = λ x x1. let s1 : "Prim.Native.Nat.ℕ" = "ml.Base.Nat.Nat-pow" x1 ("ml.Base.Nat.Nat-add" x (\nat 1)) in "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" s1 s1 (⟨x'⟩ s1)}; mul_comm = λ a b. "ml.Base.Explicit.≡ᵖ_intro" {0} "Prim.Native.Nat.ℕ" ("ml.Base.Nat.Nat-mul" a b) ("ml.Base.Nat.Nat-mul" b a) ("ml.Init.Data.Nat.Basic.Nat-mul_comm" a b)}
+
+"ml.Mathlib.Algebra.Group.Nat.Defs.Nat-inst_monoid" : "ml.Mathlib.Algebra.Group.Monoid.Monoid" {0} "Prim.Native.Nat.ℕ"
+"ml.Mathlib.Algebra.Group.Nat.Defs.Nat-inst_monoid" = "ml.Mathlib.Algebra.Group.Nat.Defs.Nat-inst_comm_monoid".to_monoid
+
+"ml.Mathlib.Data.Nat.Prime.Defs.Nat-Primeᵖ" : "Prim.Native.Nat.ℕ" → "ml.Base.Prop.Ω"
+"ml.Mathlib.Data.Nat.Prime.Defs.Nat-Primeᵖ" = λ p. "ml.Mathlib.Algebra.Group.Irreducible.Defs.Irreducibleᵖ" {0} "Prim.Native.Nat.ℕ" "ml.Mathlib.Algebra.Group.Nat.Defs.Nat-inst_monoid" p
+
+"ml.PrimitiveBridgeSample.GoldbachWitnessᵖ" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "ml.Base.Prop.Ω"
+"ml.PrimitiveBridgeSample.GoldbachWitnessᵖ" = λ N p q. "ml.Base.Logic.Andᵖ" ("ml.Mathlib.Data.Nat.Prime.Defs.Nat-Primeᵖ" p) ("ml.Base.Logic.Andᵖ" ("ml.Mathlib.Data.Nat.Prime.Defs.Nat-Primeᵖ" q) ("ml.Base.Logic.Eqᵖ" {0} "Prim.Native.Nat.ℕ" N ("ml.Base.Nat.Nat-add" p q)))
+
+record "ml.PrimitiveBridgeSample.GoldbachWitness" (N : "Prim.Native.Nat.ℕ") (p : "Prim.Native.Nat.ℕ") (q : "Prim.Native.Nat.ℕ") : Type 0 where
+  out : "ml.Base.Prop.El" ("ml.PrimitiveBridgeSample.GoldbachWitnessᵖ" N p q)
+
+"ml.PrimitiveBridgeSample.witness_ge_four" : (N : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (q : "Prim.Native.Nat.ℕ") → "ml.PrimitiveBridgeSample.GoldbachWitness" N p q → "ml.Base.Notation.◌≤◌" {0} "Prim.Native.Nat.ℕ" "ml.Init.Prelude.inst_le_nat" (\nat 4) N
+-- it rests on 3106 other items; items that took an answer from native code: 1009; axioms: "Prim.Axiom.lem"

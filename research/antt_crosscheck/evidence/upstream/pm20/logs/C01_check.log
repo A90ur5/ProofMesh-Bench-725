@@ -1,0 +1,15 @@
+[0 s] 8 declarations in 2 modules
+[1 s] 2 modules, 0 MB, 1 s: 0 refused
+[1 s] 8 of 8 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C01/work/left-out.tsv)
+[1 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C01/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.HeathBrownKit.vaughan_four_term_identity
+"ml.HeathBrownAlgebraicKit.vaughan_four_term_identity" : (R : Type 0) → "ml.Base.Iter.Coded" {0} R → (D : "ml.HeathBrownAlgebraicKit.DirichletRing" R) → (mu : R) → (mu_le : R) → (mu_gt : R) → (lam : R) → (lam_le : R) → (lam_gt : R) → (zeta : R) → (bigL : R) → "std.Path.◌≡◌" {0} R (D.add mu_le mu_gt) mu → "std.Path.◌≡◌" {0} R (D.add lam_le lam_gt) lam → "std.Path.◌≡◌" {0} R (D.mul mu zeta) D.one → "std.Path.◌≡◌" {0} R (D.mul lam zeta) bigL → "std.Path.◌≡◌" {0} R lam (D.add ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta)) (D.mul (D.mul lam_gt mu_gt) zeta))
+-- it rests on 167 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem"
+
+PASSED: 8 of 8 declarations; each kernel checked 4372 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C01/work/statements

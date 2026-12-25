@@ -16,6 +16,7 @@ pub mod index;
 pub mod lexer;
 pub mod refs;
 pub mod scope;
+pub mod semantic;
 
 pub use eval::{
     eval_assumptions, AssumptionEvalReport, AssumptionGroundTruth, EvalEntryResult,
@@ -30,3 +31,11 @@ pub use index::{
 pub use lexer::{normalize_crlf, strip_lean_comments_and_strings, LexResult};
 pub use refs::extract_referenced_decls;
 pub use scope::{parse_lean_file, ParsedDecl, ParsedFile, ScopeDiagnostic, ASSUMPTION_PATTERNS};
+pub use semantic::{
+    extract_file_semantics, summarize, SemanticBinder, SemanticConclusion, SemanticIndex,
+    SemanticIndexEntry, SemanticIssue, SemanticLet, SemanticPremise, SemanticQuantifier,
+    SemanticRecord, SemanticStats, SemanticStructure, SEMANTIC_EXTRACTOR, SEMANTIC_INDEX_SCHEMA,
+    SEMANTIC_RELATION_EQUIVALENCE, SEMANTIC_RELATION_EXPLICIT_IMPLICATION,
+    SEMANTIC_RELATION_UNKNOWN, SEMANTIC_STATUS_PARSED, SEMANTIC_STATUS_PARTIAL,
+    SEMANTIC_STATUS_UNPARSED,
+};

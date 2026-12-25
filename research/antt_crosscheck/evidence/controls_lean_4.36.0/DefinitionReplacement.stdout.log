@@ -1,0 +1,5 @@
+'Parity725.AnTTControls.DefinitionReplacement.Original.headline' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Parity725.AnTTControls.DefinitionReplacement.Replaced.headline' does not depend on any axioms
+'Parity725.AnTTControls.DefinitionReplacement.definitions_differ' depends on axioms: [propext]

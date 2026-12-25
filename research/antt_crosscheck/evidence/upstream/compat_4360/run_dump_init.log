@@ -1,0 +1,4 @@
+=== Lean 4.36.0 dump with -i Init plus small -m modules ===
+668 modules, 66150 constants
+2255 constants, 163096 nodes, 0 uses of a constant from a later module
+exit=0

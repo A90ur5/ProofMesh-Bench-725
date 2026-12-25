@@ -1,0 +1,15 @@
+[0 s] 51 declarations in 8 modules
+[1 s] 8 modules, 0 MB, 1 s: 0 refused
+[1 s] 51 of 51 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X01_semantic_evidence_declaration/work/left-out.tsv)
+[2 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X01_semantic_evidence_declaration/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.AnTTControls.Rename.type_equivalence
+"ml.Rename.type_equivalence" : "std.Logic.◌↔◌" {0, 0} ((N : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (q : "Prim.Native.Nat.ℕ") → "ml.Rename.GoldbachWitness" N p q → "ml.Base.Notation.◌≤◌" {0} "Prim.Native.Nat.ℕ" "ml.Init.Prelude.inst_le_nat" ("ml.Init.Prelude.inst_of_nat_nat" (\nat 4)).of_nat N) ((N : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (q : "Prim.Native.Nat.ℕ") → "ml.Rename.GoldbachWitness" N p q → "ml.Base.Notation.◌≤◌" {0} "Prim.Native.Nat.ℕ" "ml.Init.Prelude.inst_le_nat" ("ml.Init.Prelude.inst_of_nat_nat" (\nat 4)).of_nat N)
+-- it rests on 410 other items; items that took an answer from native code: 67; axioms: "Prim.Axiom.lem"
+
+PASSED: 51 of 51 declarations; each kernel checked 4426 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X01_semantic_evidence_declaration/work/statements

@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "-o",
+    ".lake/build/lib/lean/DefinitionReplacement.olean",
+    "DefinitionReplacement.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/build/DefinitionReplacement",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.227,
+  "peak_tree_rss_bytes": 1604018176,
+  "peak_tree_rss_mib": 1529.71,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/compile_DefinitionReplacement.log"
+}

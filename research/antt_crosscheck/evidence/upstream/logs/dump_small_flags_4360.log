@@ -1,0 +1,2 @@
+uncaught exception: failed to read file '/tmp/proofmesh-725-issue55-upstream-k32f/lean_projects/mathlib/.lake/build/lib/lean/Mathlib/Order/Lattice.olean', incompatible header
+exit=1

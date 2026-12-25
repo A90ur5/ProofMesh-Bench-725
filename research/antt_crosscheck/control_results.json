@@ -1,0 +1,116 @@
+{
+  "schema": "proofmesh/antt-crosscheck-source-control-results/v1",
+  "experiment_id": "725-1221-issue55-public20-v1",
+  "scope": "source_lean_4.36_and_target_lean_4.35_antt",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "results": [
+    {
+      "control_id": "X01",
+      "source_status": "passed",
+      "expectation_matched": true,
+      "semantic_status": "consistent",
+      "semantic_evidence": "formal_proof",
+      "evidence_declaration": "Parity725.AnTTControls.Rename.type_equivalence",
+      "stdout_log": "research/antt_crosscheck/evidence/controls_lean_4.36.0/Rename.stdout.log",
+      "stdout_sha256": "c1c33ab94fcec4113eaf477fbdaf52d35c5481bd592e9c71ce8803222dafb044",
+      "source_435": "passed",
+      "translation_status": "translated",
+      "antt_status": "passed",
+      "antt_axioms": [
+        "Prim.Axiom.lem"
+      ],
+      "target_semantic_status": "unknown",
+      "target_semantic_evidence": "none",
+      "target_receipt": "logs/bench725_controls_receipts.jsonl",
+      "target_statement": {
+        "path": "pm_ctrl/items/X01_variant/work/statements/Parity725.AnTTControls.Rename.renamed.txt",
+        "sha256": "eb1a134a60607cf4bf217cb1a271b4e9542a5b07e160e2f2271c1e6edbd567af"
+      }
+    },
+    {
+      "control_id": "X02",
+      "source_status": "rejected_at_variant",
+      "expectation_matched": true,
+      "semantic_status": "difference",
+      "semantic_evidence": "manual_review",
+      "evidence_declaration": null,
+      "stdout_log": "research/antt_crosscheck/evidence/controls_lean_4.36.0/MissingPremise.stdout.log",
+      "stdout_sha256": "e5ca07910aebced2e5cc3e22c296a58efd546b46df6dc80d738a4873968d54dd",
+      "note": "Lean rejects the variant and omega reports a possible 0 <= N <= 3 counterexample.",
+      "source_435": "failed",
+      "translation_status": "missing",
+      "antt_status": "missing",
+      "antt_axioms": null,
+      "target_semantic_status": "unknown",
+      "target_semantic_evidence": "none",
+      "target_receipt": "logs/bench725_controls_receipts.jsonl",
+      "target_statement": null
+    },
+    {
+      "control_id": "X03",
+      "source_status": "passed",
+      "expectation_matched": true,
+      "semantic_status": "difference",
+      "semantic_evidence": "manual_review",
+      "evidence_declaration": null,
+      "stdout_log": "research/antt_crosscheck/evidence/controls_lean_4.36.0/Quantifier.stdout.log",
+      "stdout_sha256": "589c15d57f6682a27f78f237f86c4033196ed2f04713d8cafe6d12fa54ceae68",
+      "note": "Both declarations compile; the outer quantifier changes from universal to existential.",
+      "source_435": "passed",
+      "translation_status": "translated",
+      "antt_status": "passed",
+      "antt_axioms": [
+        "Prim.Axiom.lem"
+      ],
+      "target_semantic_status": "unknown",
+      "target_semantic_evidence": "none",
+      "target_receipt": "logs/bench725_controls_receipts.jsonl",
+      "target_statement": {
+        "path": "pm_ctrl/items/X03_variant/work/statements/Parity725.AnTTControls.Quantifier.existential.txt",
+        "sha256": "6c55c7ebb6d70c406465c1840beaa8084d6d763bac50606df23021d5b78f3a55"
+      }
+    },
+    {
+      "control_id": "X04",
+      "source_status": "passed",
+      "expectation_matched": true,
+      "semantic_status": "difference",
+      "semantic_evidence": "formal_proof",
+      "evidence_declaration": "Parity725.AnTTControls.DefinitionReplacement.definitions_differ",
+      "stdout_log": "research/antt_crosscheck/evidence/controls_lean_4.36.0/DefinitionReplacement.stdout.log",
+      "stdout_sha256": "3bdffd0807e3f4ebd3bfb6fd26948c5537fd3a6f50d61987e054c76b4b41cef1",
+      "note": "Both headline theorems compile, but Witness 4 1 3 is refuted for Original and proved for Replaced.",
+      "source_435": "passed",
+      "translation_status": "translated",
+      "antt_status": "passed",
+      "antt_axioms": [
+        "Prim.Axiom.lem"
+      ],
+      "target_semantic_status": "unknown",
+      "target_semantic_evidence": "none",
+      "target_receipt": "logs/bench725_controls_receipts.jsonl",
+      "target_statement": {
+        "path": "pm_ctrl/items/X04_variant/work/statements/Parity725.AnTTControls.DefinitionReplacement.Replaced.headline.txt",
+        "sha256": "4b230fbd1b7340d6d8e203c4ab5154ad8b08440b46e5b15111a1480ec4fa65ee"
+      }
+    }
+  ],
+  "all_source_expectations_matched": true,
+  "independent_human_review_items": 0,
+  "agent_manual_review_items": 2,
+  "agent_manual_review_control_ids": [
+    "X02",
+    "X03"
+  ],
+  "antt_receipts_present": true,
+  "promotion_allowed": false,
+  "semantic_scope": "source_control_evidence_only; all cross-system semantic judgments remain unknown",
+  "target_environment": {
+    "lean_toolchain": "leanprover/lean4:v4.35.0",
+    "mathlib_rev": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+    "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+  },
+  "all_target_expectations_matched": true,
+  "target_semantics_all_unknown": true
+}

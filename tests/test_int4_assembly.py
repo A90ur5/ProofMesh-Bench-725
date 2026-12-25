@@ -3511,7 +3511,8 @@ class CliAndProbeTests(Base):
                               env=self._env_without_import_path_variables(PYTHONPATH=str(foreign)))
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertIn("USAGE ERROR: child processes would import `research` from outside this checkout", done.stderr)
-        self.assertIn(str(foreign / "research"), done.stderr)
+        expected_path = str(foreign / "research")
+        self.assertTrue(expected_path in done.stderr or repr(expected_path) in done.stderr, done.stderr)
         self.assertEqual(done.stdout, "")
         self.assertEqual(list(out.iterdir()), [])  # 没有报告，也没有日志
         self.assertFalse(marker.exists())

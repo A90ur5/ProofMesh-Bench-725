@@ -43,7 +43,7 @@
 ## 4. 去重与隔离
 
 - **去重**：`(repo, commit, path, decl, subtype)` 在合格题里唯一；同一声明跨子类复用只给警告。
-- **隔离**：`check_split_isolation` 要求同一 `source.family_id` 不同时出现在校准集与正式集（公开 ATG 案例只做校准）。
+- **隔离**：`check_split_isolation` 要求同一 `source.family_id` 不同时出现在校准集与正式集（公开案例只做校准）。
 - **来源族上限**：避免一套语料主导 30 题的结果。
 - **题面统一**：所有题目共用同一段题面（`bridge-v1`），候选无法从措辞区分隐藏步、迁移题与负例。
 

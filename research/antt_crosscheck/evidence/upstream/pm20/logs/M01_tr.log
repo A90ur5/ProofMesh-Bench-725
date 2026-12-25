@@ -1,0 +1,18 @@
+2381 items to translate (0.0 s)
+2441 items, 995 unfold everywhere (995 because Lean doesn't mark them irreducible) (0.3 s)
+2458 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.6 s)
+2471 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.6 s)
+2485 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.6 s)
+2496 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.6 s)
+2503 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.6 s)
+2507 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.7 s)
+2510 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.7 s)
+2511 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.7 s)
+2511 items, 1004 unfold everywhere (1004 because Lean doesn't mark them irreducible) (0.7 s)
+terms translated (0.7 s)
+62 declarations lose 88 unused codes (0.7 s)
+2368 declarations, 1948 needed (0.7 s)
+tr: 22 auxiliary proofs replace their one call
+2 closed terms repeat, 1 get names (0.8 s)
+text made (0.9 s)
+tr: 2511 items, 3 MB, drafts for 1395 of 1544 declarations with a source range, failures by kind {} (see fail.tsv), 0.9 s; slowest Nat.Internal.Linear.Poly.denote_eq_cancelAux 0.1 s, Lean.Grind.CommRing.Mon.revlex.nat_eq 0.0 s, Lean.Grind.CommRing.Mon.revlex_k.nat_eq 0.0 s, Nat.dvd_zero 0.0 s, Lean.Grind.CommRing.Mon.grevlex.nat_eq 0.0 s

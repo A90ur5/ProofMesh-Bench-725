@@ -1,0 +1,15 @@
+[0 s] 3 declarations in 1 modules
+[1 s] 1 modules, 0 MB, 1 s: 0 refused
+[1 s] 3 of 3 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_variant/work/left-out.tsv)
+[1 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_variant/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.AnTTControls.DefinitionReplacement.Replaced.headline
+"ml.DefinitionReplacement.headline" : "ml.DefinitionReplacement.Witness" (\nat 4) (\nat 2) (\nat 2)
+-- it rests on 56 other items; items that took an answer from native code: 5; axioms: "Prim.Axiom.lem"
+
+PASSED: 3 of 3 declarations; each kernel checked 4354 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/items/X04_variant/work/statements

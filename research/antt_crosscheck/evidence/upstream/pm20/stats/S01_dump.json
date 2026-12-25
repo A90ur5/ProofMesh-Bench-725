@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S01/work/lean.dump",
+    "-i",
+    "CircleMethodSieveKit",
+    "-r",
+    "Parity725.CircleMethodSieveKit.variance_identity_int"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S01/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.413,
+  "peak_tree_rss_bytes": 423309312,
+  "peak_tree_rss_mib": 403.7,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/S01_dump.log"
+}

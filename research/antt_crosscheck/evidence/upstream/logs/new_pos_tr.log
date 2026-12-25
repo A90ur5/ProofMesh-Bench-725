@@ -1,0 +1,12 @@
+585 items to translate (0.0 s)
+585 items, 282 unfold everywhere (282 because Lean doesn't mark them irreducible) (0.0 s)
+589 items, 284 unfold everywhere (284 because Lean doesn't mark them irreducible) (0.1 s)
+589 items, 284 unfold everywhere (284 because Lean doesn't mark them irreducible) (0.1 s)
+terms translated (0.1 s)
+3 declarations lose 3 unused codes (0.1 s)
+484 declarations, 18 needed (0.1 s)
+tr: 0 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.1 s)
+text made (0.1 s)
+tr: 589 items, 0 MB, drafts for 109 of 373 declarations with a source range, failures by kind {} (see fail.tsv), 0.1 s; slowest _private.Init.Prelude.0.Nat.le_trans.match_1_10 0.0 s, Nat.le.below.casesOn 0.0 s, _private.Init.Data.Nat.Div.Basic.0.Nat.div.go.fuel_congr._f 0.0 s, _private.Init.Prelude.0.Nat.succ_le_succ.match_1_7 0.0 s, _private.Init.Prelude.0.Nat.ble_eq_true_of_le.match_1_7 0.0 s
+tr_exit=0

@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/M01/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.cover0"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/M01/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 4.157,
+  "peak_tree_rss_bytes": 362930176,
+  "peak_tree_rss_mib": 346.12,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/M01_check.log"
+}

@@ -1,0 +1,68 @@
+cargo: /tmp/proofmesh-725-issue55-upstream-k32f/rust-nightly/bin/cargo
+cargo 1.99.0-nightly (eb98b54bc 2026-08-11)
+rustc 1.99.0-nightly (d453bdd8f 2026-08-14)
+=== cargo fetch ===
+    Updating `rsproxy-sparse` index
+ Downloading crates ...
+  Downloaded syn v3.0.3 (registry `rsproxy-sparse`)
+  Downloaded serde_derive v1.0.229 (registry `rsproxy-sparse`)
+  Downloaded num-traits v0.2.19 (registry `rsproxy-sparse`)
+  Downloaded memchr v2.8.3 (registry `rsproxy-sparse`)
+  Downloaded zmij v1.0.23 (registry `rsproxy-sparse`)
+  Downloaded quote v1.0.47 (registry `rsproxy-sparse`)
+  Downloaded unicode-ident v1.0.24 (registry `rsproxy-sparse`)
+  Downloaded libmimalloc-sys v0.1.49 (registry `rsproxy-sparse`)
+  Downloaded num-integer v0.1.47 (registry `rsproxy-sparse`)
+  Downloaded proc-macro2 v1.0.107 (registry `rsproxy-sparse`)
+  Downloaded num-bigint v0.4.6 (registry `rsproxy-sparse`)
+  Downloaded cc v1.4.3 (registry `rsproxy-sparse`)
+  Downloaded serde_core v1.0.229 (registry `rsproxy-sparse`)
+  Downloaded itoa v1.0.18 (registry `rsproxy-sparse`)
+  Downloaded serde_json v1.0.151 (registry `rsproxy-sparse`)
+  Downloaded find-msvc-tools v0.1.11 (registry `rsproxy-sparse`)
+  Downloaded serde v1.0.229 (registry `rsproxy-sparse`)
+  Downloaded shlex v2.0.1 (registry `rsproxy-sparse`)
+  Downloaded mimalloc v0.1.52 (registry `rsproxy-sparse`)
+  Downloaded autocfg v1.5.0 (registry `rsproxy-sparse`)
+  Downloaded libc v0.2.189 (registry `rsproxy-sparse`)
+=== cargo build ===
+   Compiling libc v0.2.189
+   Compiling autocfg v1.5.0
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling find-msvc-tools v0.1.11
+   Compiling shlex v2.0.1
+   Compiling num-traits v0.2.19
+   Compiling cc v1.4.3
+   Compiling serde_json v1.0.151
+   Compiling num-integer v0.1.47
+   Compiling antt-appendvec v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-appendvec)
+   Compiling antt-bytes v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-bytes)
+   Compiling num-bigint v0.4.6
+   Compiling antt-terms v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-terms)
+   Compiling antt-ide v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-ide)
+   Compiling libmimalloc-sys v0.1.49
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.18
+   Compiling antt-matches v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-matches)
+   Compiling antt-text v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-text)
+   Compiling antt-tree v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-tree)
+   Compiling antt-values v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-values)
+   Compiling antt-judge v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/kernels/judge)
+   Compiling antt-native v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-native)
+   Compiling antt-refiner v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-refiner)
+   Compiling antt-proved-wide v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/kernels/proved/wide)
+   Compiling antt-proved-store v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/kernels/proved/store)
+   Compiling antt-meter v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-meter)
+   Compiling antt-elab v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-elab)
+   Compiling antt-proved-kernel v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/kernels/proved/kernel)
+   Compiling antt-tactics v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-tactics)
+   Compiling mimalloc v0.1.52
+   Compiling antt-formats v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-formats)
+   Compiling antt-core v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-core)
+   Compiling antt-proved v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/kernels/proved)
+   Compiling antt-lsp v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-lsp)
+   Compiling antt-process-sys v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-process-sys)
+   Compiling antt v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt)
+   Compiling antt-cli v0.0.0 (/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/crates/antt-cli)
+    Finished `release` profile [optimized] target(s) in 19m 14s

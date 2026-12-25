@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/P04/work/lean.dump",
+    "-i",
+    "PrimitiveBridgeSample",
+    "-r",
+    "Parity725.PrimitiveBridgeSample.witness_cast_real"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/P04/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.853,
+  "peak_tree_rss_bytes": 1438806016,
+  "peak_tree_rss_mib": 1372.15,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/P04_dump.log"
+}

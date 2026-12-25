@@ -1,0 +1,124 @@
+
+-- built in
+data "Prim.Id" {ℓ} (A : Type ℓ) (a : A) : A → Type ℓ where
+  "Prim.refl" : "Prim.Id" {ℓ} A a a
+
+-- built in
+"Prim.IsProp" {ℓ} : Type ℓ → Type ℓ
+"Prim.IsProp" = λ A. (x : A) → (y : A) → Path A x y
+
+"std.Path.◌≡◌" {ℓ} : (A : Type ℓ) → A → A → Type ℓ
+"std.Path.◌≡◌" = λ A a b. Path A a b
+
+"std.Equiv.Fiber" {ℓ ℓ'} : (A : Type ℓ) → (B : Type ℓ') → (A → B) → B → Type (ℓ ⊔ ℓ')
+"std.Equiv.Fiber" = λ A B f b. (x : A) × "std.Path.◌≡◌" {ℓ'} B (f x) b
+
+"ml.Base.Iter.IsEmb" {ℓ κ} : (A : Type ℓ) → (B : Type κ) → (A → B) → Type (ℓ ⊔ κ)
+"ml.Base.Iter.IsEmb" = λ A B f. (b : B) → "Prim.IsProp" {ℓ ⊔ κ} ("std.Equiv.Fiber" {ℓ, κ} A B f b)
+
+data "ml.Base.Iter.V∞" {ℓ} : Type (ℓ + 1) where
+  "ml.Base.Iter.sup" : (A : Type ℓ) → (A → "ml.Base.Iter.V∞" {ℓ}) → "ml.Base.Iter.V∞" {ℓ}
+
+"ml.Base.Iter.IsIter" {ℓ} : "ml.Base.Iter.V∞" {ℓ} → Type (ℓ + 1)
+"ml.Base.Iter.IsIter" = let "IsIter.@elim" : "ml.Base.Iter.V∞" {ℓ} → Type (ℓ + 1) = elim "ml.Base.Iter.V∞" {ℓ, ℓ + 2} (λ x. Type (ℓ + 1)) (λ A f hf. "ml.Base.Iter.IsEmb" {ℓ, ℓ + 1} A ("ml.Base.Iter.V∞" {ℓ}) f × ((a : A) → hf a)) in λ x. "IsIter.@elim" x
+
+record "ml.Base.Iter.V⁰" {ℓ} : Type (ℓ + 1) where
+  raw : "ml.Base.Iter.V∞" {ℓ}
+  iter : "ml.Base.Iter.IsIter" {ℓ} raw
+
+-- built in
+data "Prim.⊥" : Type 0 where
+
+symbol "ml.Base.Prop.@{Ω}" ≤ ⊤
+
+symbol "ml.Base.Prop.@{Refuted}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+data "std.Bool.Bool" : Type 0 where
+  "std.Bool.false" : "std.Bool.Bool"
+  "std.Bool.true" : "std.Bool.Bool"
+
+"ml.Base.Prop.Fails" : "std.Bool.Bool" → Type 0
+"ml.Base.Prop.Fails" = λ b. "std.Path.◌≡◌" {0} "std.Bool.Bool" b "std.Bool.false"
+
+"ml.Base.Prop.Ω.@unfolding" : Type 0
+"ml.Base.Prop.Ω.@unfolding" = "std.Bool.Bool"
+
+sealed "ml.Base.Prop.Ω" : Sub (Type 0) [Υ "ml.Base.Prop.@{Ω}" ↦ "ml.Base.Prop.Ω.@unfolding"]
+
+"ml.Base.Prop.Refuted.@unfolding" : [Υ "ml.Base.Prop.@{Ω}"] → "ml.Base.Prop.Ω" → Type 0
+"ml.Base.Prop.Refuted.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ p. "ml.Base.Prop.Fails" p
+
+sealed "ml.Base.Prop.Refuted" : Sub ("ml.Base.Prop.Ω" → Type 0) [Υ "ml.Base.Prop.@{Refuted}" ↦ "ml.Base.Prop.Refuted.@unfolding" *]
+
+record "ml.Base.Prop.El" (p : "ml.Base.Prop.Ω") : Type 0 where
+  holds : "ml.Base.Prop.Refuted" p → "Prim.⊥"
+
+symbol "ml.Base.Prop.@{⟪◌⟫}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+-- built in
+"Prim.¬◌" {ℓ} : Type ℓ → Type ℓ
+"Prim.¬◌" = λ A. A → "Prim.⊥"
+
+-- built in
+data "Prim.Dec" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.yes" : A → "Prim.Dec" {ℓ} A
+  "Prim.no" : "Prim.¬◌" {ℓ} A → "Prim.Dec" {ℓ} A
+
+-- built in
+"Prim.Axiom.Lem" {ℓ} : Type (ℓ + 1)
+"Prim.Axiom.Lem" = (P : Type ℓ) → "Prim.IsProp" {ℓ} P → "Prim.Dec" {ℓ} P
+
+-- built in
+axiom "Prim.Axiom.lem" {ℓ} : "Prim.Axiom.Lem" {ℓ}
+
+-- built in
+data "Prim.∥◌∥₁" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.∣◌∣₁" : A → "Prim.∥◌∥₁" {ℓ} A
+  "Prim.squash₁" : (x : "Prim.∥◌∥₁" {ℓ} A) → (y : "Prim.∥◌∥₁" {ℓ} A) → (i : 𝕀) → "Prim.∥◌∥₁" {ℓ} A [i = 0 ↦ x | i = 1 ↦ y]
+
+symbol "ml.Base.Prop.@{truth}" ≤ ⊤
+
+"ml.Base.Prop.truth.@unfolding" {ℓ} : (A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool"
+"ml.Base.Prop.truth.@unfolding" = λ A. let "truth.@elim" : "Prim.Dec" {ℓ} A → "std.Bool.Bool" = elim "Prim.Dec" {ℓ, 0} A (λ x. "std.Bool.Bool") (λ x. "std.Bool.true") (λ x. "std.Bool.false") in λ x. "truth.@elim" x
+
+sealed "ml.Base.Prop.truth" {ℓ} : Sub ((A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool") [Υ "ml.Base.Prop.@{truth}" ↦ "ml.Base.Prop.truth.@unfolding" {ℓ}]
+
+"ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{Ω}"] → Type ℓ → "ml.Base.Prop.Ω"
+"ml.Base.Prop.⟪◌⟫.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ A. "ml.Base.Prop.truth" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) ("Prim.Axiom.lem" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) (λ x y. ⟨i⟩ "Prim.squash₁" {ℓ} A x y i))
+
+sealed "ml.Base.Prop.⟪◌⟫" {ℓ} : Sub (Type ℓ → "ml.Base.Prop.Ω") [Υ "ml.Base.Prop.@{⟪◌⟫}" ↦ "ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} *]
+
+"ml.Base.Prop.Prf" {ℓ} : Type ℓ → Type 0
+"ml.Base.Prop.Prf" = λ P. "ml.Base.Prop.El" ("ml.Base.Prop.⟪◌⟫" {ℓ} P)
+
+record "ml.Base.Iter.Coded" {ℓ} (α : Type ℓ) : Type (ℓ + 1) where
+  code : α → "ml.Base.Iter.V⁰" {ℓ}
+  inj : (a : α) → (b : α) → "ml.Base.Prop.Prf" {ℓ + 1} ("std.Path.◌≡◌" {ℓ + 1} ("ml.Base.Iter.V⁰" {ℓ}) (code a) (code b)) → "Prim.Id" {ℓ} α a b
+
+symbol "ml.Base.Logic.@{Eqᵖ}" ≤ ⊤
+
+"ml.Base.Logic.Eqᵖ.@unfolding" {u} : (A : Type u) → A → A → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Eqᵖ.@unfolding" = λ A a b. "ml.Base.Prop.⟪◌⟫" {u} ("std.Path.◌≡◌" {u} A a b)
+
+sealed "ml.Base.Logic.Eqᵖ" {u} : Sub ((A : Type u) → A → A → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Eqᵖ}" ↦ "ml.Base.Logic.Eqᵖ.@unfolding" {u}]
+
+record "ml.HeathBrownAlgebraicKit.DirichletRing" (R : Type 0) : Type 0 where
+  zero : R
+  one : R
+  add : R → R → R
+  neg : R → R
+  mul : R → R → R
+  add_assoc : (a : R) → (b : R) → (c : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (add (add a b) c) (add a (add b c)))
+  add_comm : (a : R) → (b : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (add a b) (add b a))
+  zero_add : (a : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (add zero a) a)
+  add_neg : (b : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (add b (neg b)) zero)
+  mul_assoc : (c : R) → (b : R) → (c1 : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (mul (mul c b) c1) (mul c (mul b c1)))
+  mul_comm : (c : R) → (b : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (mul c b) (mul b c))
+  one_mul : (c : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (mul one c) c)
+  left_distrib : (c : R) → (b : R) → (c1 : R) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (mul c (add b c1)) (add (mul c b) (mul c c1)))
+
+"ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" : (R : Type 0) → "ml.HeathBrownAlgebraicKit.DirichletRing" R → R → R → R
+"ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" = λ R D a b. D.add a (D.neg b)
+
+"ml.HeathBrownAlgebraicKit.heath_brown_k4_identity" : (R : Type 0) → "ml.Base.Iter.Coded" {0} R → (D : "ml.HeathBrownAlgebraicKit.DirichletRing" R) → (mu_le : R) → (lam : R) → (zeta : R) → (bigL : R) → "std.Path.◌≡◌" {0} R (D.mul lam zeta) bigL → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (D.mul (D.mul ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta)) (D.mul ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta)) (D.mul ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta)) ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta))))) lam) D.zero) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R lam ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D (D.add ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)))
+-- it rests on 163 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem"

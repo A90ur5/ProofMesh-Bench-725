@@ -1,0 +1,13 @@
+{
+  "cmd": [
+    "bash",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/run.sh",
+    "small",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/lean_projects/mathlib",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435"
+  ],
+  "exit_code": 0,
+  "wall_seconds": 40.17,
+  "peak_tree_rss_bytes_sampled": 1628790784,
+  "peak_tree_rss_gib_sampled": 1.517
+}

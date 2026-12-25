@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 fn usage() -> &'static str {
     "Usage:
-  pm-atlas index --root SLOT=PATH [--root SLOT=PATH ...] [--threads N] [--cache CACHE_JSON] --out ATLAS_JSON
+  pm-atlas index --root SLOT=PATH [--root SLOT=PATH ...] [--threads N] [--cache CACHE_JSON] --out ATLAS_JSON [--semantic-out SEMANTIC_JSON]
   pm-atlas query --atlas ATLAS_JSON [--query TEXT] [--slot SLOT] [--assumption TAG] [--primitive-only] [--unconditional-only] [--limit N]
   pm-atlas eval-assumptions --atlas ATLAS_JSON --truth TRUTH_JSON [--out REPORT_JSON]"
 }
@@ -48,6 +48,7 @@ fn run_index(args: &[String]) -> Result<(), String> {
     let mut threads = 4usize;
     let mut cache_path = None;
     let mut out_path = None;
+    let mut semantic_path = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -73,6 +74,11 @@ fn run_index(args: &[String]) -> Result<(), String> {
                 let v = args.get(i).ok_or("--out requires a path")?;
                 out_path = Some(PathBuf::from(v));
             }
+            "--semantic-out" => {
+                i += 1;
+                let v = args.get(i).ok_or("--semantic-out requires a path")?;
+                semantic_path = Some(PathBuf::from(v));
+            }
             other => return Err(format!("unknown flag for index: {other}")),
         }
         i += 1;
@@ -85,6 +91,7 @@ fn run_index(args: &[String]) -> Result<(), String> {
         roots,
         threads,
         cache_path,
+        semantic_out: semantic_path,
     })?;
     write_json(&atlas, Some(&out))?;
     // 在 stderr 输出简洁统计摘要，方便调用方日志观察。

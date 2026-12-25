@@ -1,0 +1,7 @@
+'Parity725.CircleMethodSieveKit.variance_identity_int' depends on axioms: [propext, Quot.sound]
+'Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int' depends on axioms: [propext, Quot.sound]
+'Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound' depends on axioms: [propext, Quot.sound]
+'Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes' depends on axioms: [propext, Quot.sound]
