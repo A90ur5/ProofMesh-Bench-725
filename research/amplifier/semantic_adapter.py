@@ -135,8 +135,9 @@ def validate_semantic_binding(
 
     - 位置字段（entry_id/slot_id/rel_path/line_no/qualified_name/kind/file_sha256）逐条与 atlas 对应；
     - `records_sha256` 必须等于对 `records` 实际内容的复算值（只改结论/前提/关系/绑定变量/量词/let 都会被发现）；
-    - `source_recheck`：从固定源重新抽取得到的 `{atlas_entries_sha256, records_sha256}`（见
-      `recheck_from_source`）。给出时必须与旁路一致——即使攻击者把载荷和摘要一起重算，也会被固定源比对拦下。
+    - `source_recheck`：必填，从固定源重新抽取得到的 `{atlas_entries_sha256, records_sha256}`（见
+      `recheck_from_source`）。缺失、`None`、类型或摘要无效、或与旁路不一致一律拒绝——即使攻击者把载荷
+      和摘要一起重算，也会被固定源比对拦下。
     """
     if not isinstance(atlas, dict) or not isinstance(atlas.get("entries"), list):
         raise SemanticAdapterError("atlas must be an object with an entries list")
@@ -160,10 +161,18 @@ def validate_semantic_binding(
         problems.append("semantic index lacks records_sha256 (payload not bound)")
     elif semantic_records_sha256(records) != declared:
         problems.append("semantic index records_sha256 does not match its records (semantic payload edited)")
-    if source_recheck is not None:
-        if source_recheck.get("atlas_entries_sha256") != recomputed:
+    if not isinstance(source_recheck, dict):
+        problems.append("source_recheck must be a dict containing atlas_entries_sha256 and records_sha256")
+    else:
+        recheck_atlas = source_recheck.get("atlas_entries_sha256")
+        recheck_records = source_recheck.get("records_sha256")
+        if not isinstance(recheck_atlas, str) or re.fullmatch(r"[0-9a-fA-F]{64}", recheck_atlas) is None:
+            problems.append("source re-extraction lacks valid atlas_entries_sha256")
+        elif recheck_atlas.lower() != recomputed.lower():
             problems.append("source re-extraction atlas_entries_sha256 differs from atlas")
-        if source_recheck.get("records_sha256") != declared:
+        if not isinstance(recheck_records, str) or re.fullmatch(r"[0-9a-fA-F]{64}", recheck_records) is None:
+            problems.append("source re-extraction lacks valid records_sha256")
+        elif not isinstance(declared, str) or recheck_records.lower() != declared.lower():
             problems.append("source re-extraction records_sha256 differs from semantic index (not from fixed source)")
     for entry, rec in zip(entries, records):
         if not isinstance(entry, dict):

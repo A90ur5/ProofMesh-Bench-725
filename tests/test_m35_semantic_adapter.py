@@ -167,6 +167,36 @@ class TestSemanticBinding(unittest.TestCase):
             sa.build_semantic_graph(atlas, index, source_recheck=recheck)
         self.assertIn("source re-extraction", str(ctx.exception))
 
+    def test_none_source_recheck_is_rejected_even_with_recomputed_digest(self) -> None:
+        # 复审回归：显式传入 source_recheck=None 不得绕过固定源复核，即使重算 records_sha256 也必须拒绝。
+        atlas, index = _chain_fixture()
+        index["records"][1]["conclusion"]["text"] = "changed"
+        index["records_sha256"] = sa.semantic_records_sha256(index["records"])
+        with self.assertRaises(sa.SemanticAdapterError) as ctx_v:
+            sa.validate_semantic_binding(atlas, index, source_recheck=None)  # type: ignore[arg-type]
+        self.assertIn("source_recheck", str(ctx_v.exception))
+        with self.assertRaises(sa.SemanticAdapterError) as ctx_g:
+            sa.build_semantic_graph(atlas, index, source_recheck=None)  # type: ignore[arg-type]
+        self.assertIn("source_recheck", str(ctx_g.exception))
+
+    def test_missing_or_invalid_source_recheck_fields_are_rejected(self) -> None:
+        atlas, index = _chain_fixture()
+        valid = _source_recheck(atlas, index)
+        bad_cases = [
+            {},
+            {"atlas_entries_sha256": valid["atlas_entries_sha256"]},
+            {"records_sha256": valid["records_sha256"]},
+            "bad",
+            {"atlas_entries_sha256": "deadbeef", "records_sha256": valid["records_sha256"]},
+            {"atlas_entries_sha256": valid["atlas_entries_sha256"], "records_sha256": "z" * 64},
+        ]
+        for bad in bad_cases:
+            with self.subTest(bad=bad):
+                with self.assertRaises(sa.SemanticAdapterError):
+                    sa.validate_semantic_binding(atlas, index, source_recheck=bad)  # type: ignore[arg-type]
+                with self.assertRaises(sa.SemanticAdapterError):
+                    sa.build_semantic_graph(atlas, index, source_recheck=bad)  # type: ignore[arg-type]
+
     def test_walkthrough_requires_explicit_slot_for_same_name_across_slots(self) -> None:
         atlas, index = _chain_fixture()
         g = sa.build_semantic_graph(atlas, index, source_recheck=_source_recheck(atlas, index))
