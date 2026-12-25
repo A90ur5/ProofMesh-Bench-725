@@ -1173,6 +1173,31 @@ INT-2 不在本 SHA 上的情形另外试了一次（只在一个用完即弃的
 - 第 6 节表后列的五种分不清的情形没有解决，只是写明了。
 - 探针对 `tearDownClass` / `tearDownModule` 里的问题仍按夹具单记一条，没有归到用例上。
 
+### `0.11.0` 的预演（2026-12-25）
+
+**这是预演，不是验收运行，也不是独立复跑。** 两遍由同一个自动化会话在同一台 Linux x86_64 机器上、用同一份二进制先后完成；提交 `0140d33` 不在 `origin/dev`（`97631da`）上，两遍都打印了 `NOT AN ACCEPTANCE RUN`。读数全部来自 `0140d33`（上一小节说的改动加上本文到那时为止的修改）；这一小节是之后只改本文的提交加上的，**加上之后 26 步没有重跑**。
+
+**这次预演没有走到 `0.11.0` 改的那条路。** 这台机器上二进制和 Lean 都在，全量单测和门控测试一次跳过都没有，所以两遍里跳过的次数、被跳过的用例数都是 0，新加的逐次读取、探针按用例归并、原因不一致时的写法都没有被真实的输出触发过。它只说明改动没有弄坏没有跳过时的读数；有子测试跳过时的行为，依据只有上一小节说的单测（合成的测试树），不是这次预演。
+
+二进制：三个都是按本机环境脚本的说明从 `dev@97631da` 的 `rust/` 在仓库之外构建的（`cargo build --release --locked --offline`，cargo 1.100.1；`97631da` 到 `0140d33` 之间 `rust/` 没有改动），不是这次预演时现构建的。SHA-256 的前 16 位：pm-atlas `f4dc68732bf70af2`，pm-math-core `fc5dc444d2d3b26b`，pm-parity-lab `0661d2d5b1782fb2`。前两个与 `0.10.0` 预演用的那一份相同；pm-parity-lab 不同（那一次是 `b1fcd587863c5158`），而 `92fc235` 到 `97631da` 之间 `rust/` 没有改动。原因没有查：两份是分别构建的，本单没有核对过这个二进制的构建能不能逐字节重现。
+
+预演之前在 `0140d33` 上跑的（工作树干净，槽位 Lean 可用，用上面那一份二进制）：
+
+- 本单的测试文件 134 条、INT-3 的测试文件 138 条（Python 3.13.18）：各单独跑一遍，都是失败 0、跳过 0。空环境（`PATH=/usr/bin:/bin`，Python 3.9.25，没有二进制、没有 Lean）：本单 134 条，失败 0，跳过 5 条（`RealStepTests` 里的 5 条：3 条缺 `PM_ATLAS_BIN`，1 条缺槽位 Lean，1 条是 INT-2 那一条的 `python_too_old`）；INT-3 138 条，失败 0、跳过 0。
+- 全量单测 951 条（`0.10.0` 预演时的 942 条加上新增的 9 条）：全部执行，失败 0、报错 0、跳过 0。
+- `runner-v1` 干跑退出码 0（`verdict = not_run`，`duration_ms`、`tokens_used`、`model_id` 都是空，没有填 0）；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`；`check-catalogue` 退出码 0（扫描 34 个文件，看到带门控迹象的用例 79 条，清单 62 项）。
+- INT-3 的样例运行（`python3 -m research.blind_three_arm.cli run`）：冻结回执、报告、目录树三个摘要与第 6 节参考值表里的相同（`92eede02…`、`67d8dba1…`、`95f61ff2…`）。
+
+两遍：
+
+- 第一遍在本分支的工作树里，`--role assembler`；第二遍在另一个路径下用 `git clone --no-hardlinks` 新克隆出来、取了 `origin/dev`、检出同一个提交的检出里，`--role rerunner`。先后进行，没有同时跑。它只说明工具在一台机器上换一个检出路径，结果不变。
+- 两遍都是 26 步 `passed`，`failed`、`skipped`、`not_available` 各 0 步；退出码 0；命令前后各记一次时间，相隔 512 秒与 562 秒（各一次的读数）；都用默认的 `--git-base origin/dev`（`base_sha = 97631da`，`head_on_base = false`）；两遍开始和结束时工作树都是干净的。
+- 两份报告的 `deterministic_sha256` 相同（`9bd635a25ee0bfb781bd619b45698ef7d83a32dc18a103edc165dfb25fe45172`），`tool_version = pm725-assembly/0.11.0`。`compare` 比较 3096 个字段，不一致 0 处，缺口 0 个，结论 `match`，退出码 0；加 `--same-binaries` 结论相同。`compare` 照角色标记显示 `independent_pair_claimed = true`，这是第 12 节说的局限，**这两遍不是独立复跑**。把第一遍的报告自己当作复跑报告交给 `compare`：输出“是同一次运行的副本，不构成独立复跑”。
+- 第 4 步：`Ran 951`，`skipped`、`skip_events_listed`、`skipped_methods` 都是 0，`skip_list_complete = true`，`executed = 951`，`uncatalogued_skips` 为空。门控测试 82 条全部执行并通过（推断的 6 条 pm-atlas 用例 6/6，符号链接负例 1/1），每行的 `skip_events` 都是 0。门控清单扫描一块：扫描 34 个文件，看到带门控迹象的用例 79 条，清单 62 项，`complete = true`，五份清单和 `ids_without_test_file` 都是空的，`seen_sha256 = 8ca284cd31a83d2a4f4864d99a33ad100e825adc516d7e5d51498270ba526019`（与 `0.10.0` 预演时相同）。矩阵 25 行符合预期，偏离 0 行，取不到实际值 0 行。
+- 模块自报的未过项 7 条，都是 INT-1 的，其中 `int1:unmet:depends_on_unmerged_pr58` 仍在（#58 已合入，INT-1 没有跟着改）。
+- `decide`（随工具提交的 `gates.json`，判定日期 2026-12-25，给了第二遍的报告）：四个场次都是 `no_go`，退出码 0。负面事实是所需门禁 `not_met`（离线单轮 4 条，其余三个场次各 5 条）；证据缺口各 10 条：`head_not_on_git_base`、`gate_snapshot_unconfirmed`、7 条模块自报未过项和 1 条回执不是整体通过（`int1:recheck_receipt:required_checks_passed:…`）。没有 `report_tool_version_differs`（两份报告与做判定的工具是同一版）。不给第二遍的报告时，证据缺口各多一条 `no_independent_rerun_report`，结论相同。
+- 这一次没有做的：缺二进制、缺 Lean 或旧解释器的环境里没有跑 26 步；没有在 Windows 上跑；没有第二个人；issue #62 上那两份 `0.7.0` 的报告没有拿来与这两遍对齐。
+
 ### 复核中发现并已处理的问题
 
 先说明这里的“复核”指什么。本节记的前三轮复核，都是作者这一侧在同一个工作会话里启动的自动复核：由 AI 代理读代码和本文，用构造的输入去试工具，再把问题列出来；它们用的是作者这台机器和同一套检出。第四轮是提交之前由另一个模型（不是写这些代码的那个模型）做的自动复核；它同样是 AI 代理，从它给的复现命令看，用的也是这台机器上的检出。四轮都不是第二个人做的，不是第 1 节说的复核人，不能代替 AGENTS.md 第 3 节第 4 条要求的、由作者以外的人做的复核，也不算 AGENTS.md 第 2 节说的 `independent_review`，只能算作者一侧的自查。到写下这段话为止，本分支的改动还没有经过任何人的复核。本文早先的版本把第一轮写成“独立复核”，这个说法不对，已经改掉。
