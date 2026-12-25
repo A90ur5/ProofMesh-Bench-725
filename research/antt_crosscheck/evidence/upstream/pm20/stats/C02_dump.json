@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C02/work/lean.dump",
+    "-i",
+    "HeathBrownAlgebraicKit",
+    "-r",
+    "Parity725.HeathBrownKit.heath_brown_k2_identity"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C02/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.414,
+  "peak_tree_rss_bytes": 430346240,
+  "peak_tree_rss_mib": 410.41,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/C02_dump.log"
+}

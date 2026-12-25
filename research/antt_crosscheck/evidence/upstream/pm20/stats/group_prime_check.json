@@ -1,0 +1,19 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/prime",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.PrimitiveBridgeSample.goldbach_witness_four",
+    "Parity725.PrimitiveBridgeSample.witness_ge_four",
+    "Parity725.PrimitiveBridgeSample.witness_cast_int",
+    "Parity725.PrimitiveBridgeSample.witness_cast_real"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/prime",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 7.249,
+  "peak_tree_rss_bytes": 415543296,
+  "peak_tree_rss_mib": 396.29,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_prime_check.log"
+}

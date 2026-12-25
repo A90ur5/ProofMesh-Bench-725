@@ -1,0 +1,58 @@
+'Parity725.HeathBrownKit.vaughan_four_term_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k2_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k3_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k4_identity' depends on axioms: [propext]
+'Parity725.HeathBrownKit.selberg_farkas_obstruction' depends on axioms: [propext, Quot.sound]
+'Parity725.HeathBrownKit.bilinear_breaks_obstruction' does not depend on any axioms
+'Parity725.HeathBrownKit.intDirichletRing' depends on axioms: [propext]
+Parity725.HeathBrownKit.vaughan_four_term_identity {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)
+  (mu mu_le mu_gt lam lam_le lam_gt zeta bigL : R) (h_mu_split : D.add mu_le mu_gt = mu)
+  (h_lam_split : D.add lam_le lam_gt = lam) (h_mu_inv : D.mul mu zeta = D.one) (h_lam_zeta : D.mul lam zeta = bigL) :
+  lam =
+    D.add (Parity725.HeathBrownKit.sub D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta))
+      (D.mul (D.mul lam_gt mu_gt) zeta)
+'Parity725.HeathBrownKit.vaughan_four_term_identity' does not depend on any axioms
+Parity725.HeathBrownKit.heath_brown_k2_identity {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)
+  (mu_le lam zeta bigL : R) (h_lam_zeta : D.mul lam zeta = bigL)
+  (h_trunc :
+    D.mul
+        (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))
+          (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))
+        lam =
+      D.zero) :
+  lam =
+    Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))
+      (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)
+'Parity725.HeathBrownKit.heath_brown_k2_identity' does not depend on any axioms
+Parity725.HeathBrownKit.heath_brown_k3_identity {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)
+  (mu_le lam zeta bigL : R) (h_lam_zeta : D.mul lam zeta = bigL)
+  (h_trunc :
+    D.mul
+        (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))
+          (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))
+            (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))))
+        lam =
+      D.zero) :
+  have t1 := D.mul mu_le bigL;
+  have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;
+  have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;
+  lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3
+'Parity725.HeathBrownKit.heath_brown_k3_identity' does not depend on any axioms
+Parity725.HeathBrownKit.heath_brown_k4_identity {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)
+  (mu_le lam zeta bigL : R) (h_lam_zeta : D.mul lam zeta = bigL)
+  (h_trunc :
+    have w := Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta);
+    D.mul (D.mul w (D.mul w (D.mul w w))) lam = D.zero) :
+  have t1 := D.mul mu_le bigL;
+  have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;
+  have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;
+  have t4 := D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL;
+  have two_t1 := D.add t1 t1;
+  have four_t1 := D.add two_t1 two_t1;
+  have two_t2 := D.add t2 t2;
+  have four_t2 := D.add two_t2 two_t2;
+  have six_t2 := D.add four_t2 two_t2;
+  have two_t3 := D.add t3 t3;
+  have four_t3 := D.add two_t3 two_t3;
+  lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D four_t1 six_t2) four_t3) t4
+'Parity725.HeathBrownKit.heath_brown_k4_identity' depends on axioms: [propext]

@@ -1,0 +1,425 @@
+{
+  "schema": "proofmesh/antt-crosscheck-manifest/v1",
+  "experiment_id": "725-1221-issue55-public20-v1",
+  "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "selection_frozen_before_antt_run": true,
+  "blind_set_access": "none",
+  "samples": [
+    {
+      "sample_id": "P01",
+      "category": "prime",
+      "declaration": "Parity725.PrimitiveBridgeSample.goldbach_witness_four",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean",
+        "sha256": "58426386351b8b02e48a135c506948a6a658d1e39b59a0c900c359a6f8ec8ee2",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "Parity725.PrimitiveBridgeSample.GoldbachWitness 4 2 2",
+      "definition_dependencies": [
+        "Parity725.PrimitiveBridgeSample.GoldbachWitness",
+        "Nat.Prime"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "P02",
+      "category": "prime",
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_ge_four",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean",
+        "sha256": "58426386351b8b02e48a135c506948a6a658d1e39b59a0c900c359a6f8ec8ee2",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{N p q : ℕ}\n  (h : Parity725.PrimitiveBridgeSample.GoldbachWitness N p q) : 4 ≤ N",
+      "definition_dependencies": [
+        "Parity725.PrimitiveBridgeSample.GoldbachWitness",
+        "Nat.Prime"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "P03",
+      "category": "prime",
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_int",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean",
+        "sha256": "58426386351b8b02e48a135c506948a6a658d1e39b59a0c900c359a6f8ec8ee2",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "∀ {N p q : Nat}, Parity725.PrimitiveBridgeSample.GoldbachWitness N p q → (N : Int) = (p : Int) + (q : Int)",
+      "definition_dependencies": [
+        "Parity725.PrimitiveBridgeSample.GoldbachWitness",
+        "Nat.Prime",
+        "Int"
+      ],
+      "expected_axioms": [
+        "propext"
+      ]
+    },
+    {
+      "sample_id": "P04",
+      "category": "prime",
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_real",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean",
+        "sha256": "58426386351b8b02e48a135c506948a6a658d1e39b59a0c900c359a6f8ec8ee2",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "∀ {N p q : Nat}, Parity725.PrimitiveBridgeSample.GoldbachWitness N p q → (N : Real) = (p : Real) + (q : Real)",
+      "definition_dependencies": [
+        "Parity725.PrimitiveBridgeSample.GoldbachWitness",
+        "Nat.Prime",
+        "Real"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "C01",
+      "category": "convolution",
+      "declaration": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)\n  (mu mu_le mu_gt lam lam_le lam_gt zeta bigL : R) (h_mu_split : D.add mu_le mu_gt = mu)\n  (h_lam_split : D.add lam_le lam_gt = lam) (h_mu_inv : D.mul mu zeta = D.one) (h_lam_zeta : D.mul lam zeta = bigL) :\n  lam =\n    D.add (Parity725.HeathBrownKit.sub D (D.add lam_le (D.mul mu_le bigL)) (D.mul (D.mul lam_le mu_le) zeta))\n      (D.mul (D.mul lam_gt mu_gt) zeta)",
+      "definition_dependencies": [
+        "Parity725.HeathBrownKit.DirichletRing",
+        "Parity725.HeathBrownKit.sub"
+      ],
+      "expected_axioms": []
+    },
+    {
+      "sample_id": "C02",
+      "category": "convolution",
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)\n  (mu_le lam zeta bigL : R) (h_lam_zeta : D.mul lam zeta = bigL)\n  (h_trunc :\n    D.mul\n        (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))\n          (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))\n        lam =\n      D.zero) :\n  lam =\n    Parity725.HeathBrownKit.sub D (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))\n      (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)",
+      "definition_dependencies": [
+        "Parity725.HeathBrownKit.DirichletRing",
+        "Parity725.HeathBrownKit.sub"
+      ],
+      "expected_axioms": []
+    },
+    {
+      "sample_id": "C03",
+      "category": "convolution",
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)\n  (mu_le lam zeta bigL : R) (h_lam_zeta : D.mul lam zeta = bigL)\n  (h_trunc :\n    D.mul\n        (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))\n          (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))\n            (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))))\n        lam =\n      D.zero) :\n  have t1 := D.mul mu_le bigL;\n  have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n  have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n  lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add t1 t1) t1) (D.add (D.add t2 t2) t2)) t3",
+      "definition_dependencies": [
+        "Parity725.HeathBrownKit.DirichletRing",
+        "Parity725.HeathBrownKit.sub"
+      ],
+      "expected_axioms": []
+    },
+    {
+      "sample_id": "C04",
+      "category": "convolution",
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} (D : Parity725.HeathBrownKit.DirichletRing R)\n  (mu_le lam zeta bigL : R) (h_lam_zeta : D.mul lam zeta = bigL)\n  (h_trunc :\n    have w := Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta);\n    D.mul (D.mul w (D.mul w (D.mul w w))) lam = D.zero) :\n  have t1 := D.mul mu_le bigL;\n  have t2 := D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL;\n  have t3 := D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL;\n  have t4 := D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL;\n  have two_t1 := D.add t1 t1;\n  have four_t1 := D.add two_t1 two_t1;\n  have two_t2 := D.add t2 t2;\n  have four_t2 := D.add two_t2 two_t2;\n  have six_t2 := D.add four_t2 two_t2;\n  have two_t3 := D.add t3 t3;\n  have four_t3 := D.add two_t3 two_t3;\n  lam = Parity725.HeathBrownKit.sub D (D.add (Parity725.HeathBrownKit.sub D four_t1 six_t2) four_t3) t4",
+      "definition_dependencies": [
+        "Parity725.HeathBrownKit.DirichletRing",
+        "Parity725.HeathBrownKit.sub"
+      ],
+      "expected_axioms": [
+        "propext"
+      ]
+    },
+    {
+      "sample_id": "S01",
+      "category": "sieve",
+      "declaration": "Parity725.CircleMethodSieveKit.variance_identity_int",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+        "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "(c : Int) (xs : List Int) :\n  Parity725.CircleMethodSieveKit.sumSqCentered c xs =\n    Parity725.CircleMethodSieveKit.sumSqList xs - 2 * c * Parity725.CircleMethodSieveKit.sumList xs +\n      ↑xs.length * (c * c)",
+      "definition_dependencies": [
+        "Parity725.CircleMethodSieveKit.sumSqCentered",
+        "Parity725.CircleMethodSieveKit.sumSqList",
+        "Parity725.CircleMethodSieveKit.sumList"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "S02",
+      "category": "sieve",
+      "declaration": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+        "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "(N d uCount sumR sumDiag sumOffDiag kappa : Int)\n  (hd : 0 < d) (hu : 2 * uCount ≤ N) (hmean : (10 - kappa) * N * d ≤ 10 * sumR)\n  (hdiag : 10 * sumDiag ≤ kappa * N * (d * d)) (hoff : sumOffDiag ≤ (4 - kappa) * N * (d * d)) :\n  10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d)",
+      "definition_dependencies": [],
+      "expected_axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "S03",
+      "category": "sieve",
+      "declaration": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+        "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "(delta : Int) (hd : 0 ≤ delta) (xs : List Int) :\n  delta * delta * Parity725.CircleMethodSieveKit.countExceeding delta xs ≤ Parity725.CircleMethodSieveKit.sumSqList xs",
+      "definition_dependencies": [
+        "Parity725.CircleMethodSieveKit.countExceeding",
+        "Parity725.CircleMethodSieveKit.sumSqList"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "S04",
+      "category": "sieve",
+      "declaration": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+        "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "(main uncovered recovered target : Int)\n  (hrec_nn : 0 ≤ recovered) (hrec_le : recovered ≤ uncovered) (htarget : main - 2 * (uncovered - recovered) ≤ target) :\n  main - 2 * uncovered ≤ target ∧\n    0 ≤ uncovered - recovered ∧\n      main - 2 * (uncovered - recovered) ≤ main - 2 * uncovered + 2 * recovered ∧ (uncovered ≤ main / 2 → 0 ≤ target)",
+      "definition_dependencies": [],
+      "expected_axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "D01",
+      "category": "conditional",
+      "declaration": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (a b : R) :\n  Parity725.HeathBrownKit.sub D a b = D.zero ↔ a = b",
+      "definition_dependencies": [
+        "Parity725.HeathBrownKit.DirichletRing",
+        "Parity725.HeathBrownKit.sub"
+      ],
+      "expected_axioms": []
+    },
+    {
+      "sample_id": "D02",
+      "category": "conditional",
+      "declaration": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {x lam : R}\n  (h : D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one x) (Parity725.HeathBrownKit.sub D D.one x)) lam = D.zero) :\n  lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)",
+      "definition_dependencies": [
+        "Parity725.HeathBrownKit.DirichletRing",
+        "Parity725.HeathBrownKit.sub"
+      ],
+      "expected_axioms": []
+    },
+    {
+      "sample_id": "D03",
+      "category": "conditional",
+      "declaration": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{V : Type} (zero : V) (add : V → V → V) (smul : Int → V → V)\n  (phi : V → Int) (h_zero : phi zero = 0) (h_add : ∀ (a b : V), phi (add a b) = phi a + phi b)\n  (h_smul : ∀ (c : Int) (v : V), phi (smul c v) = c * phi v) (target : V) (h_target : phi target ≠ 0)\n  (terms : List (Int × V)) (h_annih : ∀ (p : Int × V), p ∈ terms → phi p.snd = 0) :\n  Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target",
+      "definition_dependencies": [
+        "Parity725.HeathBrownKit.linearCombo"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "D04",
+      "category": "conditional",
+      "declaration": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+        "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{V : Type} (phi : V → Int) (dict : List V) (a_new : V)\n  (h_break : phi a_new ≠ 0) : ¬∀ (a : V), a ∈ a_new :: dict → phi a = 0",
+      "definition_dependencies": [],
+      "expected_axioms": []
+    },
+    {
+      "sample_id": "M01",
+      "category": "multi_premise",
+      "declaration": "Parity725.cover0",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "rust/crates/pm-parity-lab/tests/fixtures/Covers.lean",
+        "sha256": "2ccc912acdde8d753131e295b7f0efa7560433803b78868b59351d8c0b89b6e9",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} [Lean.Grind.CommRing R] (m l z g u v : R) (inv : m * z = 1) (log_eq : g = z * l) :\n  l = 0 - u * v * z + u * g + (m - u) * (l - v) * z + v",
+      "definition_dependencies": [
+        "Lean.Grind.CommRing"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "M02",
+      "category": "multi_premise",
+      "declaration": "Parity725.cover1",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "rust/crates/pm-parity-lab/tests/fixtures/Covers.lean",
+        "sha256": "2ccc912acdde8d753131e295b7f0efa7560433803b78868b59351d8c0b89b6e9",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} [Lean.Grind.CommRing R] (m l z g u t : R) (inv : m * z = 1) (log_eq : g = z * l) :\n  l = 0 - u * t * z + u * g + (m - u) * (l - t) * z + t",
+      "definition_dependencies": [
+        "Lean.Grind.CommRing"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "M03",
+      "category": "multi_premise",
+      "declaration": "Parity725.cover2",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "rust/crates/pm-parity-lab/tests/fixtures/Covers.lean",
+        "sha256": "2ccc912acdde8d753131e295b7f0efa7560433803b78868b59351d8c0b89b6e9",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} [Lean.Grind.CommRing R] (m l z g w v : R) (inv : m * z = 1) (log_eq : g = z * l) :\n  l = 0 - w * v * z + w * g + (m - w) * (l - v) * z + v",
+      "definition_dependencies": [
+        "Lean.Grind.CommRing"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "sample_id": "M04",
+      "category": "multi_premise",
+      "declaration": "Parity725.cover3",
+      "source": {
+        "repo": "ProofMesh-org/ProofMesh-Bench-725",
+        "commit": "907c17b490d0c16275d0efa620952ab1ec6e999a",
+        "path": "rust/crates/pm-parity-lab/tests/fixtures/Covers.lean",
+        "sha256": "2ccc912acdde8d753131e295b7f0efa7560433803b78868b59351d8c0b89b6e9",
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+      },
+      "type": "{R : Type} [Lean.Grind.CommRing R] (m l z g w t : R) (inv : m * z = 1) (log_eq : g = z * l) :\n  l = 0 - w * t * z + w * g + (m - w) * (l - t) * z + t",
+      "definition_dependencies": [
+        "Lean.Grind.CommRing"
+      ],
+      "expected_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    }
+  ]
+}

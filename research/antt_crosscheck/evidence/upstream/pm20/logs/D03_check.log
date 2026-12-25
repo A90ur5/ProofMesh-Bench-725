@@ -1,0 +1,15 @@
+[0 s] 1015 declarations in 28 modules
+[2 s] 28 modules, 1 MB, 2 s: 0 refused
+[2 s] 1015 of 1015 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work/left-out.tsv)
+[2 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work/tree, over this run's cache: exit status 0
+[3 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.HeathBrownKit.selberg_farkas_obstruction
+"ml.HeathBrownAlgebraicKit.selberg_farkas_obstruction" : (V' : Type 0) → (cV' : "ml.Base.Iter.Coded" {0} V') → (zero' : V') → (add : V' → V' → V') → (smul : "ml.Base.Int.ℤ" → V' → V') → (phi : V' → "ml.Base.Int.ℤ") → "std.Path.◌≡◌" {0} "ml.Base.Int.ℤ" (phi zero') ("ml.Base.Int.of_nat" (\nat 0)) → ((a : V') → (b : V') → "std.Path.◌≡◌" {0} "ml.Base.Int.ℤ" (phi (add a b)) ("ml.Init.Data.Int.Basic.Int-add" (phi a) (phi b))) → ((c : "ml.Base.Int.ℤ") → (b : V') → "std.Path.◌≡◌" {0} "ml.Base.Int.ℤ" (phi (smul c b)) ("ml.Init.Data.Int.Basic.Int-mul" c (phi b))) → (target : V') → ("std.Path.◌≡◌" {0} "ml.Base.Int.ℤ" (phi target) ("ml.Base.Int.of_nat" (\nat 0)) → "Prim.⊥") → (terms : "ml.Init.Prelude.List" {0} ("ml.Base.Data.Prod" {0, 0} "ml.Base.Int.ℤ" V')) → ((p : "ml.Base.Data.Prod" {0, 0} "ml.Base.Int.ℤ" V') → "ml.Base.Classes.Membership-mem" {0, 0} ("ml.Base.Data.Prod" {0, 0} "ml.Base.Int.ℤ" V') ("ml.Init.Prelude.List" {0} ("ml.Base.Data.Prod" {0, 0} "ml.Base.Int.ℤ" V')) ("ml.Init.Data.List.Basic.List-inst_membership" {0} ("ml.Base.Data.Prod" {0, 0} "ml.Base.Int.ℤ" V')) terms p → "std.Path.◌≡◌" {0} "ml.Base.Int.ℤ" (phi p.1) ("ml.Base.Int.of_nat" (\nat 0))) → "std.Path.◌≡◌" {0} V' ("ml.HeathBrownAlgebraicKit.linear_combo" V' cV' zero' add smul terms) target → "Prim.⊥"
+-- it rests on 2957 other items; items that took an answer from native code: 936; axioms: "Prim.Axiom.lem"
+
+PASSED: 1015 of 1015 declarations; each kernel checked 5476 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work/statements

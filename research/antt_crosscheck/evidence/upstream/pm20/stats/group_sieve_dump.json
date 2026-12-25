@@ -1,0 +1,23 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/sieve/lean.dump",
+    "-i",
+    "CircleMethodSieveKit",
+    "-r",
+    "Parity725.CircleMethodSieveKit.variance_identity_int",
+    "-r",
+    "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "-r",
+    "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+    "-r",
+    "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/sieve",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.413,
+  "peak_tree_rss_bytes": 432898048,
+  "peak_tree_rss_mib": 412.84,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_sieve_dump.log"
+}

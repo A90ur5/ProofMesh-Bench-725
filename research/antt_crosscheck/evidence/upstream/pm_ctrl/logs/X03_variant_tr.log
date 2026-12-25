@@ -1,0 +1,11 @@
+1299 items to translate (0.0 s)
+1299 items, 537 unfold everywhere (537 because Lean doesn't mark them irreducible) (0.1 s)
+1303 items, 539 unfold everywhere (539 because Lean doesn't mark them irreducible) (0.2 s)
+1303 items, 539 unfold everywhere (539 because Lean doesn't mark them irreducible) (0.2 s)
+terms translated (0.2 s)
+19 declarations lose 28 unused codes (0.2 s)
+1177 declarations, 868 needed (0.2 s)
+tr: 11 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.2 s)
+text made (0.2 s)
+tr: 1303 items, 1 MB, drafts for 721 of 865 declarations with a source range, failures by kind {} (see fail.tsv), 0.2 s; slowest Int.emod_add_emod 0.0 s, Nat.eq_of_beq_eq_true 0.0 s, _private.Init.Prelude.0.Nat.succ_le_succ.match_1_7 0.0 s, _private.Init.Data.Nat.Dvd.0.Nat.dvd_add.match_1_1 0.0 s, WellFounded.Nat.fix._proof_2 0.0 s

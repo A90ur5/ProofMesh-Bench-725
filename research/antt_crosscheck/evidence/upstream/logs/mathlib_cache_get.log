@@ -1,0 +1,75 @@
+lake: /tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lake
+Lake version 5.0.0-src+eb6cafb (Lean version 4.35.0)
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+=== lake exe cache get start ===
+info: plausible: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover-community/plausible
+  new: https://github.com/leanprover-community/plausible
+info: LeanSearchClient: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover-community/LeanSearchClient
+  new: https://github.com/leanprover-community/LeanSearchClient
+info: importGraph: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover-community/import-graph
+  new: https://github.com/leanprover-community/import-graph
+info: proofwidgets: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover-community/ProofWidgets4
+  new: https://github.com/leanprover-community/ProofWidgets4
+info: aesop: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover-community/aesop
+  new: https://github.com/leanprover-community/aesop
+info: Qq: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover-community/quote4
+  new: https://github.com/leanprover-community/quote4
+info: batteries: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover-community/batteries
+  new: https://github.com/leanprover-community/batteries
+info: Cli: remote URL changed
+  old: https://gh-proxy.com/https://github.com/leanprover/lean4-cli
+  new: https://github.com/leanprover/lean4-cli
+✔ [1/5] Built Cache.Cli (718ms)
+✔ [2/5] Built Cache.Lean (840ms)
+✔ [6/42] Built Cache.Env (959ms)
+✔ [7/42] Built Cache.Cli:c.o (936ms)
+✔ [8/42] Built Cache.Lean:c.o (957ms)
+✔ [9/42] Built Cache.Env:c.o (368ms)
+✔ [10/42] Built Cache.Infra (824ms)
+✔ [11/42] Built Batteries.Tactic.OpenPrivate (2.2s)
+✔ [12/42] Built Cache.Infra:c.o (331ms)
+✔ [13/42] Built Cache.Location (1.0s)
+✔ [14/42] Built Cache.Location:c.o (424ms)
+✔ [15/42] Built Batteries.Tactic.OpenPrivate:c.o (2.1s)
+✔ [16/42] Built Cache.IO (3.0s)
+✔ [17/42] Built Cache.Hashing (1.1s)
+✔ [18/42] Built Cache.Hashing:c.o (1.1s)
+✔ [19/42] Built Cache.IO:c.o (2.8s)
+✔ [20/42] Built Cache.Requests (2.7s)
+✔ [21/42] Built Cache.Marker (797ms)
+✔ [22/42] Built Cache.Marker:c.o (548ms)
+✔ [23/42] Built Cache.Upload.Rclone (1.6s)
+✔ [24/42] Built Cache.Query (1.7s)
+✔ [25/42] Built Cache.Upload.Curl (1.3s)
+✔ [26/42] Built Cache.Upload.Rclone:c.o (618ms)
+✔ [27/42] Built Cache.Upload.Curl:c.o (649ms)
+✔ [28/42] Built Cache.Query:c.o (1.1s)
+✔ [29/42] Built Cache.Warning (1.5s)
+✔ [30/42] Built Cache.Upload.S3 (1.5s)
+✔ [31/42] Built Cache.Upload.Azure (1.5s)
+✔ [32/42] Built Cache.Upload.Azure:c.o (271ms)
+✔ [33/42] Built Cache.Upload.S3:c.o (974ms)
+✔ [34/42] Built Cache.Warning:c.o (1.3s)
+✔ [35/42] Built Cache.Upload.Defs (909ms)
+✔ [36/42] Built Cache.Requests:c.o (6.6s)
+✔ [37/42] Built Cache.Upload.Defs:c.o (383ms)
+✔ [38/42] Built Cache.Upload (671ms)
+✔ [39/42] Built Cache.Upload:c.o (186ms)
+✔ [40/42] Built Cache.Main (1.5s)
+✔ [41/42] Built Cache.Main:c.o (1.2s)
+✔ [42/42] Built cache:exe (3.5s)
+Current branch: HEAD
+Using cache from origin: (some leanprover-community/mathlib4)
+Attempting to download 389 file(s) from leanprover-community/mathlib4 cache at https://cache.mathlib.org/mathlib4-master
+Downloaded: 1 file(s) [attempted 1/389 = 0%, 4 KB/s]Downloaded: 3 file(s) [attempted 3/389 = 0%, 7 KB/s]Downloaded: 7 file(s) [attempted 7/389 = 1%, 37 KB/s]Downloaded: 13 file(s) [attempted 13/389 = 3%, 1 KB/s]Downloaded: 17 file(s) [attempted 17/389 = 4%, 19 KB/s]Downloaded: 20 file(s) [attempted 20/389 = 5%, 9 KB/s]Downloaded: 23 file(s) [attempted 23/389 = 5%, 3 KB/s]Downloaded: 27 file(s) [attempted 27/389 = 6%, 1 KB/s]Downloaded: 33 file(s) [attempted 33/389 = 8%, 3 KB/s]Downloaded: 40 file(s) [attempted 40/389 = 10%, 4 KB/s]Downloaded: 43 file(s) [attempted 43/389 = 11%, 12 KB/s]Downloaded: 47 file(s) [attempted 47/389 = 12%, 1 KB/s]Downloaded: 50 file(s) [attempted 50/389 = 12%, 7 KB/s]Downloaded: 53 file(s) [attempted 53/389 = 13%, 12 KB/s]Downloaded: 57 file(s) [attempted 57/389 = 14%, 11 KB/s]Downloaded: 60 file(s) [attempted 60/389 = 15%, 6 KB/s]Downloaded: 63 file(s) [attempted 63/389 = 16%, 16 KB/s]Downloaded: 67 file(s) [attempted 67/389 = 17%, 6 KB/s]Downloaded: 70 file(s) [attempted 70/389 = 17%, 6 KB/s]Downloaded: 74 file(s) [attempted 74/389 = 19%, 13 KB/s]Downloaded: 80 file(s) [attempted 80/389 = 20%, 7 KB/s]Downloaded: 84 file(s) [attempted 84/389 = 21%, 3 KB/s]Downloaded: 87 file(s) [attempted 87/389 = 22%, 4 KB/s]Downloaded: 90 file(s) [attempted 90/389 = 23%, 14 KB/s]Downloaded: 94 file(s) [attempted 94/389 = 24%, 15 KB/s]Downloaded: 97 file(s) [attempted 97/389 = 24%, 12 KB/s]Downloaded: 100 file(s) [attempted 100/389 = 25%, 17 KB/s]Downloaded: 104 file(s) [attempted 104/389 = 26%, 13 KB/s]Downloaded: 107 file(s) [attempted 107/389 = 27%, 6 KB/s]Downloaded: 114 file(s) [attempted 114/389 = 29%, 17 KB/s]Downloaded: 117 file(s) [attempted 117/389 = 30%, 25 KB/s]Downloaded: 120 file(s) [attempted 120/389 = 30%, 29 KB/s]Downloaded: 124 file(s) [attempted 124/389 = 31%, 8 KB/s]Downloaded: 127 file(s) [attempted 127/389 = 32%, 15 KB/s]Downloaded: 130 file(s) [attempted 130/389 = 33%, 0 KB/s]Downloaded: 137 file(s) [attempted 137/389 = 35%, 1 KB/s]Downloaded: 140 file(s) [attempted 140/389 = 35%, 3 KB/s]Downloaded: 144 file(s) [attempted 144/389 = 37%, 18 KB/s]Downloaded: 150 file(s) [attempted 150/389 = 38%, 9 KB/s]Downloaded: 154 file(s) [attempted 154/389 = 39%, 2 KB/s]Downloaded: 157 file(s) [attempted 157/389 = 40%, 31 KB/s]Downloaded: 160 file(s) [attempted 160/389 = 41%, 7 KB/s]Downloaded: 164 file(s) [attempted 164/389 = 42%, 9 KB/s]Downloaded: 171 file(s) [attempted 171/389 = 43%, 26 KB/s]Downloaded: 177 file(s) [attempted 177/389 = 45%, 27 KB/s]Downloaded: 181 file(s) [attempted 181/389 = 46%, 4 KB/s]Downloaded: 184 file(s) [attempted 184/389 = 47%, 4 KB/s]Downloaded: 187 file(s) [attempted 187/389 = 48%, 24 KB/s]Downloaded: 191 file(s) [attempted 191/389 = 49%, 27 KB/s]Downloaded: 194 file(s) [attempted 194/389 = 49%, 1 KB/s]Downloaded: 204 file(s) [attempted 204/389 = 52%, 9 KB/s]Downloaded: 207 file(s) [attempted 207/389 = 53%, 1 KB/s]Downloaded: 211 file(s) [attempted 211/389 = 54%, 10 KB/s]Downloaded: 217 file(s) [attempted 217/389 = 55%, 12 KB/s]Downloaded: 221 file(s) [attempted 221/389 = 56%, 3 KB/s]Downloaded: 224 file(s) [attempted 224/389 = 57%, 22 KB/s]Downloaded: 231 file(s) [attempted 231/389 = 59%, 31 KB/s]Downloaded: 237 file(s) [attempted 237/389 = 60%, 3 KB/s]Downloaded: 241 file(s) [attempted 241/389 = 61%, 14 KB/s]Downloaded: 244 file(s) [attempted 244/389 = 62%, 39 KB/s]Downloaded: 247 file(s) [attempted 247/389 = 63%, 38 KB/s]Downloaded: 251 file(s) [attempted 251/389 = 64%, 2 KB/s]Downloaded: 254 file(s) [attempted 254/389 = 65%, 44 KB/s]Downloaded: 274 file(s) [attempted 274/389 = 70%, 45 KB/s]Downloaded: 282 file(s) [attempted 282/389 = 72%, 76 KB/s]Downloaded: 290 file(s) [attempted 290/389 = 74%, 108 KB/s]Downloaded: 297 file(s) [attempted 297/389 = 76%, 163 KB/s]Downloaded: 300 file(s) [attempted 300/389 = 77%, 1 KB/s]Downloaded: 304 file(s) [attempted 304/389 = 78%, 8 KB/s]Downloaded: 307 file(s) [attempted 307/389 = 78%, 25 KB/s]Downloaded: 310 file(s) [attempted 310/389 = 79%, 3 KB/s]Downloaded: 314 file(s) [attempted 314/389 = 80%, 23 KB/s]Downloaded: 320 file(s) [attempted 320/389 = 82%, 1 KB/s]Downloaded: 324 file(s) [attempted 324/389 = 83%, 5 KB/s]Downloaded: 327 file(s) [attempted 327/389 = 84%, 1 KB/s]Downloaded: 330 file(s) [attempted 330/389 = 84%, 14 KB/s]Downloaded: 334 file(s) [attempted 334/389 = 85%, 8 KB/s]Downloaded: 337 file(s) [attempted 337/389 = 86%, 7 KB/s]Downloaded: 340 file(s) [attempted 340/389 = 87%, 21 KB/s]Downloaded: 347 file(s) [attempted 347/389 = 89%, 20 KB/s]Downloaded: 350 file(s) [attempted 350/389 = 89%, 0 KB/s]Downloaded: 360 file(s) [attempted 360/389 = 92%, 9 KB/s]Downloaded: 364 file(s) [attempted 364/389 = 93%, 4 KB/s]Downloaded: 367 file(s) [attempted 367/389 = 94%, 13 KB/s]Downloaded: 370 file(s) [attempted 370/389 = 95%, 6 KB/s]Downloaded: 374 file(s) [attempted 374/389 = 96%, 24 KB/s]Downloaded: 380 file(s) [attempted 380/389 = 97%, 15 KB/s]Downloaded: 384 file(s) [attempted 384/389 = 98%, 38 KB/s]Downloaded: 389 file(s) [attempted 389/389 = 100%, 38 KB/s]
+Still decompressing downloaded files...
+Decompressed 389 file(s)
+Already decompressed 389 file(s)
+cache_get_exit=0

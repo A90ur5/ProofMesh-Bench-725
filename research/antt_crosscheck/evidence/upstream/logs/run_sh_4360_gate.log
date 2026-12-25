@@ -1,0 +1,5 @@
+command: ANTT=/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt PATH=/tmp/proofmesh-725-issue55-upstream-k32f/antt-target/release:/home/chinatsu/Documents/VScode/proofmesh-vps/toolchain/lean-4.36.0-linux/bin:... bash /tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/run.sh small /tmp/proofmesh-725-issue55-upstream-k32f/fake_checkout_4360 /tmp/proofmesh-725-issue55-upstream-k32f/work_gate_4360
+antt 0.0.0 (build src-84206f3683e9863fa6b36ad2603925dcde76001f6a97e32112480b8f396e57ec.bid-0365a8ce4fff946e9340be13fd0faf7a620fb8c1)
+this needs Lean 4.35.0, and the checkout has: Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
+exit_code=2
+wall_seconds= 0.205

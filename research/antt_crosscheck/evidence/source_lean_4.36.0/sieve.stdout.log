@@ -1,0 +1,28 @@
+'Parity725.CircleMethodSieveKit.variance_identity_int' depends on axioms: [propext, Quot.sound]
+'Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int' depends on axioms: [propext, Quot.sound]
+'Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound' depends on axioms: [propext, Quot.sound]
+'Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes' depends on axioms: [propext, Quot.sound]
+Parity725.CircleMethodSieveKit.variance_identity_int (c : Int) (xs : List Int) :
+  Parity725.CircleMethodSieveKit.sumSqCentered c xs =
+    Parity725.CircleMethodSieveKit.sumSqList xs - 2 * c * Parity725.CircleMethodSieveKit.sumList xs +
+      ↑xs.length * (c * c)
+'Parity725.CircleMethodSieveKit.variance_identity_int' depends on axioms: [propext, Quot.sound]
+Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int (N d uCount sumR sumDiag sumOffDiag kappa : Int)
+  (hd : 0 < d) (hu : 2 * uCount ≤ N) (hmean : (10 - kappa) * N * d ≤ 10 * sumR)
+  (hdiag : 10 * sumDiag ≤ kappa * N * (d * d)) (hoff : sumOffDiag ≤ (4 - kappa) * N * (d * d)) :
+  10 * (sumDiag + sumOffDiag - 4 * d * sumR + 4 * (d * d) * uCount) ≤ (20 - 5 * kappa) * N * (d * d)
+'Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int' depends on axioms: [propext, Quot.sound]
+Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound (delta : Int) (hd : 0 ≤ delta) (xs : List Int) :
+  delta * delta * Parity725.CircleMethodSieveKit.countExceeding delta xs ≤ Parity725.CircleMethodSieveKit.sumSqList xs
+'Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound (main uncovered recovered target : Int)
+  (hrec_nn : 0 ≤ recovered) (hrec_le : recovered ≤ uncovered) (htarget : main - 2 * (uncovered - recovered) ≤ target) :
+  main - 2 * uncovered ≤ target ∧
+    0 ≤ uncovered - recovered ∧
+      main - 2 * (uncovered - recovered) ≤ main - 2 * uncovered + 2 * recovered ∧ (uncovered ≤ main / 2 → 0 ≤ target)
+'Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound' depends on axioms: [propext, Quot.sound]

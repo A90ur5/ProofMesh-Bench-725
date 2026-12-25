@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/target/release/tr",
+    "run",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S04/work/lean.dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S04/work/out",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/base",
+    "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/S04/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.439,
+  "peak_tree_rss_bytes": 36282368,
+  "peak_tree_rss_mib": 34.6,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/S04_tr.log"
+}

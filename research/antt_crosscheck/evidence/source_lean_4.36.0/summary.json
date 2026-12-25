@@ -1,0 +1,98 @@
+{
+  "lean": "4.36.0",
+  "lean_commit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "mathlib_rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "resource_note": "ru_maxrss is the maximum across all completed children so far, not a per-file exact peak",
+  "groups": [
+    {
+      "sample_group": "primitive",
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/PrimitiveBridgeSample.lean",
+      "source_sha256": "58426386351b8b02e48a135c506948a6a658d1e39b59a0c900c359a6f8ec8ee2",
+      "declarations": [
+        "Parity725.PrimitiveBridgeSample.goldbach_witness_four",
+        "Parity725.PrimitiveBridgeSample.witness_ge_four",
+        "Parity725.PrimitiveBridgeSample.witness_cast_int",
+        "Parity725.PrimitiveBridgeSample.witness_cast_real"
+      ],
+      "status": "passed",
+      "exit_code": 0,
+      "reason": null,
+      "duration_ms": 8834,
+      "batch_max_rss_kb_so_far": 1697348,
+      "stdout_sha256": "fab5fb3e420444d8f17b2641ccb81ed5a272b7277074a3c6313fe6ab81c8e09e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sample_group": "convolution",
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+      "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+      "declarations": [
+        "Parity725.HeathBrownKit.vaughan_four_term_identity",
+        "Parity725.HeathBrownKit.heath_brown_k2_identity",
+        "Parity725.HeathBrownKit.heath_brown_k3_identity",
+        "Parity725.HeathBrownKit.heath_brown_k4_identity"
+      ],
+      "status": "passed",
+      "exit_code": 0,
+      "reason": null,
+      "duration_ms": 736,
+      "batch_max_rss_kb_so_far": 1697348,
+      "stdout_sha256": "24794db739fde20a69c5b2b67c81d2548737b560789353f9a3b30242d6722580",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sample_group": "sieve",
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+      "source_sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31",
+      "declarations": [
+        "Parity725.CircleMethodSieveKit.variance_identity_int",
+        "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+        "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+        "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound"
+      ],
+      "status": "passed",
+      "exit_code": 0,
+      "reason": null,
+      "duration_ms": 707,
+      "batch_max_rss_kb_so_far": 1697348,
+      "stdout_sha256": "1cd8d8cd0d5cb7bbe8816b995e6b2f14e47ad1c0f97179c80351bc13cac2af83",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sample_group": "conditional",
+      "source_path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+      "source_sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325",
+      "declarations": [
+        "Parity725.HeathBrownKit.sub_eq_zero_iff",
+        "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+        "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+        "Parity725.HeathBrownKit.bilinear_breaks_obstruction"
+      ],
+      "status": "passed",
+      "exit_code": 0,
+      "reason": null,
+      "duration_ms": 727,
+      "batch_max_rss_kb_so_far": 1697348,
+      "stdout_sha256": "560f16d06b95d020c664a0b4c991b940f29c7447151fab840dc83ca507235291",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sample_group": "multi_premise",
+      "source_path": "rust/crates/pm-parity-lab/tests/fixtures/Covers.lean",
+      "source_sha256": "2ccc912acdde8d753131e295b7f0efa7560433803b78868b59351d8c0b89b6e9",
+      "declarations": [
+        "Parity725.cover0",
+        "Parity725.cover1",
+        "Parity725.cover2",
+        "Parity725.cover3"
+      ],
+      "status": "passed",
+      "exit_code": 0,
+      "reason": null,
+      "duration_ms": 1508,
+      "batch_max_rss_kb_so_far": 1697348,
+      "stdout_sha256": "869667408216080e1ac7c644e3b224202fe97b654070416fc1eab86bc9fa8e0f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

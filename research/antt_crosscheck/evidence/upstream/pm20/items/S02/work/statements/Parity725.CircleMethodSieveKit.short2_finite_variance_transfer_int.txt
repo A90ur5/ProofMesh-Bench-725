@@ -1,0 +1,164 @@
+
+-- built in
+data "Prim.Native.Nat.ℕ" : Type 0 where
+  "Prim.Native.Nat.zero" : "Prim.Native.Nat.ℕ"
+  "Prim.Native.Nat.suc" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+
+data "ml.Base.Int.ℤ" : Type 0 where
+  "ml.Base.Int.of_nat" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+  "ml.Base.Int.neg_succ" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+
+symbol "ml.Base.Prop.@{Ω}" ≤ ⊤
+
+data "std.Bool.Bool" : Type 0 where
+  "std.Bool.false" : "std.Bool.Bool"
+  "std.Bool.true" : "std.Bool.Bool"
+
+"ml.Base.Prop.Ω.@unfolding" : Type 0
+"ml.Base.Prop.Ω.@unfolding" = "std.Bool.Bool"
+
+sealed "ml.Base.Prop.Ω" : Sub (Type 0) [Υ "ml.Base.Prop.@{Ω}" ↦ "ml.Base.Prop.Ω.@unfolding"]
+
+record "ml.Base.Notation.LT" {u} (α : Type u) : Type u where
+  lt : α → α → "ml.Base.Prop.Ω"
+
+-- built in
+data "Prim.⊥" : Type 0 where
+
+symbol "ml.Base.Prop.@{Refuted}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+"std.Path.◌≡◌" {ℓ} : (A : Type ℓ) → A → A → Type ℓ
+"std.Path.◌≡◌" = λ A a b. Path A a b
+
+"ml.Base.Prop.Fails" : "std.Bool.Bool" → Type 0
+"ml.Base.Prop.Fails" = λ b. "std.Path.◌≡◌" {0} "std.Bool.Bool" b "std.Bool.false"
+
+"ml.Base.Prop.Refuted.@unfolding" : [Υ "ml.Base.Prop.@{Ω}"] → "ml.Base.Prop.Ω" → Type 0
+"ml.Base.Prop.Refuted.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ p. "ml.Base.Prop.Fails" p
+
+sealed "ml.Base.Prop.Refuted" : Sub ("ml.Base.Prop.Ω" → Type 0) [Υ "ml.Base.Prop.@{Refuted}" ↦ "ml.Base.Prop.Refuted.@unfolding" *]
+
+record "ml.Base.Prop.El" (p : "ml.Base.Prop.Ω") : Type 0 where
+  holds : "ml.Base.Prop.Refuted" p → "Prim.⊥"
+
+record "ml.Base.Notation.◌<◌" {u} (α : Type u) (i : "ml.Base.Notation.LT" {u} α) (a : α) (b : α) : Type 0 where
+  out : "ml.Base.Prop.El" (i.lt a b)
+
+record "ml.Base.Notation.LE" {u} (α : Type u) : Type u where
+  le : α → α → "ml.Base.Prop.Ω"
+
+record "ml.Base.Notation.◌≤◌" {u} (α : Type u) (i : "ml.Base.Notation.LE" {u} α) (a : α) (b : α) : Type 0 where
+  out : "ml.Base.Prop.El" (i.le a b)
+
+"ml.Base.Nat.Nat-add" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-add" = λ a. let "Nat-add.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ b. "Prim.Native.Nat.ℕ") a (λ b hb. "Prim.Native.Nat.suc" hb) in λ b. "Nat-add.@elim" b
+
+"ml.Base.Data.Nat-rec" {u} : (motive : "Prim.Native.Nat.ℕ" → Type u) → motive "Prim.Native.Nat.zero" → ((n : "Prim.Native.Nat.ℕ") → motive n → motive ("Prim.Native.Nat.suc" n)) → (t : "Prim.Native.Nat.ℕ") → motive t
+"ml.Base.Data.Nat-rec" = λ motive z s t. elim "Prim.Native.Nat.ℕ" {u} (λ n. motive n) z (λ n ih. s n ih) t
+
+"ml.Base.Nat.Nat-pred" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-pred" = λ a. "ml.Base.Data.Nat-rec" {0} (λ x. "Prim.Native.Nat.ℕ") "Prim.Native.Nat.zero" (λ n x. n) a
+
+"ml.Base.Nat.Nat-sub" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-sub" = λ a. let "Nat-sub.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ b. "Prim.Native.Nat.ℕ") a (λ b hb. "ml.Base.Nat.Nat-pred" hb) in λ b. "Nat-sub.@elim" b
+
+"ml.Init.Data.Int.Basic.Int-sub_nat_nat" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-sub_nat_nat" = λ m n. elim "Prim.Native.Nat.ℕ" {0} (λ x. "ml.Base.Int.ℤ") ("ml.Base.Int.of_nat" ("ml.Base.Nat.Nat-sub" m n)) (λ x h_. "ml.Base.Int.neg_succ" x) ("ml.Base.Nat.Nat-sub" n m)
+
+"ml.Init.Data.Int.Basic.Int-add" : "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-add" = λ m n. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ a. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ a1. "ml.Base.Int.of_nat" ("ml.Base.Nat.Nat-add" a a1)) (λ a1. "ml.Init.Data.Int.Basic.Int-sub_nat_nat" a ("Prim.Native.Nat.suc" a1)) n) (λ a. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ a1. "ml.Init.Data.Int.Basic.Int-sub_nat_nat" a1 ("Prim.Native.Nat.suc" a)) (λ a1. "ml.Base.Int.neg_succ" ("Prim.Native.Nat.suc" ("ml.Base.Nat.Nat-add" a a1))) n) m
+
+symbol "ml.Init.Data.Int.Basic.@{Int-NonNegᵖ}" ≤ ⊤
+
+symbol "ml.Base.Logic.@{Allᵖ}" ≤ ⊤
+
+symbol "ml.Base.Prop.@{⟪◌⟫}" ≤ Υ "ml.Base.Prop.@{Ω}"
+
+-- built in
+"Prim.¬◌" {ℓ} : Type ℓ → Type ℓ
+"Prim.¬◌" = λ A. A → "Prim.⊥"
+
+-- built in
+data "Prim.Dec" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.yes" : A → "Prim.Dec" {ℓ} A
+  "Prim.no" : "Prim.¬◌" {ℓ} A → "Prim.Dec" {ℓ} A
+
+-- built in
+"Prim.IsProp" {ℓ} : Type ℓ → Type ℓ
+"Prim.IsProp" = λ A. (x : A) → (y : A) → Path A x y
+
+-- built in
+"Prim.Axiom.Lem" {ℓ} : Type (ℓ + 1)
+"Prim.Axiom.Lem" = (P : Type ℓ) → "Prim.IsProp" {ℓ} P → "Prim.Dec" {ℓ} P
+
+-- built in
+axiom "Prim.Axiom.lem" {ℓ} : "Prim.Axiom.Lem" {ℓ}
+
+-- built in
+data "Prim.∥◌∥₁" {ℓ} (A : Type ℓ) : Type ℓ where
+  "Prim.∣◌∣₁" : A → "Prim.∥◌∥₁" {ℓ} A
+  "Prim.squash₁" : (x : "Prim.∥◌∥₁" {ℓ} A) → (y : "Prim.∥◌∥₁" {ℓ} A) → (i : 𝕀) → "Prim.∥◌∥₁" {ℓ} A [i = 0 ↦ x | i = 1 ↦ y]
+
+symbol "ml.Base.Prop.@{truth}" ≤ ⊤
+
+"ml.Base.Prop.truth.@unfolding" {ℓ} : (A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool"
+"ml.Base.Prop.truth.@unfolding" = λ A. let "truth.@elim" : "Prim.Dec" {ℓ} A → "std.Bool.Bool" = elim "Prim.Dec" {ℓ, 0} A (λ x. "std.Bool.Bool") (λ x. "std.Bool.true") (λ x. "std.Bool.false") in λ x. "truth.@elim" x
+
+sealed "ml.Base.Prop.truth" {ℓ} : Sub ((A : Type ℓ) → "Prim.Dec" {ℓ} A → "std.Bool.Bool") [Υ "ml.Base.Prop.@{truth}" ↦ "ml.Base.Prop.truth.@unfolding" {ℓ}]
+
+"ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} : [Υ "ml.Base.Prop.@{Ω}"] → Type ℓ → "ml.Base.Prop.Ω"
+"ml.Base.Prop.⟪◌⟫.@unfolding" = λ [Υ "ml.Base.Prop.@{Ω}"]. λ A. "ml.Base.Prop.truth" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) ("Prim.Axiom.lem" {ℓ} ("Prim.∥◌∥₁" {ℓ} A) (λ x y. ⟨i⟩ "Prim.squash₁" {ℓ} A x y i))
+
+sealed "ml.Base.Prop.⟪◌⟫" {ℓ} : Sub (Type ℓ → "ml.Base.Prop.Ω") [Υ "ml.Base.Prop.@{⟪◌⟫}" ↦ "ml.Base.Prop.⟪◌⟫.@unfolding" {ℓ} *]
+
+"ml.Base.Logic.Allᵖ.@unfolding" {u} : (A : Type u) → (A → "ml.Base.Prop.Ω") → "ml.Base.Prop.Ω"
+"ml.Base.Logic.Allᵖ.@unfolding" = λ A P. "ml.Base.Prop.⟪◌⟫" {u} ((x : A) → "ml.Base.Prop.El" (P x))
+
+sealed "ml.Base.Logic.Allᵖ" {u} : Sub ((A : Type u) → (A → "ml.Base.Prop.Ω") → "ml.Base.Prop.Ω") [Υ "ml.Base.Logic.@{Allᵖ}" ↦ "ml.Base.Logic.Allᵖ.@unfolding" {u}]
+
+"ml.Init.Data.Int.Basic.Int-NonNegᵖ.@unfolding" : "ml.Base.Int.ℤ" → "ml.Base.Prop.Ω"
+"ml.Init.Data.Int.Basic.Int-NonNegᵖ.@unfolding" = λ a. "ml.Base.Logic.Allᵖ" {0} ("ml.Base.Int.ℤ" → "ml.Base.Prop.Ω") (λ x. "ml.Base.Logic.Allᵖ" {0} ("ml.Base.Prop.El" ("ml.Base.Logic.Allᵖ" {0} "Prim.Native.Nat.ℕ" (λ n. x ("ml.Base.Int.of_nat" n)))) (λ x'. x a))
+
+sealed "ml.Init.Data.Int.Basic.Int-NonNegᵖ" : Sub ("ml.Base.Int.ℤ" → "ml.Base.Prop.Ω") [Υ "ml.Init.Data.Int.Basic.@{Int-NonNegᵖ}" ↦ "ml.Init.Data.Int.Basic.Int-NonNegᵖ.@unfolding"]
+
+record "ml.Base.Notation.NatCast" {u} (α : Type u) : Type u where
+  nat_cast : "Prim.Native.Nat.ℕ" → α
+
+"ml.Init.Data.Cast.Nat-cast" {ℓu} : (R : Type ℓu) → "ml.Base.Notation.NatCast" {ℓu} R → "Prim.Native.Nat.ℕ" → R
+"ml.Init.Data.Cast.Nat-cast" = λ R i1 a. i1.nat_cast a
+
+"ml.Init.Data.Int.Basic.Int-neg_of_nat" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-neg_of_nat" = λ a. elim "Prim.Native.Nat.ℕ" {0} (λ x. "ml.Base.Int.ℤ") ("ml.Base.Int.of_nat" (\nat 0)) (λ x h_. "ml.Base.Int.neg_succ" x) a
+
+"ml.Base.Classes.Int-of_nat" : "Prim.Native.Nat.ℕ" → "ml.Base.Int.ℤ"
+"ml.Base.Classes.Int-of_nat" = λ a. "ml.Base.Int.of_nat" a
+
+"ml.Init.Data.Int.Basic.inst_nat_cast_int" : "ml.Base.Notation.NatCast" {0} "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.inst_nat_cast_int" = record {nat_cast = "ml.Base.Classes.Int-of_nat"}
+
+"ml.Init.Data.Int.Basic.Int-neg" : "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-neg" = λ n. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ a. "ml.Init.Data.Int.Basic.Int-neg_of_nat" a) (λ a. "ml.Init.Data.Cast.Nat-cast" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.inst_nat_cast_int" ("Prim.Native.Nat.suc" a)) n
+
+"ml.Init.Data.Int.Basic.Int-sub" : "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-sub" = λ m n. "ml.Init.Data.Int.Basic.Int-add" m ("ml.Init.Data.Int.Basic.Int-neg" n)
+
+"ml.Init.Data.Int.Basic.Int-Leᵖ" : "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ" → "ml.Base.Prop.Ω"
+"ml.Init.Data.Int.Basic.Int-Leᵖ" = λ a b. "ml.Init.Data.Int.Basic.Int-NonNegᵖ" ("ml.Init.Data.Int.Basic.Int-sub" b a)
+
+"ml.Init.Data.Int.Basic.Int-inst_le_int" : "ml.Base.Notation.LE" {0} "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-inst_le_int" = record {le = "ml.Init.Data.Int.Basic.Int-Leᵖ"}
+
+"ml.Init.Data.Int.Basic.Int-Ltᵖ" : "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ" → "ml.Base.Prop.Ω"
+"ml.Init.Data.Int.Basic.Int-Ltᵖ" = λ a b. "ml.Init.Data.Int.Basic.Int-inst_le_int".le ("ml.Init.Data.Int.Basic.Int-add" a ("ml.Base.Int.of_nat" (\nat 1))) b
+
+"ml.Init.Data.Int.Basic.Int-inst_lt_int" : "ml.Base.Notation.LT" {0} "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-inst_lt_int" = record {lt = "ml.Init.Data.Int.Basic.Int-Ltᵖ"}
+
+"ml.Base.Nat.Nat-mul" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ"
+"ml.Base.Nat.Nat-mul" = λ a. let "Nat-mul.@elim" : "Prim.Native.Nat.ℕ" → "Prim.Native.Nat.ℕ" = elim "Prim.Native.Nat.ℕ" {0} (λ b. "Prim.Native.Nat.ℕ") "Prim.Native.Nat.zero" (λ b hb. "ml.Base.Nat.Nat-add" hb a) in λ b. "Nat-mul.@elim" b
+
+"ml.Init.Data.Int.Basic.Int-mul" : "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ" → "ml.Base.Int.ℤ"
+"ml.Init.Data.Int.Basic.Int-mul" = λ m n. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ a. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ a1. "ml.Base.Int.of_nat" ("ml.Base.Nat.Nat-mul" a a1)) (λ a1. "ml.Init.Data.Int.Basic.Int-neg_of_nat" ("ml.Base.Nat.Nat-mul" a ("Prim.Native.Nat.suc" a1))) n) (λ a. elim "ml.Base.Int.ℤ" {0} (λ x. "ml.Base.Int.ℤ") (λ a1. "ml.Init.Data.Int.Basic.Int-neg_of_nat" ("ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" a) a1)) (λ a1. "ml.Base.Int.of_nat" ("ml.Base.Nat.Nat-mul" ("Prim.Native.Nat.suc" a) ("Prim.Native.Nat.suc" a1))) n) m
+
+"ml.CircleMethodSieveKit.short2_finite_variance_transfer_int" : (N : "ml.Base.Int.ℤ") → (d : "ml.Base.Int.ℤ") → (uCount : "ml.Base.Int.ℤ") → (sumR : "ml.Base.Int.ℤ") → (sumDiag : "ml.Base.Int.ℤ") → (sumOffDiag : "ml.Base.Int.ℤ") → (kappa : "ml.Base.Int.ℤ") → "ml.Base.Notation.◌<◌" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.Int-inst_lt_int" ("ml.Base.Int.of_nat" (\nat 0)) d → "ml.Base.Notation.◌≤◌" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.Int-inst_le_int" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 2)) uCount) N → "ml.Base.Notation.◌≤◌" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.Int-inst_le_int" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-sub" ("ml.Base.Int.of_nat" (\nat 10)) kappa) N) d) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 10)) sumR) → "ml.Base.Notation.◌≤◌" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.Int-inst_le_int" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 10)) sumDiag) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-mul" kappa N) ("ml.Init.Data.Int.Basic.Int-mul" d d)) → "ml.Base.Notation.◌≤◌" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.Int-inst_le_int" sumOffDiag ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-sub" ("ml.Base.Int.of_nat" (\nat 4)) kappa) N) ("ml.Init.Data.Int.Basic.Int-mul" d d)) → "ml.Base.Notation.◌≤◌" {0} "ml.Base.Int.ℤ" "ml.Init.Data.Int.Basic.Int-inst_le_int" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 10)) ("ml.Init.Data.Int.Basic.Int-add" ("ml.Init.Data.Int.Basic.Int-sub" ("ml.Init.Data.Int.Basic.Int-add" sumDiag sumOffDiag) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 4)) d) sumR)) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 4)) ("ml.Init.Data.Int.Basic.Int-mul" d d)) uCount))) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Init.Data.Int.Basic.Int-sub" ("ml.Base.Int.of_nat" (\nat 20)) ("ml.Init.Data.Int.Basic.Int-mul" ("ml.Base.Int.of_nat" (\nat 5)) kappa)) N) ("ml.Init.Data.Int.Basic.Int-mul" d d))
+-- it rests on 3074 other items; items that took an answer from native code: 997; axioms: "Prim.Axiom.lem"

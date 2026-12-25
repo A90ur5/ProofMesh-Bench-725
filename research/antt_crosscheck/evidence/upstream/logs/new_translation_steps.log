@@ -1,0 +1,7 @@
+Minimal new translation on official Lean 4.35.0
+Source module: NewPos.lean (definitions myIdNat, myIdNat_eq, myAddCommPos)
+Upstream tools used unmodified:
+  1) tools/translate/lean/Dump.lean + dump.c compiled by Lean 4.35.0 -> dump
+  2) dump OUT -i Init -m NewPos
+  3) tr run DUMP OUT BASE myIdNat_eq myAddCommPos   (tools/translate/src/main.rs CLI)
+  4) python3 tools/check.py WORK ANTT myIdNat_eq myAddCommPos   (tools/check.py CLI)

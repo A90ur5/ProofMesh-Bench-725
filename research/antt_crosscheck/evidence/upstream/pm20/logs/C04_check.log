@@ -1,0 +1,15 @@
+[0 s] 18 declarations in 2 modules
+[1 s] 2 modules, 0 MB, 1 s: 0 refused
+[1 s] 18 of 18 declarations are kept; 0 weren't translated or were refused, and 0 more use those (/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C04/work/left-out.tsv)
+[1 s] antt report /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C04/work/tree, over this run's cache: exit status 0
+[2 s] antt-core, the check with no elaborator, ended with exit status 0
+
+-- eps_exists
+"ml.Base.Choice.eps_exists" {ℓ} : "Prim.∥◌∥₁" {ℓ + 1} ("ml.Base.Choice.Eps" {ℓ})
+-- it rests on 256 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem", "Prim.Axiom.ac"
+
+-- Parity725.HeathBrownKit.heath_brown_k4_identity
+"ml.HeathBrownAlgebraicKit.heath_brown_k4_identity" : (R : Type 0) → "ml.Base.Iter.Coded" {0} R → (D : "ml.HeathBrownAlgebraicKit.DirichletRing" R) → (mu_le : R) → (lam : R) → (zeta : R) → (bigL : R) → "std.Path.◌≡◌" {0} R (D.mul lam zeta) bigL → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R (D.mul (D.mul ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta)) (D.mul ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta)) (D.mul ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta)) ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D D.one (D.mul mu_le zeta))))) lam) D.zero) → "ml.Base.Prop.El" ("ml.Base.Logic.Eqᵖ" {0} R lam ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D (D.add ("ml.HeathBrownAlgebraicKit.Parity725-HeathBrownKit-sub" R D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.add (D.mul mu_le bigL) (D.mul mu_le bigL))) (D.add (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)))) (D.add (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)) (D.add (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)))) (D.mul (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) mu_le) (D.mul (D.mul zeta zeta) zeta)) bigL)))
+-- it rests on 163 other items; items that took an answer from native code: 0; axioms: "Prim.Axiom.lem"
+
+PASSED: 18 of 18 declarations; each kernel checked 4382 items. The axioms and statements, with all that they mention, are in /tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C04/work/statements

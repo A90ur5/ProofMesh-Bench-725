@@ -1,0 +1,11 @@
+1473 items to translate (0.0 s)
+1473 items, 618 unfold everywhere (618 because Lean doesn't mark them irreducible) (0.1 s)
+1477 items, 620 unfold everywhere (620 because Lean doesn't mark them irreducible) (0.2 s)
+1477 items, 620 unfold everywhere (620 because Lean doesn't mark them irreducible) (0.2 s)
+terms translated (0.2 s)
+28 declarations lose 38 unused codes (0.2 s)
+1340 declarations, 1048 needed (0.2 s)
+tr: 15 auxiliary proofs replace their one call
+0 closed terms repeat, 0 get names (0.2 s)
+text made (0.2 s)
+tr: 1477 items, 1 MB, drafts for 888 of 998 declarations with a source range, failures by kind {} (see fail.tsv), 0.2 s; slowest Parity725.HeathBrownKit.selberg_farkas_obstruction._proof_1_4 0.0 s, Lean.Omega.IntList.dot_set_left 0.0 s, Lean.Omega.Constraint.div_sat 0.0 s, Lean.Omega.IntList.mul_distrib_left 0.0 s, Int.add_mul_ediv_right 0.0 s

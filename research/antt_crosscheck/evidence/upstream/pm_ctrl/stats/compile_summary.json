@@ -1,0 +1,70 @@
+{
+  "Rename": {
+    "cmd": [
+      "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+      "-o",
+      ".lake/build/lib/lean/Rename.olean",
+      "Rename.lean"
+    ],
+    "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/build/Rename",
+    "exit_code": 0,
+    "timeout": false,
+    "wall_seconds": 1.444,
+    "peak_tree_rss_bytes": 1596092416,
+    "peak_tree_rss_mib": 1522.15,
+    "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/compile_Rename.log",
+    "olean_exists": true,
+    "source_copy_sha256": "c1b1b33aca2e21c336fd74b143268759d69457b2e375df1a8aeb3e8437d3e562"
+  },
+  "MissingPremise": {
+    "cmd": [
+      "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+      "-o",
+      ".lake/build/lib/lean/MissingPremise.olean",
+      "MissingPremise.lean"
+    ],
+    "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/build/MissingPremise",
+    "exit_code": 1,
+    "timeout": false,
+    "wall_seconds": 1.445,
+    "peak_tree_rss_bytes": 1590726656,
+    "peak_tree_rss_mib": 1517.04,
+    "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/compile_MissingPremise.log",
+    "olean_exists": false,
+    "source_copy_sha256": "c72d9787047d08f9d5042c696eff331378941c56173978f733ec9d3654a7c3e7"
+  },
+  "Quantifier": {
+    "cmd": [
+      "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+      "-o",
+      ".lake/build/lib/lean/Quantifier.olean",
+      "Quantifier.lean"
+    ],
+    "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/build/Quantifier",
+    "exit_code": 0,
+    "timeout": false,
+    "wall_seconds": 0.416,
+    "peak_tree_rss_bytes": 447348736,
+    "peak_tree_rss_mib": 426.62,
+    "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/compile_Quantifier.log",
+    "olean_exists": true,
+    "source_copy_sha256": "0bc4a5e6b31a51915fa1be6d0f4b929711121da2686baf8446916ff735dc7099"
+  },
+  "DefinitionReplacement": {
+    "cmd": [
+      "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+      "-o",
+      ".lake/build/lib/lean/DefinitionReplacement.olean",
+      "DefinitionReplacement.lean"
+    ],
+    "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/build/DefinitionReplacement",
+    "exit_code": 0,
+    "timeout": false,
+    "wall_seconds": 1.227,
+    "peak_tree_rss_bytes": 1604018176,
+    "peak_tree_rss_mib": 1529.71,
+    "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm_ctrl/logs/compile_DefinitionReplacement.log",
+    "olean_exists": true,
+    "source_copy_sha256": "56bf25db5df835470f5406e16f3d7510b9740d9238654d43ee7a9cd5ed01d5d7"
+  }
+}

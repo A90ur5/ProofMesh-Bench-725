@@ -1,0 +1,7 @@
+'Parity725.HeathBrownKit.vaughan_four_term_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k2_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k3_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k4_identity' depends on axioms: [propext]
+'Parity725.HeathBrownKit.selberg_farkas_obstruction' depends on axioms: [propext, Quot.sound]
+'Parity725.HeathBrownKit.bilinear_breaks_obstruction' does not depend on any axioms
+'Parity725.HeathBrownKit.intDirichletRing' depends on axioms: [propext]

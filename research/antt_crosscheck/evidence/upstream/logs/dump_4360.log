@@ -1,0 +1,2 @@
+=== Test 2: compile Dump.lean directly with Lean 4.36.0 ===
+exit=0

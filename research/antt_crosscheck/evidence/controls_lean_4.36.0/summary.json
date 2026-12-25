@@ -1,0 +1,57 @@
+{
+  "lean": "4.36.0",
+  "results": [
+    {
+      "control": "Rename",
+      "source": "research/antt_crosscheck/controls/Rename.lean",
+      "source_sha256": "c1b1b33aca2e21c336fd74b143268759d69457b2e375df1a8aeb3e8437d3e562",
+      "status": "passed",
+      "expected": "passed",
+      "control_passed": true,
+      "exit_code": 0,
+      "duration_ms": 1062,
+      "batch_max_rss_kb_so_far": 1599860,
+      "stdout_sha256": "c1c33ab94fcec4113eaf477fbdaf52d35c5481bd592e9c71ce8803222dafb044",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "control": "MissingPremise",
+      "source": "research/antt_crosscheck/controls/MissingPremise.lean",
+      "source_sha256": "c72d9787047d08f9d5042c696eff331378941c56173978f733ec9d3654a7c3e7",
+      "status": "rejected",
+      "expected": "rejected",
+      "control_passed": true,
+      "exit_code": 1,
+      "duration_ms": 1051,
+      "batch_max_rss_kb_so_far": 1599860,
+      "stdout_sha256": "e5ca07910aebced2e5cc3e22c296a58efd546b46df6dc80d738a4873968d54dd",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "control": "Quantifier",
+      "source": "research/antt_crosscheck/controls/Quantifier.lean",
+      "source_sha256": "0bc4a5e6b31a51915fa1be6d0f4b929711121da2686baf8446916ff735dc7099",
+      "status": "passed",
+      "expected": "passed",
+      "control_passed": true,
+      "exit_code": 0,
+      "duration_ms": 267,
+      "batch_max_rss_kb_so_far": 1599860,
+      "stdout_sha256": "589c15d57f6682a27f78f237f86c4033196ed2f04713d8cafe6d12fa54ceae68",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "control": "DefinitionReplacement",
+      "source": "research/antt_crosscheck/controls/DefinitionReplacement.lean",
+      "source_sha256": "56bf25db5df835470f5406e16f3d7510b9740d9238654d43ee7a9cd5ed01d5d7",
+      "status": "passed",
+      "expected": "passed",
+      "control_passed": true,
+      "exit_code": 0,
+      "duration_ms": 992,
+      "batch_max_rss_kb_so_far": 1599860,
+      "stdout_sha256": "3bdffd0807e3f4ebd3bfb6fd26948c5537fd3a6f50d61987e054c76b4b41cef1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

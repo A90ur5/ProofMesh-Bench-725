@@ -1,0 +1,5 @@
+  File "/tmp/proofmesh-725-issue55-upstream-k32f/measure.py", line 51
+    nonlocal peak_rss
+    ^^^^^^^^^^^^^^^^^
+SyntaxError: no binding for nonlocal 'peak_rss' found
+outer_done

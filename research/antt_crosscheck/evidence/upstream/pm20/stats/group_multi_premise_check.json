@@ -1,0 +1,19 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/multi_premise",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.cover0",
+    "Parity725.cover1",
+    "Parity725.cover2",
+    "Parity725.cover3"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/multi_premise",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 4.58,
+  "peak_tree_rss_bytes": 351014912,
+  "peak_tree_rss_mib": 334.75,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_multi_premise_check.log"
+}

@@ -1,0 +1,13 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "CheckP.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/verify",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.437,
+  "peak_tree_rss_bytes": 1684385792,
+  "peak_tree_rss_mib": 1606.36,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/verify_primitive_lean_axioms.log"
+}

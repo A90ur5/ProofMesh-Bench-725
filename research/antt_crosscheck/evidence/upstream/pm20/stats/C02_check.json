@@ -1,0 +1,16 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C02/work",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.HeathBrownKit.heath_brown_k2_identity"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/C02/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.066,
+  "peak_tree_rss_bytes": 184365056,
+  "peak_tree_rss_mib": 175.82,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/C02_check.log"
+}

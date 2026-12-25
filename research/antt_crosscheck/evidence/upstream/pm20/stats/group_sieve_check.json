@@ -1,0 +1,19 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/sieve",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.CircleMethodSieveKit.variance_identity_int",
+    "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+    "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+    "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/sieve",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 3.322,
+  "peak_tree_rss_bytes": 245776384,
+  "peak_tree_rss_mib": 234.39,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_sieve_check.log"
+}

@@ -1,0 +1,19 @@
+{
+  "cmd": [
+    "python3",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt/mathlib/tools/check.py",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/conditional",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/repo/antt",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff",
+    "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+    "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "Parity725.HeathBrownKit.bilinear_breaks_obstruction"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/conditional",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 2.479,
+  "peak_tree_rss_bytes": 228315136,
+  "peak_tree_rss_mib": 217.74,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_conditional_check.log"
+}

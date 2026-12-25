@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "-o",
+    ".lake/build/lib/lean/CircleMethodSieveKit.olean",
+    "CircleMethodSieveKit.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/build/CircleMethodSieveKit",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.031,
+  "peak_tree_rss_bytes": 514990080,
+  "peak_tree_rss_mib": 491.13,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/compile_CircleMethodSieveKit.log"
+}

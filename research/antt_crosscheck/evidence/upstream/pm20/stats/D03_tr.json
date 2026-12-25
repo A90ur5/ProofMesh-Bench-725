@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/target/release/tr",
+    "run",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work/lean.dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work/out",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/base",
+    "Parity725.HeathBrownKit.selberg_farkas_obstruction"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/D03/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.415,
+  "peak_tree_rss_bytes": 33570816,
+  "peak_tree_rss_mib": 32.02,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/D03_tr.log"
+}

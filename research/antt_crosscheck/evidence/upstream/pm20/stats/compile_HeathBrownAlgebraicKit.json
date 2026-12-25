@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/toolchains/lean-4.35.0-linux/bin/lean",
+    "-o",
+    ".lake/build/lib/lean/HeathBrownAlgebraicKit.olean",
+    "HeathBrownAlgebraicKit.lean"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/build/HeathBrownAlgebraicKit",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.04,
+  "peak_tree_rss_bytes": 519806976,
+  "peak_tree_rss_mib": 495.73,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/compile_HeathBrownAlgebraicKit.log"
+}

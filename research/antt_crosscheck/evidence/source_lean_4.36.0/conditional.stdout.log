@@ -1,0 +1,23 @@
+'Parity725.HeathBrownKit.vaughan_four_term_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k2_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k3_identity' does not depend on any axioms
+'Parity725.HeathBrownKit.heath_brown_k4_identity' depends on axioms: [propext]
+'Parity725.HeathBrownKit.selberg_farkas_obstruction' depends on axioms: [propext, Quot.sound]
+'Parity725.HeathBrownKit.bilinear_breaks_obstruction' does not depend on any axioms
+'Parity725.HeathBrownKit.intDirichletRing' depends on axioms: [propext]
+Parity725.HeathBrownKit.sub_eq_zero_iff {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) (a b : R) :
+  Parity725.HeathBrownKit.sub D a b = D.zero ↔ a = b
+'Parity725.HeathBrownKit.sub_eq_zero_iff' does not depend on any axioms
+Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero {R : Type} (D : Parity725.HeathBrownKit.DirichletRing R) {x lam : R}
+  (h : D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one x) (Parity725.HeathBrownKit.sub D D.one x)) lam = D.zero) :
+  lam = Parity725.HeathBrownKit.sub D (D.add (D.mul x lam) (D.mul x lam)) (D.mul (D.mul x x) lam)
+'Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero' does not depend on any axioms
+Parity725.HeathBrownKit.selberg_farkas_obstruction {V : Type} (zero : V) (add : V → V → V) (smul : Int → V → V)
+  (phi : V → Int) (h_zero : phi zero = 0) (h_add : ∀ (a b : V), phi (add a b) = phi a + phi b)
+  (h_smul : ∀ (c : Int) (v : V), phi (smul c v) = c * phi v) (target : V) (h_target : phi target ≠ 0)
+  (terms : List (Int × V)) (h_annih : ∀ (p : Int × V), p ∈ terms → phi p.snd = 0) :
+  Parity725.HeathBrownKit.linearCombo zero add smul terms ≠ target
+'Parity725.HeathBrownKit.selberg_farkas_obstruction' depends on axioms: [propext, Quot.sound]
+Parity725.HeathBrownKit.bilinear_breaks_obstruction {V : Type} (phi : V → Int) (dict : List V) (a_new : V)
+  (h_break : phi a_new ≠ 0) : ¬∀ (a : V), a ∈ a_new :: dict → phi a = 0
+'Parity725.HeathBrownKit.bilinear_breaks_obstruction' does not depend on any axioms

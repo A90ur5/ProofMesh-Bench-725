@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/target/release/tr",
+    "run",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/M04/work/lean.dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/M04/work/out",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/base",
+    "Parity725.cover3"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/items/M04/work",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 1.056,
+  "peak_tree_rss_bytes": 70959104,
+  "peak_tree_rss_mib": 67.67,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/M04_tr.log"
+}

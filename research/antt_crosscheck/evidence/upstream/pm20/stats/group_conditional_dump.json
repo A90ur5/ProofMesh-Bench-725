@@ -1,0 +1,23 @@
+{
+  "cmd": [
+    "/tmp/proofmesh-725-issue55-upstream-k32f/work_small_435/lean/dump",
+    "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/conditional/lean.dump",
+    "-i",
+    "HeathBrownAlgebraicKit",
+    "-r",
+    "Parity725.HeathBrownKit.sub_eq_zero_iff",
+    "-r",
+    "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+    "-r",
+    "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+    "-r",
+    "Parity725.HeathBrownKit.bilinear_breaks_obstruction"
+  ],
+  "cwd": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/groups/conditional",
+  "exit_code": 0,
+  "timeout": false,
+  "wall_seconds": 0.411,
+  "peak_tree_rss_bytes": 432381952,
+  "peak_tree_rss_mib": 412.35,
+  "log": "/tmp/proofmesh-725-issue55-upstream-k32f/pm20/logs/group_conditional_dump.log"
+}

@@ -1,0 +1,4 @@
+'Parity725.PrimitiveBridgeSample.goldbach_witness_four' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parity725.PrimitiveBridgeSample.witness_ge_four' depends on axioms: [propext, Quot.sound]
+'Parity725.PrimitiveBridgeSample.witness_cast_int' depends on axioms: [propext]
+'Parity725.PrimitiveBridgeSample.witness_cast_real' depends on axioms: [propext, Classical.choice, Quot.sound]
