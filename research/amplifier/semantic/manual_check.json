@@ -1,0 +1,462 @@
+{
+  "corpus_id": "kb-lean-kits-v4.36.0_mathlib-fc4f59e5",
+  "entries": [
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.sq_sub_expand",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 40,
+      "premise_names": [],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.variance_identity_int",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 51,
+      "premise_names": [],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 77,
+      "premise_names": [
+        "hd",
+        "hu",
+        "hmean",
+        "hdiag",
+        "hoff"
+      ],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.sq_nonneg_int",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 154,
+      "premise_names": [],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.sq_le_sq_of_le_abs",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 162,
+      "premise_names": [
+        "hd",
+        "h"
+      ],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 181,
+      "premise_names": [
+        "hd"
+      ],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 199,
+      "premise_names": [
+        "hrec_nn",
+        "hrec_le",
+        "htarget"
+      ],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 214,
+      "premise_names": [],
+      "rel_path": "CircleMethodSieveKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.add_zero",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 37,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.neg_add",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 40,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.mul_one",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 43,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.right_distrib",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 46,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.mul_zero",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 49,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.zero_mul",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 56,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.mul_neg",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 59,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.neg_mul",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 66,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.neg_neg",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 69,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.neg_add_distrib",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 75,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.neg_zero",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 89,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 94,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "equivalence",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 105,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.add_cancel_left",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 108,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 113,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.sub_right_distrib",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 116,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.sub_left_distrib",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 121,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.add_sub_swap",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 126,
+      "premise_names": [],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 131,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 158,
+      "premise_names": [
+        "h_mu_split",
+        "h_lam_split",
+        "h_mu_inv",
+        "h_lam_zeta"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 195,
+      "premise_names": [
+        "h_lam_zeta",
+        "h_trunc"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 222,
+      "premise_names": [
+        "h_lam_zeta",
+        "h_trunc"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 359,
+      "premise_names": [
+        "h_zero",
+        "h_add",
+        "h_smul",
+        "h_target",
+        "h_annih"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 393,
+      "premise_names": [
+        "h_lam_zeta",
+        "h_trunc"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 539,
+      "premise_names": [
+        "h_break"
+      ],
+      "rel_path": "HeathBrownAlgebraicKit.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.PrimitiveBridgeSample.goldbach_witness_four",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 30,
+      "premise_names": [],
+      "rel_path": "PrimitiveBridgeSample.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_ge_four",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 34,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "PrimitiveBridgeSample.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_int",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 41,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "PrimitiveBridgeSample.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_rat",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 49,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "PrimitiveBridgeSample.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_cast_real",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 57,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "PrimitiveBridgeSample.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.PrimitiveBridgeSample.witness_real_ge_four",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 63,
+      "premise_names": [
+        "h"
+      ],
+      "rel_path": "PrimitiveBridgeSample.lean",
+      "relation": "explicit_implication",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    },
+    {
+      "declaration": "Parity725.ConsumerSample.vaughan_identity_shape",
+      "independent_review": null,
+      "judged_by": "author_self_check: 读源码声明头人工判读（非独立复核）",
+      "line_no": 10,
+      "premise_names": [],
+      "rel_path": "VaughanConsumer.lean",
+      "relation": "unknown",
+      "slot_id": "v4.36.0_mathlib-fc4f59e5"
+    }
+  ],
+  "note": "人工核对表：作者自检（读源码声明头逐条判读关系类别与前提名）；独立复核记录一律为空，待第二复核人填写。",
+  "schema": "pm-amplifier/semantic-manual-check/v1"
+}
