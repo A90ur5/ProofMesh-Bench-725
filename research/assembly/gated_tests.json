@@ -11,6 +11,7 @@
   "wider_lean": "依赖槽位 Lean 的用例",
   "wider_silent": "静默门控：缺二进制或符号链接权限时不跳过，而是改走替身分支或提前返回的用例",
   "wider_other": "依赖已提交文件的用例（文件不在时跳过）",
+  "wider_hardlink": "依赖硬链接的用例（文件系统不支持硬链接时跳过）",
   "int_modules": "INT-1、INT-3 与本单测试文件里带门控的用例；对应模块合入之前，前两者不在 dev 上。INT-3 有两条要等 INT-2（research.ranked_replay）也在才执行。INT-2 的测试文件没有带门控的用例"
  },
  "tests": [
@@ -40,6 +41,7 @@
   {"group": "wider_silent", "gate": "none", "silent_gates": ["PM_MATH_CORE_BIN"], "id": "test_runner_adapter.RunnerAdapterTests.test_math_core_dry_run_and_deterministic_execution"},
   {"group": "wider_silent", "gate": "none", "silent_gates": ["symlink"], "id": "test_m2_audit_fixes.TestPR33ReviewFixes.test_out_path_conflicting_with_state_file_is_rejected"},
   {"group": "wider_other", "gate": "committed_file", "id": "test_math_engine_v2_boundary.MathEngineV2BoundaryTests.test_committed_repro_receipt_integrity_if_present"},
+  {"group": "wider_hardlink", "gate": "hardlink", "id": "test_swarm_review_packet.ReviewPacketTests.test_linked_copy_rejected"},
   {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms"},
   {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on"},
   {"group": "int_modules", "gate": "lean", "id": "test_int1_multi_premise.CommittedArtifactTests.test_live_kernel_run_reproduces_the_committed_bundle"},

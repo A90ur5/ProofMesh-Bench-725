@@ -207,13 +207,14 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 | `wider_symlink` | `test_m3_cluster_and_flywheel.TestClusterDispatchAndFlywheel.test_symlinked_trap_pack_rejected` | 符号链接权限 |
 | `wider_lean` | `test_relation_evidence.LeanTests`、`test_relation_evidence.AdversarialTests`（整类，共 16 条） | 槽位 Lean |
 | `wider_other` | `test_math_engine_v2_boundary.MathEngineV2BoundaryTests.test_committed_repro_receipt_integrity_if_present` | 已提交的回执文件（不在时跳过，`committed_file_missing`） |
+| `wider_hardlink` | `test_swarm_review_packet.ReviewPacketTests.test_linked_copy_rejected`（#66 合入 `dev` 时新增，不是 INT 模块的用例） | 硬链接（文件系统不支持时跳过） |
 | `wider_silent` | `test_phase2_kits_and_ab.Phase2KitsAndAbTests.test_e6_handoff_dry_run_and_real_guard` | 静默门控 `PM_PARITY_LAB_BIN` |
 | `wider_silent` | `test_phase3_engines_and_audit.Phase3EnginesAndAuditTests.test_phase3_adapter_dry_run_and_deterministic_exec` | 静默门控 `PM_MATH_CORE_BIN` |
 | `wider_silent` | `test_runner_adapter.RunnerAdapterTests.test_math_core_dry_run_and_deterministic_execution` | 静默门控 `PM_MATH_CORE_BIN` |
 | `wider_silent` | `test_m2_audit_fixes.TestPR33ReviewFixes.test_out_path_conflicting_with_state_file_is_rejected` | 静默门控：符号链接权限 |
 | `int_modules` | INT-1（`4f24c2e`）的 10 条：6 条 Lean、2 条 `PM_ATLAS_BIN`、2 条只在 POSIX 上跑（用带 `#!` 行的脚本充当 pm-atlas，Windows 上跳过）。INT-3（`914ae11`）的 8 条：2 条符号链接、2 条符号链接或硬链接、1 条目录权限位加符号链接、1 条目录权限位（管理员账户或 Windows 上挡不住，跳过）、2 条要等 INT-2 也在本 SHA 上。INT-2（PR #63 `353b662`）的测试文件没有带门控的用例。另有本单 `test_int4_assembly.RealStepTests` 整类（见 `gated_tests.json`） | Lean、`PM_ATLAS_BIN`、平台、符号链接与硬链接、目录权限位、模块 |
 
-清单共 45 项，其中 3 项写到类；展开后是 64 条用例。INT-1 `0fd5ca3`、INT-3 `d3fd510` 那时是 35 项 54 条，INT-1 `ea34ef8`、INT-3 `493c042` 那时是 42 项 61 条，INT-1 `b820c9c`、INT-3 `914ae11` 那时是 43 项 62 条；多出的 10 项是这两个模块后来新增的带门控用例（INT-1 5 条、INT-3 5 条）。INT-3 `914ae11` 新增的是 `test_int3_blind_three_arm.TestArmRejectionAtFreeze.test_evidence_that_cannot_be_listed_is_recorded_as_not_copied`（要建符号链接，建不了时跳过）。INT-1 `4f24c2e` 新增的 2 条都要槽位 Lean，没有 Lean 时跳过：`test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms` 与 `test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on`。一条用例有几个条件时，清单的 `gate` 用 `+` 连起来（例如 `symlink+hardlink`）。新增的两种跳过各有原因代码：`platform_not_supported`、`permission_bits_not_enforced`。
+清单共 46 项，其中 3 项写到类；展开后是 65 条用例（`dev@84fbd75` 上是 45 项 64 条：#66 新增的一条靠硬链接的用例当时不在清单里，本单扫描 `tests/` 的用例因此在 `dev` 上失败，补进来之后是 46 项 65 条）。INT-1 `0fd5ca3`、INT-3 `d3fd510` 那时是 35 项 54 条，INT-1 `ea34ef8`、INT-3 `493c042` 那时是 42 项 61 条，INT-1 `b820c9c`、INT-3 `914ae11` 那时是 43 项 62 条；多出的 10 项是这两个模块后来新增的带门控用例（INT-1 5 条、INT-3 5 条）。INT-3 `914ae11` 新增的是 `test_int3_blind_three_arm.TestArmRejectionAtFreeze.test_evidence_that_cannot_be_listed_is_recorded_as_not_copied`（要建符号链接，建不了时跳过）。INT-1 `4f24c2e` 新增的 2 条都要槽位 Lean，没有 Lean 时跳过：`test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms` 与 `test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on`。一条用例有几个条件时，清单的 `gate` 用 `+` 连起来（例如 `symlink+hardlink`）。新增的两种跳过各有原因代码：`platform_not_supported`、`permission_bits_not_enforced`。
 
 **静默门控。** 有些用例缺条件时不跳过，而是改走替身分支或提前返回，unittest 照样报 `ok`。只看“有没有跳过”会把它们当成真实分支已执行。清单里用 `silent_gates` 标出这类条件（三个二进制的环境变量名，或 `symlink`）；条件不满足时，工具把这条用例记 `not_available`（`silent_gate_unmet:<条件>`），不算通过。符号链接权限由 `env.capture` 在输出目录里实测。
 
@@ -551,7 +552,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 提交之前又有一轮自动复核（第四轮，由另一个模型做，见“复核中发现并已处理的问题”里讲第四轮的那一段），之后工具版本升为 `0.7.0`。模块在不在本 SHA 上改为只看检出目录；`run` 在所有步骤之前核对子进程只从本检出导入 `research`，不是就以退出码 2 结束、不出报告（第 3 节）。报告的确定性段多了 `child_imports`（两个字段），`local` 段多了同名的一块，所以 `0.7.0` 的 `deterministic_sha256` 与 `0.6.0` 的不同。步骤、期望、门控清单和判定规则都没有改。下面各小节和前三次合并预演的读数都是在 `0.6.0` 或更早的版本上量的，没有在 `0.7.0` 上重跑；`0.7.0` 上的读数只在“第四次合并预演”和“第五次合并预演”里。
 
-`0.7.0` 之后工具版本没有再升。INT-1 在又一轮复核之后有改动（`b820c9c` 变为 `4f24c2e`；INT-3 仍是 `914ae11`，PR #63 仍是 `353b662`），本分支跟着改了一处：`bde09dc` 给门控清单补上 INT-1 新增的两条要槽位 Lean 的用例（43 项变 45 项，展开后 62 条变 64 条），并把代码注释里写的 INT-1 提交号改成新的。工具的期望、步骤和失败方向都没有改，测试文件没有改，报告也没有多出工具自己的字段，所以版本号没有动。同是 `0.7.0`，`bde09dc` 之前的门控清单是 43 项，之后是 45 项，`tests.gated` 的用例数和命令行因此不同，`deterministic_sha256` 也不同。这之后的读数只在“第五次合并预演”里。
+`0.7.0` 之后工具版本没有再升。INT-1 在又一轮复核之后有改动（`b820c9c` 变为 `4f24c2e`；INT-3 仍是 `914ae11`，PR #63 仍是 `353b662`），本分支跟着改了一处：`bde09dc` 给门控清单补上 INT-1 新增的两条要槽位 Lean 的用例（43 项变 45 项，展开后 62 条变 64 条），并把代码注释里写的 INT-1 提交号改成新的。工具的期望、步骤和失败方向都没有改，测试文件没有改，报告也没有多出工具自己的字段，所以版本号没有动。同是 `0.7.0`，`bde09dc` 之前的门控清单是 43 项，之后是 45 项，`tests.gated` 的用例数和命令行因此不同，`deterministic_sha256` 也不同。这之后的读数只在“第五次合并预演”里。三个模块与本工具合入 `dev` 之后（`84fbd75`），门控清单又补了一项：#66 新增的 `test_swarm_review_packet.ReviewPacketTests.test_linked_copy_rejected`（要建硬链接），45 项变 46 项，展开后 64 条变 65 条。这同样没有动工具的代码和版本号，`tests.gated` 的用例数和 `deterministic_sha256` 同样会因此不同；补这一项之后 26 步还没有重跑过。
 
 **本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
