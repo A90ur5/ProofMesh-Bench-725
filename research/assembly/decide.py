@@ -5,7 +5,7 @@
 
 - no_go：至少有一条负面事实（步骤失败、矩阵偏离、复跑不一致、所需门禁未满足）。
 - conditional：没有负面事实，但证据不全（步骤没跑、没有复跑报告、报告不在确认过的 dev SHA 上、基线引用不是默认值、
-  模块自报的未过项没有签认或读不出、固定源复核回执不是整体通过而没有签认、门禁快照未确认或过期等）。
+  模块自报的未过项没有签认或读不出、固定源复核回执不是整体通过而没有签认、报告里读不出门控清单的完整性扫描、门禁快照未确认或过期等）。
 - go：没有任何阻塞项。
 
 工具核对不了的事有两件，都只能靠门禁文件里的人工确认：两份报告是否出自两个人（`independent_rerunner`），
@@ -18,6 +18,7 @@ import datetime as _dt
 import re
 from typing import Any
 
+from . import gate_scan
 from .common import DEFAULT_GIT_BASE, AssemblyError, digest, is_sha256
 from .compare import check_report, compare_reports
 from .report import RECHECK_STEP, recheck_receipt_item
@@ -144,6 +145,25 @@ def unmet_item_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[d
     return out
 
 
+GATED_STEP = "tests.gated"
+
+
+def catalogue_scan_blockers(step: dict[str, Any] | None) -> list[dict[str, str]]:
+    """门控清单完整性扫描这一条线上的阻塞项，读自报告里第 11 步的 `outputs.catalogue_scan`。
+
+    清单不完整时第 11 步自己是 `failed`（负面事实，已有 `step_failed:tests.gated`）；这里把不完整的每一条另外点名。
+    第 11 步执行了、报告里却没有成形的扫描结果（`0.8.0` 之前的工具出的报告，或这一块被拿掉）时记一条缺项：
+    读不出不等于清单完整。第 11 步没有执行时不记，那时已有步骤自己的阻塞项。例外清单里对不上的条目不是阻塞项。
+    """
+    if not step or step.get("status") not in ("passed", "failed"):
+        return []
+    gaps = gate_scan.scan_gaps((step.get("outputs") or {}).get("catalogue_scan"))
+    if gaps is None:
+        return [_blocker("gated_catalogue_scan_unreadable", MISSING,
+                         "报告的第 11 步里没有成形的门控清单完整性扫描结果（旧版本工具出的报告，或这一块被改过）；清单是否完整没有核对")]
+    return [_blocker(code, MISSING, detail) for code, detail in gaps]
+
+
 def report_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[str, str]]:
     det = report["deterministic"]
     git = det["git"]
@@ -196,7 +216,7 @@ def report_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[
             out.append(_blocker(f"matrix_row_not_available:{row['row']}", MISSING, f"{row['kind_title']}：{row['reason_code']}"))
     for test in det["totals"].get("uncatalogued_skips") or []:
         out.append(_blocker(f"uncatalogued_skip:{test}", MISSING, "全量单测里被跳过，但不在门控测试清单内"))
-    return out + unmet_item_blockers(report, gates)
+    return out + catalogue_scan_blockers(steps.get(GATED_STEP)) + unmet_item_blockers(report, gates)
 
 
 def rerun_blockers(report: dict[str, Any], comparison: dict[str, Any] | None, gates: dict[str, Any]) -> list[dict[str, str]]:

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from . import catalog
+from . import catalog, gate_scan
 from .common import (BINARY_ENVS, DEFAULT_GIT_BASE, FROZEN_CANDIDATES, KIT_DIR, NESTED_ENV, PKG, REPO_ROOT, SLOT_ID, AssemblyError,
                      Completed, digest, is_sha256, json_from_stdout, load_json, reason_text, run_process, sha256_file, write_text)
 
@@ -132,8 +132,10 @@ class Context:
                  module_available: Callable[[str], bool] | None = None,
                  lean_probe: Callable[[], tuple[bool, str]] = default_lean_probe,
                  symlink_probe: Callable[[Path], bool] = default_symlink_probe,
-                 python_version: tuple[int, int] | None = None) -> None:
+                 python_version: tuple[int, int] | None = None, tests_dir: Path | None = None) -> None:
         self.repo_root, self.out_dir = repo_root, out_dir
+        # 门控清单完整性扫描读的测试目录：就是检出里的 tests/（第 4、11、25 步跑的也是它）。参数只供测试换成合成的目录。
+        self.tests_dir = repo_root / "tests" if tests_dir is None else tests_dir
         self.env = dict(os.environ if env is None else env)
         self.timeout, self.only = timeout, only
         self.runner, self.lean_probe = runner, lean_probe
@@ -345,8 +347,11 @@ def compare_candidate_sets(frozen: dict[str, Any], fresh: dict[str, Any]) -> dic
 
 
 _EXPLICIT = re.compile(r"^(binary_missing:\w+|lean_unavailable|module_not_on_this_sha:[\w.]+|symlink_not_permitted|checkout_dirty:\w+|python_too_old)")
-# 顺序即优先级。前两条排在二进制之前：INT-1 那条跳过原因里也有“pm-atlas”字样，但它说的是平台，不是缺二进制。
-_KEYWORDS = (("不含 referenced_decls", "pm_atlas_output_outdated"),
+# 顺序即优先级。硬链接那条排在最前：它的原文后面跟着操作系统的报错，里面有临时目录的路径，路径里碰巧有“Lean”“pm-atlas”
+# 这类字样时不能被后面的关键词认走。接下来两条排在二进制之前：INT-1 那条跳过原因里也有“pm-atlas”字样，但它说的是平台，不是缺二进制。
+# INT-3 的“不能创建符号链接或硬链接”仍按符号链接记（原文同时说了两种，没有只说硬链接的）。
+_KEYWORDS = (("lacks hard links", "hardlink_not_supported"),
+             ("不含 referenced_decls", "pm_atlas_output_outdated"),
              ("Windows 上不能直接执行", "platform_not_supported"),
              ("目录权限位挡不住", "permission_bits_not_enforced"),
              ("PM_ATLAS_BIN", "binary_missing:PM_ATLAS_BIN"), ("pm-atlas", "binary_missing:PM_ATLAS_BIN"),
@@ -355,6 +360,9 @@ _KEYWORDS = (("不含 referenced_decls", "pm_atlas_output_outdated"),
              ("符号链接", "symlink_not_permitted"), ("symlink", "symlink_not_permitted"),
              ("research.ranked_replay 不可导入", "module_not_on_this_sha:research.ranked_replay"),
              ("repro receipt not yet generated", "committed_file_missing"), ("Lean", "lean_unavailable"))
+# `Path.hardlink_to` 是 3.10 才有的标准库接口。低于 3.10 的解释器上调用它的用例报这一句 AttributeError：
+# 是解释器的原因，说明不了被测代码的对错。只认这一句原文，不按测试文件整个放过。
+_PY310_ONLY_API = re.compile(r"^AttributeError: '\w*Path' object has no attribute 'hardlink_to'$")
 
 
 def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
@@ -377,6 +385,8 @@ def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
     if (kind == "error" and python_version is not None and python_version < MIN_PYTHON
             and str(result.get("id", "")).split(".")[0] in catalog.MODERN_PYTHON_TEST_MODULES):
         return "not_available", "python_too_old"  # 被测实现在这个解释器上跑不起来；报错说明不了模块的对错
+    if kind == "error" and python_version is not None and python_version < MIN_PYTHON and _PY310_ONLY_API.match(message):
+        return "not_available", "python_too_old"  # 用例自己调用了 3.10 才有的标准库接口
     return "failed", "test_failure" if kind in ("failure", "unexpected_success") else "test_error"
 
 
@@ -655,10 +665,19 @@ def gated_catalogue() -> dict[str, Any]:
 
 
 def h_gated(ctx: Context, proc: Completed) -> dict[str, Any]:
+    """按编号补跑清单里的用例；同时静态扫描检出里的 `tests/`，核对清单是不是完整（`gate_scan`）。
+
+    扫描结果进这一步的输出（确定性段）。清单不完整时这一步 `failed`（`gated_catalogue_incomplete:<数>`），
+    即使清单里的用例全部通过：清单外的带门控用例，真实分支跑没跑，这一步没有逐条核对过。
+    清单里的用例本身有失败时，原因代码仍是 `tests_failed:<数>`；扫描结果照样写在输出里。例外清单里对不上的条目只记录，不改状态。
+    """
+    catalogue = gated_catalogue()
+    scan = gate_scan.check_catalogue(catalogue, ctx.tests_dir)
     results = _probe_results(ctx, proc, "gated-tests.json")
     if isinstance(results, dict):
+        results["outputs"] = {"catalogue_scan": scan}
         return results
-    spec = {t["id"]: t for t in gated_catalogue()["tests"]}
+    spec = {t["id"]: t for t in catalogue["tests"]}
     present = ctx.environment["binaries_present"]
     tests, messages = [], {}
     for r in results:
@@ -673,8 +692,11 @@ def h_gated(ctx: Context, proc: Completed) -> dict[str, Any]:
             messages[r["id"]] = r["message"]
     groups = sorted({t["group"] for t in tests})
     outputs = {"tests": tests, "counts": summarize_tests(tests),
-               "by_group": {g: summarize_tests([t for t in tests if t["group"] == g]) for g in groups}}
-    return tests_outcome(tests, outputs, {"messages": messages})
+               "by_group": {g: summarize_tests([t for t in tests if t["group"] == g]) for g in groups}, "catalogue_scan": scan}
+    result = tests_outcome(tests, outputs, {"messages": messages})
+    if result["status"] != "failed" and not scan["complete"]:
+        return outcome("failed", f"gated_catalogue_incomplete:{gate_scan.gap_count(scan)}", outputs, local={"messages": messages})
+    return result
 
 
 def h_matrix_tests(ctx: Context, proc: Completed) -> dict[str, Any]:

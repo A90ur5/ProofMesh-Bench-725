@@ -97,6 +97,7 @@ _REASON_TEXT = {
     "nested_assembly_run": "当前进程本身由总装工具的测试步骤启动，不再嵌套运行测试步骤",
     "lean_unavailable": "没有与槽位匹配的 Lean（需要 leanprover/lean4:v4.36.0，githash 与 slot.json 一致）",
     "symlink_not_permitted": "本机不允许创建符号链接，无法构造该负例",
+    "hardlink_not_supported": "本机的文件系统不支持硬链接，无法构造该负例",
     "platform_not_supported": "这条用例在本机的操作系统上不能执行（用例自己写明的平台限制）",
     "permission_bits_not_enforced": "本机的目录权限位挡不住读写（管理员账户或 Windows），无法构造该负例",
     "git_unavailable": "不在 Git 检出目录里，或 git 命令不可用，取不到 HEAD",
@@ -115,7 +116,7 @@ _REASON_TEXT = {
     "pm_atlas_output_outdated": "pm-atlas 在，但它产出的图谱缺少测试需要的字段（二进制版本过旧）",
     "skip_reason_unclassified": "测试自行跳过，原因未能归类（原文见 local 段）",
     "output_unparseable": "命令的输出不是预期的格式",
-    "python_too_old": "解释器低于 3.10，这一步调用的仓内命令或这条用例导入的实现在这个版本上跑不起来",
+    "python_too_old": "解释器低于 3.10，这一步调用的仓内命令、这条用例导入的实现或它用到的标准库接口在这个版本上跑不起来",
 }
 _REASON_PREFIX = {
     "binary_missing": "环境变量 {} 未设置或指向的文件不存在",
@@ -127,6 +128,8 @@ _REASON_PREFIX = {
     "tests_skipped": "全量测试里有 {} 条被跳过（执行数与跳过数见 outputs）",
     "tests_not_run": "有 {} 条测试没有执行（逐条原因见 outputs.tests）",
     "tests_failed": "有 {} 条测试失败或报错",
+    "gated_catalogue_incomplete": "门控测试清单不完整：静态扫描 tests/ 发现 {} 处（清单外的带门控用例、清单没有声明的二进制或符号链接、"
+                                  "文件里找不到的清单编号、读不了的测试文件），逐条见 outputs.catalogue_scan",
     "output_unreadable": "读不到或解析不了输出文件 {}",
     "chain_broken": "证据链在 {} 这一跳对不上，或这一跳的摘要缺失",
     "candidate_not_in_manifest": "导出的输入清单里没有候选 {}",

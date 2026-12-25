@@ -1,6 +1,6 @@
 {
  "schema": "pm725.assembly.gated-tests/v1",
- "note": "需要二进制、槽位 Lean、符号链接权限或某个模块才会执行真实分支的测试。编号按 `unittest discover -s tests` 的写法（模块.类.方法；只写到类表示整类）。issue62_* 两组是对 #62“6 个 pm-atlas 相关跳过和 1 个符号链接负例”的推断，GitHub 上没有逐条列出，需要维护者确认。gate 是缺了就跳过（或报错）的条件，一条用例有几个条件时用 + 连起来；除三个二进制的环境变量名、lean、symlink 之外，还有 hardlink（硬链接）、platform:posix（用带 #! 行的脚本充当可执行文件，Windows 上跑不了）、permission_bits（要靠目录权限位挡住读写，管理员账户或 Windows 上挡不住）、module:<模块>、committed_file。silent_gates 是缺了不跳过、改走替身分支或提前返回的条件，unittest 照样报 ok，工具在条件不满足时把这样的用例记为 not_available。",
+ "note": "需要二进制、槽位 Lean、符号链接权限或某个模块才会执行真实分支的测试。编号按 `unittest discover -s tests` 的写法（模块.类.方法；只写到类表示整类）。issue62_* 两组是对 #62“6 个 pm-atlas 相关跳过和 1 个符号链接负例”的推断，GitHub 上没有逐条列出，需要维护者确认。gate 是缺了就跳过（或报错）的条件，一条用例有几个条件时用 + 连起来；除三个二进制的环境变量名、lean、symlink 之外，还有 hardlink（硬链接）、platform:posix（用带 #! 行的脚本充当可执行文件，Windows 上跑不了）、permission_bits（要靠目录权限位挡住读写，管理员账户或 Windows 上挡不住）、module:<模块>、committed_file。silent_gates 是缺了不跳过、改走替身分支或提前返回的条件，unittest 照样报 ok，工具在条件不满足时把这样的用例记为 not_available。scan_exceptions 是清单完整性扫描（gate_scan.py，第 11 步与 check-catalogue 使用）的例外，逐条带理由：excluded_files 是不扫描的测试文件，seen_but_not_gated 是扫描看得到迹象但不是门控的用例，stand_in_binary 是已在清单里、所碰的二进制变量指向用例自带替身的用例（signs 是不要求清单声明的那几项）。",
  "groups": {
   "issue62_pm_atlas_6": "推断：#62 所说的 6 个 pm-atlas 相关跳过",
   "issue62_symlink_1": "推断：#62 所说的 1 个符号链接负例",
@@ -13,6 +13,20 @@
   "wider_other": "依赖已提交文件的用例（文件不在时跳过）",
   "wider_hardlink": "依赖硬链接的用例（文件系统不支持硬链接时跳过）",
   "int_modules": "INT-1、INT-3 与本单测试文件里带门控的用例；对应模块合入之前，前两者不在 dev 上。INT-3 有两条要等 INT-2（research.ranked_replay）也在才执行。INT-2 的测试文件没有带门控的用例"
+ },
+ "scan_exceptions": {
+  "excluded_files": [
+   {"file": "test_int4_assembly.py", "reason": "本单自己的测试文件：门控只在 RealStepTests，清单里按整类收录；其余用例用假进程和写在字符串里的样本，源码里出现的变量名、symlink 与 skip 字样不是门控"}
+  ],
+  "seen_but_not_gated": [
+   {"id": "test_m3_review_fixes.TestRound3Provenance.test_missing_pm_atlas_binary_is_never_verified", "reason": "用例自己把 PM_ATLAS_BIN 改成空串来测解析逻辑，断言与本机有没有二进制无关"},
+   {"id": "test_m3_review_fixes.TestRound3Provenance.test_pm_atlas_bin_never_resolved_from_path_or_cwd", "reason": "用例自己把 PM_ATLAS_BIN 改成空串来测解析逻辑（不搜 PATH 与当前目录），断言与本机有没有二进制无关"},
+   {"id": "test_m3_review_fixes.TestRound3Provenance.test_unsafe_rel_path_and_oversize_source_rejected", "reason": "只把二进制当占位参数（没有时用解释器顶替），断言与有没有二进制无关"},
+   {"id": "test_int1_multi_premise.CliTests.test_cli_tests_do_not_inherit_the_ambient_pm_atlas", "reason": "INT-1 的用例：它把变量指到一个不存在的路径，测的正是“默认不读本机的 pm-atlas”"}
+  ],
+  "stand_in_binary": [
+   {"id": "test_int1_multi_premise.CliTests.test_a_disagreeing_pm_atlas_binary_gives_the_same_answer_through_run_export_and_recheck", "signs": ["PM_ATLAS_BIN"], "reason": "在清单里（另有平台门控），但碰到的二进制变量指向用例自己写的替身脚本，不是本机的二进制：这一项不要求清单声明"}
+  ]
  },
  "tests": [
   {"group": "issue62_pm_atlas_6", "gate": "PM_ATLAS_BIN", "id": "test_m3_review_fixes.TestM3ClosedDerivationPipeline.test_cli_dispatch_and_ingest_with_derivation_context"},
