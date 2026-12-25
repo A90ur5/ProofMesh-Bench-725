@@ -586,6 +586,12 @@ class StatusSemanticsTests(Base):
             ({"outcome": "skipped", "message": "本机的目录权限位挡不住写入（管理员账户或 Windows），无法用只读目录构造这一种情况；上面的替身用例已覆盖同一条路径"},
              absent, ("skipped", "permission_bits_not_enforced")),
             ({"outcome": "skipped", "message": "本机不能创建符号链接或硬链接，无法构造这一种改法：OSError"}, absent, ("skipped", "symlink_not_permitted")),
+            # INT-3 只说硬链接的那一条（`drop_previous` 的硬链接一段）：按硬链接记，不落到“归不了类”
+            ({"outcome": "skipped", "message": "本机不能创建硬链接，无法构造这一种情况：PermissionError"}, absent, ("skipped", "hardlink_not_supported")),
+            # 同一条用例里硬链接一段、符号链接一段各跳过一次：两个原因都写出来
+            ({"outcome": "skipped", "message": "本机不能创建硬链接，无法构造这一种情况：PermissionError",
+              "skip_messages": ["本机不能创建硬链接，无法构造这一种情况：PermissionError", "本机不能创建符号链接，无法构造这一种情况：PermissionError"]},
+             absent, ("skipped", "skip_reasons_differ:hardlink_not_supported+symlink_not_permitted")),
             # #66 的硬链接用例：原文后面跟着操作系统的报错和两个临时路径。路径里碰巧有别的关键词（Lean、pm-atlas、symlink）时，
             # 仍然是硬链接这一条，不能被认成缺 Lean 或缺二进制
             ({"outcome": "skipped", "message": "filesystem lacks hard links: [Errno 1] Operation not permitted: '/tmp/x/review.json' -> '/tmp/x/external'"},
@@ -622,6 +628,9 @@ class StatusSemanticsTests(Base):
             with self.subTest(result=result, binaries=binaries):
                 self.assertEqual(steps.classify_test(result, binaries), want)
         self.assertEqual(steps._KEYWORDS[0], ("lacks hard links", "hardlink_not_supported"))  # 排在最前，见上面带路径的三条
+        # INT-3 那条用例现在有只因硬链接而跳过的一段，清单的 gate 写了出来
+        int3_drop = "test_int3_blind_three_arm.TestEnvironmentRecord.test_a_failed_record_write_leaves_no_temporary_file_and_no_stale_record"
+        self.assertEqual([t["gate"] for t in load_json(PKG / "gated_tests.json")["tests"] if t["id"] == int3_drop], ["permission_bits+symlink+hardlink"])
         # INT-3 那条“research.ranked_replay 不可导入”的跳过已随镜像一起删掉，关键词表里不再留它
         self.assertFalse([word for word, _ in steps._KEYWORDS if "ranked_replay" in word])
         self.assertEqual(reason_text("hardlink_not_supported"), "本机的文件系统不支持硬链接，无法构造该负例")
@@ -1901,8 +1910,9 @@ class CatalogueCompletenessTests(Base):
                                   "undeclared_signs": 0, "ids_not_found": 0, "unreadable_files": 0, "stale_exceptions": 0})
                 self.assertEqual(report.exit_code_for(rep), 0)
                 # 0.8.0 起报告多了扫描这一块；0.9.0 改的是 INT-2、INT-3 的步骤；0.10.0 起扫描结果多了 ids_without_test_file；
-                # 0.11.0 起跳过的次数与被跳过的用例数分开报，探针一条用例只写一条结果
-                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.11.0")
+                # 0.11.0 起跳过的次数与被跳过的用例数分开报，探针一条用例只写一条结果；
+                # 0.12.0 起文档字符串那一行不当开头行读，旧写法里接在同一行的开头行认得出，INT-3 一条用例的 gate 多了硬链接
+                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.12.0")
                 # 合成的树里只有一个测试模块：清单里别的编号所在的文件都不在。这不改“完整”，报告逐条写明
                 absent = scan["ids_without_test_file"]
                 self.assertEqual(len(absent), len(load_json(PKG / "gated_tests.json")["tests"]) - (1 if tests else 0))
@@ -3027,7 +3037,7 @@ class DecideTests(Base):
             return reseal(out)
 
         self.assertEqual({s["decision"] for s in self.decisions().values()}, {"go"})
-        for version in ("pm725-assembly/0.9.0", "pm725-assembly/0.10.0", "pm725-assembly/0.12.0", "", None, 7, ...):
+        for version in ("pm725-assembly/0.9.0", "pm725-assembly/0.11.0", "pm725-assembly/0.13.0", "", None, 7, ...):
             with self.subTest(version=version):
                 # 两份报告出自同一个旧版本、彼此逐字节一致：别的条件全部满足，只差这一条
                 rep, rerun = versioned(self.report, version), versioned(self.rerun, version)
@@ -3035,7 +3045,7 @@ class DecideTests(Base):
                 for name, session in got["sessions"].items():
                     self.assertEqual((session["decision"], [(b["code"], b["class"]) for b in session["blockers"]]),
                                      ("conditional", [("report_tool_version_differs", "missing")]), name)
-                    self.assertIn("'pm725-assembly/0.11.0'", session["blockers"][0]["detail"])
+                    self.assertIn("'pm725-assembly/0.12.0'", session["blockers"][0]["detail"])
                 self.assertIn("report_tool_version_differs", decide.render_markdown(got))
 
     def test_go_needs_everything_at_once(self) -> None:
@@ -3710,9 +3720,84 @@ FIXTURE_SOURCE = (
     '    def test_b(self):\n'
     '        pass\n'
 )
-# 下面是真实解释器对这三棵树打在标准错误上的原文（`python -m unittest discover -s <树> -p "test_*.py" -v`），一字未改：
+# 第四棵：文档字符串的第一行写成 `词 (带点的名字)` 的样子。`-v` 把文档第一行单独打一行，跳过的结论接在它后面；
+# 这一行不是另一条用例的开头行。
+DOCLINE = "test_docline_int4"
+DOCLINE_SOURCE = (
+    'import unittest\n'
+    '\n'
+    '\n'
+    'class T(unittest.TestCase):\n'
+    '    def test_exact(self):\n'
+    '        """probe (some.other.module)"""\n'
+    '        self.skipTest("symlink creation not permitted")\n'
+    '\n'
+    '    def test_ok(self):\n'
+    '        """fine (research.assembly)"""\n'
+    '\n'
+    '    def test_real(self):\n'
+    '        """check (research.assembly) handles sub-tests."""\n'
+    '        for shape in ("a", "b"):\n'
+    '            with self.subTest(shape=shape):\n'
+    '                self.skipTest(f"symlink creation not permitted: {shape}")\n'
+    '\n'
+    '    def test_then_whole(self):\n'
+    '        """again (research.assembly)"""\n'
+    '        with self.subTest(shape="a"):\n'
+    '            self.skipTest("PM_ATLAS_BIN not set: a")\n'
+    '        self.skipTest("Lean slot unavailable: whole test")\n'
+)
+# 第五棵：有子测试失败的用例后面跟着被跳过的用例。3.10 及以前失败的子测试什么都不打，下一条用例的开头行接在同一行；
+# 3.11 起失败的子测试自己占一行。这棵树的运行以 1 退出。
+CHAIN = "test_chain_int4"
+CHAIN_SOURCE = (
+    'import unittest\n'
+    '\n'
+    '\n'
+    'class T(unittest.TestCase):\n'
+    '    def test_a_fails_in_a_sub_test(self):\n'
+    '        with self.subTest(shape="a"):\n'
+    '            self.fail("a failing sub-test")\n'
+    '\n'
+    '    def test_b_skips_twice(self):\n'
+    '        for shape in ("a", "b"):\n'
+    '            with self.subTest(shape=shape):\n'
+    '                self.skipTest(f"symlink creation not permitted: {shape}")\n'
+    '\n'
+    '    def test_c_fails_and_has_a_docstring(self):\n'
+    '        """The failing test has a docstring."""\n'
+    '        with self.subTest(shape="a"):\n'
+    '            self.fail("a failing sub-test")\n'
+    '\n'
+    '    def test_d_fails_too(self):\n'
+    '        with self.subTest(shape="a"):\n'
+    '            self.fail("a failing sub-test")\n'
+    '\n'
+    '    def test_e_skips_and_has_a_docstring(self):\n'
+    '        """The skipped test has a docstring."""\n'
+    '        self.skipTest("Lean slot unavailable")\n'
+    '\n'
+    '    def test_f_ok(self):\n'
+    '        pass\n'
+)
+# 第六棵：`setUpModule` 里跳过，整个模块的用例都没有运行。
+MODFIX = "test_modfixture_int4"
+MODFIX_SOURCE = (
+    'import unittest\n'
+    '\n'
+    '\n'
+    'def setUpModule():\n'
+    '    raise unittest.SkipTest("PM_ATLAS_BIN not set: whole module")\n'
+    '\n'
+    '\n'
+    'class M(unittest.TestCase):\n'
+    '    def test_a(self):\n'
+    '        pass\n'
+)
+# 下面是真实解释器对这六棵树打在标准错误上的原文（`python -m unittest discover -s <树> -p "test_*.py" -v`），一字未改：
 # CPython 3.13.18 与 3.9.25，Linux。3.11 起子测试各占一行、带完整编号；之前只有不带用例名的续行。
 # 两种写法各存一份；运行这些用例的解释器自己的那一种，另在用例里现场生成。
+# 只有一处不是原文：第五棵树的回溯里测试树所在的临时目录写成了 `<tree>`（原文是一个本机路径）。
 STORED_STDERR = {
     (SUBSKIP, '3.13'): (
         'test_all_sub_skip (test_subskip_int4.T.test_all_sub_skip) ... \n'
@@ -3799,6 +3884,149 @@ STORED_STDERR = {
         '\n'
         'OK (skipped=2)\n'
     ),
+    (DOCLINE, '3.13'): (
+        'test_exact (test_docline_int4.T.test_exact)\n'
+        "probe (some.other.module) ... skipped 'symlink creation not permitted'\n"
+        'test_ok (test_docline_int4.T.test_ok)\n'
+        'fine (research.assembly) ... ok\n'
+        'test_real (test_docline_int4.T.test_real)\n'
+        'check (research.assembly) handles sub-tests. ... \n'
+        "  test_real (test_docline_int4.T.test_real) (shape='a')\n"
+        "check (research.assembly) handles sub-tests. ... skipped 'symlink creation not permitted: a'\n"
+        "  test_real (test_docline_int4.T.test_real) (shape='b')\n"
+        "check (research.assembly) handles sub-tests. ... skipped 'symlink creation not permitted: b'\n"
+        'test_then_whole (test_docline_int4.T.test_then_whole)\n'
+        'again (research.assembly) ... \n'
+        "  test_then_whole (test_docline_int4.T.test_then_whole) (shape='a')\n"
+        "again (research.assembly) ... skipped 'PM_ATLAS_BIN not set: a'\n"
+        'test_then_whole (test_docline_int4.T.test_then_whole)\n'
+        "again (research.assembly) ... skipped 'Lean slot unavailable: whole test'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 4 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=5)\n'
+    ),
+    (DOCLINE, '3.9'): (
+        'test_exact (test_docline_int4.T)\n'
+        "probe (some.other.module) ... skipped 'symlink creation not permitted'\n"
+        'test_ok (test_docline_int4.T)\n'
+        'fine (research.assembly) ... ok\n'
+        'test_real (test_docline_int4.T)\n'
+        "check (research.assembly) handles sub-tests. ... skipped 'symlink creation not permitted: a'\n"
+        "skipped 'symlink creation not permitted: b'\n"
+        'test_then_whole (test_docline_int4.T)\n'
+        "again (research.assembly) ... skipped 'PM_ATLAS_BIN not set: a'\n"
+        "skipped 'Lean slot unavailable: whole test'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 4 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=5)\n'
+    ),
+    (CHAIN, '3.13'): (
+        'test_a_fails_in_a_sub_test (test_chain_int4.T.test_a_fails_in_a_sub_test) ... \n'
+        "  test_a_fails_in_a_sub_test (test_chain_int4.T.test_a_fails_in_a_sub_test) (shape='a') ... FAIL\n"
+        'test_b_skips_twice (test_chain_int4.T.test_b_skips_twice) ... \n'
+        "  test_b_skips_twice (test_chain_int4.T.test_b_skips_twice) (shape='a') ... skipped 'symlink creation not permitted: a'\n"
+        "  test_b_skips_twice (test_chain_int4.T.test_b_skips_twice) (shape='b') ... skipped 'symlink creation not permitted: b'\n"
+        'test_c_fails_and_has_a_docstring (test_chain_int4.T.test_c_fails_and_has_a_docstring)\n'
+        'The failing test has a docstring. ... \n'
+        "  test_c_fails_and_has_a_docstring (test_chain_int4.T.test_c_fails_and_has_a_docstring) (shape='a')\n"
+        'The failing test has a docstring. ... FAIL\n'
+        'test_d_fails_too (test_chain_int4.T.test_d_fails_too) ... \n'
+        "  test_d_fails_too (test_chain_int4.T.test_d_fails_too) (shape='a') ... FAIL\n"
+        'test_e_skips_and_has_a_docstring (test_chain_int4.T.test_e_skips_and_has_a_docstring)\n'
+        "The skipped test has a docstring. ... skipped 'Lean slot unavailable'\n"
+        'test_f_ok (test_chain_int4.T.test_f_ok) ... ok\n'
+        '\n'
+        '======================================================================\n'
+        "FAIL: test_a_fails_in_a_sub_test (test_chain_int4.T.test_a_fails_in_a_sub_test) (shape='a')\n"
+        '----------------------------------------------------------------------\n'
+        'Traceback (most recent call last):\n'
+        '  File "<tree>/test_chain_int4.py", line 7, in test_a_fails_in_a_sub_test\n'
+        '    self.fail("a failing sub-test")\n'
+        '    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n'
+        'AssertionError: a failing sub-test\n'
+        '\n'
+        '======================================================================\n'
+        "FAIL: test_c_fails_and_has_a_docstring (test_chain_int4.T.test_c_fails_and_has_a_docstring) (shape='a')\n"
+        'The failing test has a docstring.\n'
+        '----------------------------------------------------------------------\n'
+        'Traceback (most recent call last):\n'
+        '  File "<tree>/test_chain_int4.py", line 17, in test_c_fails_and_has_a_docstring\n'
+        '    self.fail("a failing sub-test")\n'
+        '    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n'
+        'AssertionError: a failing sub-test\n'
+        '\n'
+        '======================================================================\n'
+        "FAIL: test_d_fails_too (test_chain_int4.T.test_d_fails_too) (shape='a')\n"
+        '----------------------------------------------------------------------\n'
+        'Traceback (most recent call last):\n'
+        '  File "<tree>/test_chain_int4.py", line 21, in test_d_fails_too\n'
+        '    self.fail("a failing sub-test")\n'
+        '    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n'
+        'AssertionError: a failing sub-test\n'
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 6 tests in 0.001s\n'
+        '\n'
+        'FAILED (failures=3, skipped=3)\n'
+    ),
+    (CHAIN, '3.9'): (
+        "test_a_fails_in_a_sub_test (test_chain_int4.T) ... test_b_skips_twice (test_chain_int4.T) ... skipped 'symlink creation not permitted: a'\n"
+        "skipped 'symlink creation not permitted: b'\n"
+        'test_c_fails_and_has_a_docstring (test_chain_int4.T)\n'
+        'The failing test has a docstring. ... test_d_fails_too (test_chain_int4.T) ... test_e_skips_and_has_a_docstring (test_chain_int4.T)\n'
+        "The skipped test has a docstring. ... skipped 'Lean slot unavailable'\n"
+        'test_f_ok (test_chain_int4.T) ... ok\n'
+        '\n'
+        '======================================================================\n'
+        "FAIL: test_a_fails_in_a_sub_test (test_chain_int4.T) (shape='a')\n"
+        '----------------------------------------------------------------------\n'
+        'Traceback (most recent call last):\n'
+        '  File "<tree>/test_chain_int4.py", line 7, in test_a_fails_in_a_sub_test\n'
+        '    self.fail("a failing sub-test")\n'
+        'AssertionError: a failing sub-test\n'
+        '\n'
+        '======================================================================\n'
+        "FAIL: test_c_fails_and_has_a_docstring (test_chain_int4.T) (shape='a')\n"
+        'The failing test has a docstring.\n'
+        '----------------------------------------------------------------------\n'
+        'Traceback (most recent call last):\n'
+        '  File "<tree>/test_chain_int4.py", line 17, in test_c_fails_and_has_a_docstring\n'
+        '    self.fail("a failing sub-test")\n'
+        'AssertionError: a failing sub-test\n'
+        '\n'
+        '======================================================================\n'
+        "FAIL: test_d_fails_too (test_chain_int4.T) (shape='a')\n"
+        '----------------------------------------------------------------------\n'
+        'Traceback (most recent call last):\n'
+        '  File "<tree>/test_chain_int4.py", line 21, in test_d_fails_too\n'
+        '    self.fail("a failing sub-test")\n'
+        'AssertionError: a failing sub-test\n'
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 6 tests in 0.001s\n'
+        '\n'
+        'FAILED (failures=3, skipped=3)\n'
+    ),
+    (MODFIX, '3.13'): (
+        "setUpModule (test_modfixture_int4) ... skipped 'PM_ATLAS_BIN not set: whole module'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 0 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=1)\n'
+    ),
+    (MODFIX, '3.9'): (
+        "skipped 'PM_ATLAS_BIN not set: whole module'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 0 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=1)\n'
+    ),
 }
 SUBSKIP_IDS = [f"{SUBSKIP}.T.{name}" for name in ("test_all_sub_skip", "test_mixed", "test_noise", "test_ok", "test_plain",
                                                   "test_sub_then_plain_skip")] + [f"{SUBSKIP}.U.test_messages_agree"]
@@ -3836,17 +4064,18 @@ class SkipEventTests(Base):
         (root / f"{module}.py").write_text(source, encoding="utf-8")
         return root
 
-    def live_stderr(self, module: str, source: str) -> str:
+    def live_stderr(self, module: str, source: str, exit_code: int = 0) -> str:
         """用运行本用例的解释器对合成的树真跑一遍 `unittest discover -v`，取标准错误。"""
         root = self.tree(f"live-{module}", module, source)
         done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(root), "-p", "test_*.py", "-v"], cwd=self.tmp,
                               capture_output=True, encoding="utf-8", timeout=300, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.returncode, exit_code, done.stderr)
         return done.stderr
 
-    def texts(self, module: str, source: str) -> dict[str, str]:
+    def texts(self, module: str, source: str, exit_code: int = 0) -> dict[str, str]:
         """同一棵树的三份输出：当前解释器现场打的，加上存下来的两种写法。"""
-        return {"live": self.live_stderr(module, source), "stored 3.13": STORED_STDERR[module, "3.13"], "stored 3.9": STORED_STDERR[module, "3.9"]}
+        return {"live": self.live_stderr(module, source, exit_code), "stored 3.13": STORED_STDERR[module, "3.13"],
+                "stored 3.9": STORED_STDERR[module, "3.9"]}
 
     def test_skip_events_and_skipped_methods_are_counted_separately_in_both_output_formats(self) -> None:
         texts = self.texts(SUBSKIP, SUBSKIP_SOURCE)
@@ -3935,8 +4164,16 @@ class SkipEventTests(Base):
         live = steps.parse_unittest_verbose(self.live_stderr(FIXTURE, FIXTURE_SOURCE))
         self.assertIn(live, (new, old))
 
-    def test_a_test_s_own_stderr_lines_are_not_read_as_more_skips_than_before(self) -> None:
+    def test_which_of_a_test_s_own_stderr_lines_are_read_as_skips_and_which_are_not(self) -> None:
         ok = "\n" + "-" * 70 + "\nRan 1 test in 0.001s\n\nOK\n"
+        # 有一种是 0.11.0 起多认的：用例照 unittest 的格式打出带自己编号的子测试行。它与真的子测试行一字不差，分不出来；
+        # 多认出来的次数比汇总行多，这一步按对不上处理（failed），不会因此读成通过或读成“跳过 1 次”。
+        forged = ("test_a (test_x.T.test_a) ... \n  test_a (test_x.T.test_a) (i=0) ... skipped 'real'\n"
+                  "  test_a (test_x.T.test_a) (i=1) ... skipped 'printed by the test'\n")
+        parsed = steps.parse_unittest_verbose(forged + ok.replace("OK", "OK (skipped=1)"))
+        self.assertEqual((parsed["skipped"], parsed["skip_events_listed"], parsed["skip_list_complete"], parsed["executed"]), (2, 2, False, None))
+        rep = self.world("forged", tweak={"unittest": (0, "", forged + ok.replace("OK", "OK (skipped=1)"))}).report("r")
+        self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
         noise = [
             # 3.11 起的写法里，不带用例名的 `skipped '…'` 从来不是 unittest 打的：子测试跳过之后跟着这样一行也不认
             "test_a (test_x.T.test_a) ... \n  test_a (test_x.T.test_a) (i=0) ... skipped 'real'\nskipped 'printed by the test'\n",
@@ -3956,6 +4193,104 @@ class SkipEventTests(Base):
         for listing in ("test_a (test_x.T.test_a) ... \nskipped 'x'\nok\n", "test_a (test_x.T) ... \nskipped 'x'\nok\n"):
             parsed = steps.parse_unittest_verbose(listing + ok)
             self.assertEqual((parsed["skipped"], parsed["skip_list_complete"], parsed["executed"]), (0, True, 1))
+
+    def test_a_docstring_line_shaped_like_a_test_header_is_not_read_as_another_test(self) -> None:
+        """文档字符串的第一行写成 `词 (带点的名字)`：`-v` 把它单独打一行，跳过的结论接在它后面。它不是另一条用例的开头行。"""
+        messages = {f"{DOCLINE}.T.test_exact": ["symlink creation not permitted"],
+                    f"{DOCLINE}.T.test_real": ["symlink creation not permitted: a", "symlink creation not permitted: b"],
+                    f"{DOCLINE}.T.test_then_whole": ["PM_ATLAS_BIN not set: a", "Lean slot unavailable: whole test"]}
+        texts = self.texts(DOCLINE, DOCLINE_SOURCE)
+        self.assertIn("  test_real (test_docline_int4.T.test_real) (shape='a')\ncheck (research.assembly) handles sub-tests. ... skipped '", texts["stored 3.13"])
+        self.assertIn("test_exact (test_docline_int4.T)\nprobe (some.other.module) ... skipped 'symlink creation not permitted'\n", texts["stored 3.9"])
+        outputs = {}
+        for number, (name, text) in enumerate(texts.items()):
+            with self.subTest(output=name):
+                parsed = steps.parse_unittest_verbose(text)
+                self.assertEqual(parsed["skip_messages"], messages)  # 没有 `research.assembly.check`、`some.other.module.probe` 这样的编号
+                self.assertEqual((parsed["ran"], parsed["skipped"], parsed["skip_events_listed"], parsed["skipped_methods"], parsed["executed"],
+                                  parsed["skip_list_complete"]), (4, 5, 5, 3, 1, True))
+                rep = self.world(f"w{number}", tweak={"unittest": (0, "", text)}).report("r")
+                got = self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:5")
+                self.assertEqual(got["outputs"]["skipped_tests"], sorted(messages))
+                self.assertEqual(got["outputs"]["tests_with_several_skips"], {f"{DOCLINE}.T.test_real": 2, f"{DOCLINE}.T.test_then_whole": 2})
+                self.assertEqual(rep["deterministic"]["totals"]["uncatalogued_skips"], sorted(messages))  # 判定点的是真的那条用例
+                outputs[name] = got["outputs"]
+        self.assertEqual(outputs.get("stored 3.13"), outputs.get("stored 3.9"))  # 两种写法读出来逐项相同
+        # 续行只记在本机段：带文档的用例照样认得出它的续行
+        self.assertEqual(steps.parse_unittest_verbose(texts["stored 3.9"])["skips_on_bare_lines"],
+                         {f"{DOCLINE}.T.test_real": 1, f"{DOCLINE}.T.test_then_whole": 1})
+
+    def test_in_the_old_format_a_header_that_follows_a_test_without_a_result_on_the_same_line_is_read(self) -> None:
+        """3.10 及以前：有子测试失败的用例什么结论都不打，也不换行，下一条用例的开头行接在同一行。跳过记在跳过的那条名下。"""
+        messages = {f"{CHAIN}.T.test_b_skips_twice": ["symlink creation not permitted: a", "symlink creation not permitted: b"],
+                    f"{CHAIN}.T.test_e_skips_and_has_a_docstring": ["Lean slot unavailable"]}
+        failed = [f"{CHAIN}.T.{name}" for name in ("test_a_fails_in_a_sub_test", "test_c_fails_and_has_a_docstring", "test_d_fails_too")]
+        texts = self.texts(CHAIN, CHAIN_SOURCE, exit_code=1)
+        old = texts["stored 3.9"]
+        self.assertIn("test_a_fails_in_a_sub_test (test_chain_int4.T) ... test_b_skips_twice (test_chain_int4.T) ... skipped '", old)
+        self.assertIn("\nThe failing test has a docstring. ... test_d_fails_too (test_chain_int4.T) ... test_e_skips_and_has_a_docstring (test_chain_int4.T)\n"
+                      "The skipped test has a docstring. ... skipped 'Lean slot unavailable'\n", old)
+        self.assertNotIn("/", "".join(line for line in old.splitlines() if "File " in line).replace("<tree>/test_chain_int4.py", ""))  # 回溯里没有留本机路径
+        outputs = {}
+        for number, (name, text) in enumerate(texts.items()):
+            with self.subTest(output=name):
+                parsed = steps.parse_unittest_verbose(text)
+                self.assertEqual((parsed["skip_messages"], parsed["failed_tests"]), (messages, failed))
+                self.assertEqual((parsed["ran"], parsed["skipped"], parsed["skip_events_listed"], parsed["skipped_methods"], parsed["skip_list_complete"]),
+                                 (6, 3, 3, 2, True))
+                rep = self.world(f"w{number}", tweak={"unittest": (1, "", text)}).report("r")
+                got = self.assert_step(rep, "selfcheck.unittest", "failed", "tests_failed:3")  # 有失败，这一步本来就是 failed
+                self.assertEqual((got["outputs"]["skipped_tests"], got["outputs"]["tests_with_several_skips"]),
+                                 (sorted(messages), {f"{CHAIN}.T.test_b_skips_twice": 2}))
+                self.assertEqual(rep["deterministic"]["totals"]["uncatalogued_skips"], sorted(messages))
+                outputs[name] = got["outputs"]
+        self.assertEqual(outputs.get("stored 3.13"), outputs.get("stored 3.9"))
+        # 认接在同一行的开头行只换“当前是哪条用例”，不多给来由：下面每一种都只读到 1 次跳过，记在所写的编号名下。
+        tail = "\n" + "-" * 70 + "\nRan 2 tests in 0.001s\n\nOK (skipped=1)\n"
+        one_line = {
+            "test_a (test_x.T) ... test_b (test_x.T) ... skipped 'x'\n": "test_x.T.test_b",
+            # 这条用例已经打过结论（来由用掉了），结论后面的字不认
+            "test_a (test_x.T) ... skipped 'x' ... test_b (test_x.T) ... skipped 'y'\n": "test_x.T.test_a",
+            # 3.11 起的写法里，失败的子测试自己占一行，开头行不会接在别的开头行后面：不认
+            "test_a (test_x.T.test_a) ... test_b (test_x.T) ... skipped 'x'\n": "test_x.T.test_a",
+            # 后面既不是 ` ... ` 也不是行尾：不认
+            "test_a (test_x.T) ... test_b (test_x.T) said something ... skipped 'x'\n": "test_x.T.test_a",
+            # 仍然分不清的一种（清单第 6 节写明）：失败的那条自己打了不带换行的字，下一条的开头行就不紧跟在 ` ... ` 后面
+            "test_a (test_x.T) ... noise from the testtest_b (test_x.T) ... skipped 'x'\n": "test_x.T.test_a",
+        }
+        for number, (listing, owner) in enumerate(one_line.items()):
+            with self.subTest(line=number):
+                parsed = steps.parse_unittest_verbose(listing + tail)
+                self.assertEqual((parsed["skip_events_listed"], parsed["skip_list_complete"], parsed["skipped_tests"]), (1, True, [owner]))
+
+    def test_a_fixture_level_skip_stays_uncatalogued_unless_the_whole_class_is_listed(self) -> None:
+        """守着一处写明的局限（清单第 6 节），不是修复：`setUpClass` 里的跳过要整类收录才算在清单内，`setUpModule` 里的怎么收都不算。
+
+        输出里看不到被夹具跳过的是哪几条用例，工具没法确认它们是不是都在清单里；宁可多报一条缺项，不放过。
+        """
+        def uncatalogued(name: str, text: str, *ids: str) -> list:
+            catalogue = {"tests": [{"group": "g", "gate": "lean", "id": ident} for ident in ids], "scan_exceptions": {}}
+            with mock.patch.object(report, "gated_catalogue", return_value=catalogue):
+                rep = self.world(name, tweak={"unittest": (0, "", text)}).report("r")
+            self.assertEqual(self.step(rep, "selfcheck.unittest")["status"], "skipped")
+            return rep["deterministic"]["totals"]["uncatalogued_skips"]
+
+        by_class = STORED_STDERR[FIXTURE, "3.13"]
+        skip = f"{FIXTURE}.Before.test_skip"
+        self.assertEqual(uncatalogued("c1", by_class, skip, f"{FIXTURE}.G.test_a", f"{FIXTURE}.G.test_b"), [f"{FIXTURE}.G.setUpClass"])  # 逐条收全了也不算
+        self.assertEqual(uncatalogued("c2", by_class, skip, f"{FIXTURE}.G"), [])
+        by_module = STORED_STDERR[MODFIX, "3.13"]
+        new = steps.parse_unittest_verbose(by_module)
+        self.assertEqual((new["ran"], new["skipped"], new["skipped_methods"], new["skipped_fixtures"], new["skip_list_complete"]),
+                         (0, 1, 0, [f"{MODFIX}.setUpModule"], True))
+        self.assertEqual(uncatalogued("m1", by_module, f"{MODFIX}.M"), [f"{MODFIX}.setUpModule"])
+        self.assertEqual(uncatalogued("m2", by_module, f"{MODFIX}.M.test_a"), [f"{MODFIX}.setUpModule"])
+        # 旧写法：模块级的跳过只有一行不带名字的 `skipped '…'`，前面没有用例，认不出来；这一步是 failed，不是 skipped
+        old = steps.parse_unittest_verbose(STORED_STDERR[MODFIX, "3.9"])
+        self.assertEqual((old["skipped"], old["skip_events_listed"], old["skipped_fixtures"], old["skip_list_complete"]), (1, 0, [], False))
+        rep = self.world("m-old", tweak={"unittest": (0, "", STORED_STDERR[MODFIX, "3.9"])}).report("r")
+        self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
+        self.assertIn(steps.parse_unittest_verbose(self.live_stderr(MODFIX, MODFIX_SOURCE)), (new, old))
 
     def run_probe(self, tree: Path, *ids: str) -> dict:
         out = self.tmp / f"probe-{tree.name}.json"

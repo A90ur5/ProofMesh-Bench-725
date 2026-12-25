@@ -69,7 +69,7 @@
   {"group": "int_modules", "gate": "symlink", "id": "test_int3_blind_three_arm.TestIsolation.test_symlinked_cache_into_another_arm_is_rejected"},
   {"group": "int_modules", "gate": "symlink", "id": "test_int3_blind_three_arm.TestArmRejectionAtFreeze.test_evidence_that_cannot_be_listed_is_recorded_as_not_copied"},
   {"group": "int_modules", "gate": "symlink+hardlink", "id": "test_int3_blind_three_arm.TestEnvironmentRecord.test_deleting_or_tampering_with_the_record_changes_no_verdict"},
-  {"group": "int_modules", "gate": "permission_bits+symlink", "id": "test_int3_blind_three_arm.TestEnvironmentRecord.test_a_failed_record_write_leaves_no_temporary_file_and_no_stale_record"},
+  {"group": "int_modules", "gate": "permission_bits+symlink+hardlink", "id": "test_int3_blind_three_arm.TestEnvironmentRecord.test_a_failed_record_write_leaves_no_temporary_file_and_no_stale_record"},
   {"group": "int_modules", "gate": "symlink+hardlink", "id": "test_int3_blind_three_arm.TestEnvironmentRecord.test_sample_manifest_skips_the_records_without_opening_them"},
   {"group": "int_modules", "gate": "permission_bits", "id": "test_int3_blind_three_arm.TestDetectionCodes.test_a_directory_that_cannot_be_listed_is_rejected_not_treated_as_empty"},
   {"group": "wider_pm_atlas", "gate": "PM_ATLAS_BIN", "id": "test_m35_semantic_adapter.TestRealDeclarationWalkthrough.test_k3_extraction_masking_reconstruction_and_controls"},

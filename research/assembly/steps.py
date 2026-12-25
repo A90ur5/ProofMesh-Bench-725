@@ -236,6 +236,8 @@ def settle(outputs: dict[str, Any], expectations: list[dict[str, Any]], local: d
 
 _HEADER = re.compile(r"^(\w+) \(([\w.]+)\)")
 _SUBTEST = re.compile(r"^  (\w+) \(([\w.]+)\) [\[(]")  # 3.11 起：子测试的结果各占一行，缩进两格，后面跟 `[消息]` 或 `(参数)`
+# 3.10 及以前：有子测试失败或报错的用例什么结论都不打，下一条用例的开头行直接接在同一行的 ` ... ` 后面
+_INLINE_HEADER = re.compile(r"(?<= \.\.\. )(\w+) \(([\w.]+)\)(?= \.\.\. |$)")
 _SKIP = re.compile(r" \.\.\. skipped (.*)$")
 _BARE_SKIP = re.compile(r"^skipped (.+)$")  # 3.10 及以前：同一条用例的第二次及以后的跳过，只有这半句，另起一行
 _RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
@@ -262,36 +264,63 @@ def unittest_skip_events(listing: str) -> list[tuple[str, str, bool, bool]]:
     之后还可以整条再跳过一次。两种输出各认各的写法：
 
     - 3.11 及以后：`方法 (模块.类.方法) ... ` 一行开头，子测试各占一行 `  方法 (模块.类.方法) (参数) ... skipped '原因'`；
-      子测试之后整条再跳过时，开头那一行重新打一遍，后面接 `skipped '原因'`。用例有文档字符串时，开头行和子测试行各多出一行文档。
+      子测试之后整条再跳过时，开头那一行重新打一遍，后面接 `skipped '原因'`。
     - 3.10 及以前：`方法 (模块.类) ... skipped '原因'`，同一条用例其余的跳过各是紧接着的一行 `skipped '原因'`。
+      有子测试失败或报错的用例什么结论都不打，也不换行：下一条用例的开头行接在同一行的 ` ... ` 后面。
+    - 两种写法里，用例有文档字符串时，开头行（和 3.11 起的子测试行）到括号为止就换行，下一行是文档字符串的第一行，
+      ` ... ` 和结论接在文档后面。
 
-    认一行跳过要有来由，一个来由只认一次（改之前是一个开头行只认一次，用例自己往标准错误上打的字不会因此被多认）：
-    用例的开头行（含重打的那一行）、编号与当前用例相同的子测试行，各认它后面第一行以 ` ... skipped <原文>` 结尾的；
-    旧写法的光秃秃的一行 `skipped '原因'` 只在紧跟着同一条用例的上一行跳过时才认，并且后半句必须是一个字符串字面量。
+    认一行跳过要有来由，一个来由只认一次：用例的开头行（含重打的那一行）、编号与当前用例相同的子测试行，
+    各认它后面第一行以 ` ... skipped <原文>` 结尾的；旧写法的光秃秃的一行 `skipped '原因'` 只在紧跟着同一条用例的
+    上一行跳过时才认，并且后半句必须是一个字符串字面量。`0.11.0` 之前是一个开头行只认一次、认完就不再认这条用例的；
+    子测试行重新给一次来由、续行接着认，都是 `0.11.0` 加的。
 
-    分不清的情形（都靠调用方拿读到的次数与汇总行核对来兜底；一多一少正好抵消时核对也看不出）：
+    认开头行同样要有来由（`0.12.0` 起）：
 
-    - 用例自己往标准错误上打的一行，若正好以 ` ... skipped <字>` 结尾并且排在它的结果之前，会被认成它的跳过（改之前就是这样）。
+    - 文档那一行不当开头行读，也不当子测试行读。它的位置是定的：括号后面什么都没有的开头行的下一行，
+      以及带文档的用例的子测试行的下一行。文档第一行写成 `词 (带点的名字)` 的样子，不会再被认成另一条用例。
+    - 旧写法里接在同一行的开头行只在这三条都成立时才认：当前用例是旧写法的；它的来由还没用掉（它还没有打过结论）；
+      那段字紧跟在 ` ... ` 后面，后面是 ` ... ` 或行尾。认了只换“当前是哪条用例”，不多给来由，所以读到的次数不因此变化。
+
+    分不清的情形（次数上的都靠调用方拿读到的次数与汇总行核对来兜底，一多一少正好抵消时核对也看不出；
+    归属上的核对兜不住）：
+
+    - 用例自己往标准错误上打的一行，若正好以 ` ... skipped <字>` 结尾并且排在它的结果之前，会被认成它的跳过（一直如此）；
+      文档字符串的第一行里有这样的字，也一样。
+    - 用例自己打的、照 unittest 的格式带自己编号的子测试行，会重新给一次来由（`0.11.0` 起；之前认过一次跳过就不再认）。
+      多认出来的次数比汇总行多，调用方按对不上处理。
+    - 用例自己另起一行打的 `词 (带点的名字)`，会被认成另一条用例的开头行，它之后的跳过记在那个不存在的编号名下（一直如此）。
     - 旧写法里，紧跟在一条用例的跳过行后面的 `skipped '原因'`，也可能是下一个类的 `setUpClass` 或下一个模块的 `setUpModule` 里的跳过：
       旧写法不给这种跳过打开头行，两者一字不差。这里记在前一条用例名下，次数对，归属可能不对；所以读自这种行的跳过另外标出来。
       这种跳过若排在一条没有跳过的用例后面，就认不出来，读到的次数比汇总行少，调用方按对不上处理。
-    - 用例先往标准错误上打了换行、之后才跳过时，两种写法都只剩一行 `skipped '原因'`，认不出来，同样按对不上处理（改之前也是）。
+    - 用例先往标准错误上打了换行、之后才跳过时，两种写法都只剩一行 `skipped '原因'`，认不出来，同样按对不上处理（一直如此）。
     - 一条用例只跳过了一部分子测试，和它的子测试全部跳过，输出是一样的：通过的子测试什么都不打。
+    - 旧写法里，有子测试失败的用例若还往标准错误上打了不带换行的字，下一条用例的开头行就不紧跟在 ` ... ` 后面，认不出来：
+      下一条用例的跳过记在失败的那条名下，次数对，归属不对。这时这一步因为有失败本来就是 `failed`。
     """
     events: list[tuple[str, str, bool, bool]] = []
     current: str | None = None
-    full_id = fixture = armed = chained = False
+    full_id = fixture = armed = chained = has_doc = doc_follows = False
     for line in listing.splitlines():
-        header = _HEADER.match(line)
+        is_doc, doc_follows = doc_follows, False  # 这一行是不是文档字符串那一行：是的话不在行首找开头行、子测试行
+        header = None if is_doc else _HEADER.match(line)
         if header:
             name, where = header.groups()
             current, full_id = _test_id(name, where), where.endswith("." + name)
             fixture, armed = (name in _FIXTURE_NAMES and not full_id), True
-        elif current and full_id:
+            has_doc = doc_follows = header.end() == len(line)
+        elif current and full_id and not is_doc:
             sub = _SUBTEST.match(line)
             if sub and _test_id(*sub.groups()) == current:
-                armed = True
+                armed, doc_follows = True, has_doc
         skip = _SKIP.search(line)
+        if current and armed and not full_id:
+            for later in _INLINE_HEADER.finditer(line):
+                name, where = later.groups()
+                if where.endswith("." + name) or later.end() > (skip.start() if skip else len(line)):
+                    break
+                current, fixture = _test_id(name, where), name in _FIXTURE_NAMES
+                has_doc = doc_follows = later.end() == len(line)
         if skip and current and armed:
             events.append((current, _skip_reason(skip.group(1)), fixture, False))
             armed, chained = False, True
@@ -424,8 +453,8 @@ def compare_candidate_sets(frozen: dict[str, Any], fresh: dict[str, Any]) -> dic
 _EXPLICIT = re.compile(r"^(binary_missing:\w+|lean_unavailable|module_not_on_this_sha:[\w.]+|symlink_not_permitted|checkout_dirty:\w+|python_too_old)")
 # 顺序即优先级。硬链接那条排在最前：它的原文后面跟着操作系统的报错，里面有临时目录的路径，路径里碰巧有“Lean”“pm-atlas”
 # 这类字样时不能被后面的关键词认走。接下来两条排在二进制之前：INT-1 那条跳过原因里也有“pm-atlas”字样，但它说的是平台，不是缺二进制。
-# INT-3 的“不能创建符号链接或硬链接”仍按符号链接记（原文同时说了两种，没有只说硬链接的）。
-_KEYWORDS = (("lacks hard links", "hardlink_not_supported"),
+# INT-3 的“不能创建符号链接或硬链接”仍按符号链接记（原文同时说了两种）；只说“不能创建硬链接”的那一条按硬链接记。
+_KEYWORDS = (("lacks hard links", "hardlink_not_supported"), ("不能创建硬链接", "hardlink_not_supported"),
              ("不含 referenced_decls", "pm_atlas_output_outdated"),
              ("Windows 上不能直接执行", "platform_not_supported"),
              ("目录权限位挡不住", "permission_bits_not_enforced"),
