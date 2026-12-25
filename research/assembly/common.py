@@ -107,7 +107,7 @@ _REASON_TEXT = {
     "candidate_set_changed": "重新导出的候选集与冻结集不同；共同样本与逐项差异见 outputs",
     "unexpected_success": "这条命令本应被拒绝，却以退出码 0 结束，或写出了报告",
     "refusal_not_recognised": "命令以非 0 退出，但不是约定的拒绝方式（退出码或报错文字不符），不能当作“被拒绝”",
-    "unittest_summary_inconsistent": "unittest 汇总行的跳过数与逐条解析到的跳过用例对不上，跳过清单不可信",
+    "unittest_summary_inconsistent": "unittest 汇总行的跳过次数与逐行读到的跳过次数对不上（或读到的被跳过用例比运行的还多），跳过清单不可信",
     "test_failure": "测试断言失败",
     "test_error": "测试报错",
     "test_not_on_this_sha": "该测试所在的文件不在当前检出的 SHA 上",
@@ -125,7 +125,8 @@ _REASON_PREFIX = {
     "checkout_dirty": "{}/ 下有未提交的改动，export_candidates 要求干净检出",
     "nonzero_exit": "命令退出码为 {}",
     "expectation_mismatch": "固定值 {} 与期望不符",
-    "tests_skipped": "全量测试里有 {} 条被跳过（执行数与跳过数见 outputs）",
+    "tests_skipped": "全量测试里有 {} 次跳过（unittest 汇总行的口径：一条用例的每个子测试各算一次；涉及的用例数与执行数见 outputs）",
+    "skip_reasons_differ": "这条用例跳过了不止一次，各次的原因归不到同一个代码：{}（逐条原文见 local 段）",
     "tests_not_run": "有 {} 条测试没有执行（逐条原因见 outputs.tests）",
     "tests_failed": "有 {} 条测试失败或报错",
     "gated_catalogue_incomplete": "门控测试清单不完整：静态扫描 tests/ 发现 {} 处（清单外的带门控用例、清单没有声明的二进制或符号链接、"

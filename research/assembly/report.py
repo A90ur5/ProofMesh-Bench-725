@@ -180,8 +180,9 @@ def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
     full, gated, matrix = ctx.outputs("selfcheck.unittest"), ctx.outputs("tests.gated"), ctx.outputs("matrix.public_cases")
     catalogued = [t["id"] for t in gated_catalogue()["tests"]]
     uncatalogued = None
-    if "skipped_tests" in full:
-        uncatalogued = sorted(t for t in full["skipped_tests"] if not any(t == c or t.startswith(c + ".") for c in catalogued))
+    if "skipped_tests" in full:  # 按编号，不按次数；类级、模块级夹具里的跳过同样要有清单里的条目管着
+        skipped_ids = set(full["skipped_tests"]) | set(full.get("skipped_fixtures", []))
+        uncatalogued = sorted(t for t in skipped_ids if not any(t == c or t.startswith(c + ".") for c in catalogued))
     groups = gated.get("by_group", {})
     scan = gated.get("catalogue_scan")
     unmet, unmet_unreadable = module_unmet_items(ctx)
@@ -189,7 +190,9 @@ def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
         "steps": {"total": len(steps), **count, "executed": count["passed"] + count["failed"],
                   "not_executed": count["skipped"] + count["not_available"],
                   "not_passed": [{"id": x["id"], "status": x["status"], "reason_code": x["reason_code"]} for x in steps if x["status"] != "passed"]},
-        "unittest_full": {k: full[k] for k in ("ran", "executed", "skipped", "failures", "errors", "skip_list_complete")} if "ran" in full else None,
+        # `skipped` 是跳过次数（unittest 汇总行的口径），`skipped_methods` 是被跳过的测试方法数，`executed` 是一次都没跳过的方法数。
+        "unittest_full": {k: full[k] for k in ("ran", "executed", "skipped", "skipped_methods", "skip_events_listed", "failures", "errors",
+                                               "skip_list_complete")} if "ran" in full else None,
         "gated_tests": gated.get("counts"),
         "issue62_inferred_6_plus_1": {"pm_atlas_6": groups.get("issue62_pm_atlas_6"), "symlink_1": groups.get("issue62_symlink_1"),
                                       "note": "6 + 1 的对应关系是推断，待维护者确认"},
@@ -444,6 +447,27 @@ def _catalogue_scan_lines(scan: Any) -> list[str]:
     return lines + ([""] if len(lines) > 2 else [])
 
 
+def _full_suite_line(full: dict[str, Any], bare_lines: Any = None) -> str:
+    """合计里全量单测的一行。跳过的次数与被跳过的用例数分开写；`executed` 是一次都没跳过的用例数，清单不可信时没有这个数。
+
+    `bare_lines` 是本机段里的 `skips_on_bare_lines`：3.10 及以前的解释器把同一条用例第二次及以后的跳过打成光秃秃的一行，
+    类级、模块级夹具里的跳过也是同样的一行，分不开；有这样的行时在这里提一句。
+    """
+    methods, executed = full.get("skipped_methods"), full.get("executed")
+    skipped = f"跳过 {full['skipped']} 次" + ("" if methods is None else f"（涉及 {methods} 条用例）")
+    bare = sum(bare_lines.values()) if isinstance(bare_lines, dict) else 0
+    return (f"- 全量单测：共 {full['ran']} 条，一次都没有跳过的 {'数不出来' if executed is None else f'{executed} 条'}，{skipped}，"
+            f"失败 {full['failures']}，报错 {full['errors']}"
+            + ("" if full["skip_list_complete"] else "（逐行读到的跳过与汇总行对不上，跳过清单不可信）")
+            + (f"（其中 {bare} 次读自这个解释器不带用例名的跳过行，记在前一条用例名下；它们也可能是类级或模块级夹具里的跳过）" if bare else ""))
+
+
+def _skip_count_text(test: dict[str, Any]) -> str:
+    """门控测试表里“unittest 结论”一栏的后缀：一条用例跳过不止一次时写明次数（各次的原文在“原文”一栏，用 ` | ` 隔开）。"""
+    events = test.get("skip_events")
+    return f"（{events} 次）" if isinstance(events, int) and events > 1 else ""
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     det, local = report["deterministic"], report["local"]
     git, tot = det["git"], det["totals"]
@@ -477,17 +501,16 @@ def render_markdown(report: dict[str, Any]) -> str:
               f"未执行 {c['not_executed']}（跳过 {c['skipped']}，不可用 {c['not_available']}）"]
     full = tot["unittest_full"]
     lines.append("- 全量单测：未运行" if full is None else
-                 f"- 全量单测：共 {full['ran']}，执行 {full['executed']}，跳过 {full['skipped']}，失败 {full['failures']}，报错 {full['errors']}"
-                 + ("" if full["skip_list_complete"] else "（逐条跳过原因未能全部解析）"))
+                 _full_suite_line(full, local["steps"].get("selfcheck.unittest", {}).get("skips_on_bare_lines")))
     gated = tot["gated_tests"]
     lines.append("- 门控测试：未运行" if gated is None else
-                 f"- 门控测试：共 {gated['total']}，执行 {gated['executed']}（通过 {gated['passed']}，失败 {gated['failed']}），"
-                 f"跳过 {gated['skipped']}，不可用 {gated['not_available']}")
+                 f"- 门控测试（按用例数，一条用例跳过几次都只算一条）：共 {gated['total']}，执行 {gated['executed']}"
+                 f"（通过 {gated['passed']}，失败 {gated['failed']}），跳过 {gated['skipped']}，不可用 {gated['not_available']}")
     six, one = tot["issue62_inferred_6_plus_1"]["pm_atlas_6"], tot["issue62_inferred_6_plus_1"]["symlink_1"]
     if six and one:
         lines.append(f"- 推断的 6 + 1（待维护者确认）：pm-atlas 6 条通过 {six['passed']}/{six['total']}；符号链接 1 条通过 {one['passed']}/{one['total']}")
     if tot["uncatalogued_skips"]:
-        lines.append(f"- 全量单测里有 {len(tot['uncatalogued_skips'])} 条跳过不在门控清单内：" + "、".join(f"`{t}`" for t in tot["uncatalogued_skips"]))
+        lines.append(f"- 全量单测里有 {len(tot['uncatalogued_skips'])} 条被跳过的用例不在门控清单内：" + "、".join(f"`{t}`" for t in tot["uncatalogued_skips"]))
     scanned = tot.get("gated_catalogue_scan")
     gated_step = steps["tests.gated"]
     if scanned is None and gated_step["status"] in ("passed", "failed"):
@@ -571,7 +594,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     if tests:
         messages = local["steps"].get("tests.gated", {}).get("messages", {})
         lines += _table(["分组", "测试", "unittest 结论", "状态", "原因代码", "原文"],
-                        [[t["group"], f"`{t['id']}`", t["unittest_outcome"], t["status"], f"`{t['reason_code']}`" if t["reason_code"] else "",
+                        [[t["group"], f"`{t['id']}`", t["unittest_outcome"] + _skip_count_text(t), t["status"],
+                          f"`{t['reason_code']}`" if t["reason_code"] else "",
                           messages.get(t["id"], "") if t["unittest_outcome"] != "ok" else ""] for t in tests])
     elif gated_step["status"] in ("passed", "failed"):
         lines += [f"没有逐条结果：这一步执行了，状态 {gated_step['status']}，{gated_step['reason']}", ""]

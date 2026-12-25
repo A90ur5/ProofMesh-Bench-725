@@ -235,21 +235,98 @@ def settle(outputs: dict[str, Any], expectations: list[dict[str, Any]], local: d
 # ---------------------------------------------------------------- 可单独测试的纯函数
 
 _HEADER = re.compile(r"^(\w+) \(([\w.]+)\)")
+_SUBTEST = re.compile(r"^  (\w+) \(([\w.]+)\) [\[(]")  # 3.11 起：子测试的结果各占一行，缩进两格，后面跟 `[消息]` 或 `(参数)`
 _SKIP = re.compile(r" \.\.\. skipped (.*)$")
+_BARE_SKIP = re.compile(r"^skipped (.+)$")  # 3.10 及以前：同一条用例的第二次及以后的跳过，只有这半句，另起一行
 _RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
 _VERDICT = re.compile(r"^(OK|FAILED)(?: \((.*)\))?\s*$", re.M)
 _BAD = re.compile(r"^(ERROR|FAIL): (\w+) \(([\w.]+)\)", re.M)
+_FIXTURE_NAMES = ("setUpClass", "setUpModule", "tearDownClass", "tearDownModule")  # 类级、模块级夹具：不是用例，不在 `Ran N` 里
 
 
 def _test_id(name: str, where: str) -> str:
     return where if where.endswith("." + name) else f"{where}.{name}"  # 3.11 起括号里是完整编号，之前只到类
 
 
+def _skip_reason(raw: str) -> str:
+    try:
+        return str(ast.literal_eval(raw))
+    except (ValueError, SyntaxError):
+        return raw
+
+
+def unittest_skip_events(listing: str) -> list[tuple[str, str, bool, bool]]:
+    """从 `-v` 的逐条输出里读出每一次跳过：（编号，原文，是不是类级或模块级夹具，是不是读自光秃秃的一行），按出现的先后。
+
+    unittest 的跳过是按次数报的，汇总行的 `skipped=N` 数的也是次数：一个测试方法里每个 `subTest` 各跳过一次，
+    之后还可以整条再跳过一次。两种输出各认各的写法：
+
+    - 3.11 及以后：`方法 (模块.类.方法) ... ` 一行开头，子测试各占一行 `  方法 (模块.类.方法) (参数) ... skipped '原因'`；
+      子测试之后整条再跳过时，开头那一行重新打一遍，后面接 `skipped '原因'`。用例有文档字符串时，开头行和子测试行各多出一行文档。
+    - 3.10 及以前：`方法 (模块.类) ... skipped '原因'`，同一条用例其余的跳过各是紧接着的一行 `skipped '原因'`。
+
+    认一行跳过要有来由，一个来由只认一次（改之前是一个开头行只认一次，用例自己往标准错误上打的字不会因此被多认）：
+    用例的开头行（含重打的那一行）、编号与当前用例相同的子测试行，各认它后面第一行以 ` ... skipped <原文>` 结尾的；
+    旧写法的光秃秃的一行 `skipped '原因'` 只在紧跟着同一条用例的上一行跳过时才认，并且后半句必须是一个字符串字面量。
+
+    分不清的情形（都靠调用方拿读到的次数与汇总行核对来兜底；一多一少正好抵消时核对也看不出）：
+
+    - 用例自己往标准错误上打的一行，若正好以 ` ... skipped <字>` 结尾并且排在它的结果之前，会被认成它的跳过（改之前就是这样）。
+    - 旧写法里，紧跟在一条用例的跳过行后面的 `skipped '原因'`，也可能是下一个类的 `setUpClass` 或下一个模块的 `setUpModule` 里的跳过：
+      旧写法不给这种跳过打开头行，两者一字不差。这里记在前一条用例名下，次数对，归属可能不对；所以读自这种行的跳过另外标出来。
+      这种跳过若排在一条没有跳过的用例后面，就认不出来，读到的次数比汇总行少，调用方按对不上处理。
+    - 用例先往标准错误上打了换行、之后才跳过时，两种写法都只剩一行 `skipped '原因'`，认不出来，同样按对不上处理（改之前也是）。
+    - 一条用例只跳过了一部分子测试，和它的子测试全部跳过，输出是一样的：通过的子测试什么都不打。
+    """
+    events: list[tuple[str, str, bool, bool]] = []
+    current: str | None = None
+    full_id = fixture = armed = chained = False
+    for line in listing.splitlines():
+        header = _HEADER.match(line)
+        if header:
+            name, where = header.groups()
+            current, full_id = _test_id(name, where), where.endswith("." + name)
+            fixture, armed = (name in _FIXTURE_NAMES and not full_id), True
+        elif current and full_id:
+            sub = _SUBTEST.match(line)
+            if sub and _test_id(*sub.groups()) == current:
+                armed = True
+        skip = _SKIP.search(line)
+        if skip and current and armed:
+            events.append((current, _skip_reason(skip.group(1)), fixture, False))
+            armed, chained = False, True
+            continue
+        bare = _BARE_SKIP.match(line) if chained and current and not full_id and not fixture else None
+        reason = None
+        if bare:
+            try:
+                reason = ast.literal_eval(bare.group(1))
+            except (ValueError, SyntaxError):
+                reason = None
+        if isinstance(reason, str):
+            events.append((current, reason, fixture, True))
+            continue
+        chained = False
+    return events
+
+
 def parse_unittest_verbose(text: str) -> dict[str, Any]:
     """读 `python -m unittest -v` 写在标准错误上的输出。
 
     以最后一行 `Ran N tests` 和紧随其后的结论行为准：用例自己打印的 `OK`、嵌套运行留下的汇总都不会被当成结论。
-    跳过数取汇总行与逐条解析两者中较大的一个；两者不等时 `skip_list_complete` 为假，调用方不得把这一步记为通过。
+
+    跳过的**次数**与被跳过的**用例数**分开报，两个数可以不同（见 `unittest_skip_events`）：
+
+    - `skipped`：跳过次数，与汇总行 `skipped=N` 同一个口径；取汇总行与逐行读到的两者中较大的一个。
+    - `skip_events_listed`：逐行读到的跳过次数。
+    - `skipped_methods`：至少跳过过一次的测试方法数；编号在 `skipped_tests`。跳过不止一次的另列在 `tests_with_several_skips`（编号 → 次数）。
+    - `skipped_fixtures`：在 `setUpClass` / `setUpModule` 里跳过的类或模块（3.11 及以后才读得出），它们管的用例没有运行，也不在 `Ran N` 里。
+    - `executed`：`Ran N` 减去 `skipped_methods`，即**一次跳过都没有的测试方法数**。只跳过了一部分子测试的方法不算在内：
+      输出里看不出它其余的子测试跑了几个。清单不可信时不给这个数（`None`），不拿一个算不准的数充数；它不会是负数。
+    - `skip_list_complete`：逐行读到的次数等于汇总行的次数，并且读到的被跳过的方法不比运行的多。为假时调用方不得把这一步记为通过。
+    - `skip_messages`：编号 → 这条用例每一次跳过的原文（列表，按出现的先后），一条不丢。
+    - `skips_on_bare_lines`：编号 → 其中有几次读自旧写法的光秃秃的一行；这几次的归属可能不对（见 `unittest_skip_events`）。
+      它随解释器的输出写法变化，和 `skip_messages` 一样只进报告的本机段。
     """
     runs = list(_RAN.finditer(text))
     verdict_match = _VERDICT.search(text, runs[-1].end()) if runs else None
@@ -257,30 +334,28 @@ def parse_unittest_verbose(text: str) -> dict[str, Any]:
         raise ValueError("no unittest summary found")
     ran, verdict, detail = int(runs[-1].group(1)), verdict_match.group(1), verdict_match.group(2) or ""
     counts = {k.strip().replace(" ", "_"): int(v) for k, v in (part.split("=") for part in detail.split(",") if "=" in part)}
-    skipped: dict[str, str] = {}
-    current = None
-    for line in text[:runs[-1].start()].splitlines():
-        header = _HEADER.match(line)
-        if header:
-            current = _test_id(header.group(1), header.group(2))
-        skip = _SKIP.search(line)
-        if skip and current:
-            raw = skip.group(1)
-            try:
-                skipped[current] = str(ast.literal_eval(raw))
-            except (ValueError, SyntaxError):
-                skipped[current] = raw
-            current = None
+    events = unittest_skip_events(text[:runs[-1].start()])
+    messages: dict[str, list[str]] = {}
+    bare: dict[str, int] = {}
+    for ident, reason, _, on_bare_line in events:
+        messages.setdefault(ident, []).append(reason)
+        if on_bare_line:
+            bare[ident] = bare.get(ident, 0) + 1
+    fixtures = sorted({ident for ident, _, is_fixture, _ in events if is_fixture})
+    methods = sorted(set(messages) - set(fixtures))
     summary_skipped = counts.get("skipped", 0)
-    n_skipped = max(summary_skipped, len(skipped))
+    complete = len(events) == summary_skipped and len(methods) <= ran
     return {
-        "result": verdict, "ran": ran, "skipped": n_skipped,
+        "result": verdict, "ran": ran, "skipped": max(summary_skipped, len(events)),
+        "skip_events_listed": len(events), "skipped_methods": len(methods),
         "failures": counts.get("failures", 0), "errors": counts.get("errors", 0),
         "expected_failures": counts.get("expected_failures", 0), "unexpected_successes": counts.get("unexpected_successes", 0),
-        "executed": ran - n_skipped,
-        "skipped_tests": sorted(skipped), "skip_list_complete": len(skipped) == summary_skipped,
+        "executed": ran - len(methods) if complete else None,
+        "skipped_tests": methods, "skipped_fixtures": fixtures,
+        "tests_with_several_skips": {ident: len(found) for ident, found in sorted(messages.items()) if len(found) > 1},
+        "skip_list_complete": complete,
         "failed_tests": sorted({_test_id(n, w) for _, n, w in _BAD.findall(text)}),
-        "skip_messages": skipped,
+        "skip_messages": messages, "skips_on_bare_lines": bare,
     }
 
 
@@ -368,7 +443,15 @@ _PY310_ONLY_API = re.compile(r"^AttributeError: '\w*Path' object has no attribut
 _INT2_IMPORT_ERROR = f"ModuleNotFoundError: {catalog.INT2}"
 
 
-def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
+def classify_skip_message(message: str) -> str:
+    """一条跳过原文的原因代码：以代码开头的直接取，否则按关键词，都对不上是 `skip_reason_unclassified`。"""
+    explicit = _EXPLICIT.match(message)
+    if explicit:
+        return explicit.group(1)
+    return next((code for word, code in _KEYWORDS if word in message), "skip_reason_unclassified")
+
+
+def classify_test(result: dict[str, Any], binaries_present: dict[str, bool],
                   python_version: tuple[int, int] | None = None,
                   modules_present: dict[str, bool] | None = None) -> tuple[str, str | None]:
     """把 unittest 自己的结论归成四种状态之一，并给出原因代码。这里不改判任何用例。"""
@@ -380,10 +463,10 @@ def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
     if kind == "id_not_found":  # 文件在，用例不在：多半是改了名，清单需要跟着改，不能当作“模块未合入”
         return "failed", "test_id_not_found"
     if kind == "skipped":
-        explicit = _EXPLICIT.match(message)
-        if explicit:
-            return "skipped", explicit.group(1)
-        return "skipped", next((code for word, code in _KEYWORDS if word in message), "skip_reason_unclassified")
+        # 一条用例可以跳过不止一次（各个子测试、之后整条），原因不必相同。每一条原文各归一次类：
+        # 归到同一个代码就用它；归到不同的代码时不挑其中一个，全部写进 `skip_reasons_differ:<代码>+<代码>`。
+        codes = sorted({classify_skip_message(text) for text in (result.get("skip_messages") or [message])})
+        return "skipped", codes[0] if len(codes) == 1 else "skip_reasons_differ:" + "+".join(codes)
     if kind == "error" and "pm-atlas binary not found" in message and not binaries_present.get("PM_ATLAS_BIN"):
         return "not_available", "binary_missing:PM_ATLAS_BIN"  # 这两条用例找不到二进制时报错而不是跳过
     if (kind == "error" and python_version is not None and python_version < MIN_PYTHON
@@ -410,7 +493,21 @@ def silent_gate_unmet(entry: dict[str, Any], environment: dict[str, Any]) -> str
     return None
 
 
+def skip_messages_of(result: dict[str, Any]) -> list[str]:
+    """探针记下的这条用例每一次跳过的原文；不是跳过的用例是空列表。旧形状的记录只有一条 `message`。"""
+    if result.get("outcome") != "skipped":
+        return []
+    listed = result.get("skip_messages")
+    return [str(x) for x in listed] if isinstance(listed, list) and listed else [str(result.get("message", ""))]
+
+
+def message_text(result: dict[str, Any]) -> str:
+    """写进本机段、显示在 Markdown“原文”一栏的文字：跳过不止一次时每一条都在，用 ` | ` 隔开。"""
+    return " | ".join(skip_messages_of(result)) or str(result.get("message") or "")
+
+
 def summarize_tests(tests: list[dict[str, Any]]) -> dict[str, int]:
+    """按用例数：一条用例一行，跳过几次都只算一条（次数在各行的 `skip_events`）。"""
     count = {s: sum(t["status"] == s for t in tests) for s in ("passed", "failed", "skipped", "not_available")}
     return {"total": len(tests), "executed": count["passed"] + count["failed"], **count}
 
@@ -554,12 +651,12 @@ def h_unittest(ctx: Context, proc: Completed) -> dict[str, Any]:
         parsed = parse_unittest_verbose(proc.stderr)  # unittest 只往标准错误写；标准输出是用例自己的打印，不参与
     except ValueError:
         return outcome("failed", f"nonzero_exit:{proc.exit_code}" if proc.exit_code else "output_unparseable")
-    local = {"skip_messages": parsed.pop("skip_messages")}
+    local = {"skip_messages": parsed.pop("skip_messages"), "skips_on_bare_lines": parsed.pop("skips_on_bare_lines")}
     if proc.exit_code != 0 or parsed["result"] != "OK":
         return outcome("failed", f"tests_failed:{parsed['failures'] + parsed['errors']}", parsed, local=local)
     if not parsed["skip_list_complete"]:
         return outcome("failed", "unittest_summary_inconsistent", parsed, local=local)
-    if parsed["skipped"]:
+    if parsed["skipped"]:  # 跳过次数（汇总行的口径）；只要有一次跳过，这一步就不是通过
         return outcome("skipped", f"tests_skipped:{parsed['skipped']}", parsed, local=local)
     return outcome("passed", None, parsed, local=local)
 
@@ -667,7 +764,8 @@ def h_k3(ctx: Context, proc: Completed) -> dict[str, Any]:
                             expect("counts", catalog.EXPECT_K3_COUNTS, counts)])
 
 
-def _probe_results(ctx: Context, proc: Completed, json_name: str) -> list[dict[str, str]] | dict[str, Any]:
+def _probe_results(ctx: Context, proc: Completed, json_name: str) -> list[dict[str, Any]] | dict[str, Any]:
+    """探针的逐条结果：一条用例（测试方法）一条，跳过几次都在同一条里（`unittest_probe`）。"""
     return broken(proc) or load_json(ctx.out(json_name))["tests"]
 
 
@@ -698,9 +796,10 @@ def h_gated(ctx: Context, proc: Completed) -> dict[str, Any]:
         if unmet:
             status, code = "not_available", f"silent_gate_unmet:{unmet}"
         tests.append({"group": entry["group"], "gate": entry["gate"], "requested": r["requested"], "id": r["id"],
-                      "unittest_outcome": r["outcome"], "status": status, "reason_code": code, "reason": reason_text(code)})
-        if r.get("message"):
-            messages[r["id"]] = r["message"]
+                      "unittest_outcome": r["outcome"], "status": status, "reason_code": code, "reason": reason_text(code),
+                      "skip_events": len(skip_messages_of(r))})
+        if message_text(r):
+            messages[r["id"]] = message_text(r)
     groups = sorted({t["group"] for t in tests})
     outputs = {"tests": tests, "counts": summarize_tests(tests),
                "by_group": {g: summarize_tests([t for t in tests if t["group"] == g]) for g in groups}, "catalogue_scan": scan}
@@ -718,9 +817,10 @@ def h_matrix_tests(ctx: Context, proc: Completed) -> dict[str, Any]:
     tests, messages = [], {}
     for r in results:
         status, code = classify_test(r, present, ctx.python_version, ctx.environment.get("modules_present"))
-        tests.append({"id": r["id"], "unittest_outcome": r["outcome"], "status": status, "reason_code": code, "reason": reason_text(code)})
-        if r.get("message"):
-            messages[r["id"]] = r["message"]
+        tests.append({"id": r["id"], "unittest_outcome": r["outcome"], "status": status, "reason_code": code, "reason": reason_text(code),
+                      "skip_events": len(skip_messages_of(r))})
+        if message_text(r):
+            messages[r["id"]] = message_text(r)
     outputs = {"tests": tests, "counts": summarize_tests(tests)}
     return tests_outcome(tests, outputs, {"messages": messages})
 

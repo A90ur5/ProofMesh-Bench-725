@@ -212,6 +212,11 @@ class FakeWorld:
             return 0, "{}", ""
         if "research.assembly.unittest_probe" in a:
             ids = a[a.index("--json-out") + 2:]
+            if self.tweak.get("real_probe"):  # 真的起探针（当前解释器），对着这个假世界的合成测试树跑
+                done = subprocess.run([sys.executable, "-m", "research.assembly.unittest_probe", "--start-dir", str(self.tests_dir),
+                                       "--json-out", str(opt("--json-out")), *ids], cwd=REPO_ROOT, capture_output=True, encoding="utf-8",
+                                      timeout=300)
+                return done.returncode, done.stdout, done.stderr
             write_json(opt("--json-out"), {"tests": [self._probe(i) for i in ids]})
             return 0, "", ""
         if "research.multi_premise.cli" in a:
@@ -542,7 +547,9 @@ class StatusSemanticsTests(Base):
         got = self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:2")
         self.assertEqual((got["outputs"]["ran"], got["outputs"]["executed"], got["outputs"]["skipped"]), (3, 1, 2))
         self.assertEqual(got["outputs"]["skipped_tests"], ["test_new.T.test_c", "test_x.T.test_b"])
-        self.assertEqual(rep["local"]["steps"]["selfcheck.unittest"]["skip_messages"]["test_new.T.test_c"], "别的原因")
+        self.assertEqual(rep["local"]["steps"]["selfcheck.unittest"]["skip_messages"]["test_new.T.test_c"], ["别的原因"])
+        self.assertEqual((got["outputs"]["skip_events_listed"], got["outputs"]["skipped_methods"], got["outputs"]["tests_with_several_skips"]),
+                         (2, 2, {}))
         # 两条都不在门控清单里：单列出来，不当作已知跳过
         self.assertEqual(rep["deterministic"]["totals"]["uncatalogued_skips"], ["test_new.T.test_c", "test_x.T.test_b"])
 
@@ -1893,8 +1900,9 @@ class CatalogueCompletenessTests(Base):
                                  {"complete": True, "files_scanned": len(tests), "gated_tests_seen": 1 if tests else 0, "uncatalogued": 0,
                                   "undeclared_signs": 0, "ids_not_found": 0, "unreadable_files": 0, "stale_exceptions": 0})
                 self.assertEqual(report.exit_code_for(rep), 0)
-                # 0.8.0 起报告多了扫描这一块；0.9.0 改的是 INT-2、INT-3 的步骤；0.10.0 起扫描结果多了 ids_without_test_file
-                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.10.0")
+                # 0.8.0 起报告多了扫描这一块；0.9.0 改的是 INT-2、INT-3 的步骤；0.10.0 起扫描结果多了 ids_without_test_file；
+                # 0.11.0 起跳过的次数与被跳过的用例数分开报，探针一条用例只写一条结果
+                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.11.0")
                 # 合成的树里只有一个测试模块：清单里别的编号所在的文件都不在。这不改“完整”，报告逐条写明
                 absent = scan["ids_without_test_file"]
                 self.assertEqual(len(absent), len(load_json(PKG / "gated_tests.json")["tests"]) - (1 if tests else 0))
@@ -2349,8 +2357,10 @@ class FailureDirectionTests(Base):
         # 标准输出上单独一行 OK，盖不掉标准错误上的 OK (skipped=3)；逐条只解析到 1 条，清单不可信，按失败记
         rep = self.world("a", tweak={"unittest": (0, "some tool says:\nOK\n", listed + "\nRan 5 tests in 1s\n\nOK (skipped=3)\n")}).report("r")
         got = self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
+        # 清单不可信时不给“一次都没跳过的用例数”：5 - 1 与 5 - 3 都只是猜
         self.assertEqual((got["outputs"]["ran"], got["outputs"]["executed"], got["outputs"]["skipped"], got["outputs"]["skip_list_complete"]),
-                         (5, 2, 3, False))
+                         (5, None, 3, False))
+        self.assertEqual((got["outputs"]["skip_events_listed"], got["outputs"]["skipped_methods"]), (1, 1))
         # 清单齐全时，标准输出上的噪声不影响结论与计数
         rep = self.world("b", tweak={"unittest": (0, "OK\nFAILED (errors=9)\nRan 99 tests in 0s\n", listed + "\nRan 5 tests in 1s\n\nOK (skipped=1)\n")}).report("r")
         got = self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:1")
@@ -2361,7 +2371,7 @@ class FailureDirectionTests(Base):
         self.assertEqual((parsed["ran"], parsed["executed"], parsed["skipped"], parsed["skip_list_complete"]), (3, 2, 1, True))
         # 逐条解析到的跳过比汇总行多：取较大值，并标明不齐
         parsed = steps.parse_unittest_verbose(listed + "\nRan 2 tests in 1s\n\nOK\n")
-        self.assertEqual((parsed["skipped"], parsed["executed"], parsed["skip_list_complete"]), (1, 1, False))
+        self.assertEqual((parsed["skipped"], parsed["executed"], parsed["skip_list_complete"]), (1, None, False))
         rep = self.world("c", tweak={"unittest": (0, "", listed + "\nRan 2 tests in 1s\n\nOK\n")}).report("r")
         self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
         # 汇总行说 FAILED 而退出码是 0：不通过
@@ -3017,7 +3027,7 @@ class DecideTests(Base):
             return reseal(out)
 
         self.assertEqual({s["decision"] for s in self.decisions().values()}, {"go"})
-        for version in ("pm725-assembly/0.9.0", "pm725-assembly/0.11.0", "", None, 7, ...):
+        for version in ("pm725-assembly/0.9.0", "pm725-assembly/0.10.0", "pm725-assembly/0.12.0", "", None, 7, ...):
             with self.subTest(version=version):
                 # 两份报告出自同一个旧版本、彼此逐字节一致：别的条件全部满足，只差这一条
                 rep, rerun = versioned(self.report, version), versioned(self.rerun, version)
@@ -3025,7 +3035,7 @@ class DecideTests(Base):
                 for name, session in got["sessions"].items():
                     self.assertEqual((session["decision"], [(b["code"], b["class"]) for b in session["blockers"]]),
                                      ("conditional", [("report_tool_version_differs", "missing")]), name)
-                    self.assertIn("'pm725-assembly/0.10.0'", session["blockers"][0]["detail"])
+                    self.assertIn("'pm725-assembly/0.11.0'", session["blockers"][0]["detail"])
                 self.assertIn("report_tool_version_differs", decide.render_markdown(got))
 
     def test_go_needs_everything_at_once(self) -> None:
@@ -3612,6 +3622,427 @@ class DecideTests(Base):
             code, text = run("--report", str(self.tmp / "report.json"), "--gates", str(self.tmp / gates_file))
             self.assertEqual((code, "USAGE ERROR" in text), (2, True), text)
         self.assertEqual(run("--report", str(self.tmp / "rerun.json"), "--gates", str(PKG / "gates.json"), "--rerun-report", str(self.tmp / "gates-met.json"))[0], 2)
+
+
+# ---------------------------------------------------------------- 一条用例跳过不止一次（subTest）
+
+# 三棵合成的测试树。unittest 的跳过是按次数报的：一个方法里每个 subTest 各跳过一次，之后还可以整条再跳过一次。
+# 第一棵把各种形状放在一起：子测试全部跳过、只跳过一部分、先子测试后整条、普通的一条、带消息的子测试，
+# 另有一条通过的用例自己往标准错误上打了一行 `skipped '…'`（不是 unittest 打的，不能算）。
+SUBSKIP = "test_subskip_int4"
+SUBSKIP_SOURCE = (
+    'import sys\n'
+    'import unittest\n'
+    '\n'
+    '\n'
+    'class T(unittest.TestCase):\n'
+    '    def test_all_sub_skip(self):\n'
+    '        for shape in ("a", "b"):\n'
+    '            with self.subTest(shape=shape):\n'
+    '                self.skipTest(f"symlink creation not permitted: {shape}")\n'
+    '\n'
+    '    def test_mixed(self):\n'
+    '        """Only one of the two sub-tests skips."""\n'
+    '        for shape in ("a", "b"):\n'
+    '            with self.subTest(shape=shape):\n'
+    '                if shape == "a":\n'
+    '                    self.skipTest("no reason code in this one")\n'
+    '                self.assertEqual(shape, "b")\n'
+    '\n'
+    '    def test_sub_then_plain_skip(self):\n'
+    '        with self.subTest(shape="a"):\n'
+    '            self.skipTest("PM_ATLAS_BIN not set: a")\n'
+    '        self.skipTest("Lean slot unavailable: whole test")\n'
+    '\n'
+    '    def test_plain(self):\n'
+    '        self.skipTest("symlink creation not permitted")\n'
+    '\n'
+    '    def test_ok(self):\n'
+    '        pass\n'
+    '\n'
+    '    def test_noise(self):\n'
+    '        sys.stderr.write("\\nskipped \'printed by the test, not by unittest\'\\n")\n'
+    '\n'
+    '\n'
+    'class U(unittest.TestCase):\n'
+    '    def test_messages_agree(self):\n'
+    '        for shape in ("a", "b"):\n'
+    '            with self.subTest("with a message", shape=shape):\n'
+    '                self.skipTest(f"symlink creation not permitted: {shape}")\n'
+)
+# 第二棵：用例先往标准错误上打了换行、之后才跳过。两种写法都只剩一行不带用例名的 `skipped '…'`，归不到用例上。
+DETACHED = "test_detached_int4"
+DETACHED_SOURCE = (
+    'import sys\n'
+    'import unittest\n'
+    '\n'
+    '\n'
+    'class T(unittest.TestCase):\n'
+    '    def test_prints_then_skips(self):\n'
+    '        sys.stderr.write("\\n")\n'
+    '        self.skipTest("the header line is already closed")\n'
+    '\n'
+    '    def test_ok(self):\n'
+    '        pass\n'
+)
+# 第三棵：`setUpClass` 里跳过，整类的用例都没有运行。
+FIXTURE = "test_fixture_int4"
+FIXTURE_SOURCE = (
+    'import unittest\n'
+    '\n'
+    '\n'
+    'class Before(unittest.TestCase):\n'
+    '    def test_ok(self):\n'
+    '        pass\n'
+    '\n'
+    '    def test_skip(self):\n'
+    '        self.skipTest("symlink creation not permitted")\n'
+    '\n'
+    '\n'
+    'class G(unittest.TestCase):\n'
+    '    @classmethod\n'
+    '    def setUpClass(cls):\n'
+    '        raise unittest.SkipTest("Lean slot unavailable: whole class")\n'
+    '\n'
+    '    def test_a(self):\n'
+    '        pass\n'
+    '\n'
+    '    def test_b(self):\n'
+    '        pass\n'
+)
+# 下面是真实解释器对这三棵树打在标准错误上的原文（`python -m unittest discover -s <树> -p "test_*.py" -v`），一字未改：
+# CPython 3.13.18 与 3.9.25，Linux。3.11 起子测试各占一行、带完整编号；之前只有不带用例名的续行。
+# 两种写法各存一份；运行这些用例的解释器自己的那一种，另在用例里现场生成。
+STORED_STDERR = {
+    (SUBSKIP, '3.13'): (
+        'test_all_sub_skip (test_subskip_int4.T.test_all_sub_skip) ... \n'
+        "  test_all_sub_skip (test_subskip_int4.T.test_all_sub_skip) (shape='a') ... skipped 'symlink creation not permitted: a'\n"
+        "  test_all_sub_skip (test_subskip_int4.T.test_all_sub_skip) (shape='b') ... skipped 'symlink creation not permitted: b'\n"
+        'test_mixed (test_subskip_int4.T.test_mixed)\n'
+        'Only one of the two sub-tests skips. ... \n'
+        "  test_mixed (test_subskip_int4.T.test_mixed) (shape='a')\n"
+        "Only one of the two sub-tests skips. ... skipped 'no reason code in this one'\n"
+        'test_noise (test_subskip_int4.T.test_noise) ... \n'
+        "skipped 'printed by the test, not by unittest'\n"
+        'ok\n'
+        'test_ok (test_subskip_int4.T.test_ok) ... ok\n'
+        "test_plain (test_subskip_int4.T.test_plain) ... skipped 'symlink creation not permitted'\n"
+        'test_sub_then_plain_skip (test_subskip_int4.T.test_sub_then_plain_skip) ... \n'
+        "  test_sub_then_plain_skip (test_subskip_int4.T.test_sub_then_plain_skip) (shape='a') ... skipped 'PM_ATLAS_BIN not set: a'\n"
+        "test_sub_then_plain_skip (test_subskip_int4.T.test_sub_then_plain_skip) ... skipped 'Lean slot unavailable: whole test'\n"
+        'test_messages_agree (test_subskip_int4.U.test_messages_agree) ... \n'
+        "  test_messages_agree (test_subskip_int4.U.test_messages_agree) [with a message] (shape='a') ... skipped 'symlink creation not permitted: a'\n"
+        "  test_messages_agree (test_subskip_int4.U.test_messages_agree) [with a message] (shape='b') ... skipped 'symlink creation not permitted: b'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 7 tests in 0.001s\n'
+        '\n'
+        'OK (skipped=8)\n'
+    ),
+    (SUBSKIP, '3.9'): (
+        "test_all_sub_skip (test_subskip_int4.T) ... skipped 'symlink creation not permitted: a'\n"
+        "skipped 'symlink creation not permitted: b'\n"
+        'test_mixed (test_subskip_int4.T)\n'
+        "Only one of the two sub-tests skips. ... skipped 'no reason code in this one'\n"
+        'test_noise (test_subskip_int4.T) ... \n'
+        "skipped 'printed by the test, not by unittest'\n"
+        'ok\n'
+        'test_ok (test_subskip_int4.T) ... ok\n'
+        "test_plain (test_subskip_int4.T) ... skipped 'symlink creation not permitted'\n"
+        "test_sub_then_plain_skip (test_subskip_int4.T) ... skipped 'PM_ATLAS_BIN not set: a'\n"
+        "skipped 'Lean slot unavailable: whole test'\n"
+        "test_messages_agree (test_subskip_int4.U) ... skipped 'symlink creation not permitted: a'\n"
+        "skipped 'symlink creation not permitted: b'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 7 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=8)\n'
+    ),
+    (DETACHED, '3.13'): (
+        'test_ok (test_detached_int4.T.test_ok) ... ok\n'
+        'test_prints_then_skips (test_detached_int4.T.test_prints_then_skips) ... \n'
+        "skipped 'the header line is already closed'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 2 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=1)\n'
+    ),
+    (DETACHED, '3.9'): (
+        'test_ok (test_detached_int4.T) ... ok\n'
+        'test_prints_then_skips (test_detached_int4.T) ... \n'
+        "skipped 'the header line is already closed'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 2 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=1)\n'
+    ),
+    (FIXTURE, '3.13'): (
+        'test_ok (test_fixture_int4.Before.test_ok) ... ok\n'
+        "test_skip (test_fixture_int4.Before.test_skip) ... skipped 'symlink creation not permitted'\n"
+        "setUpClass (test_fixture_int4.G) ... skipped 'Lean slot unavailable: whole class'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 2 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=2)\n'
+    ),
+    (FIXTURE, '3.9'): (
+        'test_ok (test_fixture_int4.Before) ... ok\n'
+        "test_skip (test_fixture_int4.Before) ... skipped 'symlink creation not permitted'\n"
+        "skipped 'Lean slot unavailable: whole class'\n"
+        '\n'
+        '----------------------------------------------------------------------\n'
+        'Ran 2 tests in 0.000s\n'
+        '\n'
+        'OK (skipped=2)\n'
+    ),
+}
+SUBSKIP_IDS = [f"{SUBSKIP}.T.{name}" for name in ("test_all_sub_skip", "test_mixed", "test_noise", "test_ok", "test_plain",
+                                                  "test_sub_then_plain_skip")] + [f"{SUBSKIP}.U.test_messages_agree"]
+SUBSKIP_MESSAGES = {
+    f"{SUBSKIP}.T.test_all_sub_skip": ["symlink creation not permitted: a", "symlink creation not permitted: b"],
+    f"{SUBSKIP}.T.test_mixed": ["no reason code in this one"],
+    f"{SUBSKIP}.T.test_plain": ["symlink creation not permitted"],
+    f"{SUBSKIP}.T.test_sub_then_plain_skip": ["PM_ATLAS_BIN not set: a", "Lean slot unavailable: whole test"],
+    f"{SUBSKIP}.U.test_messages_agree": ["symlink creation not permitted: a", "symlink creation not permitted: b"],
+}
+# 7 条用例，跳过 8 次，落在 5 条用例上；一次都没跳过的是 2 条。
+SUBSKIP_COUNTS = {"result": "OK", "ran": 7, "skipped": 8, "skip_events_listed": 8, "skipped_methods": 5, "executed": 2,
+                  "skip_list_complete": True, "failures": 0, "errors": 0, "skipped_tests": sorted(SUBSKIP_MESSAGES), "skipped_fixtures": [],
+                  "tests_with_several_skips": {k: 2 for k, v in SUBSKIP_MESSAGES.items() if len(v) == 2}}
+SUBSKIP_CODES = {  # 第 11 步按每一条原文归类：归到同一个代码就用它，归不到一起时全部写出来
+    f"{SUBSKIP}.T.test_all_sub_skip": "symlink_not_permitted",
+    f"{SUBSKIP}.T.test_mixed": "skip_reason_unclassified",
+    f"{SUBSKIP}.T.test_plain": "symlink_not_permitted",
+    f"{SUBSKIP}.T.test_sub_then_plain_skip": "skip_reasons_differ:binary_missing:PM_ATLAS_BIN+lean_unavailable",
+    f"{SUBSKIP}.U.test_messages_agree": "symlink_not_permitted",
+}
+
+
+class SkipEventTests(Base):
+    """一条用例跳过不止一次时，第 4 步和第 11 步数的是什么。
+
+    起因是 issue #62 上报告的一遍 Windows 总装（工具 `0.7.0`）：unittest 打的是 `OK (skipped=20)`，第 4 步却是
+    `unittest_summary_inconsistent`；第 11 步报了 89 条，清单展开只有 83 条。原因是工具按测试方法记跳过，而 unittest 按次数。
+    这里的文本都出自真实解释器：当前解释器的现场生成，另一种写法用上面存的原文。
+    """
+
+    def tree(self, name: str, module: str, source: str) -> Path:
+        root = self.tmp / name
+        root.mkdir()
+        (root / f"{module}.py").write_text(source, encoding="utf-8")
+        return root
+
+    def live_stderr(self, module: str, source: str) -> str:
+        """用运行本用例的解释器对合成的树真跑一遍 `unittest discover -v`，取标准错误。"""
+        root = self.tree(f"live-{module}", module, source)
+        done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(root), "-p", "test_*.py", "-v"], cwd=self.tmp,
+                              capture_output=True, encoding="utf-8", timeout=300, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stderr
+
+    def texts(self, module: str, source: str) -> dict[str, str]:
+        """同一棵树的三份输出：当前解释器现场打的，加上存下来的两种写法。"""
+        return {"live": self.live_stderr(module, source), "stored 3.13": STORED_STDERR[module, "3.13"], "stored 3.9": STORED_STDERR[module, "3.9"]}
+
+    def test_skip_events_and_skipped_methods_are_counted_separately_in_both_output_formats(self) -> None:
+        texts = self.texts(SUBSKIP, SUBSKIP_SOURCE)
+        self.assertIn("\n  test_all_sub_skip (test_subskip_int4.T.test_all_sub_skip) (shape='a') ... skipped", texts["stored 3.13"])
+        self.assertIn("(test_subskip_int4.T) ... skipped 'symlink creation not permitted: a'\nskipped 'symlink", texts["stored 3.9"])
+        for name, text in texts.items():
+            with self.subTest(output=name):
+                parsed = steps.parse_unittest_verbose(text)
+                self.assertEqual({k: parsed[k] for k in SUBSKIP_COUNTS}, SUBSKIP_COUNTS)
+                self.assertEqual(parsed["skip_messages"], SUBSKIP_MESSAGES)  # 每一次跳过的原文都在，先后不乱
+                self.assertEqual(sum(len(v) for v in parsed["skip_messages"].values()), parsed["skip_events_listed"])
+                # 通过的那条用例自己打的 `skipped '…'` 没有被算进去
+                self.assertNotIn(f"{SUBSKIP}.T.test_noise", parsed["skip_messages"])
+                self.assertGreaterEqual(parsed["executed"], 0)
+        # 续行的写法里，第二次及以后的跳过读自不带用例名的行；这只记在本机段，两种写法的其余读数逐项相同
+        self.assertEqual(steps.parse_unittest_verbose(texts["stored 3.9"])["skips_on_bare_lines"], {k: 1 for k in SUBSKIP_COUNTS["tests_with_several_skips"]})
+        self.assertEqual(steps.parse_unittest_verbose(texts["stored 3.13"])["skips_on_bare_lines"], {})
+
+    def test_step_4_reads_a_run_with_sub_test_skips_as_skipped_and_stays_failed_when_the_counts_disagree(self) -> None:
+        for number, (name, text) in enumerate(self.texts(SUBSKIP, SUBSKIP_SOURCE).items()):
+            with self.subTest(output=name):
+                rep = self.world(f"w{number}", tweak={"unittest": (0, "", text)}).report("r")
+                got = self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:8")  # 有跳过就不是 passed，也不是 failed
+                self.assertEqual({k: got["outputs"][k] for k in SUBSKIP_COUNTS}, SUBSKIP_COUNTS)
+                self.assertIn("8 次跳过", got["reason"])
+                self.assertEqual(rep["deterministic"]["totals"]["unittest_full"],
+                                 {"ran": 7, "executed": 2, "skipped": 8, "skipped_methods": 5, "skip_events_listed": 8, "failures": 0, "errors": 0,
+                                  "skip_list_complete": True})
+                self.assertEqual(rep["deterministic"]["totals"]["uncatalogued_skips"], sorted(SUBSKIP_MESSAGES))  # 按用例，不按次数
+                self.assertEqual(rep["local"]["steps"]["selfcheck.unittest"]["skip_messages"], SUBSKIP_MESSAGES)
+                self.assertNotIn("skip_messages", got["outputs"])
+                self.assertIn("- 全量单测：共 7 条，一次都没有跳过的 2 条，跳过 8 次（涉及 5 条用例），失败 0，报错 0", report.render_markdown(rep))
+        # 汇总行的次数与逐行读到的对不上，多了少了都还是 failed：这项核对没有放松
+        stored = STORED_STDERR[SUBSKIP, "3.13"]
+        dropped = stored.replace("  test_all_sub_skip (test_subskip_int4.T.test_all_sub_skip) (shape='b') ... skipped 'symlink creation not permitted: b'\n", "")
+        old_style_dropped = STORED_STDERR[SUBSKIP, "3.9"].replace("skipped 'Lean slot unavailable: whole test'\n", "")
+        self.assertEqual((dropped.count("skipped '"), old_style_dropped.count("skipped '")), (8, 8))  # 存的原文里是 9 处：8 次跳过加用例自己打的一行
+        broken = {"summary_says_more": stored.replace("OK (skipped=8)", "OK (skipped=9)"),
+                  "summary_says_fewer": stored.replace("OK (skipped=8)", "OK (skipped=7)"),
+                  "a_sub_test_line_is_missing": dropped, "a_continuation_line_is_missing": old_style_dropped}
+        for name, text in broken.items():
+            with self.subTest(broken=name):
+                rep = self.world(name, tweak={"unittest": (0, "", text)}).report("r")
+                got = self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
+                self.assertEqual((got["outputs"]["skip_list_complete"], got["outputs"]["executed"]), (False, None))
+                self.assertIn("一次都没有跳过的 数不出来", report.render_markdown(rep))
+                self.assertIn("跳过清单不可信", report.render_markdown(rep))
+        # 只跳过了一部分子测试的那一条单独拿出来（真实输出里它的几行，汇总行照它改）：这一步是 skipped，不是 passed
+        lines = STORED_STDERR[SUBSKIP, "3.13"].splitlines(keepends=True)
+        mixed = "".join(lines[3:7]) + "\n" + "-" * 70 + "\nRan 1 test in 0.001s\n\nOK (skipped=1)\n"
+        self.assertTrue(mixed.startswith("test_mixed (") and mixed.count(" ... skipped 'no reason code in this one'\n") == 1, mixed)
+        rep = self.world("mixed", tweak={"unittest": (0, "", mixed)}).report("r")
+        got = self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:1")
+        self.assertEqual((got["outputs"]["ran"], got["outputs"]["executed"], got["outputs"]["skipped_methods"]), (1, 0, 1))
+
+    def test_a_skip_line_that_cannot_be_tied_to_a_test_keeps_step_4_failed(self) -> None:
+        """用例先往标准错误上打了换行再跳过：真实输出里只剩一行不带用例名的 `skipped '…'`。认不出来，就不认。"""
+        for number, (name, text) in enumerate(self.texts(DETACHED, DETACHED_SOURCE).items()):
+            with self.subTest(output=name):
+                self.assertIn("\nskipped 'the header line is already closed'\n", text)
+                parsed = steps.parse_unittest_verbose(text)
+                self.assertEqual((parsed["ran"], parsed["skipped"], parsed["skip_events_listed"], parsed["skipped_methods"], parsed["executed"],
+                                  parsed["skip_list_complete"], parsed["skip_messages"]), (2, 1, 0, 0, None, False, {}))
+                rep = self.world(f"w{number}", tweak={"unittest": (0, "", text)}).report("r")
+                self.assert_step(rep, "selfcheck.unittest", "failed", "unittest_summary_inconsistent")
+
+    def test_a_class_level_skip_is_a_skip_event_but_not_a_skipped_test_method(self) -> None:
+        """`setUpClass` 里跳过：3.11 起有自己的一行，记成夹具；之前的写法只有不带名字的一行，归属分不清，另外标出来。"""
+        new = steps.parse_unittest_verbose(STORED_STDERR[FIXTURE, "3.13"])
+        self.assertEqual((new["ran"], new["skipped"], new["skipped_methods"], new["executed"], new["skip_list_complete"]), (2, 2, 1, 1, True))
+        self.assertEqual((new["skipped_tests"], new["skipped_fixtures"]), ([f"{FIXTURE}.Before.test_skip"], [f"{FIXTURE}.G.setUpClass"]))
+        self.assertEqual(new["skip_messages"][f"{FIXTURE}.G.setUpClass"], ["Lean slot unavailable: whole class"])
+        rep = self.world("new", tweak={"unittest": (0, "", STORED_STDERR[FIXTURE, "3.13"])}).report("r")
+        self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:2")
+        self.assertEqual(rep["deterministic"]["totals"]["uncatalogued_skips"], [f"{FIXTURE}.Before.test_skip", f"{FIXTURE}.G.setUpClass"])
+        # 旧写法：次数对得上，但那一行被记在前一条用例名下。工具不装作分得清：本机段标出来，Markdown 里提一句
+        old = steps.parse_unittest_verbose(STORED_STDERR[FIXTURE, "3.9"])
+        self.assertEqual((old["skipped"], old["skip_events_listed"], old["skipped_methods"], old["skipped_fixtures"], old["skip_list_complete"]),
+                         (2, 2, 1, [], True))
+        self.assertEqual(old["skips_on_bare_lines"], {f"{FIXTURE}.Before.test_skip": 1})
+        rep = self.world("old", tweak={"unittest": (0, "", STORED_STDERR[FIXTURE, "3.9"])}).report("r")
+        self.assert_step(rep, "selfcheck.unittest", "skipped", "tests_skipped:2")
+        self.assertEqual(rep["local"]["steps"]["selfcheck.unittest"]["skips_on_bare_lines"], {f"{FIXTURE}.Before.test_skip": 1})
+        self.assertIn("其中 1 次读自这个解释器不带用例名的跳过行", report.render_markdown(rep))
+        # 当前解释器现场打的那一份，读数与它那种写法存下来的一份相同
+        live = steps.parse_unittest_verbose(self.live_stderr(FIXTURE, FIXTURE_SOURCE))
+        self.assertIn(live, (new, old))
+
+    def test_a_test_s_own_stderr_lines_are_not_read_as_more_skips_than_before(self) -> None:
+        ok = "\n" + "-" * 70 + "\nRan 1 test in 0.001s\n\nOK\n"
+        noise = [
+            # 3.11 起的写法里，不带用例名的 `skipped '…'` 从来不是 unittest 打的：子测试跳过之后跟着这样一行也不认
+            "test_a (test_x.T.test_a) ... \n  test_a (test_x.T.test_a) (i=0) ... skipped 'real'\nskipped 'printed by the test'\n",
+            # 别的用例的子测试行不认
+            "test_a (test_x.T.test_a) ... \n  test_a (test_x.T.test_a) (i=0) ... skipped 'real'\n  test_b (test_x.T.test_b) (i=0) ... skipped 'x'\n",
+            # 旧写法的续行必须紧跟着上一行跳过、后半句是字符串字面量：隔了一行、不是字面量都不认
+            "test_a (test_x.T) ... skipped 'real'\nsome other line\nskipped 'printed later'\n",
+            "test_a (test_x.T) ... skipped 'real'\nskipped because of something\n",
+            "test_a (test_x.T) ... skipped 'real'\nskipped 3\n",
+        ]
+        for number, listing in enumerate(noise):
+            with self.subTest(noise=number):
+                parsed = steps.parse_unittest_verbose(listing + ok.replace("OK", "OK (skipped=1)"))
+                self.assertEqual((parsed["skip_events_listed"], parsed["skip_list_complete"]), (1, True))
+                self.assertEqual(list(parsed["skip_messages"].values()), [["real"]])
+        # 没有跳过的用例自己打的字，两种写法都读不出跳过
+        for listing in ("test_a (test_x.T.test_a) ... \nskipped 'x'\nok\n", "test_a (test_x.T) ... \nskipped 'x'\nok\n"):
+            parsed = steps.parse_unittest_verbose(listing + ok)
+            self.assertEqual((parsed["skipped"], parsed["skip_list_complete"], parsed["executed"]), (0, True, 1))
+
+    def run_probe(self, tree: Path, *ids: str) -> dict:
+        out = self.tmp / f"probe-{tree.name}.json"
+        done = subprocess.run([sys.executable, "-m", "research.assembly.unittest_probe", "--start-dir", str(tree), "--json-out", str(out), *ids],
+                              cwd=REPO_ROOT, capture_output=True, encoding="utf-8", timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return load_json(out)
+
+    def test_probe_writes_one_result_per_test_method_however_many_times_it_skips(self) -> None:
+        doc = self.run_probe(self.tree("sub", SUBSKIP, SUBSKIP_SOURCE), f"{SUBSKIP}.T", f"{SUBSKIP}.U.test_messages_agree")
+        self.assertEqual(doc["schema"], "pm725.assembly.unittest-probe/v2")
+        self.assertEqual([t["id"] for t in doc["tests"]], SUBSKIP_IDS)  # 7 条用例 7 条结果，没有 `方法 (参数)` 这样的子测试编号
+        got = {t["id"]: t for t in doc["tests"]}
+        self.assertEqual({k: v["outcome"] for k, v in got.items()},
+                         {**{k: "skipped" for k in SUBSKIP_MESSAGES}, f"{SUBSKIP}.T.test_noise": "ok", f"{SUBSKIP}.T.test_ok": "ok"})
+        self.assertEqual({k: got[k]["skip_messages"] for k in SUBSKIP_MESSAGES}, SUBSKIP_MESSAGES)
+        self.assertEqual({k: (got[k]["skip_events"], got[k]["message"]) for k in SUBSKIP_MESSAGES},
+                         {k: (len(v), v[0]) for k, v in SUBSKIP_MESSAGES.items()})
+        self.assertNotIn("skip_messages", got[f"{SUBSKIP}.T.test_ok"])
+        self.assertEqual({t["requested"] for t in doc["tests"]}, {f"{SUBSKIP}.T", f"{SUBSKIP}.U.test_messages_agree"})
+        # setUpClass 里跳过：它管的两条用例各记一条，不是只记夹具的一条
+        doc = self.run_probe(self.tree("fix", FIXTURE, FIXTURE_SOURCE), f"{FIXTURE}.G", f"{FIXTURE}.Before")
+        self.assertEqual([(t["id"], t["outcome"], t.get("skip_messages")) for t in doc["tests"]],
+                         [(f"{FIXTURE}.G.test_a", "skipped", ["Lean slot unavailable: whole class"]),
+                          (f"{FIXTURE}.G.test_b", "skipped", ["Lean slot unavailable: whole class"]),
+                          (f"{FIXTURE}.Before.test_ok", "ok", None), (f"{FIXTURE}.Before.test_skip", "skipped", ["symlink creation not permitted"])])
+
+    def test_several_skip_messages_on_one_test_are_all_classified(self) -> None:
+        def classify(*messages: str) -> tuple:
+            return steps.classify_test({"outcome": "skipped", "message": messages[0], "skip_messages": list(messages)}, {})
+
+        self.assertEqual(classify("PM_ATLAS_BIN not set", "pm-atlas is missing"), ("skipped", "binary_missing:PM_ATLAS_BIN"))
+        self.assertEqual(classify("PM_ATLAS_BIN not set", "Lean slot unavailable"), ("skipped", "skip_reasons_differ:binary_missing:PM_ATLAS_BIN+lean_unavailable"))
+        self.assertEqual(classify("Lean slot unavailable", "PM_ATLAS_BIN not set"), classify("PM_ATLAS_BIN not set", "Lean slot unavailable"))
+        self.assertEqual(classify("symlink creation not permitted", "something else")[1], "skip_reasons_differ:skip_reason_unclassified+symlink_not_permitted")
+        self.assertEqual(steps.classify_test({"outcome": "skipped", "message": "Lean slot unavailable"}, {}), ("skipped", "lean_unavailable"))
+        text = reason_text("skip_reasons_differ:binary_missing:PM_ATLAS_BIN+lean_unavailable")
+        self.assertIn("binary_missing:PM_ATLAS_BIN+lean_unavailable", text)
+        self.assertIn("不止一次", text)
+        # 矩阵的一行取不到实际值时，原因取自这条用例的归类：几条原文归不到一起，就照实写
+        row_test = catalog.matrix_test_ids()[0]
+        record = {"outcome": "skipped", "message": "PM_ATLAS_BIN not set", "skip_messages": ["PM_ATLAS_BIN not set", "Lean slot unavailable"],
+                  "skip_events": 2}
+        rep = self.world("m", tweak={"test_outcomes": {row_test: record}}).report("r")
+        got = {t["id"]: t for t in self.assert_step(rep, "tests.matrix", "skipped", "tests_not_run:1")["outputs"]["tests"]}
+        self.assertEqual((got[row_test]["reason_code"], got[row_test]["skip_events"]),
+                         ("skip_reasons_differ:binary_missing:PM_ATLAS_BIN+lean_unavailable", 2))
+        self.assertEqual(rep["local"]["steps"]["tests.matrix"]["messages"][row_test], "PM_ATLAS_BIN not set | Lean slot unavailable")
+        rows = [r for r in self.step(rep, "matrix.public_cases")["outputs"]["rows"] if r["source"]["ref"] == row_test]
+        self.assertTrue(rows)
+        self.assertEqual({(r["outcome"], r["reason_code"]) for r in rows},
+                         {("not_available", "skip_reasons_differ:binary_missing:PM_ATLAS_BIN+lean_unavailable")})
+
+    def test_step_11_counts_catalogue_tests_not_skip_events(self) -> None:
+        """整步：真的起探针，对着第一棵树跑。清单 2 项展开 7 条用例，跳过 8 次；合计必须是 7 条。"""
+        catalogue = {"tests": [{"group": "g", "gate": "symlink", "id": f"{SUBSKIP}.T"},
+                               {"group": "g", "gate": "symlink", "id": f"{SUBSKIP}.U.test_messages_agree"}], "scan_exceptions": {}}
+        with mock.patch.object(steps, "gated_catalogue", return_value=catalogue), mock.patch.object(report, "gated_catalogue", return_value=catalogue):
+            rep = self.world(tests={f"{SUBSKIP}.py": SUBSKIP_SOURCE}, tweak={"real_probe": True}).report("r")
+        got = self.assert_step(rep, "tests.gated", "skipped", "tests_not_run:5")
+        tests = got["outputs"]["tests"]
+        self.assertEqual([t["id"] for t in tests], SUBSKIP_IDS)
+        counts = {"total": 7, "executed": 2, "passed": 2, "failed": 0, "skipped": 5, "not_available": 0}
+        self.assertEqual((got["outputs"]["counts"], rep["deterministic"]["totals"]["gated_tests"], got["outputs"]["by_group"]),
+                         (counts, counts, {"g": counts}))
+        self.assertIs(got["outputs"]["catalogue_scan"]["complete"], True)
+        by_id = {t["id"]: t for t in tests}
+        self.assertEqual({k: by_id[k]["reason_code"] for k in SUBSKIP_CODES}, SUBSKIP_CODES)
+        self.assertEqual({k: by_id[k]["skip_events"] for k in SUBSKIP_IDS}, {k: len(SUBSKIP_MESSAGES.get(k, [])) for k in SUBSKIP_IDS})
+        self.assertEqual({t["status"] for t in tests if t["id"] in SUBSKIP_MESSAGES}, {"skipped"})  # 只跳过一部分子测试的那条也不算通过
+        self.assertEqual(rep["local"]["steps"]["tests.gated"]["messages"], {k: " | ".join(v) for k, v in SUBSKIP_MESSAGES.items()})
+        text = report.render_markdown(rep)
+        self.assertIn("- 门控测试（按用例数，一条用例跳过几次都只算一条）：共 7，执行 2（通过 2，失败 0），跳过 5，不可用 0", text)
+        self.assertIn(f"| g | `{SUBSKIP}.T.test_sub_then_plain_skip` | skipped（2 次） | skipped | "
+                      "`skip_reasons_differ:binary_missing:PM_ATLAS_BIN+lean_unavailable` | PM_ATLAS_BIN not set: a \\| Lean slot unavailable: whole test |", text)
+
+    def test_two_reports_of_the_same_skips_agree_whichever_output_format_they_were_read_from(self) -> None:
+        """对齐：一边读的是 3.13 的输出，一边是 3.9 的。确定性段不带写法的痕迹，两份只在本机段不同。"""
+        new = self.world("new", tweak={"unittest": (0, "", STORED_STDERR[SUBSKIP, "3.13"])}).report("r")
+        old = self.world("old", tweak={"unittest": (0, "", STORED_STDERR[SUBSKIP, "3.9"])}).report("r", role="rerunner")
+        self.assertEqual(new["deterministic_sha256"], old["deterministic_sha256"])
+        got = compare.compare_reports(new, old)
+        self.assertEqual((got["verdict"], got["mismatches"]), ("match_with_gaps", []))
+        self.assertEqual([(g["step"], g["same_on_both_sides"], g["a"]["reason_code"]) for g in got["gaps"]],
+                         [("selfcheck.unittest", True, "tests_skipped:8")])
+        self.assertNotEqual(new["local"]["steps"]["selfcheck.unittest"]["skips_on_bare_lines"],
+                            old["local"]["steps"]["selfcheck.unittest"]["skips_on_bare_lines"])
 
 
 class CliAndProbeTests(Base):
