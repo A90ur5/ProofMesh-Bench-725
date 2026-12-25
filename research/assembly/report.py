@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import TOOL_VERSION, catalog
+from . import TOOL_VERSION, catalog, gate_scan
 from .common import (BINARY_ENVS, DEFAULT_GIT_BASE, FROZEN_CANDIDATES, KIT_DIR, SLOT_JSON, digest, environment_summary, host_needles,
                      load_json, scrub, sha256_file)
 from .steps import (IMPORT_PATH_ENVS, INT1_UNMET_FIELDS, INT3_UNMET_FIELDS, ROOT_PACKAGE, Context, build_steps, child_import_roots, execute,
@@ -183,6 +183,7 @@ def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
     if "skipped_tests" in full:
         uncatalogued = sorted(t for t in full["skipped_tests"] if not any(t == c or t.startswith(c + ".") for c in catalogued))
     groups = gated.get("by_group", {})
+    scan = gated.get("catalogue_scan")
     unmet, unmet_unreadable = module_unmet_items(ctx)
     return {
         "steps": {"total": len(steps), **count, "executed": count["passed"] + count["failed"],
@@ -193,6 +194,8 @@ def totals(ctx: Context, steps: list[dict[str, Any]]) -> dict[str, Any]:
         "issue62_inferred_6_plus_1": {"pm_atlas_6": groups.get("issue62_pm_atlas_6"), "symlink_1": groups.get("issue62_symlink_1"),
                                       "note": "6 + 1 的对应关系是推断，待维护者确认"},
         "uncatalogued_skips": uncatalogued,
+        # 门控清单完整性扫描的几个数（逐条在第 11 步的 outputs.catalogue_scan）；第 11 步没有执行时是 None，不是“完整”。
+        "gated_catalogue_scan": gate_scan.summarize_scan(scan) if scan else None,
         "matrix": matrix.get("counts"),
         "module_unmet_items": unmet,
         "module_unmet_items_unreadable": unmet_unreadable,
@@ -413,6 +416,20 @@ def _freeze_lines(steps: dict[str, dict[str, Any]]) -> list[str]:
     return lines + [""]
 
 
+def _catalogue_scan_lines(scan: Any) -> list[str]:
+    """门控清单完整性扫描的逐条结果：清单外的用例、没有声明的门控、文件里找不到的编号、读不了的文件、对不上的例外。"""
+    if not isinstance(scan, dict):
+        return []
+    lines = [f"清单完整性扫描（`{scan['scanned']}`，按清单不扫描：{_names(scan['files_excluded'])}）："
+             + ("完整。" if scan["complete"] else f"**不完整，共 {gate_scan.gap_count(scan)} 处；补进 `research/assembly/gated_tests.json` 之后重新总装。**"), ""]
+    lines += [f"- **清单外的带门控用例** `{x['id']}`：扫描看到 {_names(x['signs'])}" for x in scan["uncatalogued"]]
+    lines += [f"- **清单没有声明的门控** `{x['id']}`：碰到 {_names(x['signs'])}，清单声明的是 {_names(x['declared'])}" for x in scan["undeclared_signs"]]
+    lines += [f"- **文件里找不到的清单编号** `{name}`：测试文件在，里面没有这个类名或方法名" for name in scan["ids_not_found"]]
+    lines += [f"- **读不了的测试文件** `{name}`：里面有没有带门控的用例不知道" for name in scan["unreadable_files"]]
+    lines += [f"- 例外清单里对不上的条目（只提示，不改状态）`{x['id']}`（`{x['list']}`）：{gate_scan.stale_text(x['problem'])}" for x in scan["stale_exceptions"]]
+    return lines + ([""] if len(lines) > 2 else [])
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     det, local = report["deterministic"], report["local"]
     git, tot = det["git"], det["totals"]
@@ -457,6 +474,16 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append(f"- 推断的 6 + 1（待维护者确认）：pm-atlas 6 条通过 {six['passed']}/{six['total']}；符号链接 1 条通过 {one['passed']}/{one['total']}")
     if tot["uncatalogued_skips"]:
         lines.append(f"- 全量单测里有 {len(tot['uncatalogued_skips'])} 条跳过不在门控清单内：" + "、".join(f"`{t}`" for t in tot["uncatalogued_skips"]))
+    scanned = tot.get("gated_catalogue_scan")
+    if scanned is None:
+        lines.append("- 门控清单完整性扫描：未运行（第 11 步没有执行）；清单是否完整没有核对")
+    else:
+        verdict = ("完整" if scanned["complete"] else
+                   f"**不完整**：清单外的带门控用例 {scanned['uncatalogued']} 条，清单没有声明的门控 {scanned['undeclared_signs']} 条，"
+                   f"文件里找不到的清单编号 {scanned['ids_not_found']} 条，读不了的测试文件 {scanned['unreadable_files']} 个（逐条见“门控测试”一节）")
+        stale = f"；例外清单里对不上的条目 {scanned['stale_exceptions']} 条（只提示）" if scanned["stale_exceptions"] else ""
+        lines.append(f"- 门控清单完整性扫描（静态读 `tests/test_*.py`，不执行测试）：扫描 {scanned['files_scanned']} 个文件，"
+                     f"看到带门控迹象的用例 {scanned['gated_tests_seen']} 条；{verdict}{stale}")
     m = tot["matrix"]
     if m:
         lines.append(f"- 矩阵：共 {m['rows']} 行，符合预期 {m['as_expected']}，偏离 {m['deviates']}，取不到实际值 {m['not_available']}")
@@ -528,6 +555,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                           messages.get(t["id"], "") if t["unittest_outcome"] != "ok" else ""] for t in tests])
     else:
         lines += [f"未执行：{steps['tests.gated']['status']}，{steps['tests.gated']['reason']}", ""]
+    lines += _catalogue_scan_lines(steps["tests.gated"]["outputs"].get("catalogue_scan"))
 
     chain = steps["chain.candidate"]
     lines += ["## 候选 ID 证据链", ""]

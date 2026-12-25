@@ -5,6 +5,7 @@
     python3 -m research.assembly.cli compare --a <总装报告> --b <复跑报告> [--same-binaries] [--out 文件]
     python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁文件> [--rerun-report <复跑报告>] \\
         [--same-binaries] [--decision-date YYYY-MM-DD] [--out-dir 目录]
+    python3 -m research.assembly.cli check-catalogue [--tests-dir 目录] [--catalogue 文件] [--json]
 
 退出码：
 - `run`：0 全部步骤 passed；1 有步骤 failed；3 没有失败，但有步骤 skipped 或 not_available；2 用法或输入不符合约定，
@@ -13,6 +14,10 @@
 - `compare`：0 全部确定性字段一致（结论 match 或 match_with_gaps，后者会逐条列出缺口）；1 有不一致；2 输入不可用。
 - `decide`：0 已给出四个场次的结论（结论本身看输出）；2 输入不可用。对齐在 `decide` 里对两份报告现做，
   不读 `compare --out` 写出的文件。`--decision-date` 默认取本机今天的日期；给了别的日期，结论不会是 go。
+- `check-catalogue`：0 门控清单完整；1 不完整（清单外的带门控用例、清单没有声明的门控、
+  测试文件里找不到的清单编号、读不了的测试文件，逐条打印）；
+  2 用法错误，或测试目录、清单文件不可用。只静态读测试文件的源码，不执行任何测试，不启动子进程，也不写报告；
+  例外清单里对不上的条目只打印，不影响退出码。同一项检查在 `run` 的第 11 步里也做，结果写进报告。
 - `list`：0。
 """
 
@@ -26,10 +31,11 @@ from pathlib import Path
 
 from . import compare as compare_mod
 from . import decide as decide_mod
+from . import gate_scan
 from .common import (DEFAULT_GIT_BASE, EXIT_FAILED, EXIT_OK, EXIT_USAGE, REPO_ROOT, AssemblyError, load_json, utf8_console,
                      write_json, write_text)
 from .report import exit_code_for, render_markdown, run_all
-from .steps import Context, build_steps
+from .steps import GATED_TESTS, Context, build_steps
 
 
 def _list(args: argparse.Namespace) -> int:
@@ -90,6 +96,18 @@ def _decide(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _check_catalogue(args: argparse.Namespace) -> int:
+    tests_dir = args.tests_dir or REPO_ROOT / "tests"
+    if not tests_dir.is_dir():
+        raise AssemblyError(f"--tests-dir is not a directory: {tests_dir}")
+    catalogue = load_json(args.catalogue or GATED_TESTS)
+    if not isinstance(catalogue, dict) or not isinstance(catalogue.get("tests"), list):
+        raise AssemblyError("the catalogue is not a gated-tests document (no 'tests' list)")
+    scan = gate_scan.check_catalogue(catalogue, tests_dir)
+    print(json.dumps(scan, ensure_ascii=False, indent=1, sort_keys=True) if args.json else gate_scan.render_text(scan))
+    return EXIT_OK if scan["complete"] else EXIT_FAILED
+
+
 def main(argv: list[str] | None = None) -> int:
     utf8_console()
     ap = argparse.ArgumentParser(prog="python3 -m research.assembly.cli", description=__doc__,
@@ -123,6 +141,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--out-dir", type=Path, default=None)
     d.set_defaults(func=_decide)
 
+    k = sub.add_parser("check-catalogue", help="静态核对门控清单是否完整（只读测试源码，不执行测试）")
+    k.add_argument("--tests-dir", type=Path, default=None, help="要扫描的测试目录，默认是本检出的 tests/")
+    k.add_argument("--catalogue", type=Path, default=None, help="门控清单文件，默认是 research/assembly/gated_tests.json")
+    k.add_argument("--json", action="store_true", help="打印完整的扫描结果（JSON），与报告第 11 步 outputs.catalogue_scan 同形")
+    k.set_defaults(func=_check_catalogue)
+
     args = ap.parse_args(argv)
     try:
         return args.func(args)
@@ -130,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"USAGE ERROR: {exc}", file=sys.stderr)
         return EXIT_USAGE
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
-        if args.command not in ("compare", "decide"):
+        if args.command not in ("compare", "decide", "check-catalogue"):
             raise
         print(f"USAGE ERROR: cannot use the input documents ({type(exc).__name__}: {exc})", file=sys.stderr)
         return EXIT_USAGE
