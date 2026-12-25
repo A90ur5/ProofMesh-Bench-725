@@ -1183,7 +1183,7 @@ INT-2 不在本 SHA 上的情形另外试了一次（只在一个用完即弃的
 
 **没有做的、没有验证的：**
 
-- **修复之后没有在 Windows 上重跑过。** 本单没有 Windows 环境。存在测试文件里的两种写法都是 Linux 上的 CPython 打的；Windows 上的输出写法应当只取决于 Python 版本，这是推断，没有验证。报告那一遍的贡献者用的 Python 版本本单不知道。修复是否让那台机器上的第 4 步变成 `skipped`、第 11 步合计变成清单展开的条数，要在 Windows 上重跑才知道。
+- **修复之后没有在 Windows 上重跑过。** 本单没有 Windows 环境。存在测试文件里的两种写法都是 Linux 上的 CPython 打的；Windows 上的输出写法应当只取决于 Python 版本，这是推断，没有验证。报告那一遍的贡献者用的 Python 版本本单不知道（`0.12.0` 时补记：同一位贡献者前一遍的评论写的是 Python 3.13.14，见“`0.12.0`”小节）。修复是否让那台机器上的第 4 步变成 `skipped`、第 11 步合计变成清单展开的条数，要在 Windows 上重跑才知道。（`0.12.0` 时补记：即使如此，这两步在那台机器上也不是 `passed`，一侧 Windows、一侧 Linux 的一对仍然到不了 `match`，见文首“当前状态”。）
 - Python 3.10、3.11、3.12 没有实跑：两种写法分别拿 3.9.25 和 3.13.18 的输出代表。本文和代码注释里写的“3.11 起”是按 CPython 的发行说明记的，没有在 3.10、3.11 上实跑核对；解析不看版本号，只看开头行括号里是不是完整编号，所以分界记错了也不影响读数。
 - 第 6 节表后列的五种分不清的情形没有解决，只是写明了。
 - 探针对 `tearDownClass` / `tearDownModule` 里的问题仍按夹具单记一条，没有归到用例上。
@@ -1248,6 +1248,44 @@ INT-2 不在本 SHA 上的情形另外试了一次（只在一个用完即弃的
 - 做不了符号链接、硬链接的情形只用 `sitecustomize` 模拟过（让 `os.symlink`、`os.link` 一律报错），没有在真的不支持它们的文件系统上跑过。
 - 第 6 节现在列的七种分不清的情形没有解决，只是写明了。
 - 夹具里的跳过在清单里收不了这件事没有改（见上）。
+
+### `0.12.0` 的预演（2026-12-25）
+
+**这是预演，不是验收运行，也不是独立复跑。** 两遍由同一个自动化会话在同一台 Linux x86_64 机器上、用同一份二进制先后完成；提交 `ec5365f` 不在 `origin/dev`（`97631da`）上，两遍都打印了 `NOT AN ACCEPTANCE RUN`。读数全部来自 `ec5365f`（上一小节说的改动）；这一小节是之后只改本文的提交加上的，**加上之后 26 步没有重跑**。
+
+**这次预演同样没有走到 `0.11.0`、`0.12.0` 改的那条路。** 这台机器上二进制和 Lean 都在，全量单测和门控测试一次跳过都没有。它只说明改动没有弄坏没有跳过时的读数。有跳过时的行为，依据是单测，加上下面“模拟”一段的两遍。
+
+二进制：与 `0.11.0` 预演用的是同一份（按本机环境脚本的说明从 `dev@97631da` 的 `rust/` 在仓库之外构建，不是这次现构建的；`97631da` 到 `ec5365f` 之间 `rust/` 没有改动）。SHA-256 的前 16 位：pm-atlas `f4dc68732bf70af2`，pm-math-core `fc5dc444d2d3b26b`，pm-parity-lab `0661d2d5b1782fb2`。
+
+预演之前在 `ec5365f` 上跑的（工作树干净，槽位 Lean 可用，用上面那一份二进制）：
+
+- 本单的测试文件 137 条、INT-3 的测试文件 139 条（Python 3.13.18）：各单独跑一遍，都是失败 0、跳过 0。空环境（`PATH=/usr/bin:/bin`，Python 3.9.25，没有二进制、没有 Lean）：本单 137 条，失败 0，跳过 5 条（`RealStepTests` 里的 5 条：3 条缺 `PM_ATLAS_BIN`，1 条缺槽位 Lean，1 条是 INT-2 那一条的 `python_too_old`）；INT-3 139 条，失败 0、跳过 0。
+- 全量单测 955 条（`0.11.0` 预演时的 951 条加上本单新增的 3 条、INT-3 新增的 1 条）：全部执行，失败 0、报错 0、跳过 0。
+- `runner-v1` 干跑退出码 0（`verdict = not_run`，`duration_ms`、`tokens_used`、`model_id` 都是空，没有填 0）；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`；`check-catalogue` 退出码 0（扫描 34 个文件，看到带门控迹象的用例 79 条，清单 62 项）。
+- INT-3 的样例运行（`python3 -m research.blind_three_arm.cli run`）：冻结回执、报告、目录树三个摘要与第 6 节参考值表里的相同（`92eede02…`、`67d8dba1…`、`95f61ff2…`）。
+
+两遍：
+
+- 第一遍在本分支的工作树里，`--role assembler`；第二遍在另一个路径下用 `git clone --no-hardlinks` 新克隆出来、取了 `origin/dev`、检出同一个提交的检出里，`--role rerunner`。先后进行，没有同时跑。它只说明工具在一台机器上换一个检出路径，结果不变。
+- 两遍都是 26 步 `passed`，`failed`、`skipped`、`not_available` 各 0 步；退出码 0；命令前后各记一次时间，相隔 494 秒与 542 秒（各一次的读数）；都用默认的 `--git-base origin/dev`（`base_sha = 97631da`，`head_on_base = false`）；两遍开始和结束时工作树都是干净的。
+- 两份报告的 `deterministic_sha256` 相同（`0d4f753296113e10760b3e1ca4e212ede16876d9c713aff1246cea5975ef713a`），`tool_version = pm725-assembly/0.12.0`。`compare` 比较 3096 个字段，不一致 0 处，缺口 0 个，结论 `match`，退出码 0；加 `--same-binaries` 结论相同。`compare` 照角色标记显示 `independent_pair_claimed = true`，这是第 12 节说的局限，**这两遍不是独立复跑**。把第一遍的报告自己当作复跑报告交给 `compare`：输出“是同一次运行的副本，不构成独立复跑”。
+- 第 4 步：`Ran 955`，`skipped`、`skip_events_listed`、`skipped_methods` 都是 0，`skip_list_complete = true`，`executed = 955`，`uncatalogued_skips` 为空。门控测试 82 条全部执行并通过（推断的 6 条 pm-atlas 用例 6/6，符号链接负例 1/1），每行的 `skip_events` 都是 0；INT-3 环境记录那一条的 `gate` 是 `permission_bits+symlink+hardlink`。门控清单扫描一块：扫描 34 个文件，看到带门控迹象的用例 79 条，清单 62 项，`complete = true`，五份清单和 `ids_without_test_file` 都是空的，`seen_sha256 = 8ca284cd31a83d2a4f4864d99a33ad100e825adc516d7e5d51498270ba526019`（与 `0.10.0`、`0.11.0` 预演时相同）。矩阵 25 行符合预期，偏离 0 行，取不到实际值 0 行。
+- 模块自报的未过项 7 条，都是 INT-1 的，其中 `int1:unmet:depends_on_unmerged_pr58` 仍在。
+- `decide`（随工具提交的 `gates.json`，判定日期 2026-12-25，给了第二遍的报告）：四个场次都是 `no_go`，退出码 0。负面事实是所需门禁 `not_met`（离线单轮 4 条，其余三个场次各 5 条）；证据缺口各 10 条：`head_not_on_git_base`、`gate_snapshot_unconfirmed`、7 条模块自报未过项和 1 条回执不是整体通过。没有 `report_tool_version_differs`。不给第二遍的报告时，证据缺口各多一条 `no_independent_rerun_report`，结论相同。
+
+**模拟：做不了符号链接和硬链接时第 4、11 步读成什么。** 这两遍不是预演，也不在 `ec5365f` 的干净检出上：是提交之前在工作树里跑的（`research/` 与 `tests/` 的内容与 `ec5365f` 相同，那时还没有提交），只选第 4、11 两步（`--only`，这样的报告本来就不能用于判定）。做法是用 `sitecustomize` 让 `os.symlink`、`os.link` 一律报错；这**不是 Windows**，权限位、POSIX 那几类跳过没有模拟。二进制与 Lean 都在。
+
+| | CPython 3.10.22（旧写法） | CPython 3.13.18（新写法） |
+| :--- | :--- | :--- |
+| 第 4 步 | `skipped`（`tests_skipped:21`）；`Ran 955`，跳过 21 次，涉及 13 条用例，失败 0、报错 0，`skip_list_complete = true` | `skipped`（`tests_skipped:20`）；`Ran 955`，跳过 20 次，涉及 12 条用例，失败 0、报错 0，`skip_list_complete = true` |
+| `uncatalogued_skips` | 空 | 空 |
+| 第 11 步 | `skipped`（`tests_not_run:14`）；合计 82 条：通过 68，跳过 13，不可用 1 | `skipped`（`tests_not_run:13`）；合计 82 条：通过 69，跳过 12，不可用 1 |
+
+- 两遍差的那一次跳过、那一条用例是同一处：`RealStepTests.test_real_candidate_export_matches_the_frozen_set`，3.10 那一遍里它因为工作树有未提交的改动而跳过（`checkout_dirty:research`），3.13 那一遍跑到它时改动已经提交。除此之外两种写法读出来的 `skipped_tests` 是同一批 12 个编号，`tests_with_several_skips` 相同（INT-3 环境记录的三条用例：2 次、3 次、6 次）。
+- INT-3 那条原先报错的用例在两遍里都是跳过 2 次，第 11 步的原因代码是 `skip_reasons_differ:hardlink_not_supported+symlink_not_permitted`；`test_swarm_review_packet` 的硬链接用例是 `hardlink_not_supported`；静默门控的那一条是 `not_available`（`silent_gate_unmet:symlink`）。
+- 这两遍里走到这条路的是仓里真实的用例（此前本单自己的依据只有合成的测试树；复核会话用同样的模拟在 `413b86a` 上跑过），但跳过的原因是模拟出来的，解释器是 Linux 上的。它不能代替 Windows 上的重跑。3.10.22 是复核会话留在这台机器上的独立构建的 CPython，不是系统自带的。
+
+这一次没有做的：缺二进制、缺 Lean 的环境里没有跑 26 步；没有在 Windows 上跑；没有第二个人；issue #62 上那两份 `0.7.0` 的报告没有拿来与这两遍对齐；上面两遍模拟没有在干净的检出上重做。
 
 ### 复核中发现并已处理的问题
 
