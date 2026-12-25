@@ -998,6 +998,42 @@ INT-1 改动之后，工具有一处没有跟上，在本分支改了；它不�
 - 本文第 0 节与本节开头“今天的状态”写的仍是合入之前的情形，没有改写；现在的情形见文首“当前状态”。
 
 
+### `0.9.0` 的预演（2026-12-25）
+
+**这是预演，不是验收运行，也不是独立复跑。** 两遍由同一个人在同一台机器上、用同一份二进制完成；提交 `4577059` 不在 `origin/dev`（`84fbd75`）上。读数全部来自 `4577059`（上一小节说的改动加上本文到那时为止的修改）；这一小节是之后只改本文的提交加上的，**加上之后 26 步没有重跑**。
+
+预演之前在 `4577059` 上（工作树干净，Python 3.13.18，三份二进制与槽位 Lean 齐备）跑了：本单的测试文件 121 条全部执行，失败 0、跳过 0；INT-3 的测试文件 136 条，失败 0、跳过 0；全量单测 943 条全部执行，失败 0、跳过 0；`runner-v1` 干跑退出码 0（`verdict = not_run`）；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`；`check-catalogue` 退出码 0（扫描 37 个文件，看到带门控迹象的用例 61 条，清单 44 项，结论 `complete`）。在空环境里（`PATH=/usr/bin:/bin`，Python 3.9.25，没有二进制、没有 Lean）：本单的测试文件 121 条，失败 0，跳过 5 条（3 条缺 `PM_ATLAS_BIN`，1 条解释器低于 3.10，1 条没有槽位 Lean）；INT-3 的测试文件 136 条，失败 0、跳过 0。
+
+- 第一遍在本分支的工作树里，`--role assembler`；第二遍在另一个路径下用 `git clone --no-hardlinks` 新克隆出来、取了 `origin/dev`、检出同一个提交的检出里，`--role rerunner`。两遍先后进行，没有同时跑。它只说明工具在一台机器上换一个检出路径，结果不变。
+- 两遍都是 26 步 `passed`，`failed`、`skipped`、`not_available` 各 0 步；退出码 0；499 秒与 505 秒；都用默认的 `--git-base origin/dev`，都打印了 `NOT AN ACCEPTANCE RUN`（`git.head_on_base = false`）；两遍开始和结束时工作树都是干净的。没有不是 `passed` 的步骤，所以没有原因代码可列。
+- 两份报告的 `deterministic_sha256` 相同（`5dee5ecc403a99d83dc670736598e29dfde33bf3c87d3cff4f407a30921525c7`）。`compare` 比较 2833 个字段，不一致 0 处，缺口 0 个，结论 `match`，退出码 0；加 `--same-binaries` 结论相同（二进制散列三项无差异）。`compare` 照角色标记显示 `independent_pair_claimed = true`，这是第 12 节说的局限，**这两遍不是独立复跑**。把第一遍的报告自己当作复跑报告交给 `compare`：输出“是同一次运行的副本，不构成独立复跑”。
+- 全量单测 943 条全部执行，跳过 0。门控测试 64 条全部执行并通过（`int_modules` 一组 23 条：INT-1 10 条、INT-3 6 条、本单 `RealStepTests` 7 条；推断的 6 条 pm-atlas 用例 6/6，符号链接负例 1/1）。报告里的门控清单扫描一块：扫描 37 个文件，看到带门控迹象的用例 61 条，清单 44 项，`complete = true`，五份清单都是空的。`tests.matrix` 12 条全部通过。矩阵 25 行符合预期，偏离 0 行，取不到实际值 0 行。
+- `int3.run`：`int2_validator = research.ranked_replay.freeze`，与固定值相同；`release_sha256 = 70849a26…b5528`、`freeze_receipt_sha256 = 92eede02…4e024`、`report_sha256 = 67d8dba1…d11fb6`、`tree_sha256 = 95f61ff2…1888e`，`file_count = 91`，与第 6 节表里的值逐个相同；`matches_committed_sample = true`，`integrity_issues`、`verify_issues` 都是空列表。3 份环境记录都转录了，标签同上，`research_ranked_replay_freeze` 的调用次数是 3、6、6（环境记录不是证据，只转录）。`int3.verify_custody`：`ok = true`、`anchored = true`，执行检查 11 项，跳过 5 项，它报出的标签同上，环境记录没有写（`no_write_requested`）。
+- `int2.verify`：`verified = true`，K、F、报告摘要与 `catalog.INT2_PINNED` 的三个值逐个相同（四条期望全部成立）。`int2.score_without_freeze_pin` 以退出码 1 被拒绝、没有写出报告；`int2.score` 首轮固定分母 3，Top-1 命中 0，Top-k 命中 1，假接受 0（公开合成题）。
+- `int1.run`：`report_sha256 = f5a65b1d…324ae`，与 INT-1 提交的报告相同；证据包 `a6675ceb…25936`，`hb-full` 的 `score_sha256 = 613345de…00a65`。`int1.recheck` 的回执状态仍是 `required_checks_passed`（不是整体通过），回执摘要 `f8b017e1…bff82942`。23 例 115 候选的结论仍是不可测（115 个候选全部被拦截，可计分 0）。
+- 模块自报的未过项仍是 INT-1 的那 7 条（6 条 `unmet`、1 条验收项），`totals.module_unmet_items_unreadable` 为空。
+- `decide` 用随工具提交的门禁快照（2026-12-25，未确认），带上第二遍的报告：四个场次均为 `no_go`，退出码 0。离线单轮 4 条负面事实、10 条证据缺口；付费三组、两轮、公网各 5 条、10 条。阻塞项的代码：`head_not_on_git_base`；INT-1 自报的 7 条和待签认的回执一项（`module_unmet_item:int1:…`，共 8 条）；`gate_snapshot_unconfirmed`；`gate_not_met:` 开头的 `int_modules_merged_same_sha`、`issue35_semantic_export_merged`、`independent_rerunner`、`issue36_independent_sealing`；付费三组另有 `gate_not_met:issue40_budget`，两轮另有 `gate_not_met:issue37_recovery`，公网另有 `gate_not_met:issue38_dual_identity_receipts`。不带复跑报告再判一次，证据缺口各多一条 `no_independent_rerun_report`（各 11 条），结论同样是 `no_go`。
+
+INT-2 不在本 SHA 上的情形另外试了一次（只在一个用完即弃的克隆里：在 `4577059` 上加一个删掉 `research/ranked_replay/` 和 `tests/test_ranked_replay.py` 的临时提交，没有推送，也不在任何分支上）。只选了第 11、18 至 26 步：
+
+- `int2.*` 五步、`int3.run`、`int3.verify_custody` 都是 `not_available`（`module_not_on_this_sha:research.ranked_replay`），退出码一栏为空，INT-3 的命令没有启动。
+- `tests.gated`：64 条里 56 条执行并通过，失败 0；INT-3 的 6 条是 `not_available`（同一个原因代码），本单 `RealStepTests` 里要 INT-2 的 2 条跳过；这一步是 `skipped`（`tests_not_run:8`）。`tests.matrix`：12 条里通过 2 条，`not_available` 10 条（INT-2 的 9 条 `test_not_on_this_sha`，INT-3 的 1 条 `module_not_on_this_sha:research.ranked_replay`）。矩阵 25 行里 22 行取不到实际值，偏离 0 行，没有退回任何模块。运行的退出码是 3。
+- 在那个克隆里，本单的测试文件 121 条，失败 0，跳过 2 条（就是上面那 2 条）；INT-3 自己的测试文件导入不了（`ModuleNotFoundError: research.ranked_replay`，1 个错误）。第 4 步（全量单测）这次没有选；照这一条，它在这样的 SHA 上会失败。
+
+这一遍没有做的：
+
+- 验收运行没有执行；没有第二个人，没有第二台机器，没有另一份二进制。
+- 没有用手写的全 `met` 门禁文件再判一次，没有用 `--git-base HEAD` 跑整套 26 步，没有重放 `PYTHONPATH` 的几种情形。
+- 缺二进制、缺 Lean、旧解释器这几种环境，没有跑整套 26 步，只跑了上面说的两份测试文件。
+- 没有在 Windows 或 macOS 上跑。INT-2 钉住的三个值在别的平台上是否相同没有验证（仓库把换行统一成 LF，没有发现会让它们不同的原因）。
+- INT-3 这次改动新增的路径（未作答行的 `status_reason`、逐题钉住的冻结回执）工具没有走到，也没有为它们加步骤或期望；它们只由 INT-3 自己的测试覆盖，那些测试在全量单测里执行并通过。INT-3 的改动本身没有在这里复核。
+- 门禁快照里沿用 2026-12-23 说法的那些条目没有重读（第 13 节）。
+
+这一次预演里没有发现 INT-1、INT-2、INT-3 的缺陷。记下的事项：
+
+- INT-1 自报的 `depends_on_unmerged_pr58` 仍在，PR #58 在 2026-12-25 读到的状态仍是 open、`CHANGES_REQUESTED`。
+- INT-3 的 `tests/test_int3_blind_three_arm.py` 在文件顶部导入 INT-2，所以 INT-2 不在本 SHA 上时整份文件导入不了。四个模块现在都在 `dev` 上，这不影响 `dev`；只在少合一个模块的临时合并上看得到。
+
 ### 复核中发现并已处理的问题
 
 先说明这里的“复核”指什么。本节记的前三轮复核，都是作者这一侧在同一个工作会话里启动的自动复核：由 AI 代理读代码和本文，用构造的输入去试工具，再把问题列出来；它们用的是作者这台机器和同一套检出。第四轮是提交之前由另一个模型（不是写这些代码的那个模型）做的自动复核；它同样是 AI 代理，从它给的复现命令看，用的也是这台机器上的检出。四轮都不是第二个人做的，不是第 1 节说的复核人，不能代替 AGENTS.md 第 3 节第 4 条要求的、由作者以外的人做的复核，也不算 AGENTS.md 第 2 节说的 `independent_review`，只能算作者一侧的自查。到写下这段话为止，本分支的改动还没有经过任何人的复核。本文早先的版本把第一轮写成“独立复核”，这个说法不对，已经改掉。
