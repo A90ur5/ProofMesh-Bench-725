@@ -15,9 +15,11 @@
 - `decide`：0 已给出四个场次的结论（结论本身看输出）；2 输入不可用。对齐在 `decide` 里对两份报告现做，
   不读 `compare --out` 写出的文件。`--decision-date` 默认取本机今天的日期；给了别的日期，结论不会是 go。
 - `check-catalogue`：0 门控清单完整；1 不完整（清单外的带门控用例、清单没有声明的门控、
-  测试文件里找不到的清单编号、读不了的测试文件，逐条打印）；
+  测试文件里找不到的清单编号、读不了的测试文件，逐条打印），或者没有东西可对：一个测试文件都没有扫描到，
+  或清单里有编号所在的测试文件不在扫描的目录里（`NO-TEST-FILE`，多半是 `--tests-dir` 指错了，或清单没跟着删）；
   2 用法错误，或测试目录、清单文件不可用。只静态读测试文件的源码，不执行任何测试，不启动子进程，也不写报告；
   例外清单里对不上的条目只打印，不影响退出码。同一项检查在 `run` 的第 11 步里也做，结果写进报告。
+  `--json` 打印的扫描结果里，退出码 0 对应 `complete` 为真、`files_scanned` 大于 0 且 `ids_without_test_file` 为空。
 - `list`：0。
 """
 
@@ -104,8 +106,8 @@ def _check_catalogue(args: argparse.Namespace) -> int:
     if not isinstance(catalogue, dict) or not isinstance(catalogue.get("tests"), list):
         raise AssemblyError("the catalogue is not a gated-tests document (no 'tests' list)")
     scan = gate_scan.check_catalogue(catalogue, tests_dir)
-    print(json.dumps(scan, ensure_ascii=False, indent=1, sort_keys=True) if args.json else gate_scan.render_text(scan))
-    return EXIT_OK if scan["complete"] else EXIT_FAILED
+    print(json.dumps(scan, ensure_ascii=False, indent=1, sort_keys=True) if args.json else gate_scan.render_text(scan, args.tests_dir))
+    return EXIT_OK if gate_scan.confirmed_complete(scan) else EXIT_FAILED
 
 
 def main(argv: list[str] | None = None) -> int:

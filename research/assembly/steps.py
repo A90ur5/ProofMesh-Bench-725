@@ -358,9 +358,11 @@ _KEYWORDS = (("lacks hard links", "hardlink_not_supported"),
              ("PM_MATH_CORE_BIN", "binary_missing:PM_MATH_CORE_BIN"), ("pm-math-core", "binary_missing:PM_MATH_CORE_BIN"),
              ("PM_PARITY_LAB_BIN", "binary_missing:PM_PARITY_LAB_BIN"), ("pm-parity-lab", "binary_missing:PM_PARITY_LAB_BIN"),
              ("符号链接", "symlink_not_permitted"), ("symlink", "symlink_not_permitted"),
-             ("repro receipt not yet generated", "committed_file_missing"), ("Lean", "lean_unavailable"))
+             ("repro receipt not yet generated", "committed_file_missing"), ("report.json not present", "committed_file_missing"),
+             ("Lean", "lean_unavailable"))
 # `Path.hardlink_to` 是 3.10 才有的标准库接口。低于 3.10 的解释器上调用它的用例报这一句 AttributeError：
-# 是解释器的原因，说明不了被测代码的对错。只认这一句原文，不按测试文件整个放过。
+# 是解释器的原因，说明不了被测代码的对错。只认这一句原文、只认 `catalog.PY310_STDLIB_API_TESTS` 点名的用例，
+# 不按测试文件整个放过，也不按这句话放过别的用例（被测代码里调用它而报错，是那段代码在旧解释器上跑不了）。
 _PY310_ONLY_API = re.compile(r"^AttributeError: '\w*Path' object has no attribute 'hardlink_to'$")
 # 探针在测试文件导入不了 INT-2 时写下的那一句（unittest_probe.run_ids：`ModuleNotFoundError: <缺的模块>`）。
 _INT2_IMPORT_ERROR = f"ModuleNotFoundError: {catalog.INT2}"
@@ -387,8 +389,9 @@ def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
     if (kind == "error" and python_version is not None and python_version < MIN_PYTHON
             and str(result.get("id", "")).split(".")[0] in catalog.MODERN_PYTHON_TEST_MODULES):
         return "not_available", "python_too_old"  # 被测实现在这个解释器上跑不起来；报错说明不了模块的对错
-    if kind == "error" and python_version is not None and python_version < MIN_PYTHON and _PY310_ONLY_API.match(message):
-        return "not_available", "python_too_old"  # 用例自己调用了 3.10 才有的标准库接口
+    if (kind == "error" and python_version is not None and python_version < MIN_PYTHON and _PY310_ONLY_API.match(message)
+            and str(result.get("id", "")) in catalog.PY310_STDLIB_API_TESTS):
+        return "not_available", "python_too_old"  # 清单点名的用例自己调用了 3.10 才有的标准库接口
     # INT-3 的测试文件导入时就要 INT-2。只认探针的这一句原文、只认清单点名的测试文件、只在 INT-2 确实不在本 SHA 上时认；
     # INT-2 在而仍然导入不了、别的导入错误、别的测试文件，照旧是 failed。没给 modules_present 时不认。
     if (kind == "error" and message == _INT2_IMPORT_ERROR and modules_present is not None

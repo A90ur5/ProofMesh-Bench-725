@@ -4,7 +4,7 @@
 不联网，不调用模型。结论是建议，不是授权；本工具不开正式题、不部署、不启动任何付费调用。
 
 - no_go：至少有一条负面事实（步骤失败、矩阵偏离、复跑不一致、所需门禁未满足）。
-- conditional：没有负面事实，但证据不全（步骤没跑、没有复跑报告、报告不在确认过的 dev SHA 上、基线引用不是默认值、
+- conditional：没有负面事实，但证据不全（步骤没跑、没有复跑报告、报告不在确认过的 dev SHA 上、基线引用不是默认值、报告出自别的工具版本、
   模块自报的未过项没有签认或读不出、固定源复核回执不是整体通过而没有签认、报告里读不出门控清单的完整性扫描、门禁快照未确认或过期等）。
 - go：没有任何阻塞项。
 
@@ -18,7 +18,7 @@ import datetime as _dt
 import re
 from typing import Any
 
-from . import gate_scan
+from . import TOOL_VERSION, gate_scan
 from .common import DEFAULT_GIT_BASE, AssemblyError, digest, is_sha256
 from .compare import check_report, compare_reports
 from .report import RECHECK_STEP, recheck_receipt_item
@@ -170,6 +170,11 @@ def report_blockers(report: dict[str, Any], gates: dict[str, Any]) -> list[dict[
     out = []
     if report.get("role") != "assembler":
         out.append(_blocker("report_not_from_assembler", MISSING, f"报告的角色是 {report.get('role')!r}，判定须基于总装负责人的报告"))
+    if det.get("tool_version") != TOOL_VERSION:
+        # 判定用的是这一版的规则（步骤清单、期望值、门控清单）。别的版本写的报告，这些可能不是同一套：算缺项，用这一版重跑。
+        out.append(_blocker("report_tool_version_differs", MISSING,
+                            f"报告由 {det.get('tool_version')!r} 写出，做判定的工具是 {TOOL_VERSION!r}：两个版本的步骤、期望值与门控清单可能不同，"
+                            "这份报告没有按这一版的规则核对过"))
     if not det["selection"]["complete_run"]:
         out.append(_blocker("partial_run", MISSING, "报告带了 --only，不是完整运行"))
     if det["selection"].get("nested"):

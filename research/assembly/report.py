@@ -438,6 +438,9 @@ def _catalogue_scan_lines(scan: Any) -> list[str]:
     lines += [f"- **文件里找不到的清单编号** `{name}`：测试文件在，里面没有这个类名或方法名" for name in scan["ids_not_found"]]
     lines += [f"- **读不了的测试文件** `{name}`：里面有没有带门控的用例不知道" for name in scan["unreadable_files"]]
     lines += [f"- 例外清单里对不上的条目（只提示，不改状态）`{x['id']}`（`{x['list']}`）：{gate_scan.stale_text(x['problem'])}" for x in scan["stale_exceptions"]]
+    # 0.10.0 之前的报告没有这一项。它不改“完整”与否：这样的用例在上面的表里逐条是 `test_not_on_this_sha`，这一步因此不会通过。
+    lines += [f"- 清单里的编号所在的测试文件不在本检出（不改上面的结论；逐条见上表的 `test_not_on_this_sha`）`{name}`"
+              for name in scan.get("ids_without_test_file", [])]
     return lines + ([""] if len(lines) > 2 else [])
 
 
@@ -486,15 +489,21 @@ def render_markdown(report: dict[str, Any]) -> str:
     if tot["uncatalogued_skips"]:
         lines.append(f"- 全量单测里有 {len(tot['uncatalogued_skips'])} 条跳过不在门控清单内：" + "、".join(f"`{t}`" for t in tot["uncatalogued_skips"]))
     scanned = tot.get("gated_catalogue_scan")
-    if scanned is None:
+    gated_step = steps["tests.gated"]
+    if scanned is None and gated_step["status"] in ("passed", "failed"):
+        # 第 11 步执行了，报告里却没有扫描结果：扫描自己没做成（清单的例外写坏了、测试目录不在）。不能写成“没有执行”。
+        lines.append(f"- 门控清单完整性扫描：**没有做成**（第 11 步执行了，状态 {gated_step['status']}，`{gated_step['reason_code']}`；"
+                     "扫描在读清单或测试目录时出错，原文在本机段 `local.steps[tests.gated].parse_error`）；清单是否完整没有核对")
+    elif scanned is None:
         lines.append("- 门控清单完整性扫描：未运行（第 11 步没有执行）；清单是否完整没有核对")
     else:
         verdict = ("完整" if scanned["complete"] else
                    f"**不完整**：清单外的带门控用例 {scanned['uncatalogued']} 条，清单没有声明的门控 {scanned['undeclared_signs']} 条，"
                    f"文件里找不到的清单编号 {scanned['ids_not_found']} 条，读不了的测试文件 {scanned['unreadable_files']} 个（逐条见“门控测试”一节）")
         stale = f"；例外清单里对不上的条目 {scanned['stale_exceptions']} 条（只提示）" if scanned["stale_exceptions"] else ""
+        empty = "（一个测试文件都没有扫描到：没有东西可对，这个“完整”是空的）" if scanned["complete"] and not scanned["files_scanned"] else ""
         lines.append(f"- 门控清单完整性扫描（静态读 `tests/test_*.py`，不执行测试）：扫描 {scanned['files_scanned']} 个文件，"
-                     f"看到带门控迹象的用例 {scanned['gated_tests_seen']} 条；{verdict}{stale}")
+                     f"看到带门控迹象的用例 {scanned['gated_tests_seen']} 条；{verdict}{empty}{stale}")
     m = tot["matrix"]
     if m:
         lines.append(f"- 矩阵：共 {m['rows']} 行，符合预期 {m['as_expected']}，偏离 {m['deviates']}，取不到实际值 {m['not_available']}")
@@ -564,9 +573,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines += _table(["分组", "测试", "unittest 结论", "状态", "原因代码", "原文"],
                         [[t["group"], f"`{t['id']}`", t["unittest_outcome"], t["status"], f"`{t['reason_code']}`" if t["reason_code"] else "",
                           messages.get(t["id"], "") if t["unittest_outcome"] != "ok" else ""] for t in tests])
+    elif gated_step["status"] in ("passed", "failed"):
+        lines += [f"没有逐条结果：这一步执行了，状态 {gated_step['status']}，{gated_step['reason']}", ""]
     else:
-        lines += [f"未执行：{steps['tests.gated']['status']}，{steps['tests.gated']['reason']}", ""]
-    lines += _catalogue_scan_lines(steps["tests.gated"]["outputs"].get("catalogue_scan"))
+        lines += [f"未执行：{gated_step['status']}，{gated_step['reason']}", ""]
+    lines += _catalogue_scan_lines(gated_step["outputs"].get("catalogue_scan"))
 
     chain = steps["chain.candidate"]
     lines += ["## 候选 ID 证据链", ""]

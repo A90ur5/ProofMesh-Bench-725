@@ -107,6 +107,10 @@ INT2_DEPENDENT_TEST_MODULES = ("test_int3_blind_three_arm",)
 # 这些测试文件导入的实现用到 Python 3.10 才有的写法（INT-2 @ 8e16c9b：zip(strict=True)）。
 # 旧解释器上它们报错是解释器的原因：对应用例记 not_available（python_too_old），不记失败，也不退回模块。
 MODERN_PYTHON_TEST_MODULES = ("test_ranked_replay",)
+# 这些用例自己调用了 Python 3.10 才有的标准库接口 `Path.hardlink_to`（#66 的硬链接用例）。旧解释器上它们报那一句
+# AttributeError 是解释器的原因：记 not_available（python_too_old）。只认这里点名的编号：别的用例、或被测代码里
+# 调用 `hardlink_to` 而报同一句话，是那段代码在 3.9 上真的跑不了，照旧记 failed。
+PY310_STDLIB_API_TESTS = ("test_swarm_review_packet.ReviewPacketTests.test_linked_copy_rejected",)
 
 KINDS = {
     "public_positive": "公开阳性", "missing_premise": "漏前提", "restatement": "重述", "accept_all": "全收",

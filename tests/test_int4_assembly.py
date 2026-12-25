@@ -592,6 +592,8 @@ class StatusSemanticsTests(Base):
             ({"outcome": "skipped", "message": "checkout_dirty:research：research/ 有未提交改动"}, absent, ("skipped", "checkout_dirty:research")),
             ({"outcome": "skipped", "message": "python_too_old：解释器低于 3.10"}, absent, ("skipped", "python_too_old")),
             ({"outcome": "skipped", "message": "repro receipt not yet generated"}, absent, ("skipped", "committed_file_missing")),
+            # #58 的 test_committed_report_is_self_consistent：已提交的 report.json 不在时跳过
+            ({"outcome": "skipped", "message": "report.json not present"}, absent, ("skipped", "committed_file_missing")),
             ({"outcome": "skipped", "message": "别的没见过的原因"}, absent, ("skipped", "skip_reason_unclassified")),
             ({"outcome": "not_found", "message": "no test module x"}, absent, ("not_available", "test_not_on_this_sha")),
             # 文件在、用例不在：是清单过期，不是“模块未合入”，按失败记
@@ -708,6 +710,57 @@ class StatusSemanticsTests(Base):
             "test_scan_sample_int4.D.test_ambient": {"PM_ATLAS_BIN"}, "test_scan_sample_int4.D.test_ambient_by_variable": {"PM_ATLAS_BIN"},
             "test_scan_sample_int4.D.test_default_keeps_it": {"PM_PARITY_LAB_BIN"},
             "test_scan_sample_int4.D.test_unreadable_condition": {"PM_MATH_CORE_BIN"}})
+
+    def test_scanner_follows_base_class_fixtures_module_setup_and_module_level_names(self) -> None:
+        """同一个文件里：基类的 setUp / setUpClass / 装饰器，setUpModule，以及模块级的名字（常量、模块级算好的条件）。"""
+        sample = self.tmp / "test_scan_shared_int4.py"
+        sample.write_text(
+            "import os, shutil, unittest\n\n"
+            "ATLAS = os.environ.get('PM_ATLAS_BIN')\n"
+            "try:\n    PARITY = os.environ['PM_PARITY_LAB_BIN']\nexcept KeyError:\n    PARITY = None\n"
+            "UNUSED = os.environ.get('PM_MATH_CORE_BIN')\n\n"
+            "class Base(unittest.TestCase):\n"
+            "    def setUp(self):\n        if not os.environ.get('PM_ATLAS_BIN'):\n            self.skipTest('x')\n\n"
+            "class ClassLevel(unittest.TestCase):\n"
+            "    @classmethod\n    def setUpClass(cls):\n        os.symlink('a', 'b')\n\n"
+            "@unittest.skipUnless(shutil.which('lean'), 'no lean')\n"
+            "class Decorated(unittest.TestCase):\n    pass\n\n"
+            "class FromBase(Base):\n"
+            "    def test_one(self):\n        pass\n\n"
+            "class FromTwo(ClassLevel, Decorated):\n"
+            "    def test_two(self):\n        pass\n\n"
+            "class Deeper(FromBase):\n"
+            "    def test_three(self):\n        pass\n\n"
+            "class Plain(unittest.TestCase):\n"
+            "    def test_plain(self):\n        pass\n"
+            "    def test_constant(self):\n        if not ATLAS:\n            return\n"
+            "    def test_guarded_constant(self):\n        self.assertTrue(PARITY)\n\n"
+            "class Loop(Loop):\n"  # 自己继承自己：不死循环
+            "    def test_loop(self):\n        pass\n",
+            encoding="utf-8")
+        name = "test_scan_shared_int4"
+        self.assertEqual(gate_scan.scan_gates(sample), {
+            f"{name}.FromBase.test_one": {"PM_ATLAS_BIN", "skip"},
+            f"{name}.FromTwo.test_two": {"symlink", "skip"},
+            f"{name}.Deeper.test_three": {"PM_ATLAS_BIN", "skip"},
+            f"{name}.Plain.test_constant": {"PM_ATLAS_BIN"},
+            f"{name}.Plain.test_guarded_constant": {"PM_PARITY_LAB_BIN"}})
+        # setUpModule 里的条件算在这个文件的每一条用例上
+        module = self.tmp / "test_scan_module_int4.py"
+        module.write_text("import os, unittest\n\n"
+                          "def setUpModule():\n    if not os.environ.get('PM_MATH_CORE_BIN'):\n        raise unittest.SkipTest('x')\n\n"
+                          "class A(unittest.TestCase):\n    def test_a(self):\n        pass\n\n"
+                          "class B(unittest.TestCase):\n    def test_b(self):\n        os.symlink('a', 'b')\n", encoding="utf-8")
+        self.assertEqual(gate_scan.scan_gates(module), {"test_scan_module_int4.A.test_a": {"PM_MATH_CORE_BIN", "skip"},
+                                                        "test_scan_module_int4.B.test_b": {"PM_MATH_CORE_BIN", "skip", "symlink"}})
+        # 清单对照跟着走：这些用例不在清单里，就是清单外的带门控用例
+        doc = {"tests": [{"group": "g", "id": f"{name}.Plain.test_constant", "gate": "PM_ATLAS_BIN"}], "scan_exceptions": {}}
+        tree = self.tmp / "shared-tree"
+        tree.mkdir()
+        (tree / sample.name).write_text(sample.read_text(encoding="utf-8"), encoding="utf-8")
+        scan = gate_scan.check_catalogue(doc, tree)
+        self.assertEqual([x["id"] for x in scan["uncatalogued"]],
+                         [f"{name}.Deeper.test_three", f"{name}.FromBase.test_one", f"{name}.FromTwo.test_two", f"{name}.Plain.test_guarded_constant"])
 
     def test_changed_candidate_set_fails_and_reports_the_common_sample(self) -> None:
         rep = self.world(tweak={"drop_candidate": True}).report("run")
@@ -1676,6 +1729,107 @@ class CatalogueCompletenessTests(Base):
             gate_scan.check_catalogue({"tests": [], "scan_exceptions": []}, tree)
         self.assertEqual(gate_scan.scan_exceptions({"tests": []}), ({}, {}, {}))  # 没有这一块：没有例外
 
+    def test_a_not_gated_exception_covers_only_the_signs_it_names(self) -> None:
+        """`seen_but_not_gated` 写了 `signs` 的条目只豁免那几项：这条用例后来多出跳过或符号链接，多出的照样报出来。"""
+        why = "合成例外：断言与有没有二进制无关"
+        source = SYNTHETIC_SOURCE + "    def test_placeholder(self):\n        os.environ.get('PM_ATLAS_BIN')\n"
+        placeholder = f"{SYNTHETIC}.T.test_placeholder"
+        entries = [{"id": NEEDS_BINARY, "gate": "PM_ATLAS_BIN"}, {"id": LINK, "gate": "symlink"}]
+        bound = self.catalogue(*entries, seen_but_not_gated=[{"id": placeholder, "signs": ["PM_ATLAS_BIN"], "reason": why}])
+        before = gate_scan.check_catalogue(bound, self.tree({f"{SYNTHETIC}.py": source}, "before"))
+        self.assertEqual((before["complete"], before["uncatalogued"], before["stale_exceptions"]), (True, [], []))
+        # 这条用例后来加了一句真的跳过，又开始建符号链接：多出的两项迹象不在豁免里
+        grown = source.replace("os.environ.get('PM_ATLAS_BIN')\n", "if not os.environ.get('PM_ATLAS_BIN'):\n            self.skipTest('x')\n        os.symlink('a', 'b')\n")
+        after_tree = self.tree({f"{SYNTHETIC}.py": grown}, "after")
+        after = gate_scan.check_catalogue(bound, after_tree)
+        self.assertIs(after["complete"], False)
+        self.assertEqual(after["uncatalogued"], [{"id": placeholder, "signs": ["skip", "symlink"]}])
+        self.assertEqual([code for code, _ in gate_scan.scan_gaps(after)], [f"gated_test_uncatalogued:{placeholder}"])
+        self.assertIn(f"UNCATALOGUED {placeholder}  signs: skip, symlink", gate_scan.render_text(after))
+        # 不写 signs 的条目照旧整条豁免（旧写法）：同一处改动它看不出来
+        unbound = self.catalogue(*entries, seen_but_not_gated=[{"id": placeholder, "reason": why}])
+        self.assertEqual(gate_scan.check_catalogue(unbound, after_tree)["uncatalogued"], [])
+        self.assertEqual(gate_scan.excused_signs(unbound), {placeholder: None})
+        self.assertEqual(gate_scan.excused_signs(bound), {placeholder: {"PM_ATLAS_BIN"}})
+        # 豁免的迹象扫描已经看不到（用例不再碰这个变量）：例外过期，只提示
+        gone = self.tree({f"{SYNTHETIC}.py": source.replace("os.environ.get('PM_ATLAS_BIN')\n", "self.skipTest('x')\n")}, "gone")
+        stale = gate_scan.check_catalogue(bound, gone)
+        self.assertEqual(stale["stale_exceptions"], [{"id": placeholder, "list": "seen_but_not_gated", "problem": "sign_not_seen_by_scan"}])
+        self.assertEqual(stale["uncatalogued"], [{"id": placeholder, "signs": ["skip"]}])  # 剩下的那句跳过不在豁免里
+        # 用例同时在清单里：豁免之外的迹象按清单的声明核对
+        listed = self.catalogue(*entries, {"id": placeholder, "gate": "hardlink"},
+                                seen_but_not_gated=[{"id": placeholder, "signs": ["PM_ATLAS_BIN"], "reason": why}])
+        got = gate_scan.check_catalogue(listed, after_tree)
+        self.assertEqual((got["uncatalogued"], got["undeclared_signs"]),
+                         ([], [{"id": placeholder, "signs": ["symlink"], "declared": ["hardlink"]}]))
+        # signs 写坏了是错误
+        for number, signs in enumerate(([], "PM_ATLAS_BIN", ["lean"], ["PM_ATLAS_BIN", "PM_ATLAS_BIN"], [1], {"PM_ATLAS_BIN": True})):
+            with self.subTest(broken=number):
+                with self.assertRaises(ValueError):
+                    gate_scan.check_catalogue(self.catalogue(*entries, seen_but_not_gated=[{"id": placeholder, "signs": signs, "reason": why}]), after_tree)
+        # 本单自己的清单：每一条都写了 signs（没有整条豁免的）
+        shipped = gate_scan.excused_signs(load_json(PKG / "gated_tests.json"))
+        self.assertEqual(len(shipped), 4)
+        self.assertTrue(all(signs == {"PM_ATLAS_BIN"} for signs in shipped.values()), shipped)
+
+    def test_catalogue_ids_whose_test_file_is_absent_are_listed_and_an_empty_scan_is_not_proof(self) -> None:
+        """`check-catalogue` 只做扫描，没有探针兜着：没有东西可对时不报“完整”，退出码不是 0。"""
+        entries = [{"id": NEEDS_BINARY, "gate": "PM_ATLAS_BIN"}, {"id": LINK, "gate": "symlink"}]
+        absent = [{"id": "test_not_here_int4.T.test_x", "gate": "lean"}, {"id": "test_also_not_here_int4.Whole", "gate": "lean"}]
+        tree = self.tree({f"{SYNTHETIC}.py": SYNTHETIC_SOURCE})
+        full = gate_scan.check_catalogue(self.catalogue(*entries), tree)
+        self.assertEqual((full["ids_without_test_file"], full["complete"], gate_scan.confirmed_complete(full)), ([], True, True))
+        # 清单里有编号所在的文件不在：complete 不变（总装时由探针逐条记 test_not_on_this_sha），但单凭扫描不算核对过
+        partial = gate_scan.check_catalogue(self.catalogue(*entries, *absent), tree)
+        self.assertEqual(partial["ids_without_test_file"], ["test_also_not_here_int4.Whole", "test_not_here_int4.T.test_x"])
+        self.assertEqual((partial["complete"], partial["ids_not_found"], gate_scan.scan_gaps(partial)), (True, [], []))
+        self.assertIs(gate_scan.confirmed_complete(partial), False)
+        text = gate_scan.render_text(partial)
+        self.assertIn("NO-TEST-FILE test_not_here_int4.T.test_x", text)
+        self.assertIn("VERDICT incomplete: 清单里有 2 个编号所在的测试文件不在扫描的目录里", text)
+        self.assertNotIn("VERDICT complete", text)
+        # 读不了的文件是“在”的：它已经按读不了报过，不再算成文件不在
+        unreadable = self.tree({f"{SYNTHETIC}.py": "def broken(:\n"}, "unreadable")
+        got = gate_scan.check_catalogue(self.catalogue(*entries), unreadable)
+        self.assertEqual((got["ids_without_test_file"], got["unreadable_files"], got["complete"]), ([], [f"{SYNTHETIC}.py"], False))
+        # 空目录、没有 test_*.py 的目录、文件全在不扫描名单里：一个文件都没有扫描到
+        empty = self.tree({}, "empty")
+        unrelated = self.tree({"helper.py": "x = 1\n", "notes.md": "x\n"}, "unrelated")
+        excluded_only = self.catalogue(excluded_files=[{"file": f"{SYNTHETIC}.py", "reason": "合成例外：整个文件不扫描"}])
+        for name, doc, where in (("empty", self.catalogue(*entries), empty), ("unrelated", self.catalogue(*entries), unrelated),
+                                 ("no_entries", self.catalogue(), empty), ("all_excluded", excluded_only, tree)):
+            with self.subTest(tree=name):
+                scan = gate_scan.check_catalogue(doc, where)
+                self.assertEqual((scan["files_scanned"], scan["complete"], gate_scan.confirmed_complete(scan)), (0, True, False))
+                text = gate_scan.render_text(scan)
+                self.assertNotIn("VERDICT complete", text)
+                if not scan["ids_without_test_file"]:
+                    self.assertIn("VERDICT incomplete: 一个测试文件都没有扫描到", text)
+        # 命令行：退出码 1，文字里写明扫描的是哪个目录；--json 仍是那一块，不含路径
+        both, listed = self.tmp / "both.json", self.tmp / "listed.json"
+        write_json(both, self.catalogue(*entries))
+        write_json(listed, self.catalogue(*entries, *absent))
+        for name, argv, sentence in (("empty", ["--tests-dir", str(empty), "--catalogue", str(both)], "一个测试文件都没有扫描到"),
+                                     ("unrelated", ["--tests-dir", str(unrelated), "--catalogue", str(both)], "一个测试文件都没有扫描到"),
+                                     ("absent_file", ["--tests-dir", str(tree), "--catalogue", str(listed)], "2 个编号所在的测试文件不在扫描的目录里")):
+            with self.subTest(cli=name):
+                code, out, err = self.check(*argv)
+                self.assertEqual((code, err), (1, ""))
+                self.assertIn(f"VERDICT incomplete: ", out)
+                self.assertIn(sentence, out)
+                self.assertNotIn("VERDICT complete", out)
+                self.assertEqual(out.splitlines()[0], f"tests dir: {argv[1]}")
+                code, out, _ = self.check(*argv, "--json")
+                self.assertEqual(code, 1)
+                self.assertNotIn(str(self.tmp), out)
+                self.assertEqual(json.loads(out), gate_scan.check_catalogue(load_json(Path(argv[3])), Path(argv[1])))
+        code, out, _ = self.check("--tests-dir", str(tree), "--catalogue", str(both))
+        self.assertEqual((code, out.splitlines()[0]), (0, f"tests dir: {tree}"))
+        # 没有这一项的旧扫描结果仍然读得了（按没有这样的编号读）
+        old = {k: v for k, v in full.items() if k != "ids_without_test_file"}
+        self.assertEqual((gate_scan.scan_gaps(old), gate_scan.confirmed_complete(old)), ([], True))
+        self.assertIn("VERDICT complete", gate_scan.render_text(old))
+
     def test_a_test_file_that_cannot_be_read_is_never_taken_as_having_no_gated_tests(self) -> None:
         tree = self.tree({f"{SYNTHETIC}.py": SYNTHETIC_SOURCE, "test_broken_int4.py": "class T(:\n    pass\n"})
         (tree / "test_binary_int4.py").write_bytes(b"x = '\xff\xfe'\n")
@@ -1739,11 +1893,19 @@ class CatalogueCompletenessTests(Base):
                                  {"complete": True, "files_scanned": len(tests), "gated_tests_seen": 1 if tests else 0, "uncatalogued": 0,
                                   "undeclared_signs": 0, "ids_not_found": 0, "unreadable_files": 0, "stale_exceptions": 0})
                 self.assertEqual(report.exit_code_for(rep), 0)
-                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.9.0")  # 0.8.0 起报告多了扫描这一块；0.9.0 改的是 INT-2、INT-3 的步骤
+                # 0.8.0 起报告多了扫描这一块；0.9.0 改的是 INT-2、INT-3 的步骤；0.10.0 起扫描结果多了 ids_without_test_file
+                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.10.0")
+                # 合成的树里只有一个测试模块：清单里别的编号所在的文件都不在。这不改“完整”，报告逐条写明
+                absent = scan["ids_without_test_file"]
+                self.assertEqual(len(absent), len(load_json(PKG / "gated_tests.json")["tests"]) - (1 if tests else 0))
+                self.assertNotIn(lone["id"], absent if tests else [])
+                self.assertIs(gate_scan.confirmed_complete(scan), False)  # 只凭这一遍扫描不能说完整；这一步通过靠的是探针逐条的结果
                 text = report.render_markdown(rep)
                 self.assertIn("门控清单完整性扫描（静态读 `tests/test_*.py`，不执行测试）", text)
                 self.assertIn("清单完整性扫描（`tests/test_*.py`，按清单不扫描：无）：完整。", text)
                 self.assertNotIn("不完整", text)
+                self.assertEqual("一个测试文件都没有扫描到：没有东西可对" in text, not tests)  # 空树上的“完整”在报告里注明是空的
+                self.assertIn(f"清单里的编号所在的测试文件不在本检出（不改上面的结论；逐条见上表的 `test_not_on_this_sha`）`{absent[0]}`", text)
         self.assertEqual(self.decisions(rep, self.world("again", tests=tests).report("r", role="rerunner"))["offline_single_round"], ("go", []))
 
     def test_an_uncatalogued_gated_test_fails_the_step_even_when_every_catalogued_test_passed(self) -> None:
@@ -1841,6 +2003,13 @@ class CatalogueCompletenessTests(Base):
         self.assert_step(missing, "tests.gated", "failed", "output_unparseable")
         self.assertIsNone(missing["deterministic"]["totals"]["gated_catalogue_scan"])
         self.assertIn("gated_catalogue_scan_unreadable", self.decisions(missing)["offline_single_round"][1])
+        # 报告不把它写成“第 11 步没有执行”：这一步执行了并且失败，扫描没有做成，原文在本机段
+        text = report.render_markdown(missing)
+        self.assertIn("门控清单完整性扫描：**没有做成**（第 11 步执行了，状态 failed，`output_unparseable`", text)
+        self.assertIn("没有逐条结果：这一步执行了，状态 failed", text)
+        self.assertNotIn("未运行（第 11 步没有执行）", text)
+        self.assertNotIn("未执行：failed", text)
+        self.assertIn("tests", missing["local"]["steps"]["tests.gated"]["parse_error"])
         # 第 11 步没有执行（嵌套运行、--only）：没有扫描结果，报告写明没有核对
         for name, kwargs in (("nested", {"nested": True}), ("only", {"only": ["atlas.index"]})):
             with self.subTest(run=name):
@@ -2453,6 +2622,19 @@ class FailureDirectionTests(Base):
             with self.subTest(message=result["message"], version=version):
                 self.assertEqual(steps.classify_test(result, {}, version)[0], "failed")
         self.assertNotIn("test_swarm_review_packet", catalog.MODERN_PYTHON_TEST_MODULES)  # 不按测试文件整个放过
+        # 只认清单点名的那条用例。别的用例报同一句话（多半是被测代码里调用了 hardlink_to），是那段代码在 3.9 上跑不了：失败。
+        self.assertEqual(catalog.PY310_STDLIB_API_TESTS, (hardlink,))
+        others = ["test_swarm_review_packet.ReviewPacketTests.test_packet_roundtrip", "test_swarm_review_packet.ReviewPacketTests",
+                  "test_int3_blind_three_arm.TestFreeze.test_x", hardlink + "_again", ""]
+        for other in others:
+            with self.subTest(other_id=other):
+                self.assertEqual(steps.classify_test({**error, "id": other}, {}, (3, 9)), ("failed", "test_error"))
+        self.assertEqual(steps.classify_test({"outcome": "error", "message": message}, {}, (3, 9)), ("failed", "test_error"))  # 没有编号
+        lone = CatalogueCompletenessTests.lone_entry()["id"]
+        blamed = self.world("old-other", python=(3, 9), tweak={"test_outcomes": {lone: {"outcome": "error", "message": message}}}).report("r")
+        got = self.assert_step(blamed, "tests.gated", "failed", "tests_failed:1")
+        entry = next(t for t in got["outputs"]["tests"] if t["id"] == lone)
+        self.assertEqual((entry["status"], entry["reason_code"]), ("failed", "test_error"))
         old = self.world("old", python=(3, 9), tweak={"test_outcomes": {hardlink: {"outcome": "error", "message": message}}}).report("r")
         got = self.assert_step(old, "tests.gated", "skipped", "tests_not_run:1")
         entry = next(t for t in got["outputs"]["tests"] if t["id"] == hardlink)
@@ -2823,6 +3005,28 @@ class DecideTests(Base):
 
     def codes(self, sessions: dict, name: str = "offline_single_round") -> set[str]:
         return {b["code"] for b in sessions[name]["blockers"]}
+
+    def test_a_report_written_by_another_tool_version_is_a_gap_not_a_go(self) -> None:
+        """判定用的是这一版的规则。别的版本写的报告，步骤、期望值、门控清单可能不是同一套：算缺项，重跑。"""
+        def versioned(rep: dict, version) -> dict:
+            out = copy.deepcopy(rep)
+            if version is ...:
+                del out["deterministic"]["tool_version"]
+            else:
+                out["deterministic"]["tool_version"] = version
+            return reseal(out)
+
+        self.assertEqual({s["decision"] for s in self.decisions().values()}, {"go"})
+        for version in ("pm725-assembly/0.9.0", "pm725-assembly/0.11.0", "", None, 7, ...):
+            with self.subTest(version=version):
+                # 两份报告出自同一个旧版本、彼此逐字节一致：别的条件全部满足，只差这一条
+                rep, rerun = versioned(self.report, version), versioned(self.rerun, version)
+                got = decide.decide(rep, self.met(rep, rerun), rerun, self.DAY, today=self.DAY)
+                for name, session in got["sessions"].items():
+                    self.assertEqual((session["decision"], [(b["code"], b["class"]) for b in session["blockers"]]),
+                                     ("conditional", [("report_tool_version_differs", "missing")]), name)
+                    self.assertIn("'pm725-assembly/0.10.0'", session["blockers"][0]["detail"])
+                self.assertIn("report_tool_version_differs", decide.render_markdown(got))
 
     def test_go_needs_everything_at_once(self) -> None:
         got = decide.decide(self.report, self.gates, self.rerun, self.DAY, today=self.DAY)
@@ -3641,7 +3845,9 @@ class RealStepTests(Base):
         self.assertIn(runs[0].returncode, (0, 1), runs[0].stderr)
         self.assertEqual((runs[0].returncode, runs[0].stdout), (runs[1].returncode, runs[1].stdout))
         scan = json.loads(runs[0].stdout)
-        self.assertEqual(scan["complete"], runs[0].returncode == 0)
+        # 退出码 0 = 完整，并且确实有东西可对（扫描到了文件、清单里每个编号所在的测试文件都在）
+        self.assertEqual(gate_scan.confirmed_complete(scan), runs[0].returncode == 0)
+        self.assertTrue(scan["complete"] or runs[0].returncode == 1)
         gaps = gate_scan.scan_gaps(scan)
         self.assertIsNotNone(gaps)
         self.assertEqual(len(gaps), gate_scan.gap_count(scan))
