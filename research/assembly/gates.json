@@ -1,12 +1,12 @@
 {
  "schema": "pm725.assembly.gates/v1",
  "snapshot": {
-  "checked_on": "2026-12-23",
-  "source": "按 2026-12-23 的 GitHub issue 与 PR 状态摘录整理；写入这份文件的会话没有联网复核。判定工具不联网，不会自己更新这份文件。",
+  "checked_on": "2026-12-25",
+  "source": "按 2026-12-25（UTC 08:40 前后）读到的 GitHub 公开状态整理，取代 2026-12-23 的快照。读法：只读的 gh 命令（gh pr view、gh issue view、gh pr list），逐条读了本文件引用的 PR（#43、#44、#47、#56、#58、#63、#75、#76、#77、#78）的 state、reviewDecision、mergedAt 与合并提交，issue（#35、#36、#37、#38、#40、#59、#60、#61、#62）的 state，以及 #62 的评论。读的是写入这份文件的自动化会话（AI 代理），不是维护者，所以 confirmed 仍是 false。没有重新读的：各 PR 复审意见的正文、CI 结果、其余 issue 的评论，以及仓外的事实（预算授权、保管人、Staging）；这些条目的 delivered / missing 文字沿用 2026-12-23 快照的说法，只核对了它们引用的 PR 与 issue 的状态没有变。判定工具不联网，不会自己更新这份文件。",
   "confirmed": false,
   "confirmed_on": null,
   "max_age_days": 0,
-  "note": "这是带日期的快照，不是实时状态。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD，不早于 checked_on）。max_age_days 取 0 到 7。未确认或过期时，任何场次都不会得到 go。"
+  "note": "这是带日期的快照，不是实时状态。它是自动化会话在 2026-12-25 用只读的 gh 命令读 GitHub 公开状态写成的（读了什么、没有重读什么见 source），没有经过任何人确认。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD，不早于 checked_on）。max_age_days 取 0 到 7。未确认或过期时，任何场次都不会得到 go。"
  },
  "gates": {
   "int_modules_merged_same_sha": {
@@ -14,12 +14,17 @@
    "title": "INT-1/2/3 已合入同一个 dev SHA",
    "status": "not_met",
    "delivered": [
-    "INT-1（#59）：本地分支 feat/725-59-multi-premise-e1，尚未开 PR",
-    "INT-2（#60）：PR #63 已开，未复审",
-    "INT-3（#61）：本地分支 feat/725-61-blind-three-arm-bridge，尚未开 PR"
+    "INT-1（#59）：PR #76 已合入 dev（合并提交 3afc29f，2026-12-25）",
+    "INT-2（#60）：PR #63 已合入 dev（合并提交 8e16c9b，2026-12-25）",
+    "INT-3（#61）：PR #75 已合入 dev（合并提交 4b694d3，2026-12-25）",
+    "总装工具 INT-4（#62）：PR #77 已合入 dev（合并提交 84fbd75，2026-12-25）；它是读快照时合入 dev 的最后一个 PR，三个模块与总装工具同在 dev@84fbd75 上"
    ],
-   "missing": ["三个模块都还没有合入 dev"],
-   "evidence": ["issue #59", "issue #60", "PR #63 open", "issue #61", "dev@dfa9ed8 上没有 research/multi_premise、research/ranked_replay、research/blind_three_arm"],
+   "missing": [
+    "总装（验收运行）与独立复跑都还没有在合入后的同一个 dev SHA 上执行",
+    "没有人确认 dev_sha：确认人还没有把合入后的 SHA 写进本文件",
+    "dev@84fbd75 上本单的测试文件有 1 条失败（门控清单缺 #66 新增的一条硬链接用例），修复在 PR #78，未合入；合入后 dev 的 SHA 会变，dev_sha 以执行总装时的为准"
+   ],
+   "evidence": ["PR #76 merged 2026-12-25 (3afc29f)", "PR #63 merged 2026-12-25 (8e16c9b)", "PR #75 merged 2026-12-25 (4b694d3)", "PR #77 merged 2026-12-25 (84fbd75)", "PR #78 open，尚无复审结论", "issue #59、#60、#61、#62 open", "issue #62 2026-12-25 的评论：验收运行还没有执行，三条验收一条都不能勾"],
    "needed_for_met": "三个 PR 全部合入 dev，总装与复跑在合入后的同一 SHA 上执行；确认人把这个 SHA 的完整 40 位写进 dev_sha",
    "dev_sha": null
   },
@@ -27,18 +32,18 @@
    "issue": 35,
    "title": "INT-1 的语义样例来源（#58）已合入，或维护者同意按现状验收",
    "status": "not_met",
-   "delivered": ["PR #58 已开"],
-   "missing": ["PR #58 处于 CHANGES_REQUESTED：build_semantic_graph 接受被篡改的 records 载荷", "INT-1 自报未过项 depends_on_unmerged_pr58"],
-   "evidence": ["PR #58 open, CHANGES_REQUESTED", "issue #59：先用公开样例开发，最终以合入版本验收"],
+   "delivered": ["PR #58 已开", "INT-1 已按公开样例开发并合入 dev（PR #76，3afc29f）"],
+   "missing": ["PR #58 处于 CHANGES_REQUESTED，未合入 dev（2026-12-23 快照记的原因：build_semantic_graph 接受被篡改的 records 载荷；复审意见这次没有重读）", "INT-1 自报未过项 depends_on_unmerged_pr58"],
+   "evidence": ["PR #58 open, CHANGES_REQUESTED", "issue #35 open", "issue #59 open：先用公开样例开发，最终以合入版本验收"],
    "needed_for_met": "#58 合入后 INT-1 按合入版本重新验收，或维护者书面同意按公开样例验收"
   },
   "independent_rerunner": {
    "issue": 62,
    "title": "独立复跑由第二个人完成",
    "status": "not_met",
-   "delivered": ["总装负责人一侧已认领"],
-   "missing": ["独立复跑者无人认领", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
-   "evidence": ["issue #62 的认领评论：独立复跑者需要另一位同学认领，我不自跑自验"],
+   "delivered": ["总装负责人一侧已认领", "复跑要用的清单与工具已合入 dev（PR #77）"],
+   "missing": ["独立复跑者无人认领", "复跑没有执行，没有复跑报告", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
+   "evidence": ["issue #62 open，共 2 条评论，都出自总装负责人：2026-12-23 的认领评论（独立复跑者需要另一位同学认领，我不自跑自验）与 2026-12-25 的进展评论；没有别人认领复跑"],
    "needed_for_met": "另一位贡献者认领并在干净环境完成复跑，维护者确认两份报告出自两个人，并把复跑报告的 report_sha256 写进 rerun_report_sha256",
    "rerun_report_sha256": null
   },
@@ -48,7 +53,7 @@
    "status": "not_met",
    "delivered": ["封存、发布、泄漏检查、冻结、评分、复算工具与合成样例已合入（PR #56）"],
    "missing": ["正式 30 题未封存：28 道仓外草稿为 draft_unreviewed，2 道 unqualified", "没有第二复核人", "没有独立保管人"],
-   "evidence": ["PR #56 merged (dfa9ed8)", "issue #36 open：正式 30 题的保管、封存和独立盲测仍需单独验收"],
+   "evidence": ["PR #56 merged 2026-12-23 (dfa9ed8)", "issue #36 open：正式 30 题的保管、封存和独立盲测仍需单独验收"],
    "needed_for_met": "正式题经第二人复核后由独立保管人封存，保管人不是出题人；集合承诺与顺序承诺已公布；封存包不在任何 Git 工作树里"
   },
   "issue40_budget": {
@@ -57,7 +62,7 @@
    "status": "not_met",
    "delivered": ["三组合成离线回放与上限校验已合入（PR #47），只含合成数据"],
    "missing": ["没有付费运行的预算授权"],
-   "evidence": ["PR #47 merged", "issue #40 open：付费运行需盲题封存、调度可用且另获预算"],
+   "evidence": ["PR #47 merged 2026-12-23 (0ed029e)", "issue #40 open：付费运行需盲题封存、调度可用且另获预算"],
    "needed_for_met": "有书面预算授权，写明单题与单组的 token、耗时上限；用量按行实测，缺失不记 0"
   },
   "issue37_recovery": {
@@ -75,7 +80,7 @@
    "status": "not_met",
    "delivered": ["本地契约已合入（PR #44）：一次提交一份回执，复核人不是作者也不是提交人"],
    "missing": ["隔离的 Staging 未交付", "远端 Verifier 未交付、未实测", "没有 Staging 授权"],
-   "evidence": ["PR #44 merged（仅本地契约）", "issue #38 open：隔离 Staging 与远端 Verifier 实测仍需另外交付"],
+   "evidence": ["PR #44 merged 2026-12-23 (385c290，仅本地契约)", "issue #38 open：隔离 Staging 与远端 Verifier 实测仍需另外交付"],
    "needed_for_met": "隔离 Staging 与远端 Verifier 交付并实测通过"
   }
  },

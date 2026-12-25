@@ -155,7 +155,7 @@ def recheck_receipt_item(step: dict[str, Any] | None) -> dict[str, Any] | None:
     """固定源复核回执不是整体通过时，判定要逐条挡住的那一项；回执整体通过、或第 14 步没有通过时返回 None。
 
     第 14 步 `passed` 而回执状态不是 `passed`，说明回执里还有没执行或不适用的子项（报告里写的是“不是整体通过”）。
-    INT-1 `4f24c2e` 会为此在自己的 `unmet_items` 里报一条，但那是它另一条命令的另一个字段；判定若只看那份清单，
+    INT-1（dev 上 `3afc29f`）会为此在自己的 `unmet_items` 里报一条，但那是它另一条命令的另一个字段；判定若只看那份清单，
     清单是空的而回执照旧时就会放行。所以这一项直接取自报告里第 14 步转录的回执状态，不看那份清单说没说。
     只读报告里已有的字段，不重做任何核对；编号带回执摘要、状态与逐项读到的未过子项的摘要，换一份回执就要重新签认。
     第 14 步没有通过（`failed`、`not_available`、`skipped`）时不产生这一项：那时已有步骤自己的阻塞项，而且签认不了。
@@ -322,13 +322,12 @@ def _receipt_lines(recheck: dict[str, Any]) -> list[str]:
 
 
 def _record_remarks(o: dict[str, Any]) -> str:
-    """INT-2 在本 SHA 上时，把环境记录里与 `run` 报出的标签对不上的地方、以及没有记到真实校验调用的地方点出来。
+    """把环境记录里与 `run` 报出的标签对不上的地方、以及没有记到 INT-2 校验调用的地方点出来。
 
-    只是给读报告的人的提示：环境记录是自报内容，任何一步的状态都不因此改变。INT-2 不在本 SHA 上时不比，那时本来就只有镜像。
+    只是给读报告的人的提示：环境记录是自报内容，任何一步的状态都不因此改变。
+    `int3.run` 留下了输出才会走到这里，那时 INT-2 一定在本 SHA 上（它不在时这一步不执行）。
     """
-    if not o.get("int2_on_this_sha"):
-        return ""
-    label, key = o.get("int2_validator"), catalog.INT3_REAL_CHECK_CALLS_KEY
+    label, key = o.get("int2_validator"), catalog.INT3_CHECK_CALLS_KEY
     records = o.get("environment_record_files") or {}
     remarks = []
     for rel, record in sorted(records.items()):
@@ -341,7 +340,7 @@ def _record_remarks(o: dict[str, Any]) -> str:
         calls = content.get("int2_structural_check_calls")
         count = calls.get(key) if isinstance(calls, dict) else None
         if not (isinstance(count, int) and not isinstance(count, bool) and count > 0):
-            remarks.append(f"`{rel}` 没有记到 INT-2 真实校验的调用（`{key}` = `{count}`）")
+            remarks.append(f"`{rel}` 没有记到 INT-2 结构校验的调用（`{key}` = `{count}`）")
     if not records:
         remarks.append("没有可转录的环境记录")
     if not remarks:
@@ -367,14 +366,26 @@ def _freeze_lines(steps: dict[str, dict[str, Any]]) -> list[str]:
                  f"首轮固定分母 {primary.get('denominator')}，Top-1 命中 {primary.get('top_1_hits')}，Top-k 命中 {primary.get('top_k_hits')}，"
                  f"假接受 {primary.get('false_accepts')}（公开合成题）")
                  + f"；`int2.verify` {state('int2.verify')}：报告摘要 {_digest_or_dash(ver['outputs'].get('report_sha256'))}")
+    pinned = {e["field"]: e["ok"] for e in ver["expectations"] if e["field"] in catalog.INT2_PINNED}
+    if len(pinned) == len(catalog.INT2_PINNED):
+        drifted = [name for name in catalog.INT2_PINNED if not pinned[name]]
+        lines.append("  - K、F、报告摘要与清单钉住的三个值（INT-2 的 README 公布的，`catalog.INT2_PINNED`）："
+                     + ("逐个相同" if not drifted else "**对不上的有 " + "、".join(f"`{name}`" for name in drifted)
+                        + "；INT-2 或它的版本摘要覆盖的源文件变了，先以单独提交重新钉住并复核**"))
+    else:
+        lines.append("  - K、F、报告摘要与清单钉住的三个值：没有核对（`int2.verify` 没有走到这一项）")
     run, cust = steps["int3.run"], steps["int3.verify_custody"]
     o = run["outputs"]
+    # INT-3 直接调用 INT-2 的 freeze：INT-2 不在本 SHA 上时第 23、24 步不执行。那是缺前置模块，不是 INT-3 的通过或失败。
+    needs_int2 = f"module_not_on_this_sha:{catalog.INT2}"
+    no_int2 = ("（INT-3 直接调用 INT-2 的 `research.ranked_replay.freeze`，没有自带的第二套校验；INT-2 不在本 SHA 上，这一步没有启动。"
+               "**这不是通过，也不是 INT-3 在这个 SHA 上的失败**）")
     if o:
-        where = "INT-2 在本 SHA 上" if o.get("int2_on_this_sha") else "**INT-2 不在本 SHA 上，INT-3 只用了自带的镜像校验，没有调用 INT-2 的真实校验**"
         lines.append(f"- `int3.run` {state('int3.run')}：`status = {o.get('status')}`；发布 {_digest_or_dash(o.get('release_sha256'))}，"
                      f"冻结回执 {_digest_or_dash(o.get('freeze_receipt_sha256'))}，报告 {_digest_or_dash(o.get('report_sha256'))}，目录树 {_digest_or_dash(o.get('tree_sha256'))}"
                      f"（{o.get('file_count')} 个文件）；与已提交样例{'一致' if o.get('matches_committed_sample') else '**不一致**'}")
-        lines.append(f"  - INT-2 结构校验：`{o.get('int2_validator')}`（读自输出的 `{o.get('int2_validator_key')}`；{where}）")
+        lines.append(f"  - INT-2 结构校验：`{o.get('int2_validator')}`（INT-3 输出的 `int2_validator`；"
+                     f"清单钉住的值是 `{catalog.INT3_VALIDATOR}`，INT-3 只有这一套，直接调用 INT-2）")
         records = o.get("environment_record_files")
         if records:
             shown = []
@@ -390,12 +401,12 @@ def _freeze_lines(steps: dict[str, dict[str, Any]]) -> list[str]:
                          + "；".join(shown))
         else:
             lines.append("  - 环境记录：INT-3 的输出没有点名已写成的环境记录，没有转录")
-        lines.append("  - 这个标签是 INT-3 自己报的“这个环境里选哪一套”，**不是 INT-2 的校验真的被调用过的证明**；"
+        lines.append("  - 这个标签是 INT-3 自己报的，**不是 INT-2 的校验真的被调用过的证明**；"
                      "调用次数只写在环境记录里，而环境记录不是证据。" + _record_remarks(o))
         lines.append(f"  - `run` 内部复算的锚：`verify_anchored = {o.get('verify_anchored')}`，来源 `{o.get('verify_anchor_origin')}`"
                      f"（同一进程刚算出的值，只说明核对这条线是通的），结论 `{o.get('verify_conclusion')}`")
     else:
-        lines.append(f"- `int3.run` {state('int3.run')}：没有执行")
+        lines.append(f"- `int3.run` {state('int3.run')}：没有执行" + (no_int2 if run["reason_code"] == needs_int2 else ""))
     c = cust["outputs"]
     if c:
         skipped = c.get("checks_skipped")
@@ -412,7 +423,7 @@ def _freeze_lines(steps: dict[str, dict[str, Any]]) -> list[str]:
                      + ("已写" if record.get("written") else f"没有写（`{record.get('reason')}`）" if record else missing))
         lines.append("  - 两个外部摘要取自第 23 步的输出，由总装工具保存后传入；单机上这只证明摘要绑定，不证明冻结当时另有人留存。")
     else:
-        lines.append(f"- `int3.verify_custody` {state('int3.verify_custody')}：没有执行")
+        lines.append(f"- `int3.verify_custody` {state('int3.verify_custody')}：没有执行" + (no_int2 if cust["reason_code"] == needs_int2 else ""))
     return lines + [""]
 
 

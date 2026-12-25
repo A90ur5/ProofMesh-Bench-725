@@ -2,6 +2,11 @@
 
 这里只有数据。期望值取自 `dev@dfa9ed8` 上的实测与 #41/#42 的试测记录，出处见 docs/INT4_ASSEMBLY_CHECKLIST.md。
 合入使期望值改变时，以单独的、经复核的提交修改本文件，不在总装运行当中改。
+
+注释里“读自哪个版本”指 dev 上的提交：INT-1 是 PR #76 的合并提交 3afc29f（`research/multi_premise/` 与此前引用的
+本地分支提交 4f24c2e 逐字节相同），INT-2 是 PR #63 的合并提交 8e16c9b（与 PR 头 353b662 逐字节相同）。
+INT-3 的两个值读自 PR #75 合入（4b694d3）之后的后续改动（#61：删掉本地镜像、直接调用 INT-2），与对齐它的这次改动同批提交；
+那批改动合入 dev 之前没有 dev 上的提交号可写。
 """
 
 from __future__ import annotations
@@ -44,24 +49,24 @@ EXPECT_K3_COUNTS = {"total": 11, "supported": 1, "conflict": 5, "insufficient": 
 
 CHAIN_CANDIDATE = "hb-full"  # 候选 ID 证据链用的公开样例（INT-1 的两前提正例）
 
-# INT-1 固定源复核回执的状态（INT-1 @ 4f24c2e 的 `recheck.RECEIPT_STATUSES`）。期望的状态由工具逐项读到的内容推出：
+# INT-1 固定源复核回执的状态（INT-1 @ 3afc29f 的 `recheck.RECEIPT_STATUSES`）。期望的状态由工具逐项读到的内容推出：
 # 读到的每一项都是 `passed`，才是 all_executed 这个值；只要有一项不是（没有执行、不适用、读不出），就只能是 required_only 这个值。
 # 别的状态（`failed`、`not_run`）或两者对不上，`int1.recheck` 一律记失败。
 INT1_RECEIPT_STATUS = {"all_executed": "passed", "required_only": "required_checks_passed"}
-# 必过项（INT-1 @ 4f24c2e 的 `recheck.REQUIRED_CHECKS`）。回执可以多列，不能少：这里每一项都要在回执里逐项通过。
+# 必过项（INT-1 @ 3afc29f 的 `recheck.REQUIRED_CHECKS`）。回执可以多列，不能少：这里每一项都要在回执里逐项通过。
 INT1_REQUIRED_CHECKS = ("slot_binding", "source_file_sha256", "slot_pin", "declaration_header_line",
                         "kernel_declaration", "kernel_premise_names", "kernel_text_bridge")
-# 必过项之外、回执顶层按名字单列的附加项（INT-1 @ 4f24c2e 的 `recheck.ADDITIONAL_CHECKS`）。
+# 必过项之外、回执顶层按名字单列的附加项（INT-1 @ 3afc29f 的 `recheck.ADDITIONAL_CHECKS`）。
 # 回执里必须有这两项，各是一个带字符串状态的对象；拿掉、换成别的形状，都算读不出，`int1.recheck` 记失败。
 INT1_ADDITIONAL_CHECKS = ("atlas_entries_binding", "upstream_recheck_from_source")
-# 子项状态的全部取值（INT-1 @ 4f24c2e）。“执行了”只有前两个；后面依次是没有执行、不适用。
+# 子项状态的全部取值（INT-1 @ 3afc29f）。“执行了”只有前两个；后面依次是没有执行、不适用。
 # 不在这几个词里的状态（`error`、`skipped`、`timeout`……）工具不猜它算哪一类，`int1.recheck` 记失败。
 # `not_applicable` 既不算执行，也不算通过：带不适用项的回执在这里不能是整体通过。公开样例的记录带图谱摘要，
-# INT-1 @ 4f24c2e 对它不会给出不适用项；将来若有，先以单独提交改这里并复核。
+# INT-1 @ 3afc29f 对它不会给出不适用项；将来若有，先以单独提交改这里并复核。
 INT1_EXECUTED_STATUSES = ("passed", "failed")
 INT1_UNEXECUTED_STATUSES = ("not_run", "not_available")
 INT1_NOT_APPLICABLE_STATUS = "not_applicable"
-# INT-1 在输出的 `fixed_source_recheck.atlas_entries_binding_this_run` 里报的本次运行图谱核对（INT-1 @ 4f24c2e 的
+# INT-1 在输出的 `fixed_source_recheck.atlas_entries_binding_this_run` 里报的本次运行图谱核对（INT-1 @ 3afc29f 的
 # `cli._atlas_binding`）：有 pm-atlas 且对上是 `passed`，没有 pm-atlas 或重新索引没跑成是 `not_run`。
 # 它自己报 `failed`（或别的词）时，转录它的那一步不能算通过。
 INT1_ATLAS_THIS_RUN_STATUSES = ("passed", "not_run")
@@ -69,20 +74,37 @@ INT1_ATLAS_THIS_RUN_STATUSES = ("passed", "not_run")
 INT1, INT2, INT3 = "research.multi_premise", "research.ranked_replay", "research.blind_three_arm"
 # 判断模块是否在本 SHA 上时看的入口源文件（即各步命令行 `-m` 实际执行的那个文件）。
 ENTRY_FILES = {INT1: "cli.py", INT2: "__main__.py", INT3: "cli.py"}
-# INT-2 在冻结摘要或保管方答案摘要对不上时的拒绝方式（PR #63 @ 353b662：未捕获的 ValueError，退出码 1）。
-# 合入版本若改了退出码或文字，先以单独提交改这里，再执行总装。
+# INT-2 在冻结摘要或保管方答案摘要对不上时的拒绝方式（INT-2 @ 8e16c9b：未捕获的 ValueError，退出码 1）。
+# INT-2 若改了退出码或文字，先以单独提交改这里，再执行总装。
 INT2_REFUSAL = {"exit_code": 1, "stderr_contains": "changed freeze or custodian key"}
-# INT-2 在本 SHA 上时，INT-3 的 `run` 报出的结构校验标签（INT-3 @ 914ae11 的 `int2_binding.REAL_LABEL`）。
-# INT-2 不在时 INT-3 只用自带的镜像，标签不同；那种情况下工具只记录，不比较。
-# 这个标签是 INT-3 自己报的“这个环境里选哪一套”，不是“真的调用了”的证明：真的调用了几次只写在 INT-3 的环境记录里，
+# INT-2 的 README（`research/ranked_replay/README.md`，INT-2 @ 8e16c9b）公布的三个摘要：保管方答案摘要 K、冻结摘要 F、复算报告摘要。
+# 它们就是第 18、19、22 步用同样的参数（`--seeds 200`、`--k 2`）读到的三个值；INT-2 自己的测试不固定它们，这里固定。
+# 三个值在第 22 步（`int2.verify`，INT-2 的最后一步）一起核对，不在第 18、19 步各自核对：钉住的值过期时，
+# 前面几步（冻结、拒绝、计分）照样执行并留下各自的结论，只有最后一步 `failed` 并点名是哪一个值变了。
+# F 与报告摘要随源文件的原始字节变化：INT-2 的版本摘要覆盖 `research/ranked_replay/public_e1.py` 和
+# `research/amplifier/` 下 discovery、ir、reconstruction、replay_bench 四个文件的 SHA-256（后四个不属于 INT-2），
+# 其中任何一个文件改一个字节（哪怕只是注释），F 就变。K 不看源文件字节，随合成题的构造与匿名化规则变化。
+# 值变了就以单独的、经复核的提交重新钉住，不在总装运行当中改。
+INT2_PINNED = {
+    "key_sha256": "ef3e6cd8eafe1c7100441af13ff78b31a63354ecebe0cdf68be0926e0be93900",
+    "frozen_sha256": "7b924636eb39b8ee9e693c35b5f815477b0538836b09c87cc03f8fea8182f270",
+    "report_sha256": "e7ed2917ad955c9184d5cbee9909140a1f73b4e41e722ae3cf9f53363c8d75e8",
+}
+# INT-3 的 `run` 报出的结构校验标签（INT-3 的 `int2_binding.VALIDATOR_LABEL`）。INT-3 直接调用 INT-2 的
+# `research.ranked_replay.freeze`，没有第二套校验，所以标签只有这一个值；读到别的值、或读不到，`int3.run` 记失败。
+# INT-2 不在本 SHA 上时 INT-3 的命令跑不了（它以退出码 3 报 `int2_interface_drift`）：那是这个 SHA 上缺前置模块，
+# 第 23、24 步不启动命令，记 `not_available`（`module_not_on_this_sha:research.ranked_replay`），见 steps.build_steps。
+# 这个标签是 INT-3 自己报的，不是“真的调用了”的证明：真的调用了几次只写在 INT-3 的环境记录里，
 # 而环境记录不进任何摘要、不是证据，工具只转录。
-INT3_VALIDATOR_WITH_INT2 = "research.ranked_replay.freeze+local_mirror"
-# INT-3 环境记录的 `int2_structural_check_calls` 里，INT-2 真实校验的调用次数用的键（INT-3 @ 914ae11 的 `int2_binding.CHECKER_REAL`）。
+INT3_VALIDATOR = "research.ranked_replay.freeze"
+# INT-3 环境记录的 `int2_structural_check_calls` 里，INT-2 结构校验的调用次数用的键（INT-3 的 `int2_binding.CHECKER_KEY`）。
 # 只用于 Markdown 里的提示，不参与任何一步的结论。
-INT3_REAL_CHECK_CALLS_KEY = "research_ranked_replay_freeze"
-# INT-3 打印这个标签用的键：先读新键；旧键是 INT-3 为本工具保留的同值别名，新键不在时才读它。读的是哪个键记进报告。
-INT3_VALIDATOR_KEYS = ("int2_validator", "int2_validator_stdout_only")
-# 这些测试文件导入的实现用到 Python 3.10 才有的写法（INT-2 @ 353b662：zip(strict=True)）。
+INT3_CHECK_CALLS_KEY = "research_ranked_replay_freeze"
+# 这些测试文件在导入时就要 INT-2（INT-3 的测试直接拿 `research.ranked_replay.freeze` 对照）。INT-2 不在本 SHA 上时，
+# 探针对这些文件里的每条用例都报同一句导入错误：是缺前置模块，说明不了 INT-3 的对错。
+# 对应用例记 not_available（module_not_on_this_sha:research.ranked_replay），不记失败，也不退回 INT-3。
+INT2_DEPENDENT_TEST_MODULES = ("test_int3_blind_three_arm",)
+# 这些测试文件导入的实现用到 Python 3.10 才有的写法（INT-2 @ 8e16c9b：zip(strict=True)）。
 # 旧解释器上它们报错是解释器的原因：对应用例记 not_available（python_too_old），不记失败，也不退回模块。
 MODERN_PYTHON_TEST_MODULES = ("test_ranked_replay",)
 

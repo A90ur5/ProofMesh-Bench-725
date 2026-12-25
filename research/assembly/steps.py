@@ -358,15 +358,17 @@ _KEYWORDS = (("lacks hard links", "hardlink_not_supported"),
              ("PM_MATH_CORE_BIN", "binary_missing:PM_MATH_CORE_BIN"), ("pm-math-core", "binary_missing:PM_MATH_CORE_BIN"),
              ("PM_PARITY_LAB_BIN", "binary_missing:PM_PARITY_LAB_BIN"), ("pm-parity-lab", "binary_missing:PM_PARITY_LAB_BIN"),
              ("符号链接", "symlink_not_permitted"), ("symlink", "symlink_not_permitted"),
-             ("research.ranked_replay 不可导入", "module_not_on_this_sha:research.ranked_replay"),
              ("repro receipt not yet generated", "committed_file_missing"), ("Lean", "lean_unavailable"))
 # `Path.hardlink_to` 是 3.10 才有的标准库接口。低于 3.10 的解释器上调用它的用例报这一句 AttributeError：
 # 是解释器的原因，说明不了被测代码的对错。只认这一句原文，不按测试文件整个放过。
 _PY310_ONLY_API = re.compile(r"^AttributeError: '\w*Path' object has no attribute 'hardlink_to'$")
+# 探针在测试文件导入不了 INT-2 时写下的那一句（unittest_probe.run_ids：`ModuleNotFoundError: <缺的模块>`）。
+_INT2_IMPORT_ERROR = f"ModuleNotFoundError: {catalog.INT2}"
 
 
 def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
-                  python_version: tuple[int, int] | None = None) -> tuple[str, str | None]:
+                  python_version: tuple[int, int] | None = None,
+                  modules_present: dict[str, bool] | None = None) -> tuple[str, str | None]:
     """把 unittest 自己的结论归成四种状态之一，并给出原因代码。这里不改判任何用例。"""
     kind, message = result["outcome"], result.get("message", "")
     if kind == "ok":
@@ -387,6 +389,12 @@ def classify_test(result: dict[str, str], binaries_present: dict[str, bool],
         return "not_available", "python_too_old"  # 被测实现在这个解释器上跑不起来；报错说明不了模块的对错
     if kind == "error" and python_version is not None and python_version < MIN_PYTHON and _PY310_ONLY_API.match(message):
         return "not_available", "python_too_old"  # 用例自己调用了 3.10 才有的标准库接口
+    # INT-3 的测试文件导入时就要 INT-2。只认探针的这一句原文、只认清单点名的测试文件、只在 INT-2 确实不在本 SHA 上时认；
+    # INT-2 在而仍然导入不了、别的导入错误、别的测试文件，照旧是 failed。没给 modules_present 时不认。
+    if (kind == "error" and message == _INT2_IMPORT_ERROR and modules_present is not None
+            and modules_present.get(catalog.INT2) is False
+            and str(result.get("id", "")).split(".")[0] in catalog.INT2_DEPENDENT_TEST_MODULES):
+        return "not_available", f"module_not_on_this_sha:{catalog.INT2}"
     return "failed", "test_failure" if kind in ("failure", "unexpected_success") else "test_error"
 
 
@@ -681,7 +689,7 @@ def h_gated(ctx: Context, proc: Completed) -> dict[str, Any]:
     present = ctx.environment["binaries_present"]
     tests, messages = [], {}
     for r in results:
-        status, code = classify_test(r, present, ctx.python_version)
+        status, code = classify_test(r, present, ctx.python_version, ctx.environment.get("modules_present"))
         entry = spec[r["requested"]]
         unmet = silent_gate_unmet(entry, ctx.environment) if status == "passed" else None
         if unmet:
@@ -706,7 +714,7 @@ def h_matrix_tests(ctx: Context, proc: Completed) -> dict[str, Any]:
     present = ctx.environment["binaries_present"]
     tests, messages = [], {}
     for r in results:
-        status, code = classify_test(r, present, ctx.python_version)
+        status, code = classify_test(r, present, ctx.python_version, ctx.environment.get("modules_present"))
         tests.append({"id": r["id"], "unittest_outcome": r["outcome"], "status": status, "reason_code": code, "reason": reason_text(code)})
         if r.get("message"):
             messages[r["id"]] = r["message"]
@@ -724,7 +732,7 @@ def scope_expectations(scope: Any, receipt_status: Any) -> list[dict[str, Any]]:
     - `fixed_source_recheck.receipt_status`：这一块转述的回执状态，要与回执本身（`run` 里是这条候选的计分所依据的回执）的状态是同一个词。
     - `fixed_source_recheck.atlas_entries_binding_this_run.status`：本次运行的图谱核对只能是通过或没有执行。
       INT-1 自己报 `failed`（或别的词）而命令仍以 0 退出时，转录它的这一步不能算通过。
-    这一块缺失时两条都对不上：INT-1 @ 4f24c2e 的 `run` 与 `recheck` 每次都写它。
+    这一块缺失时两条都对不上：INT-1 @ 3afc29f 的 `run` 与 `recheck` 每次都写它。
     """
     scope = scope if isinstance(scope, dict) else {}
     atlas = scope.get("atlas_entries_binding_this_run")
@@ -993,13 +1001,24 @@ def h_int2_score(ctx: Context, proc: Completed) -> dict[str, Any]:
 
 
 def h_int2_verify(ctx: Context, proc: Completed) -> dict[str, Any]:
+    """INT-2 的最后一步：复算通过，并且 K、F、报告摘要就是清单钉住的三个值（`catalog.INT2_PINNED`）。
+
+    K 与 F 是第 18、19 步读到、本步命令行里传进去的那两个值；报告摘要读自本步的标准输出。三个值放在这里一起核对，
+    前面几步不因钉住的值过期而停下。对不上时本步 `failed`（`expectation_mismatch:<哪一个>`），实际值照样写在输出里。
+    """
     if broken(proc):
         return broken(proc)
     words = proc.stdout.split()
-    outputs = {"verified": words[:1] == ["verified"], "report_sha256": words[1] if len(words) > 1 else None}
+    outputs = {"verified": words[:1] == ["verified"], "report_sha256": words[1] if len(words) > 1 else None,
+               "pins": {"key_sha256": ctx.vars.get("int2.K"), "frozen_sha256": ctx.vars.get("int2.F")}}
+    checks = [expect("verified", True, outputs["verified"])]
     if not is_sha256(outputs["report_sha256"]):
-        return outcome("failed", "digest_missing:report_sha256", outputs, [expect("verified", True, outputs["verified"])])
-    return settle(outputs, [expect("verified", True, outputs["verified"])])
+        return outcome("failed", "digest_missing:report_sha256", outputs, checks)
+    want = catalog.INT2_PINNED
+    checks += [expect_digest("key_sha256", want["key_sha256"], outputs["pins"]["key_sha256"]),
+               expect_digest("frozen_sha256", want["frozen_sha256"], outputs["pins"]["frozen_sha256"]),
+               expect_digest("report_sha256", want["report_sha256"], outputs["report_sha256"])]
+    return settle(outputs, checks)
 
 
 _ENV_RECORD_PATH = re.compile(r"^environment/[\w.-]+\.json$")
@@ -1042,21 +1061,16 @@ def h_int3_run(ctx: Context, proc: Completed) -> dict[str, Any]:
             "verify_anchored", "verify_conclusion", "verify_anchor_origin", "int2_pack_sha256", "int2_frozen_sha256",
             "environment_records")
     outputs = {k: doc[k] for k in keys if k in doc}
-    # 这次用了哪套 INT-2 结构校验。它随 INT-2 在不在而变，对同一个 SHA 是定值。先读新键，新键不在才读旧别名。
-    present = [k for k in catalog.INT3_VALIDATOR_KEYS if doc.get(k) is not None]
-    outputs["int2_validator"] = doc[present[0]] if present else None
-    outputs["int2_validator_key"] = present[0] if present else None
-    outputs["int2_on_this_sha"] = ctx.module_available(catalog.INT2)
+    # INT-3 报出的结构校验标签，读自输出的 `int2_validator`；缺了记 None。走到这里时 INT-2 一定在本 SHA 上：
+    # 它不在时这一步在 precheck 里就记了 not_available，不启动命令（见 build_steps 里这一步的 modules）。
+    outputs["int2_validator"] = doc.get("int2_validator")
     outputs["environment_record_files"] = int3_environment_records(ctx.out("int3"), doc.get("environment_records"))
     checks = [expect(k, True, doc.get(k)) for k in ("ok", "verify_ok", "matches_committed_sample")]
     checks.append(expect("status", "synthetic_offline_only", doc.get("status")))
     checks.append(expect("verify_anchored", True, doc.get("verify_anchored")))
-    # INT-2 在本 SHA 上时，INT-3 报出的标签必须是“INT-2 的真实校验加自带镜像”这个固定值。标签是 INT-3 自己说的
-    # “这个环境里选哪一套”，对上只说明它没有报成只用镜像；真的调用了几次只写在它的环境记录里，那不是证据，这里不核对。
-    if outputs["int2_on_this_sha"]:
-        checks.append(expect("int2_validator", catalog.INT3_VALIDATOR_WITH_INT2, outputs["int2_validator"]))
-    if len(present) > 1:  # 新旧两个键都在时必须同值；不同就说不清 INT-3 到底用了哪一套
-        checks.append(expect("int2_validator_legacy_alias", outputs["int2_validator"], doc[present[1]]))
+    # 标签必须是钉住的那一个字面值：读到别的值、或读不到，都对不上。标签是 INT-3 自己报的，对上只说明它报的还是这一套；
+    # 真的调用了几次只写在它的环境记录里，那不是证据，这里不核对。
+    checks.append(expect("int2_validator", catalog.INT3_VALIDATOR, outputs["int2_validator"]))
     if proc.exit_code != 0:
         return outcome("failed", f"nonzero_exit:{proc.exit_code}", outputs, checks)
     unreadable = unreadable_lists(outputs, INT3_UNMET_FIELDS)
@@ -1184,12 +1198,16 @@ def build_steps() -> list[Step]:
         Step("int2.verify", "INT-2：凭同样的 K、F 复算报告",
              (*_I2, "verify", *_I2IO, "--expected-sha256", "{var:int2.F}", "--report", "{out}/int2/report.json"),
              h_int2_verify, modules=(catalog.INT2,), depends=("int2.score",), needs_modern_python=True),
+        # INT-3 的两条命令都直接调用 INT-2 的 `research.ranked_replay.freeze`（没有自带的第二套校验）。INT-2 不在本 SHA 上时
+        # 它们以退出码 3 报 `int2_interface_drift`：那是这个 SHA 上缺前置模块，既不是通过，也不是 INT-3 在这个 SHA 上的失败。
+        # 所以两个模块都列为前置：缺哪个，precheck 记 not_available（module_not_on_this_sha:<缺的那个>），不启动命令。
+        # 先查 INT-3 自己，再查 INT-2。INT-2 在而 INT-3 仍报接口变了，命令照常启动，那是真失败（nonzero_exit:3）。
         Step("int3.run", "INT-3：合成样例全流程（发布 → 隔离输入 → 冻结 → 评分 → 复算）",
-             (*_I3, "run", "--out-dir", "{out}/int3"), h_int3_run, modules=(catalog.INT3,)),
+             (*_I3, "run", "--out-dir", "{out}/int3"), h_int3_run, modules=(catalog.INT3, catalog.INT2)),
         Step("int3.verify_custody", "INT-3：保管端凭外部留存的摘要独立复算",
              (*_I3, "verify", "--run-dir", "{out}/int3", "--custody-only", "--no-write",
               "--expected-freeze-sha256", "{var:int3.freeze}", "--expected-release-sha256", "{var:int3.release}"),
-             h_int3_verify, modules=(catalog.INT3,), depends=("int3.run",)),
+             h_int3_verify, modules=(catalog.INT3, catalog.INT2), depends=("int3.run",)),
         Step("tests.matrix", "按编号运行为矩阵提供实际值的测试",
              (*_PROBE, "{out}/matrix-tests.json", *catalog.matrix_test_ids()), h_matrix_tests, runs_tests=True),
         Step("matrix.public_cases", "公开样例矩阵：七类情形的预期与实际", None, h_matrix),

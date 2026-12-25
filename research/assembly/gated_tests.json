@@ -1,6 +1,6 @@
 {
  "schema": "pm725.assembly.gated-tests/v1",
- "note": "需要二进制、槽位 Lean、符号链接权限或某个模块才会执行真实分支的测试。编号按 `unittest discover -s tests` 的写法（模块.类.方法；只写到类表示整类）。issue62_* 两组是对 #62“6 个 pm-atlas 相关跳过和 1 个符号链接负例”的推断，GitHub 上没有逐条列出，需要维护者确认。gate 是缺了就跳过（或报错）的条件，一条用例有几个条件时用 + 连起来；除三个二进制的环境变量名、lean、symlink 之外，还有 hardlink（硬链接）、platform:posix（用带 #! 行的脚本充当可执行文件，Windows 上跑不了）、permission_bits（要靠目录权限位挡住读写，管理员账户或 Windows 上挡不住）、module:<模块>、committed_file。silent_gates 是缺了不跳过、改走替身分支或提前返回的条件，unittest 照样报 ok，工具在条件不满足时把这样的用例记为 not_available。scan_exceptions 是清单完整性扫描（gate_scan.py，第 11 步与 check-catalogue 使用）的例外，逐条带理由：excluded_files 是不扫描的测试文件，seen_but_not_gated 是扫描看得到迹象但不是门控的用例，stand_in_binary 是已在清单里、所碰的二进制变量指向用例自带替身的用例（signs 是不要求清单声明的那几项）。",
+ "note": "需要二进制、槽位 Lean、符号链接权限或某个模块才会执行真实分支的测试。编号按 `unittest discover -s tests` 的写法（模块.类.方法；只写到类表示整类）。issue62_* 两组是对 #62“6 个 pm-atlas 相关跳过和 1 个符号链接负例”的推断，GitHub 上没有逐条列出，需要维护者确认。gate 是缺了就跳过（或报错）的条件，一条用例有几个条件时用 + 连起来；除三个二进制的环境变量名、lean、symlink 之外，还有 hardlink（硬链接）、platform:posix（用带 #! 行的脚本充当可执行文件，Windows 上跑不了）、permission_bits（要靠目录权限位挡住读写，管理员账户或 Windows 上挡不住）、committed_file、modules（本单 RealStepTests 整类：各条用例要对应的 INT 模块在本 SHA 上）。silent_gates 是缺了不跳过、改走替身分支或提前返回的条件，unittest 照样报 ok，工具在条件不满足时把这样的用例记为 not_available。scan_exceptions 是清单完整性扫描（gate_scan.py，第 11 步与 check-catalogue 使用）的例外，逐条带理由：excluded_files 是不扫描的测试文件，seen_but_not_gated 是扫描看得到迹象但不是门控的用例，stand_in_binary 是已在清单里、所碰的二进制变量指向用例自带替身的用例（signs 是不要求清单声明的那几项）。",
  "groups": {
   "issue62_pm_atlas_6": "推断：#62 所说的 6 个 pm-atlas 相关跳过",
   "issue62_symlink_1": "推断：#62 所说的 1 个符号链接负例",
@@ -12,7 +12,7 @@
   "wider_silent": "静默门控：缺二进制或符号链接权限时不跳过，而是改走替身分支或提前返回的用例",
   "wider_other": "依赖已提交文件的用例（文件不在时跳过）",
   "wider_hardlink": "依赖硬链接的用例（文件系统不支持硬链接时跳过）",
-  "int_modules": "INT-1、INT-3 与本单测试文件里带门控的用例；对应模块合入之前，前两者不在 dev 上。INT-3 有两条要等 INT-2（research.ranked_replay）也在才执行。INT-2 的测试文件没有带门控的用例"
+  "int_modules": "INT-1、INT-3 与本单测试文件里带门控的用例（三个模块与本单都已合入 dev）。INT-3 不再有按 INT-2 在不在而跳过的用例：它删掉本地镜像、直接调用 research.ranked_replay.freeze 之后，原先两条这样的用例一条已删除，另一条没有了跳过分支、不再是门控，都不在清单里。INT-3 的测试文件导入时就要 INT-2；INT-2 不在本 SHA 上时它的用例记 not_available（module_not_on_this_sha:research.ranked_replay）。INT-2 的测试文件没有带门控的用例"
  },
  "scan_exceptions": {
   "excluded_files": [
@@ -72,8 +72,6 @@
   {"group": "int_modules", "gate": "permission_bits+symlink", "id": "test_int3_blind_three_arm.TestEnvironmentRecord.test_a_failed_record_write_leaves_no_temporary_file_and_no_stale_record"},
   {"group": "int_modules", "gate": "symlink+hardlink", "id": "test_int3_blind_three_arm.TestEnvironmentRecord.test_sample_manifest_skips_the_records_without_opening_them"},
   {"group": "int_modules", "gate": "permission_bits", "id": "test_int3_blind_three_arm.TestDetectionCodes.test_a_directory_that_cannot_be_listed_is_rejected_not_treated_as_empty"},
-  {"group": "int_modules", "gate": "module:research.ranked_replay", "id": "test_int3_blind_three_arm.TestInt2Binding.test_real_ranked_replay_validator_accepts_the_sample_snapshots"},
-  {"group": "int_modules", "gate": "module:research.ranked_replay", "id": "test_int3_blind_three_arm.TestInt2Binding.test_mirror_and_real_ranked_replay_validator_agree_on_every_tamper_case"},
   {"group": "int_modules", "gate": "PM_ATLAS_BIN+lean+modules", "id": "test_int4_assembly.RealStepTests"}
  ]
 }

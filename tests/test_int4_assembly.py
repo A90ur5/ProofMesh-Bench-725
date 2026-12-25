@@ -35,9 +35,12 @@ from research.assembly.common import (  # noqa: E402
 
 PKG = REPO_ROOT / "research" / "assembly"
 HEAD = "a" * 40
-K, F, R = "b" * 64, "c" * 64, "d" * 64
+# 假进程的 INT-2 默认打印清单钉住的三个摘要（K、F、报告摘要）；要造“值变了”的情形，用 tweak["int2_digests"] 换掉。
+K, F, R = (catalog.INT2_PINNED[name] for name in ("key_sha256", "frozen_sha256", "report_sha256"))
 INT_TEST_MODULES = {"test_int1_multi_premise": catalog.INT1, "test_ranked_replay": catalog.INT2, "test_int3_blind_three_arm": catalog.INT3}
-INT3_MIRROR_ONLY = "local_mirror_of_pr63_at_353b662"  # INT-2 不在本 SHA 上时 INT-3 报的结构校验标签
+INT3_OTHER_LABEL = "research.ranked_replay.freeze+local_mirror"  # 不是钉住的那个标签（INT-3 删掉本地镜像之前报的就是它）
+INT3_DRIFT = {"error": "int2_interface_drift: research.ranked_replay.freeze cannot be imported (ModuleNotFoundError); this adapter is pinned to 8e16c9b",
+              "error_code": "int2_interface_drift", "ok": False}  # INT-3 调不到 INT-2 的 freeze 时两条命令的输出，退出码 3
 INT3_SKIPPED = [{"check": "public_release_ok", "reason": "custody_only_scope_does_not_read_public_or_arms"},
                 {"check": "arms_layout_ok", "reason": "custody_only_scope_does_not_read_public_or_arms"}]
 INT1_ROWS = {
@@ -239,6 +242,8 @@ class FakeWorld:
             return {"requested": test_id, "id": test_id, **self.tweak["test_outcomes"][test_id]}
         if module in INT_TEST_MODULES and not self.has(INT_TEST_MODULES[module]):
             return {"requested": test_id, "id": test_id, "outcome": "not_found", "message": f"no test module {module}"}
+        if module in catalog.INT2_DEPENDENT_TEST_MODULES and not self.has(catalog.INT2):  # INT-3 的测试文件导入时就要 INT-2
+            return {"requested": test_id, "id": test_id, "outcome": "error", "message": f"ModuleNotFoundError: {catalog.INT2}"}
         if module in catalog.MODERN_PYTHON_TEST_MODULES and self.python < (3, 10):  # INT-2 的实现在 3.9 上一导入就报错
             return {"requested": test_id, "id": test_id, "outcome": "error", "message": "TypeError: zip() takes no keyword arguments"}
         if "lean" in gates and not self.lean:
@@ -322,15 +327,16 @@ class FakeWorld:
 
     def _int2(self, a: list[str], opt) -> tuple[int, str, str]:
         sub = a[a.index("research.ranked_replay") + 1]
+        printed = {"K": K, "F": F, "R": R, **self.tweak.get("int2_digests", {})}  # 这个假世界里 INT-2 给出的三个摘要
         if sub == "prepare":
             write_json(opt("--pack"), {"items": []})
             write_json(opt("--key"), {"answers": []})
-            return 0, K + "\n", ""
+            return 0, printed["K"] + "\n", ""
         if sub == "freeze":
             assert "--key" not in a, "freeze must not read the custodian key"
             write_json(opt("--frozen"), {"rows": []})
-            return 0, F + "\n", ""
-        pinned = a[a.index("--expected-sha256") + 1] == F and a[a.index("--key-sha256") + 1] == K
+            return 0, printed["F"] + "\n", ""
+        pinned = a[a.index("--expected-sha256") + 1] == printed["F"] and a[a.index("--key-sha256") + 1] == printed["K"]
         if not pinned and not self.tweak.get("unpinned_score_accepted"):
             return 1, "", REFUSAL
         if sub == "score":
@@ -338,16 +344,17 @@ class FakeWorld:
             summary = {"denominator": 3, "top_1_hits": 0, "top_k_hits": 1, "simple_hits": 3, "diagnostic_answer_selected_hits": 2,
                        "false_accepts": 0, "top_k_status": {"hit": 1, "zero_hit": 2}}
             return 0, json.dumps({"primary": summary, "repeats": summary}), ""
-        return 0, f"verified {R}\n", ""
+        return 0, f"verified {printed['R']}\n", ""
 
     def _int3(self, a: list[str]) -> tuple[int, str, str]:
-        label = catalog.INT3_VALIDATOR_WITH_INT2 if self.has(catalog.INT2) else INT3_MIRROR_ONLY
+        if not self.has(catalog.INT2):  # INT-3 直接调用 INT-2 的 freeze：INT-2 不在时两条命令都以 3 退出，什么都不写
+            return 3, json.dumps(INT3_DRIFT), ""
+        label = catalog.INT3_VALIDATOR
         if "run" in a:
-            calls = 3 if self.has(catalog.INT2) else 0
             for rel in INT3_ENV_RECORDS:  # INT-3 各阶段写在运行目录里的环境记录：自报，不进任何摘要
                 write_json(Path(a[a.index("--out-dir") + 1]) / rel, {
                     "schema": "pm-int3/environment-record/v1", "stage": Path(rel).stem, "int2_validator": label, "authenticated": False,
-                    "in_any_digest": False, "int2_structural_check_calls": {"local_mirror": 3, "research_ranked_replay_freeze": calls}})
+                    "in_any_digest": False, "int2_structural_check_calls": {"research_ranked_replay_freeze": 3}})
             return 0, json.dumps({"ok": True, "status": "synthetic_offline_only", "verify_ok": True, "matches_committed_sample": True,
                                   "release_sha256": "1" * 64, "arm_input_sha256": "2" * 64, "freeze_receipt_sha256": "3" * 64,
                                   "report_sha256": "4" * 64, "tree_sha256": "5" * 64, "file_count": 91, "integrity_issues": [],
@@ -357,7 +364,7 @@ class FakeWorld:
                                   "int2_frozen_sha256": {"A": "7" * 64, "B": "8" * 64, "C": "9" * 64},
                                   "environment_records": [{"path": rel, "written": True, "reason": None, "in_tree_sha256": False,
                                                            "older_record": "replaced_or_absent"} for rel in INT3_ENV_RECORDS],
-                                  "int2_validator": label, "int2_validator_stdout_only": label}), ""
+                                  "int2_validator": label}), ""
         ok = a[a.index("--expected-freeze-sha256") + 1] == "3" * 64 and a[a.index("--expected-release-sha256") + 1] == "1" * 64
         state = "matched" if ok else "mismatch"
         return (0 if ok else 3), json.dumps({
@@ -589,8 +596,6 @@ class StatusSemanticsTests(Base):
             ({"outcome": "not_found", "message": "no test module x"}, absent, ("not_available", "test_not_on_this_sha")),
             # 文件在、用例不在：是清单过期，不是“模块未合入”，按失败记
             ({"outcome": "id_not_found", "message": "module test_x has no such test"}, absent, ("failed", "test_id_not_found")),
-            ({"outcome": "skipped", "message": "research.ranked_replay 不可导入：PR #63（#60）未合入 dev。"}, absent,
-             ("skipped", "module_not_on_this_sha:research.ranked_replay")),
             ({"outcome": "skipped", "message": "PM_ATLAS_BIN 产出的图谱不含 referenced_decls（M3-1 Rust 侧未合入）"}, present,
              ("skipped", "pm_atlas_output_outdated")),
             # 没给解释器版本时，报错就是报错
@@ -608,6 +613,8 @@ class StatusSemanticsTests(Base):
             with self.subTest(result=result, binaries=binaries):
                 self.assertEqual(steps.classify_test(result, binaries), want)
         self.assertEqual(steps._KEYWORDS[0], ("lacks hard links", "hardlink_not_supported"))  # 排在最前，见上面带路径的三条
+        # INT-3 那条“research.ranked_replay 不可导入”的跳过已随镜像一起删掉，关键词表里不再留它
+        self.assertFalse([word for word, _ in steps._KEYWORDS if "ranked_replay" in word])
         self.assertEqual(reason_text("hardlink_not_supported"), "本机的文件系统不支持硬链接，无法构造该负例")
         # 走完整流程：清单里那条硬链接用例被跳过时，第 11 步如实记成没跑，原因是硬链接
         hardlink = "test_swarm_review_packet.ReviewPacketTests.test_linked_copy_rejected"
@@ -824,6 +831,43 @@ class StatusSemanticsTests(Base):
         got = self.assert_step(rep, "int2.score_without_freeze_pin", "failed", "unexpected_success")
         self.assertEqual(got["outputs"], {"refused": False, "report_written": False, "refusal_signature": None})
 
+    def test_int2_published_digests_are_pinned_and_checked_at_the_last_int2_step(self) -> None:
+        """INT-2 的 README 公布的 K、F、报告摘要钉在清单里，在第 22 步一起核对。值变了时前面几步照样执行并留下结论，
+        只有第 22 步失败并点名是哪一个；实际值照样写在输出里。"""
+        self.assertEqual(sorted(catalog.INT2_PINNED), ["frozen_sha256", "key_sha256", "report_sha256"])
+        self.assertTrue(all(steps.is_sha256(v) for v in catalog.INT2_PINNED.values()))
+        self.assertEqual(len(set(catalog.INT2_PINNED.values())), 3)
+        rep = self.world("ok").report("r")
+        got = self.assert_step(rep, "int2.verify", "passed")
+        self.assertEqual(got["outputs"], {"verified": True, "report_sha256": catalog.INT2_PINNED["report_sha256"],
+                                          "pins": {"key_sha256": catalog.INT2_PINNED["key_sha256"], "frozen_sha256": catalog.INT2_PINNED["frozen_sha256"]}})
+        self.assertEqual([(e["field"], e["ok"]) for e in got["expectations"]],
+                         [("verified", True), ("key_sha256", True), ("frozen_sha256", True), ("report_sha256", True)])
+        self.assertIn("K、F、报告摘要与清单钉住的三个值（INT-2 的 README 公布的，`catalog.INT2_PINNED`）：逐个相同", report.render_markdown(rep))
+        # 第 18、19 步自己不核对钉住的值：只要求打印的是一个摘要
+        self.assertEqual([self.step(rep, i)["expectations"] for i in ("int2.prepare", "int2.freeze")], [[], []])
+        other = {"K": "b" * 64, "F": "c" * 64, "R": "d" * 64}
+        for letter, field in (("K", "key_sha256"), ("F", "frozen_sha256"), ("R", "report_sha256")):
+            with self.subTest(changed=letter):
+                rep = self.world(letter, tweak={"int2_digests": {letter: other[letter]}}).report("r")
+                for step_id in ("int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score"):
+                    self.assert_step(rep, step_id, "passed")  # 冻结、拒绝、计分各自的结论不受影响
+                got = self.assert_step(rep, "int2.verify", "failed", f"expectation_mismatch:{field}")
+                self.assertEqual([e["field"] for e in got["expectations"] if not e["ok"]], [field])
+                seen = {**got["outputs"]["pins"], "report_sha256": got["outputs"]["report_sha256"]}
+                self.assertEqual(seen[field], other[letter])
+                self.assertEqual(report.exit_code_for(rep), 1)
+                self.assertIn(f"**对不上的有 `{field}`", report.render_markdown(rep))
+                sessions = decide.decide(rep, DecideTests.met(rep), None, DecideTests.DAY)["sessions"]
+                self.assertNotIn("go", {v["decision"] for v in sessions.values()})
+                self.assertIn("step_failed:int2.verify", {b["code"] for b in sessions["offline_single_round"]["blockers"]})
+        # 三个都变：原因代码取第一条对不上的；INT-2 不在本 SHA 上时这一项没有核对，报告照实说
+        rep = self.world("all", tweak={"int2_digests": other}).report("r")
+        got = self.assert_step(rep, "int2.verify", "failed", "expectation_mismatch:key_sha256")
+        self.assertEqual([e["field"] for e in got["expectations"] if not e["ok"]], ["key_sha256", "frozen_sha256", "report_sha256"])
+        absent = report.render_markdown(self.world("absent", modules={catalog.INT1, catalog.INT3}).report("r"))
+        self.assertIn("K、F、报告摘要与清单钉住的三个值：没有核对", absent)
+
     def test_int3_custody_verify_receives_the_digests_printed_by_the_run(self) -> None:
         rep = self.world().report("run")
         argv = self.step(rep, "int3.verify_custody")["argv"]
@@ -835,8 +879,8 @@ class StatusSemanticsTests(Base):
     def test_int3_anchor_state_and_skipped_custody_checks_are_recorded_next_to_executed_ones(self) -> None:
         rep = self.world().report("run")
         run, custody = self.step(rep, "int3.run")["outputs"], self.assert_step(rep, "int3.verify_custody", "passed")["outputs"]
-        self.assertEqual((run["verify_anchored"], run["verify_anchor_origin"], run["int2_validator"], run["int2_on_this_sha"]),
-                         (True, "same_process_one_command_run", catalog.INT3_VALIDATOR_WITH_INT2, True))
+        self.assertEqual((run["verify_anchored"], run["verify_anchor_origin"], run["int2_validator"]),
+                         (True, "same_process_one_command_run", catalog.INT3_VALIDATOR))
         self.assertEqual((custody["anchored"], custody["checks_executed"], custody["checks_skipped"]), (True, 11, INT3_SKIPPED))
         self.assertEqual({k: v["state"] for k, v in custody["anchors"].items()}, {"freeze_receipt_sha256": "matched", "release_sha256": "matched"})
         text = report.render_markdown(rep)
@@ -851,35 +895,37 @@ class StatusSemanticsTests(Base):
         self.assertIn("INT-3 的输出没有给出检查的执行数与跳过数", text)
         self.assertNotIn("跳过 0 项", text)
 
-    def test_int3_validator_label_is_read_from_the_new_key_with_the_legacy_alias_as_fallback(self) -> None:
-        both = self.assert_step(self.world("both").report("r"), "int3.run", "passed")
-        self.assertEqual((both["outputs"]["int2_validator"], both["outputs"]["int2_validator_key"]), (catalog.INT3_VALIDATOR_WITH_INT2, "int2_validator"))
-        self.assertEqual({e["field"]: e["ok"] for e in both["expectations"] if e["field"].startswith("int2_validator")},
-                         {"int2_validator": True, "int2_validator_legacy_alias": True})
-        self.assertEqual(catalog.INT3_VALIDATOR_KEYS, ("int2_validator", "int2_validator_stdout_only"))
-        # INT-3 删掉旧别名之后：只有新键，照常通过，不再有别名这一条期望
-        new_only = self.world("new", tweak={"after": {INT3_CLI + " run": edits_stdout(lambda d: d.pop("int2_validator_stdout_only"))}}).report("r")
-        got = self.assert_step(new_only, "int3.run", "passed")
-        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_validator_key"]), (catalog.INT3_VALIDATOR_WITH_INT2, "int2_validator"))
-        self.assertNotIn("int2_validator_legacy_alias", [e["field"] for e in got["expectations"]])
-        self.assertIn("读自输出的 `int2_validator`", report.render_markdown(new_only))
-        # 更早的 INT-3 只有旧键：退回去读它，并在报告里写明读的是旧别名
-        old_only = self.world("old", tweak={"after": {INT3_CLI + " run": edits_stdout(lambda d: d.pop("int2_validator"))}}).report("r")
-        got = self.assert_step(old_only, "int3.run", "passed")
-        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_validator_key"]),
-                         (catalog.INT3_VALIDATOR_WITH_INT2, "int2_validator_stdout_only"))
-        self.assertIn("读自输出的 `int2_validator_stdout_only`", report.render_markdown(old_only))
-        # 新键在但值是空：不算读到，退回旧别名；两个都读不到时记 None，INT-2 在本 SHA 上就对不上
-        null_new = self.world("null", tweak={"after": {INT3_CLI + " run": edits_stdout(put("int2_validator", None))}}).report("r")
-        self.assertEqual(self.assert_step(null_new, "int3.run", "passed")["outputs"]["int2_validator_key"], "int2_validator_stdout_only")
-        neither = self.world("neither", tweak={"after": {INT3_CLI + " run": edits_stdout(
-            lambda d: (d.pop("int2_validator"), d.pop("int2_validator_stdout_only")))}}).report("r")
-        got = self.assert_step(neither, "int3.run", "failed", "expectation_mismatch:int2_validator")
-        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_validator_key"]), (None, None))
+    def test_int3_validator_label_must_be_the_one_pinned_literal(self) -> None:
+        """INT-3 只有一套结构校验（直接调用 INT-2 的 freeze），标签是一个固定的字面值；读到别的、读不到，这一步都不通过。"""
+        self.assertEqual(catalog.INT3_VALIDATOR, "research.ranked_replay.freeze")
+        got = self.assert_step(self.world("ok").report("r"), "int3.run", "passed")
+        self.assertEqual(got["outputs"]["int2_validator"], catalog.INT3_VALIDATOR)
+        self.assertEqual([e for e in got["expectations"] if e["field"].startswith("int2_validator")],
+                         [{"field": "int2_validator", "expected": catalog.INT3_VALIDATOR, "actual": catalog.INT3_VALIDATOR, "ok": True}])
+        # 旧别名、读的是哪个键、INT-2 在不在：这三样不再出现在这一步的输出里（在不在本 SHA 上记在 modules_present）
+        for gone in ("int2_validator_key", "int2_on_this_sha", "int2_validator_stdout_only"):
+            self.assertNotIn(gone, got["outputs"])
+        self.assertFalse(hasattr(catalog, "INT3_VALIDATOR_KEYS"))
+        text = report.render_markdown(self.world("md").report("r"))
+        self.assertIn(f"INT-2 结构校验：`{catalog.INT3_VALIDATOR}`（INT-3 输出的 `int2_validator`；", text)
+        self.assertNotIn("镜像", text)
+        # 别的标签（例如删镜像之前的那个）、空值、整个键不在：都对不上，原因代码相同；读到什么就记什么
+        for name, change, seen in (("other", put("int2_validator", INT3_OTHER_LABEL), INT3_OTHER_LABEL),
+                                   ("null", put("int2_validator", None), None),
+                                   ("absent", lambda d: d.pop("int2_validator"), None)):
+            with self.subTest(label=name):
+                rep = self.world(name, tweak={"after": {INT3_CLI + " run": edits_stdout(change)}}).report("r")
+                got = self.assert_step(rep, "int3.run", "failed", "expectation_mismatch:int2_validator")
+                self.assertEqual(got["outputs"]["int2_validator"], seen)
+                self.assert_step(rep, "int3.verify_custody", "not_available", "dependency_not_passed:int3.run")
+        # 只有旧别名说的是钉住的值也不算：旧键已经不读了
+        legacy = self.world("legacy", tweak={"after": {INT3_CLI + " run": edits_stdout(
+            lambda d: d.update(int2_validator_stdout_only=d.pop("int2_validator")))}}).report("r")
+        self.assert_step(legacy, "int3.run", "failed", "expectation_mismatch:int2_validator")
         # 保管端复算自己报的标签也转录；带 --no-write 时 INT-3 不写环境记录，原因照它说的记
         custody = self.step(self.world("c").report("r"), "int3.verify_custody")["outputs"]
         self.assertEqual((custody["int2_validator"], custody["environment_record"]["written"], custody["environment_record"]["reason"]),
-                         (catalog.INT3_VALIDATOR_WITH_INT2, False, "no_write_requested"))
+                         (catalog.INT3_VALIDATOR, False, "no_write_requested"))
 
     def test_int3_environment_records_are_transcribed_and_never_decide_anything(self) -> None:
         """INT-3 的环境记录不进任何摘要、没有摘要保护：报告按它写的内容转录，但任何一步的结论都不看它。"""
@@ -888,18 +934,18 @@ class StatusSemanticsTests(Base):
         files = run["outputs"]["environment_record_files"]
         self.assertEqual(sorted(files), sorted(INT3_ENV_RECORDS))
         self.assertEqual({rel: (f["content"]["stage"], f["content"]["int2_validator"], f["content"]["int2_structural_check_calls"]) for rel, f in files.items()},
-                         {rel: (Path(rel).stem, catalog.INT3_VALIDATOR_WITH_INT2, {"local_mirror": 3, "research_ranked_replay_freeze": 3})
+                         {rel: (Path(rel).stem, catalog.INT3_VALIDATOR, {"research_ranked_replay_freeze": 3})
                           for rel in INT3_ENV_RECORDS})
         self.assertEqual([r["path"] for r in run["outputs"]["environment_records"]], list(INT3_ENV_RECORDS))
         self.assertNotIn("environment", " ".join(e["field"] for e in run["expectations"]))
         text = report.render_markdown(rep)
         self.assertIn("**不是证据**；这里只转录，任何一步的结论都不看它", text)
-        self.assertIn(f"`environment/freeze.json`：`{catalog.INT3_VALIDATOR_WITH_INT2}`，local_mirror 3 次、research_ranked_replay_freeze 3 次", text)
+        self.assertIn(f"`environment/freeze.json`：`{catalog.INT3_VALIDATOR}`，research_ranked_replay_freeze 3 次", text)
         # 固定值核对的只是 INT-3 报出的标签；报告把这一点写明。记录与标签一致、也记到了调用时，没有“留意”
         proof = "**不是 INT-2 的校验真的被调用过的证明**"
         self.assertIn(proof, text)
         self.assertNotIn("留意", text)
-        self.assertEqual(catalog.INT3_REAL_CHECK_CALLS_KEY, "research_ranked_replay_freeze")
+        self.assertEqual(catalog.INT3_CHECK_CALLS_KEY, "research_ranked_replay_freeze")
 
         def rewrite(change):
             """INT-3 跑完之后把运行目录里的环境记录改掉；命令自己的输出不动。"""
@@ -908,13 +954,13 @@ class StatusSemanticsTests(Base):
                 return code, out, err
             return {"after": {INT3_CLI + " run": hook}}
 
-        def claims_the_mirror(env: Path) -> None:
+        def claims_another_validator(env: Path) -> None:
             for path in env.glob("*.json"):
-                write_json(path, dict(load_json(path), int2_validator=INT3_MIRROR_ONLY, authenticated=True, verdict="passed, anchored"))
+                write_json(path, dict(load_json(path), int2_validator=INT3_OTHER_LABEL, authenticated=True, verdict="passed, anchored"))
 
         def says_no_real_call(env: Path) -> None:
             for path in env.glob("*.json"):
-                write_json(path, dict(load_json(path), int2_structural_check_calls={"local_mirror": 3, "research_ranked_replay_freeze": 0}))
+                write_json(path, dict(load_json(path), int2_structural_check_calls={"research_ranked_replay_freeze": 0}))
 
         def removes_them(env: Path) -> None:
             for path in env.glob("*.json"):
@@ -927,20 +973,20 @@ class StatusSemanticsTests(Base):
             (env / "verify.json").mkdir()
 
         # 记录被改成另一套校验、还写上“已通过”：转录出来的就是改过的内容，这一步和后面的步骤结论不变
-        tampered = self.world("t", tweak=rewrite(claims_the_mirror)).report("r")
+        tampered = self.world("t", tweak=rewrite(claims_another_validator)).report("r")
         got = self.assert_step(tampered, "int3.run", "passed")
-        self.assertEqual({f["content"]["int2_validator"] for f in got["outputs"]["environment_record_files"].values()}, {INT3_MIRROR_ONLY})
-        self.assertEqual((got["outputs"]["int2_validator"], got["expectations"]), (catalog.INT3_VALIDATOR_WITH_INT2, run["expectations"]))
+        self.assertEqual({f["content"]["int2_validator"] for f in got["outputs"]["environment_record_files"].values()}, {INT3_OTHER_LABEL})
+        self.assertEqual((got["outputs"]["int2_validator"], got["expectations"]), (catalog.INT3_VALIDATOR, run["expectations"]))
         self.assert_step(tampered, "int3.verify_custody", "passed")
         self.assertEqual({s["status"] for s in tampered["deterministic"]["steps"]}, {"passed"})
         self.assertEqual(tampered["deterministic"]["totals"]["module_unmet_items"], rep["deterministic"]["totals"]["module_unmet_items"])
         text = report.render_markdown(tampered)
-        self.assertIn(f"**留意（不改变任何一步的状态）：`environment/freeze.json` 写的标签是 `{INT3_MIRROR_ONLY}`，"
-                      f"与 `run` 报出的 `{catalog.INT3_VALIDATOR_WITH_INT2}` 不一致", text)
-        # 记录说 INT-2 的真实校验一次也没有调用，或者 INT-3 说写成了的记录根本不在：标签照样对得上固定值，26 步照样全过。
+        self.assertIn(f"**留意（不改变任何一步的状态）：`environment/freeze.json` 写的标签是 `{INT3_OTHER_LABEL}`，"
+                      f"与 `run` 报出的 `{catalog.INT3_VALIDATOR}` 不一致", text)
+        # 记录说 INT-2 的校验一次也没有调用，或者 INT-3 说写成了的记录根本不在：标签照样对得上固定值，26 步照样全过。
         # 这正是“标签不是调用的证明”：工具不改判，只在报告里点出来
         for name, change, remark in (
-                ("zero", says_no_real_call, "`environment/freeze.json` 没有记到 INT-2 真实校验的调用（`research_ranked_replay_freeze` = `0`）"),
+                ("zero", says_no_real_call, "`environment/freeze.json` 没有记到 INT-2 结构校验的调用（`research_ranked_replay_freeze` = `0`）"),
                 ("gone", removes_them, "`environment/freeze.json` 没有读到；`environment/score.json` 没有读到；`environment/verify.json` 没有读到")):
             with self.subTest(records=name):
                 quiet = self.world(name, tweak=rewrite(change)).report("r")
@@ -975,20 +1021,96 @@ class StatusSemanticsTests(Base):
         self.assertIsNone(self.assert_step(older, "int3.run", "passed")["outputs"]["environment_record_files"])
         self.assertIn("INT-3 的输出没有点名已写成的环境记录，没有转录", report.render_markdown(older))
         self.assertIn("留意（不改变任何一步的状态）：没有可转录的环境记录", report.render_markdown(older))
-        # INT-2 不在本 SHA 上时本来就只有镜像，不拿环境记录去比
-        mirror = report.render_markdown(self.world("m", modules={catalog.INT1, catalog.INT3}).report("r"))
-        self.assertIn(proof, mirror)
-        self.assertNotIn("留意", mirror)
 
-    def test_int3_without_int2_on_this_sha_is_recorded_as_mirror_only(self) -> None:
-        rep = self.world(modules={catalog.INT1, catalog.INT3}).report("run")
-        got = self.assert_step(rep, "int3.run", "passed")
-        self.assertEqual((got["outputs"]["int2_validator"], got["outputs"]["int2_on_this_sha"]), (INT3_MIRROR_ONLY, False))
-        self.assertNotIn("int2_validator", [e["field"] for e in got["expectations"]])
-        self.assert_step(rep, "int2.prepare", "not_available", "module_not_on_this_sha:" + catalog.INT2)
+    def test_int3_steps_are_not_available_when_int2_is_not_on_this_sha(self) -> None:
+        """INT-3 直接调用 INT-2 的 freeze。INT-2 不在本 SHA 上时它的两条命令以 3 退出（`int2_interface_drift`）：
+        那是这个 SHA 上缺前置模块。两步都不启动命令，记 not_available 并点名缺的是 INT-2；不是通过，也不是 INT-3 的失败。"""
+        world = self.world(modules={catalog.INT1, catalog.INT3})
+        rep = world.report("run")
+        self.assertEqual(rep["deterministic"]["modules_present"], {catalog.INT1: True, catalog.INT2: False, catalog.INT3: True})
+        needs_int2 = "module_not_on_this_sha:" + catalog.INT2
+        for step_id in ("int3.run", "int3.verify_custody"):
+            got = self.assert_step(rep, step_id, "not_available", needs_int2)
+            self.assertEqual((got["exit_code"], got["outputs"], got["expectations"]), (None, {}, []))
+            self.assertIn(catalog.INT2, got["reason"])
+        self.assertFalse([c for c in world.calls if INT3_CLI in " ".join(c)])  # 命令没有启动：不靠 INT-3 的退出码来判断
+        self.assert_step(rep, "int2.prepare", "not_available", needs_int2)
+        self.assertEqual(report.exit_code_for(rep), 3)
+        # INT-3 的测试文件导入时就要 INT-2：探针对它的每条用例报同一句导入错误，记 not_available，不记失败，也不退回 INT-3
+        gated = [t for t in self.step(rep, "tests.gated")["outputs"]["tests"] if t["id"].startswith("test_int3_blind_three_arm.")]
+        self.assertEqual(len(gated), 6)
+        self.assertEqual({(t["unittest_outcome"], t["status"], t["reason_code"]) for t in gated}, {("error", "not_available", needs_int2)})
+        self.assertEqual(self.step(rep, "tests.gated")["status"], "skipped")
+        matrix = self.step(rep, "matrix.public_cases")["outputs"]
+        row = next(r for r in matrix["rows"] if r["row"] == "int3:test_empty_answer_is_zero_hit_not_unmeasurable")
+        self.assertEqual((row["outcome"], row["reason_code"], row["return_to"]), ("not_available", needs_int2, None))
+        self.assertEqual((matrix["counts"]["deviates"], matrix["return_to"]), (0, []))
+        self.assertEqual({s["status"] for s in rep["deterministic"]["steps"]} & {"failed"}, set())
+        # 报告与判定都照实说：没有执行，原因是缺 INT-2；没有“镜像”这种说法，也没有 INT-3 自报的未过项
         text = report.render_markdown(rep)
-        self.assertIn("INT-2 不在本 SHA 上，INT-3 只用了自带的镜像校验，没有调用 INT-2 的真实校验", text)
-        self.assertIn(f"`int2.prepare` not_available（`module_not_on_this_sha:{catalog.INT2}`）：K —", text)
+        self.assertIn(f"- `int3.run` not_available（`{needs_int2}`）：没有执行（INT-3 直接调用 INT-2 的 `research.ranked_replay.freeze`", text)
+        self.assertIn(f"- `int3.verify_custody` not_available（`{needs_int2}`）：没有执行（INT-3 直接调用", text)
+        self.assertIn("**这不是通过，也不是 INT-3 在这个 SHA 上的失败**", text)
+        self.assertIn(f"`int2.prepare` not_available（`{needs_int2}`）：K —", text)
+        self.assertNotIn("镜像", text)
+        self.assertEqual([i for i in rep["deterministic"]["totals"]["module_unmet_items"] if i["module"] == "int3"], [])
+        sessions = decide.decide(rep, DecideTests.met(rep), None, DecideTests.DAY)["sessions"]
+        self.assertNotIn("go", {v["decision"] for v in sessions.values()})
+        codes = {b["code"] for b in sessions["offline_single_round"]["blockers"]}
+        self.assertLessEqual({"step_not_available:int3.run", "step_not_available:int3.verify_custody"}, codes)
+        self.assertNotIn("step_failed:int3.run", codes)
+        # INT-3 自己不在本 SHA 上时先点名它（顺序固定：先查 INT-3，再查 INT-2）
+        neither = self.world("neither", modules={catalog.INT1}).report("r")
+        for step_id in ("int3.run", "int3.verify_custody"):
+            self.assert_step(neither, step_id, "not_available", "module_not_on_this_sha:" + catalog.INT3)
+        self.assertEqual([s.modules for s in steps.build_steps() if s.id.startswith("int3.")], [(catalog.INT3, catalog.INT2)] * 2)
+        # 单独选这两步时也一样：不因为没选 INT-2 的步骤而去启动 INT-3
+        only = self.world("only", modules={catalog.INT1, catalog.INT3}).report("r", only=["int3.run", "int3.verify_custody"])
+        self.assert_step(only, "int3.run", "not_available", needs_int2)
+        self.assert_step(only, "int3.verify_custody", "not_available", needs_int2)
+
+    def test_int3_reporting_interface_drift_while_int2_is_on_this_sha_is_a_failure(self) -> None:
+        """INT-2 在本 SHA 上而 INT-3 仍以 3 退出、报接口变了：这是这个 SHA 上两个模块对不上，照实记失败，不归为缺模块。"""
+        drift = prints(3, json.dumps(INT3_DRIFT))
+        rep = self.world(tweak={"after": {INT3_CLI + " run": drift}}).report("r")
+        got = self.assert_step(rep, "int3.run", "failed", "nonzero_exit:3")
+        self.assertEqual((got["exit_code"], got["outputs"]["error_code"], got["outputs"]["ok"], got["outputs"]["int2_validator"]),
+                         (3, "int2_interface_drift", False, None))
+        self.assertIn("int2_validator", [e["field"] for e in got["expectations"] if not e["ok"]])
+        self.assert_step(rep, "int3.verify_custody", "not_available", "dependency_not_passed:int3.run")
+        self.assertEqual(report.exit_code_for(rep), 1)
+        custody = self.world("c", tweak={"after": {INT3_CLI + " verify": drift}}).report("r")
+        got = self.assert_step(custody, "int3.verify_custody", "failed", "nonzero_exit:3")
+        self.assertEqual(got["outputs"]["error_code"], "int2_interface_drift")
+
+    def test_tests_that_cannot_import_int2_are_only_excused_when_int2_is_really_absent(self) -> None:
+        """只认探针的那一句原文、只认清单点名的测试文件、只在 INT-2 确实不在本 SHA 上时认；别的情形照旧是失败。"""
+        int3_test = "test_int3_blind_three_arm.TestUsageAndOutcomes.test_empty_answer_is_zero_hit_not_unmeasurable"
+        error = {"outcome": "error", "id": int3_test, "message": f"ModuleNotFoundError: {catalog.INT2}"}
+        absent, present = {catalog.INT2: False, catalog.INT3: True}, {catalog.INT2: True, catalog.INT3: True}
+        self.assertEqual(catalog.INT2_DEPENDENT_TEST_MODULES, ("test_int3_blind_three_arm",))
+        self.assertEqual(steps.classify_test(error, {}, (3, 13), absent), ("not_available", "module_not_on_this_sha:" + catalog.INT2))
+        self.assertEqual(steps.classify_test(error, {}, (3, 9), absent), ("not_available", "module_not_on_this_sha:" + catalog.INT2))
+        failures = [(error, present),  # INT-2 在本 SHA 上还导入不了：真失败
+                    (error, None), (error, {}),  # 没给、或读不出 INT-2 在不在：不猜
+                    ({**error, "message": "ModuleNotFoundError: research.ranked_replay.freeze"}, absent),
+                    ({**error, "message": "ModuleNotFoundError: research.blind_three_arm"}, absent),
+                    ({**error, "message": f"ImportError while importing {catalog.INT2}"}, absent),
+                    ({**error, "message": error["message"] + " (and more)"}, absent),
+                    ({**error, "id": "test_blind_set_36.TestFreezeScoreVerify.test_example_verdicts_are_distinguished"}, absent),
+                    ({**error, "id": "test_int1_multi_premise.CliTests.test_live_run_exits_0_and_matches_committed_files"}, absent),
+                    ({**error, "outcome": "failure"}, absent)]
+        for result, modules in failures:
+            with self.subTest(message=result["message"], test=result["id"], outcome=result["outcome"], modules=modules):
+                self.assertEqual(steps.classify_test(result, {}, (3, 13), modules)[0], "failed")
+        # 走完整流程：INT-2 在本 SHA 上而探针报这句导入错误，第 11、25 步失败，矩阵那一行偏离并退回 INT-3
+        broken = {t["id"]: {"outcome": "error", "message": error["message"]} for t in load_json(PKG / "gated_tests.json")["tests"]
+                  if t["id"].startswith("test_int3_blind_three_arm.")}
+        broken[int3_test] = {"outcome": "error", "message": error["message"]}
+        rep = self.world(tweak={"test_outcomes": broken}).report("r")
+        self.assert_step(rep, "tests.gated", "failed", "tests_failed:6")
+        self.assert_step(rep, "tests.matrix", "failed", "tests_failed:1")
+        self.assertEqual(self.step(rep, "matrix.public_cases")["outputs"]["return_to"], [catalog.RESPONSIBLE["int3"]])
 
     def test_recheck_receipt_parts_that_did_not_run_are_listed_not_folded_into_passed(self) -> None:
         rep = self.world().report("run")
@@ -1617,7 +1739,7 @@ class CatalogueCompletenessTests(Base):
                                  {"complete": True, "files_scanned": len(tests), "gated_tests_seen": 1 if tests else 0, "uncatalogued": 0,
                                   "undeclared_signs": 0, "ids_not_found": 0, "unreadable_files": 0, "stale_exceptions": 0})
                 self.assertEqual(report.exit_code_for(rep), 0)
-                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.8.0")  # 报告多了扫描这一块，版本随之升过
+                self.assertEqual(rep["deterministic"]["tool_version"], "pm725-assembly/0.9.0")  # 0.8.0 起报告多了扫描这一块；0.9.0 改的是 INT-2、INT-3 的步骤
                 text = report.render_markdown(rep)
                 self.assertIn("门控清单完整性扫描（静态读 `tests/test_*.py`，不执行测试）", text)
                 self.assertIn("清单完整性扫描（`tests/test_*.py`，按清单不扫描：无）：完整。", text)
@@ -1999,6 +2121,8 @@ class FailureDirectionTests(Base):
         ("int2.verify", INT2_CLI + " verify", prints(0, "junk\n"), "failed", "digest_missing:report_sha256"),
         ("int2.verify", INT2_CLI + " verify", prints(0, "verified not-a-digest\n"), "failed", "digest_missing:report_sha256"),
         ("int2.verify", INT2_CLI + " verify", prints(0, f"tampered {R}\n"), "failed", "expectation_mismatch:verified"),
+        # 复算通过，但报告摘要不是清单钉住的那个值（INT-2 的 README 公布的）
+        ("int2.verify", INT2_CLI + " verify", prints(0, f"verified {NINES}\n"), "failed", "expectation_mismatch:report_sha256"),
         ("int3.run", INT3_CLI + " run", exits(1), "failed", "nonzero_exit:1"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("ok", False)), "failed", "expectation_mismatch:ok"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("verify_ok", False)), "failed", "expectation_mismatch:verify_ok"),
@@ -2006,16 +2130,11 @@ class FailureDirectionTests(Base):
         ("int3.run", INT3_CLI + " run", edits_stdout(put("status", "real_run")), "failed", "expectation_mismatch:status"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("release_sha256", None)), "failed", "digest_missing:release_sha256"),
         ("int3.run", INT3_CLI + " run", edits_stdout(put("verify_anchored", False)), "failed", "expectation_mismatch:verify_anchored"),
-        # INT-2 在本 SHA 上，INT-3 却只用了自带的镜像（新旧两个键都这么说，或只有新键这么说）
-        ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: d.update(int2_validator=INT3_MIRROR_ONLY, int2_validator_stdout_only=INT3_MIRROR_ONLY)),
-         "failed", "expectation_mismatch:int2_validator"),
-        ("int3.run", INT3_CLI + " run", edits_stdout(put("int2_validator", INT3_MIRROR_ONLY)), "failed", "expectation_mismatch:int2_validator"),
-        # 新键说用了真实校验，旧别名说的是另一套：说不清到底用了哪一套
-        ("int3.run", INT3_CLI + " run", edits_stdout(put("int2_validator_stdout_only", INT3_MIRROR_ONLY)), "failed",
-         "expectation_mismatch:int2_validator_legacy_alias"),
-        # 两个键都没有：读不到用了哪一套，不能当作用了真实校验
-        ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: (d.pop("int2_validator"), d.pop("int2_validator_stdout_only"))),
-         "failed", "expectation_mismatch:int2_validator"),
+        # INT-3 报出的结构校验标签不是钉住的那个字面值，或者读不到
+        ("int3.run", INT3_CLI + " run", edits_stdout(put("int2_validator", INT3_OTHER_LABEL)), "failed", "expectation_mismatch:int2_validator"),
+        ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: d.pop("int2_validator")), "failed", "expectation_mismatch:int2_validator"),
+        # INT-2 在本 SHA 上，INT-3 仍报接口变了（退出码 3）：真失败，不归为缺模块
+        ("int3.run", INT3_CLI + " run", prints(3, json.dumps(INT3_DRIFT)), "failed", "nonzero_exit:3"),
         # 两份问题清单必须在、并且是列表
         ("int3.run", INT3_CLI + " run", edits_stdout(put("integrity_issues", None)), "failed", "unmet_list_unreadable:integrity_issues"),
         ("int3.run", INT3_CLI + " run", edits_stdout(lambda d: d.pop("integrity_issues")), "failed", "unmet_list_unreadable:integrity_issues"),
@@ -2994,8 +3113,16 @@ class DecideTests(Base):
     def test_shipped_gate_snapshot_is_dated_unconfirmed_and_blocks_every_session(self) -> None:
         shipped = load_json(PKG / "gates.json")
         self.assertEqual((shipped["snapshot"]["checked_on"], shipped["snapshot"]["confirmed"], shipped["snapshot"]["confirmed_on"]),
-                         ("2026-12-23", False, None))
-        self.assertIn("没有联网复核", shipped["snapshot"]["source"])
+                         ("2026-12-25", False, None))
+        # 快照写明是怎么读的、谁读的；读的不是维护者，所以仍是未确认
+        for phrase in ("只读的 gh 命令", "自动化会话", "不是维护者", "沿用 2026-12-23 快照的说法"):
+            self.assertIn(phrase, shipped["snapshot"]["source"])
+        merged = shipped["gates"]["int_modules_merged_same_sha"]
+        self.assertEqual(len(merged["delivered"]), 4)
+        for commit in ("3afc29f", "8e16c9b", "4b694d3", "84fbd75"):
+            self.assertIn(commit, " ".join(merged["delivered"]))
+        self.assertTrue(any("没有在合入后的同一个 dev SHA 上执行" in item for item in merged["missing"]))
+        self.assertFalse(any("还没有合入 dev" in item for item in merged["missing"]))
         self.assertEqual({g["status"] for g in shipped["gates"].values()}, {"not_met"})
         self.assertEqual((shipped["gates"]["int_modules_merged_same_sha"]["dev_sha"], shipped["gates"]["independent_rerunner"]["rerun_report_sha256"],
                           shipped["acknowledged_module_unmet_items"]), (None, None, []))
@@ -3004,7 +3131,7 @@ class DecideTests(Base):
         self.assertEqual({k: tuple(v["required_gates"]) for k, v in shipped["sessions"].items()}, decide.REQUIRED_BY_SESSION)
         self.assertEqual(tuple(shipped["common_required_gates"]), decide.REQUIRED_COMMON)
         # 即使步骤全过、复跑一致，按这份快照四个场次也都是 no_go，并且写明是哪几条
-        sessions = self.decisions(gates=shipped, day="2026-12-23")
+        sessions = self.decisions(gates=shipped, day="2026-12-25")
         self.assertEqual({v["decision"] for v in sessions.values()}, {"no_go"})
         self.assertIn("gate_snapshot_unconfirmed", self.codes(sessions))
         self.assertIn("gate_not_met:issue40_budget", self.codes(sessions, "paid_three_arm"))
@@ -3589,16 +3716,30 @@ class RealStepTests(Base):
     def test_real_int2_freeze_before_score(self) -> None:
         self.need(module=catalog.INT2, modern_python=True)
         rep = self.run_steps("int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score", "int2.verify")
-        for step_id in ("int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score", "int2.verify"):
+        for step_id in ("int2.prepare", "int2.freeze", "int2.score_without_freeze_pin", "int2.score"):
             self.assert_step(rep, step_id, "passed")
         frozen = self.step(rep, "int2.freeze")["outputs"]["printed_sha256"]
         self.assertEqual(self.step(rep, "int2.score")["outputs"]["pins"]["frozen_sha256"], frozen)
         self.assertEqual(self.step(rep, "int2.score_without_freeze_pin")["outputs"],
                          {"refused": True, "report_written": False, "refusal_signature": catalog.INT2_REFUSAL["stderr_contains"]})
         self.assertEqual(self.step(rep, "int2.score")["outputs"]["primary"]["denominator"], 3)
+        # 第 22 步：复算本身必须通过；它转录的 K、F 就是第 18、19 步打印的两个值。
+        verify = self.step(rep, "int2.verify")
+        read = {**verify["outputs"]["pins"], "report_sha256": verify["outputs"]["report_sha256"]}
+        self.assertIs(verify["outputs"]["verified"], True)
+        self.assertEqual((read["key_sha256"], read["frozen_sha256"]), (self.step(rep, "int2.prepare")["outputs"]["printed_sha256"], frozen))
+        self.assertTrue(all(steps.is_sha256(v) for v in read.values()))
+        # 这里**不断言钉住的三个值在这个检出上仍然成立**，只断言这一步的结论与“读到的值等不等于钉住的值”一致。
+        # F 与报告摘要随 `research/amplifier/` 下四个文件和 INT-2 生成器的原始字节变化：别人给那些文件改一行注释，
+        # 不应当让仓库的单测变红；值过期是总装第 22 步的结论（那时这一步 failed 并点名），然后以单独提交重新钉住。
+        drifted = [name for name in ("key_sha256", "frozen_sha256", "report_sha256") if read[name] != catalog.INT2_PINNED[name]]
+        self.assertEqual((verify["status"], verify["reason_code"]),
+                         ("failed", f"expectation_mismatch:{drifted[0]}") if drifted else ("passed", None))
+        self.assertEqual([e["field"] for e in verify["expectations"] if not e["ok"]], drifted)
 
     def test_real_int3_run_and_custody_verify(self) -> None:
         self.need(module=catalog.INT3)
+        self.need(module=catalog.INT2)  # INT-3 直接调用 INT-2 的 freeze；INT-2 不在本 SHA 上时这两步是 not_available
         rep = self.run_steps("int3.run", "int3.verify_custody")
         self.assert_step(rep, "int3.run", "passed")
         custody = self.assert_step(rep, "int3.verify_custody", "passed")["outputs"]
@@ -3610,20 +3751,20 @@ class RealStepTests(Base):
         self.assertEqual({v["state"] for v in custody["anchors"].values()}, {"matched"})
         self.assertGreater(custody["checks_executed"], 0)
         self.assertTrue(all(item["check"] and item["reason"] for item in custody["checks_skipped"]))
-        self.assertEqual(run["int2_on_this_sha"], steps.default_module_available(catalog.INT2))
-        if run["int2_on_this_sha"]:
-            self.assertEqual(run["int2_validator"], catalog.INT3_VALIDATOR_WITH_INT2)
-        else:
-            self.assertNotEqual(run["int2_validator"], catalog.INT3_VALIDATOR_WITH_INT2)
-            self.assertTrue(run["int2_validator"])
-        self.assertIn(run["int2_validator_key"], catalog.INT3_VALIDATOR_KEYS)
+        self.assertEqual(run["int2_validator"], catalog.INT3_VALIDATOR)
         self.assertEqual(custody["int2_validator"], run["int2_validator"])
+        self.assertTrue(run["matches_committed_sample"])
+        self.assertEqual((run["integrity_issues"], run["verify_issues"]), ([], []))
+        self.assertTrue(all(steps.is_sha256(run[k]) for k in ("release_sha256", "freeze_receipt_sha256", "report_sha256", "tree_sha256")))
+        self.assertEqual(custody["anchors"]["freeze_receipt_sha256"]["expected"], run["freeze_receipt_sha256"])
+        self.assertEqual(custody["anchors"]["release_sha256"]["expected"], run["release_sha256"])
         # 环境记录：INT-3 的输出点名写成了哪些，就转录哪些；内容是它自报的，这里只看转录到了
         written = [r["path"] for r in run["environment_records"] if r["written"] is True]
         self.assertTrue(written)
         self.assertEqual(sorted(run["environment_record_files"]), sorted(written))
         for record in run["environment_record_files"].values():
             self.assertEqual(record["content"]["int2_validator"], run["int2_validator"])
+            self.assertGreater(record["content"]["int2_structural_check_calls"][catalog.INT3_CHECK_CALLS_KEY], 0)
 
 
 if __name__ == "__main__":
