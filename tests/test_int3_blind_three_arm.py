@@ -4589,13 +4589,24 @@ class TestEnvironmentRecord(_Staged):
             self.assertEqual(listing(run), [])
 
         # `drop_previous` 只删普通文件：符号链接和目录原样留着，链接另一头的文件不受影响；什么情况下都不抛错。
+        # 硬链接单独一段：做不了硬链接的文件系统上只跳过这一段，下面删普通文件、目录、符号链接的一段照常做。
+        with self.subTest(case="drop_previous_removes_a_hard_link_and_leaves_the_other_end"):
+            run = self.tmp / "drop-hard-link"
+            shutil.copytree(base, run)
+            held = run / "custodian" / "freeze_receipt.json"
+            held_bytes = held.read_bytes()
+            (run / env / "verify.json").unlink()
+            try:
+                os.link(held, run / env / "verify.json")
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"本机不能创建硬链接，无法构造这一种情况：{exc.__class__.__name__}")
+            envrecord.drop_previous(run, "verify")
+            self.assertEqual((listing(run), held.read_bytes()), (["freeze.json", "score.json"], held_bytes))
         with self.subTest(case="drop_previous_only_removes_plain_files"):
             run = self.tmp / "drop"
             shutil.copytree(base, run)
             held = run / "custodian" / "freeze_receipt.json"
             held_bytes = held.read_bytes()
-            (run / env / "verify.json").unlink()
-            os.link(held, run / env / "verify.json")
             envrecord.drop_previous(run, "verify")
             self.assertEqual((listing(run), held.read_bytes()), (["freeze.json", "score.json"], held_bytes))
             (run / env / "score.json").unlink()
@@ -4615,6 +4626,21 @@ class TestEnvironmentRecord(_Staged):
             envrecord.drop_previous(run, "verify")
             self.assertEqual((run / "custodian" / "verify.json").read_bytes(), b"not a record\n")
             envrecord.drop_previous(self.tmp / "no-such-run", "verify")
+
+    def test_where_hard_links_cannot_be_made_the_drop_previous_case_skips_instead_of_erroring(self):
+        # 起因：上一条用例里 `drop_previous` 的硬链接那一段原先直接调用 `os.link`，没有守卫；做不了硬链接的文件系统上
+        # 它报错，整条用例记成一条报错，而不是“这个环境构造不了”。这里让 `os.link` 一律报错，把那条用例再跑一遍。
+        import errno
+        from unittest import mock
+
+        result = unittest.TestResult()
+        with mock.patch.object(os, "link", side_effect=PermissionError(errno.EPERM, "Operation not permitted")) as denied:
+            type(self)("test_a_failed_record_write_leaves_no_temporary_file_and_no_stale_record").run(result)
+        self.assertEqual(denied.call_count, 1)  # 确实走到了建硬链接的那一句
+        self.assertEqual([(str(test), text) for test, text in result.errors + result.failures], [])
+        # 构造不了的那一段是跳过，原因只说硬链接；别的段照常做（本机做不了符号链接、权限位挡不住时，它们各有自己的跳过）。
+        self.assertEqual([r for _, r in result.skipped if "硬链接" in r], ["本机不能创建硬链接，无法构造这一种情况：PermissionError"])
+        self.assertEqual(result.testsRun, 1)
 
     def test_no_stage_reads_the_environment_directory(self):
         import ast
