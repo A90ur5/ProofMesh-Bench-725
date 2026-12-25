@@ -215,7 +215,7 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 | `wider_silent` | `test_m2_audit_fixes.TestPR33ReviewFixes.test_out_path_conflicting_with_state_file_is_rejected` | 静默门控：符号链接权限 |
 | `int_modules` | INT-1（`4f24c2e`）的 10 条：6 条 Lean、2 条 `PM_ATLAS_BIN`、2 条只在 POSIX 上跑（用带 `#!` 行的脚本充当 pm-atlas，Windows 上跳过）。INT-3（`914ae11`）的 8 条：2 条符号链接、2 条符号链接或硬链接、1 条目录权限位加符号链接、1 条目录权限位（管理员账户或 Windows 上挡不住，跳过）、2 条要等 INT-2 也在本 SHA 上。INT-2（PR #63 `353b662`）的测试文件没有带门控的用例。另有本单 `test_int4_assembly.RealStepTests` 整类（见 `gated_tests.json`） | Lean、`PM_ATLAS_BIN`、平台、符号链接与硬链接、目录权限位、模块 |
 
-清单共 46 项，其中 3 项写到类；展开后是 65 条用例（`dev@84fbd75` 上是 45 项 64 条：#66 新增的一条靠硬链接的用例当时不在清单里，本单扫描 `tests/` 的用例因此在 `dev` 上失败，补进来之后是 46 项 65 条）。INT-1 `0fd5ca3`、INT-3 `d3fd510` 那时是 35 项 54 条，INT-1 `ea34ef8`、INT-3 `493c042` 那时是 42 项 61 条，INT-1 `b820c9c`、INT-3 `914ae11` 那时是 43 项 62 条；多出的 10 项是这两个模块后来新增的带门控用例（INT-1 5 条、INT-3 5 条）。INT-3 `914ae11` 新增的是 `test_int3_blind_three_arm.TestArmRejectionAtFreeze.test_evidence_that_cannot_be_listed_is_recorded_as_not_copied`（要建符号链接，建不了时跳过）。INT-1 `4f24c2e` 新增的 2 条都要槽位 Lean，没有 Lean 时跳过：`test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms` 与 `test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on`。一条用例有几个条件时，清单的 `gate` 用 `+` 连起来（例如 `symlink+hardlink`）。新增的两种跳过各有原因代码：`platform_not_supported`、`permission_bits_not_enforced`。
+清单共 46 项，其中 3 项写到类；展开后是 66 条用例（`0.8.0` 之前是 65 条，多的一条是本单 `RealStepTests` 整类里新增的、对真实测试树跑 `check-catalogue` 的用例；`dev@84fbd75` 上是 45 项 64 条：#66 新增的一条靠硬链接的用例当时不在清单里，本单扫描 `tests/` 的用例因此在 `dev` 上失败，补进来之后是 46 项 65 条）。INT-1 `0fd5ca3`、INT-3 `d3fd510` 那时是 35 项 54 条，INT-1 `ea34ef8`、INT-3 `493c042` 那时是 42 项 61 条，INT-1 `b820c9c`、INT-3 `914ae11` 那时是 43 项 62 条；多出的 10 项是这两个模块后来新增的带门控用例（INT-1 5 条、INT-3 5 条）。INT-3 `914ae11` 新增的是 `test_int3_blind_three_arm.TestArmRejectionAtFreeze.test_evidence_that_cannot_be_listed_is_recorded_as_not_copied`（要建符号链接，建不了时跳过）。INT-1 `4f24c2e` 新增的 2 条都要槽位 Lean，没有 Lean 时跳过：`test_int1_multi_premise.HopByHopTests.test_slot_lean_agrees_on_identifier_characters_and_elides_proof_terms` 与 `test_int1_multi_premise.CommittedArtifactTests.test_no_committed_declaration_has_a_hypothesis_that_its_statement_depends_on`。一条用例有几个条件时，清单的 `gate` 用 `+` 连起来（例如 `symlink+hardlink`）。新增的两种跳过各有原因代码：`platform_not_supported`、`permission_bits_not_enforced`。
 
 **静默门控。** 有些用例缺条件时不跳过，而是改走替身分支或提前返回，unittest 照样报 `ok`。只看“有没有跳过”会把它们当成真实分支已执行。清单里用 `silent_gates` 标出这类条件（三个二进制的环境变量名，或 `symlink`）；条件不满足时，工具把这条用例记 `not_available`（`silent_gate_unmet:<条件>`），不算通过。符号链接权限由 `env.capture` 在输出目录里实测。
 
@@ -895,7 +895,7 @@ INT-1 改动之后，工具有一处没有跟上，在本分支改了；它不�
 
 ### 门控清单的完整性改在总装时核对（2026-12-25）
 
-**这一小节记的是工具的一次改动和它的起因，不是验收运行，也不是独立复跑。** 本小节写入时，还没有在带这次改动的提交上跑过 26 步，读数不记在这里。
+**这一小节记的是工具的一次改动和它的起因，不是验收运行，也不是独立复跑。** 小节末尾有一次调试运行的读数，出自 `927dc31`；那段读数由之后一个只改本文的提交写入，26 步没有在那个提交之后为本文重跑。
 
 起因：本单经 #77 合入之后，`dev@84fbd75` 上本单的测试文件失败 1 条，`test_every_gate_seen_in_the_test_tree_is_in_the_catalogue`。它扫描仓库里所有的 `tests/test_*.py`；#66 合入的 `test_swarm_review_packet.ReviewPacketTests.test_linked_copy_rejected` 靠硬链接，文件系统不支持时跳过，门控清单里没有它。#77 的 CI 是在 #66 合入之前跑的，所以合入前没有发现。`4b352d6` 把这一条补进清单（45 项变 46 项），那条用例恢复通过。
 
@@ -907,12 +907,20 @@ INT-1 改动之后，工具有一处没有跟上，在本分支改了；它不�
 - 第 11 步对着被总装的检出做这遍扫描，结果写进报告的确定性段。清单不完整时这一步 `failed`（`gated_catalogue_incomplete:<数>`），`run` 以 1 退出，判定到不了 `go`。清单里的编号在文件里找不到，原有的行为不变（探针报 `test_id_not_found`，整步 `tests_failed:<数>`），扫描另在 `ids_not_found` 里静态地列出来。对不上的例外只记录和提示（理由见第 7 节）。
 - 新增子命令 `check-catalogue`：只做这遍静态扫描，不执行测试；清单完整退出码 0，不完整 1，用法或输入不可用 2。
 - `decide` 新增五个证据缺口代码（第 13 节）：四类不完整的条目各一个，逐条点名；第 11 步执行了而报告里读不出扫描结果时一个（`0.8.0` 之前的工具出的报告就是这样）。
-- 单测不再读别人的测试文件：上面两条用例改写为在合成的测试树上验证扫描与对照、第 11 步的四种情形（完整、清单外的用例、没有声明的门控、对不上的例外）、报告、对齐、判定和 `check-catalogue`；清单文件自己的形状（推断的 6 + 1、分组、编号不重复、例外带理由、`RealStepTests` 整类收录）仍在单测里核对。本单的测试文件从 98 条变为 118 条。
+- 单测不再读别人的测试文件：上面两条用例改写为在合成的测试树上验证扫描与对照、第 11 步的四种情形（完整、清单外的用例、没有声明的门控、对不上的例外）、报告、对齐、判定和 `check-catalogue`；清单文件自己的形状（推断的 6 + 1、分组、编号不重复、例外带理由、`RealStepTests` 整类收录）仍在单测里核对。本单的测试文件从 98 条变为 118 条。其中一条加在 `RealStepTests` 里，这个类在门控清单里按整类收录，所以清单仍是 46 项，第 11 步展开后从 65 条变为 66 条。
 - 顺带处理对 `4b352d6` 的两条复核意见。其一，硬链接用例的跳过原文（`filesystem lacks hard links: …`，后面是操作系统的报错和临时路径）此前归不了类，记 `skip_reason_unclassified`；路径里碰巧有“Lean”“pm-atlas”字样时还会被认成 `lean_unavailable` 或 `binary_missing:PM_ATLAS_BIN`。现在有专门的原因代码 `hardlink_not_supported`，关键词排在最前。其二，这条用例调用 `Path.hardlink_to`（3.10 才有），3.9 上报 `AttributeError`，第 11 步此前记 `failed`（`test_error`）；现在只认这一句报错原文、只在低于 3.10 的解释器上认，记 `not_available`（`python_too_old`），没有把整个测试文件列进 `catalog.MODERN_PYTHON_TEST_MODULES`（那样会连别的报错一起放过）。第 4 步的全量单测在 3.9 上照旧失败（第 2 节）。
 
 没有改的：26 步及其顺序与编号；原有的报告字段、四种状态、各子命令原有的退出码；原有的原因代码（只有 `python_too_old` 的说明文字多了半句）；门控清单的 46 项；矩阵、候选链、对齐和四个场次的最低门禁。
 
 提交之前在工作树上核对过的（都不是验收结果）：对真实的 `tests/`，`check-catalogue` 退出码 0，扫描 37 个文件（本单的测试文件按清单不扫描），看到带门控迹象的用例 63 条，Python 3.13 与 3.9 上 `seen_sha256` 相同；把 `tests/` 复制到仓库之外、加一个带 `PM_ATLAS_BIN` 跳过的测试文件，对着那份副本 `check-catalogue` 退出码 1，`UNCATALOGUED` 一行点名那条用例。
+
+调试运行的读数（**不是验收运行**：HEAD 不在 `origin/dev` 上，`run` 打印了 `NOT AN ACCEPTANCE RUN`；同一个人、同一台 Linux x86_64 机器跑了一遍，没有复跑）。出自本分支的 `927dc31`，工作树干净，Python 3.13.18，槽位 Lean 可用，三个二进制是本机早先构建好的那三个（本机环境脚本的说明写的是从 `dev@dfa9ed8` 构建；这一次没有重新构建，也没有另行核对它们的来源，pm-atlas 的 SHA-256 以 `1e03e0aead29` 开头）；INT-1、INT-2、INT-3 三个模块都在这个提交上：
+
+- 本单的测试文件 118 条：这个环境里全部执行，失败 0、跳过 0；Python 3.9.25 的空环境（`PATH=/usr/bin:/bin`，没有二进制、没有 Lean）里跳过 5 条，失败 0。全量单测 933 条全部执行，失败 0、跳过 0。`runner-v1` 干跑退出码 0（`verdict = not_run`）；`validate_kb.py --git-base origin/dev` 末行 `OK kb validation passed`。
+- `run --role assembler`：退出码 0；26 步 `passed`，`failed`、`skipped`、`not_available` 各 0 步；558 秒（一次的读数）；开始和结束时工作树干净；`deterministic_sha256 = ec17c1a91a99b2619efc8bf4ec08e600bb4c9dc3d76562997d45b50131981fdb`。全量单测 933 条，门控测试 66 条全部执行并通过（推断的 6 条 pm-atlas 用例 6/6，符号链接负例 1/1），矩阵 25 行符合预期，模块自报的未过项 7 条（都是 INT-1 的），`uncatalogued_skips` 为空。
+- 第 11 步的扫描：`complete = true`，扫描 37 个文件（本单的测试文件按清单不扫描），看到带门控迹象的用例 63 条，五份清单都是空的，`seen_sha256 = 033d66516b8b323f7964d0aa87cd5692a4e7804e52d49773a1b945b1ae1ae9ba`。
+- 反向核对：临时往 `tests/` 里放一个清单外的、缺 `PM_ATLAS_BIN` 时跳过的用例（没有提交，用完删掉）。`check-catalogue` 退出码 1，点名那条用例；`run --only tests.gated` 退出码 1，第 11 步 `failed`（`gated_catalogue_incomplete:1`），清单里的 66 条照样全部执行并通过。
+- 这一次没有做的：没有第二遍运行，没有 `compare`，没有 `decide`；缺二进制、缺 Lean 或旧解释器的环境里没有跑 26 步；没有在 Windows 上跑。
 
 仍然如实留着的：
 
