@@ -1,0 +1,327 @@
+{
+  "k": 3,
+  "model_id": "synthetic-rule-sim-c-v1",
+  "pack_sha256": "fcc77ac99ef74d68bd14dd732016929d998c4e2fe89df696375e5096aaf457f5",
+  "rows": [
+    {
+      "candidates": [
+        {
+          "candidate_id": "b4abf4e8af6c4e13172832efe8247d3776b5762d28d716aaf7fc8ec6ecd3728b",
+          "conclusion": "pm-int3/no-statement/v1:not_derivable",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "7d662e1178dc71fb7af38867be8272e050880ac11e745ea6f361c57aead15506",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "f54eb2c8f405ef59c1fd158ab0d457eeba064bddaa11d095c553338df1c3c173",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-277c277b5311202c00e6",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "a214e5e910c9f748e4f444e512b51829d4a2bcf8b46574546c0e5fe70cd99e58",
+          "conclusion": "Y",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "Q"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "51ef936905326f90ea177bbe3ef0630143f6c6a51a1632c096f3d88e906e834a",
+          "conclusion": "Y",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "Q"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-3948e58da70a7950d019",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "15ec7ad8b94b0d48b0f6e5cd749fad5f25ad7b3f5545e506f3e2da8f6f45e2dd",
+          "conclusion": "V",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "U"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "c2b547126bd52380ae7d5cdb09d75a0a1247ef1229cc25cd0b30ee5659e57571",
+          "conclusion": "V",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "U"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-3f57bb783db4dd58efa5",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "5ac6673c99d6107e8a50bf14d71e0d69a8892b8f81d4cd3fa98842f0ef02e660",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "Q"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "c7b086123f38db92c56aa0fbcaf695b940f21e75b9b3ee235a4fb16eadb89a11",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "Q"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-4d354683bc00fc717bea",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "78849488e8bec2cbb06ec9e219617c5dd1bd8fc6be1c0c9f1ce9bbf8d8f7452f",
+          "conclusion": "pm-int3/no-statement/v1:not_derivable",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "eb2d160b1720174ee2371c7f7b9ef337d95914d005232343c2a3b012c58f412b",
+          "conclusion": "Z",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "Q"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "b798269dd83027ff83f821cb65e4af565ae7c52e864d23cdd6d073793e0983ce",
+          "conclusion": "Z",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-50f7556cf00a3d82ffe4",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "fec3f3ef7ce99cee933da7be39d27bc52d186b4cb897d0c583f6f94de715657d",
+          "conclusion": "T",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "Q",
+            "S"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "4a30fb3509e1884d76624749378b336184c54fd14c67e1a8eba6dde843194f33",
+          "conclusion": "T",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "Q",
+            "S"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-7797a7d56219078a95d9",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "25115cf446b995ebd0759dae1dafb73dd65c46d3d51b4f51d07e7492702b2abc",
+          "conclusion": "pm-int3/no-statement/v1:not_derivable",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "a0bd71b5d268fd0c3f72756a380f6563ff0db0019b9338908b8e8a8c734d8362",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P",
+            "P ↔ R"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "7d9abc6b0c5999dcb3029dd6efb00b284a2e89e210e05fbb1d73ad0b280a1b02",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-9e857d38982918255568",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "78849488e8bec2cbb06ec9e219617c5dd1bd8fc6be1c0c9f1ce9bbf8d8f7452f",
+          "conclusion": "pm-int3/no-statement/v1:not_derivable",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "ba3a4b0411b50be32b31c06572d242f0e2e03cda8b849d6fce512ce99ab8daae",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "7d9abc6b0c5999dcb3029dd6efb00b284a2e89e210e05fbb1d73ad0b280a1b02",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-c096617423d86a0b23ad",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    },
+    {
+      "candidates": [],
+      "item_id": "q-e38f76f22a985b3d2677",
+      "seed": 400725,
+      "simple": null,
+      "status": "empty"
+    },
+    {
+      "candidates": [
+        {
+          "candidate_id": "ebe65fef7834d0da40db406ebed6228230971cbe106623c4a1c4fa2e87f033c0",
+          "conclusion": "pm-int3/no-statement/v1:not_derivable",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "ee96e40fa828581c853717081ee19617f7154ef159cb8f0fe339ced4088901bc",
+          "conclusion": "X",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "309d98eb7b5a69fbfb7b3a3e9adfb57536297d025f5001f055593d391aeea3c6",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P"
+          ],
+          "v4_trivial_bridge": false
+        },
+        {
+          "candidate_id": "a8073eef5464f3456f5209a8210a1afadca9fe69fd3f26bceedb2541a115cfe6",
+          "conclusion": "R",
+          "cross_slot_unaligned": false,
+          "path_node_ids": [],
+          "premises": [
+            "P"
+          ],
+          "v4_trivial_bridge": false
+        }
+      ],
+      "item_id": "q-f9ec2ce55234c8487d2a",
+      "seed": 400725,
+      "simple": null,
+      "status": "answered"
+    }
+  ],
+  "run_id": "int3/synthetic_offline_only/int3-synthetic-sample-v1/C",
+  "schema": "pm725.ranked-replay/frozen/v1",
+  "version_sha256": "7c335fcbb74fe73cf7ad3d909fd35e6a2570b4e9630ff1c7ff55e0d7cc2671c1"
+}

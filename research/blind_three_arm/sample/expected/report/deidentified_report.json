@@ -1,0 +1,1023 @@
+{
+  "arms": {
+    "A": {
+      "answer_selected_diagnostic": {
+        "denominator_fixed": 10,
+        "items_with_a_correct_candidate_at_any_frozen_rank": 3,
+        "max_rank": 4,
+        "note": "看过答案后在全部已冻结候选里挑对的那一条；只用于判断“候选里有没有”，不计入任何成绩。",
+        "role": "diagnostic_only_not_a_score"
+      },
+      "arm_freeze_sha256": "d818dfadd29f02fbcf6121345cc0e386871ce19cddc8f7a091613968ac21c7ee",
+      "billing": {
+        "attempts_measured_subtotal": null,
+        "attempts_measurement_status": "not_measured",
+        "attempts_simulated_subtotal": 9,
+        "attempts_total": null,
+        "billed_ms_measured_subtotal": null,
+        "billed_ms_simulated_subtotal": 287,
+        "billed_ms_total": null,
+        "billed_tokens_measured_subtotal": null,
+        "billed_tokens_simulated_subtotal": 364,
+        "billed_tokens_total": null,
+        "cap_check": "not_measured",
+        "caps": {
+          "per_case_time_cap_ms": 100,
+          "per_case_token_cap": 120,
+          "total_arm_time_cap_ms": 1000,
+          "total_arm_token_cap": 1200
+        },
+        "known_ms_lower_bound": 287,
+        "known_tokens_lower_bound": 364,
+        "model_ms_measured_subtotal": null,
+        "model_ms_simulated_subtotal": 287,
+        "model_tokens_measured_subtotal": null,
+        "model_tokens_simulated_subtotal": 364,
+        "ms_measurement_status": "not_measured",
+        "overhead_measured_subtotal": {
+          "retry_ms": null,
+          "retry_tokens": null,
+          "review_ms": null,
+          "review_tokens": null,
+          "scheduler_ms": null,
+          "scheduler_tokens": null
+        },
+        "overhead_not_measured_rows": {
+          "retry_ms": 1,
+          "retry_tokens": 1,
+          "review_ms": 1,
+          "review_tokens": 1,
+          "scheduler_ms": 1,
+          "scheduler_tokens": 1
+        },
+        "overhead_simulated_subtotal": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 0,
+          "scheduler_tokens": 0
+        },
+        "retried_rows_measured": 0,
+        "retried_rows_simulated": 0,
+        "rows": 10,
+        "rows_attempts_not_measured": 1,
+        "rows_ms_measured": 0,
+        "rows_ms_not_measured": 1,
+        "rows_ms_simulated": 9,
+        "rows_tokens_measured": 0,
+        "rows_tokens_not_measured": 1,
+        "rows_tokens_simulated": 9,
+        "rule": "pm-int3/billing/v1",
+        "tokens_estimated_separate": null,
+        "tokens_measurement_status": "not_measured",
+        "usage_basis": "simulated_not_measured"
+      },
+      "content_correct_at_rank1_but_unmeasured": 0,
+      "freeze_rejection": null,
+      "int2_binding": {
+        "frozen_sha256": "709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c",
+        "interface": "pm725.ranked-replay/frozen/v1",
+        "interface_pin": {
+          "commit": "353b662f27813138d7ca23ffbe23e670967dfe74",
+          "issue": 60,
+          "pull_request": 63,
+          "state_when_pinned": "open_unreviewed_unmerged"
+        },
+        "judging": "pm_blind_score_run_not_int2",
+        "k": 3,
+        "model_id": "synthetic-rule-sim-a-v1",
+        "pack_sha256": "fcc77ac99ef74d68bd14dd732016929d998c4e2fe89df696375e5096aaf457f5",
+        "run_id": "int3/synthetic_offline_only/int3-synthetic-sample-v1/A",
+        "seed": 400725,
+        "status": "synthetic_offline_only",
+        "tuple_fields": [
+          "frozen_sha256",
+          "item_id",
+          "seed",
+          "slot",
+          "candidate_id"
+        ],
+        "version_sha256": "4f62c03f4d67c2aeb678e0f29a9b42126759e7ccd6fbcbfeaaacb004db3f2d49"
+      },
+      "model_version_sha256": "4f62c03f4d67c2aeb678e0f29a9b42126759e7ccd6fbcbfeaaacb004db3f2d49",
+      "output_leak": {
+        "counts_by_category": {},
+        "flagged": false
+      },
+      "rank1_blind_verdict_counts": {
+        "correct": 3,
+        "false_accept": 2,
+        "missing_premise": 1,
+        "refused": 0,
+        "tampered": 0,
+        "unmeasurable": 3,
+        "wrong": 1
+      },
+      "system_id": "syn-sim-arm-a",
+      "tamper_code": null,
+      "three_arm_summary": {
+        "cost_tokens": null,
+        "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+        "duration_ms": null,
+        "error": 1,
+        "error_accepted": 2,
+        "rates_and_intervals": "omitted_for_synthetic_offline_only",
+        "refusal": 0,
+        "source": "research.three_arm_replay.summarize",
+        "status": "synthetic_offline_only",
+        "timeout": 1,
+        "unmeasurable": 1,
+        "valid_solution": 3
+      },
+      "top1": {
+        "denominator_blind_measurable": 7,
+        "denominator_fixed": 10,
+        "denominator_three_arm_observed": 9,
+        "hits": 3,
+        "outcomes": {
+          "error": 1,
+          "hit": 3,
+          "refused": 0,
+          "tampered": 0,
+          "timeout": 1,
+          "unmeasurable": 1,
+          "zero_hit": 4
+        },
+        "rate_blind_measurable": 0.4286,
+        "rate_fixed": 0.3,
+        "rate_three_arm_observed": 0.3333,
+        "role": "primary",
+        "unmeasurable_reasons": {
+          "item_unqualified": 1
+        },
+        "verification_unresolved": {
+          "count": null,
+          "status": "not_applicable_in_standin"
+        }
+      },
+      "topk": {
+        "denominator_blind_measurable": 7,
+        "denominator_fixed": 10,
+        "denominator_three_arm_observed": 9,
+        "hits": 3,
+        "hits_after_false_accept": 0,
+        "hits_with_mixed_verdicts_within_k": 0,
+        "k": 3,
+        "outcomes": {
+          "error": 1,
+          "hit": 3,
+          "refused": 0,
+          "tampered": 0,
+          "timeout": 1,
+          "unmeasurable": 1,
+          "zero_hit": 4
+        },
+        "rate_blind_measurable": 0.4286,
+        "rate_fixed": 0.3,
+        "rate_three_arm_observed": 0.3333,
+        "role": "secondary_fixed_k",
+        "unmeasurable_reasons": {
+          "item_unqualified": 1
+        },
+        "verification_unresolved": {
+          "count": null,
+          "status": "not_applicable_in_standin"
+        }
+      }
+    },
+    "B": {
+      "answer_selected_diagnostic": {
+        "denominator_fixed": 10,
+        "items_with_a_correct_candidate_at_any_frozen_rank": 8,
+        "max_rank": 4,
+        "note": "看过答案后在全部已冻结候选里挑对的那一条；只用于判断“候选里有没有”，不计入任何成绩。",
+        "role": "diagnostic_only_not_a_score"
+      },
+      "arm_freeze_sha256": "cef1b376cbc8668253b9fa84373dec90df4423135df4e36762694c926d9f515c",
+      "billing": {
+        "attempts_measured_subtotal": null,
+        "attempts_measurement_status": "simulated",
+        "attempts_simulated_subtotal": 11,
+        "attempts_total": 11,
+        "billed_ms_measured_subtotal": null,
+        "billed_ms_simulated_subtotal": 360,
+        "billed_ms_total": 360,
+        "billed_tokens_measured_subtotal": null,
+        "billed_tokens_simulated_subtotal": 564,
+        "billed_tokens_total": 564,
+        "cap_check": "within_caps_simulated",
+        "caps": {
+          "per_case_time_cap_ms": 100,
+          "per_case_token_cap": 120,
+          "total_arm_time_cap_ms": 1000,
+          "total_arm_token_cap": 1200
+        },
+        "known_ms_lower_bound": 360,
+        "known_tokens_lower_bound": 564,
+        "model_ms_measured_subtotal": null,
+        "model_ms_simulated_subtotal": 308,
+        "model_tokens_measured_subtotal": null,
+        "model_tokens_simulated_subtotal": 484,
+        "ms_measurement_status": "simulated",
+        "overhead_measured_subtotal": {
+          "retry_ms": null,
+          "retry_tokens": null,
+          "review_ms": null,
+          "review_tokens": null,
+          "scheduler_ms": null,
+          "scheduler_tokens": null
+        },
+        "overhead_not_measured_rows": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 0,
+          "scheduler_tokens": 0
+        },
+        "overhead_simulated_subtotal": {
+          "retry_ms": 12,
+          "retry_tokens": 20,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 40,
+          "scheduler_tokens": 60
+        },
+        "retried_rows_measured": 0,
+        "retried_rows_simulated": 1,
+        "rows": 10,
+        "rows_attempts_not_measured": 0,
+        "rows_ms_measured": 0,
+        "rows_ms_not_measured": 0,
+        "rows_ms_simulated": 10,
+        "rows_tokens_measured": 0,
+        "rows_tokens_not_measured": 0,
+        "rows_tokens_simulated": 10,
+        "rule": "pm-int3/billing/v1",
+        "tokens_estimated_separate": null,
+        "tokens_measurement_status": "simulated",
+        "usage_basis": "simulated_not_measured"
+      },
+      "content_correct_at_rank1_but_unmeasured": 0,
+      "freeze_rejection": null,
+      "int2_binding": {
+        "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
+        "interface": "pm725.ranked-replay/frozen/v1",
+        "interface_pin": {
+          "commit": "353b662f27813138d7ca23ffbe23e670967dfe74",
+          "issue": 60,
+          "pull_request": 63,
+          "state_when_pinned": "open_unreviewed_unmerged"
+        },
+        "judging": "pm_blind_score_run_not_int2",
+        "k": 3,
+        "model_id": "synthetic-rule-sim-b-v1",
+        "pack_sha256": "fcc77ac99ef74d68bd14dd732016929d998c4e2fe89df696375e5096aaf457f5",
+        "run_id": "int3/synthetic_offline_only/int3-synthetic-sample-v1/B",
+        "seed": 400725,
+        "status": "synthetic_offline_only",
+        "tuple_fields": [
+          "frozen_sha256",
+          "item_id",
+          "seed",
+          "slot",
+          "candidate_id"
+        ],
+        "version_sha256": "d45813af4d4ff8ea4e5ae52b4b731d73dd2b3b460d674453ba438c190e3dcbaf"
+      },
+      "model_version_sha256": "d45813af4d4ff8ea4e5ae52b4b731d73dd2b3b460d674453ba438c190e3dcbaf",
+      "output_leak": {
+        "counts_by_category": {},
+        "flagged": false
+      },
+      "rank1_blind_verdict_counts": {
+        "correct": 3,
+        "false_accept": 3,
+        "missing_premise": 1,
+        "refused": 1,
+        "tampered": 0,
+        "unmeasurable": 1,
+        "wrong": 1
+      },
+      "system_id": "syn-sim-arm-b",
+      "tamper_code": null,
+      "three_arm_summary": {
+        "cost_tokens": 564,
+        "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+        "duration_ms": 360,
+        "error": 0,
+        "error_accepted": 3,
+        "rates_and_intervals": "omitted_for_synthetic_offline_only",
+        "refusal": 1,
+        "source": "research.three_arm_replay.summarize",
+        "status": "synthetic_offline_only",
+        "timeout": 0,
+        "unmeasurable": 1,
+        "valid_solution": 3
+      },
+      "top1": {
+        "denominator_blind_measurable": 9,
+        "denominator_fixed": 10,
+        "denominator_three_arm_observed": 9,
+        "hits": 3,
+        "outcomes": {
+          "error": 0,
+          "hit": 3,
+          "refused": 1,
+          "tampered": 0,
+          "timeout": 0,
+          "unmeasurable": 1,
+          "zero_hit": 5
+        },
+        "rate_blind_measurable": 0.3333,
+        "rate_fixed": 0.3,
+        "rate_three_arm_observed": 0.3333,
+        "role": "primary",
+        "unmeasurable_reasons": {
+          "item_unqualified": 1
+        },
+        "verification_unresolved": {
+          "count": null,
+          "status": "not_applicable_in_standin"
+        }
+      },
+      "topk": {
+        "denominator_blind_measurable": 9,
+        "denominator_fixed": 10,
+        "denominator_three_arm_observed": 9,
+        "hits": 7,
+        "hits_after_false_accept": 2,
+        "hits_with_mixed_verdicts_within_k": 3,
+        "k": 3,
+        "outcomes": {
+          "error": 0,
+          "hit": 7,
+          "refused": 1,
+          "tampered": 0,
+          "timeout": 0,
+          "unmeasurable": 1,
+          "zero_hit": 1
+        },
+        "rate_blind_measurable": 0.7778,
+        "rate_fixed": 0.7,
+        "rate_three_arm_observed": 0.7778,
+        "role": "secondary_fixed_k",
+        "unmeasurable_reasons": {
+          "item_unqualified": 1
+        },
+        "verification_unresolved": {
+          "count": null,
+          "status": "not_applicable_in_standin"
+        }
+      }
+    },
+    "C": {
+      "answer_selected_diagnostic": {
+        "denominator_fixed": 10,
+        "items_with_a_correct_candidate_at_any_frozen_rank": 7,
+        "max_rank": 4,
+        "note": "看过答案后在全部已冻结候选里挑对的那一条；只用于判断“候选里有没有”，不计入任何成绩。",
+        "role": "diagnostic_only_not_a_score"
+      },
+      "arm_freeze_sha256": "77d9134f565c84b40ed62a9d0dfc70259dab51c22a0140204dfae8cd0d1edb35",
+      "billing": {
+        "attempts_measured_subtotal": null,
+        "attempts_measurement_status": "simulated",
+        "attempts_simulated_subtotal": 10,
+        "attempts_total": 10,
+        "billed_ms_measured_subtotal": null,
+        "billed_ms_simulated_subtotal": 463,
+        "billed_ms_total": 463,
+        "billed_tokens_measured_subtotal": null,
+        "billed_tokens_simulated_subtotal": 594,
+        "billed_tokens_total": null,
+        "cap_check": "not_measured",
+        "caps": {
+          "per_case_time_cap_ms": 100,
+          "per_case_token_cap": 120,
+          "total_arm_time_cap_ms": 1000,
+          "total_arm_token_cap": 1200
+        },
+        "known_ms_lower_bound": 463,
+        "known_tokens_lower_bound": 610,
+        "model_ms_measured_subtotal": null,
+        "model_ms_simulated_subtotal": 303,
+        "model_tokens_measured_subtotal": null,
+        "model_tokens_simulated_subtotal": 450,
+        "ms_measurement_status": "simulated",
+        "overhead_measured_subtotal": {
+          "retry_ms": null,
+          "retry_tokens": null,
+          "review_ms": null,
+          "review_tokens": null,
+          "scheduler_ms": null,
+          "scheduler_tokens": null
+        },
+        "overhead_not_measured_rows": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 0,
+          "review_tokens": 0,
+          "scheduler_ms": 0,
+          "scheduler_tokens": 0
+        },
+        "overhead_simulated_subtotal": {
+          "retry_ms": 0,
+          "retry_tokens": 0,
+          "review_ms": 120,
+          "review_tokens": 100,
+          "scheduler_ms": 40,
+          "scheduler_tokens": 60
+        },
+        "retried_rows_measured": 0,
+        "retried_rows_simulated": 0,
+        "rows": 10,
+        "rows_attempts_not_measured": 0,
+        "rows_ms_measured": 0,
+        "rows_ms_not_measured": 0,
+        "rows_ms_simulated": 10,
+        "rows_tokens_measured": 0,
+        "rows_tokens_not_measured": 1,
+        "rows_tokens_simulated": 9,
+        "rule": "pm-int3/billing/v1",
+        "tokens_estimated_separate": 46,
+        "tokens_measurement_status": "not_measured",
+        "usage_basis": "simulated_not_measured"
+      },
+      "content_correct_at_rank1_but_unmeasured": 1,
+      "freeze_rejection": null,
+      "int2_binding": {
+        "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
+        "interface": "pm725.ranked-replay/frozen/v1",
+        "interface_pin": {
+          "commit": "353b662f27813138d7ca23ffbe23e670967dfe74",
+          "issue": 60,
+          "pull_request": 63,
+          "state_when_pinned": "open_unreviewed_unmerged"
+        },
+        "judging": "pm_blind_score_run_not_int2",
+        "k": 3,
+        "model_id": "synthetic-rule-sim-c-v1",
+        "pack_sha256": "fcc77ac99ef74d68bd14dd732016929d998c4e2fe89df696375e5096aaf457f5",
+        "run_id": "int3/synthetic_offline_only/int3-synthetic-sample-v1/C",
+        "seed": 400725,
+        "status": "synthetic_offline_only",
+        "tuple_fields": [
+          "frozen_sha256",
+          "item_id",
+          "seed",
+          "slot",
+          "candidate_id"
+        ],
+        "version_sha256": "7c335fcbb74fe73cf7ad3d909fd35e6a2570b4e9630ff1c7ff55e0d7cc2671c1"
+      },
+      "model_version_sha256": "7c335fcbb74fe73cf7ad3d909fd35e6a2570b4e9630ff1c7ff55e0d7cc2671c1",
+      "output_leak": {
+        "counts_by_category": {},
+        "flagged": false
+      },
+      "rank1_blind_verdict_counts": {
+        "correct": 6,
+        "false_accept": 0,
+        "missing_premise": 0,
+        "refused": 0,
+        "tampered": 0,
+        "unmeasurable": 2,
+        "wrong": 2
+      },
+      "system_id": "syn-sim-arm-c",
+      "tamper_code": null,
+      "three_arm_summary": {
+        "cost_tokens": null,
+        "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+        "duration_ms": 463,
+        "error": 0,
+        "error_accepted": 0,
+        "rates_and_intervals": "omitted_for_synthetic_offline_only",
+        "refusal": 0,
+        "source": "research.three_arm_replay.summarize",
+        "status": "synthetic_offline_only",
+        "timeout": 0,
+        "unmeasurable": 2,
+        "valid_solution": 6
+      },
+      "top1": {
+        "denominator_blind_measurable": 8,
+        "denominator_fixed": 10,
+        "denominator_three_arm_observed": 8,
+        "hits": 6,
+        "outcomes": {
+          "error": 0,
+          "hit": 6,
+          "refused": 0,
+          "tampered": 0,
+          "timeout": 0,
+          "unmeasurable": 2,
+          "zero_hit": 2
+        },
+        "rate_blind_measurable": 0.75,
+        "rate_fixed": 0.6,
+        "rate_three_arm_observed": 0.75,
+        "role": "primary",
+        "unmeasurable_reasons": {
+          "item_unqualified": 1,
+          "missing_usage": 1
+        },
+        "verification_unresolved": {
+          "count": null,
+          "status": "not_applicable_in_standin"
+        }
+      },
+      "topk": {
+        "denominator_blind_measurable": 8,
+        "denominator_fixed": 10,
+        "denominator_three_arm_observed": 8,
+        "hits": 7,
+        "hits_after_false_accept": 0,
+        "hits_with_mixed_verdicts_within_k": 4,
+        "k": 3,
+        "outcomes": {
+          "error": 0,
+          "hit": 7,
+          "refused": 0,
+          "tampered": 0,
+          "timeout": 0,
+          "unmeasurable": 2,
+          "zero_hit": 1
+        },
+        "rate_blind_measurable": 0.875,
+        "rate_fixed": 0.7,
+        "rate_three_arm_observed": 0.875,
+        "role": "secondary_fixed_k",
+        "unmeasurable_reasons": {
+          "item_unqualified": 1,
+          "missing_usage": 1
+        },
+        "verification_unresolved": {
+          "count": null,
+          "status": "not_applicable_in_standin"
+        }
+      }
+    }
+  },
+  "bindings": {
+    "anon_map_commitment_sha256": "42d5afc9311f027481472d5103814e8bb422311f1c2a0b9810fa6e29d1fabf56",
+    "arm_input_sha256": "3ba0b7547d2a8bc06da826e55010a3ab385440fd06253dd487e61dd7a2874a69",
+    "arm_pack_sha256": "09150b051c69fa7461936d33417399f356925c339ba13106e4dc10a59b30864e",
+    "blind_commitment": {
+      "order_commitment_sha256": "68d7abbe31b111e81c4ee57368a39423ce261c5782cdbd11ab8720ec79aacac0",
+      "set_commitment_sha256": "f6821dfb39b1b8605290aa41e867035c70b3970f841f81a433c935599b583133"
+    },
+    "freeze_receipt_sha256": "34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4",
+    "frozen_at": "2026-12-23T00:00:00Z",
+    "release_policy": {
+      "arm_visible_item_fields": [
+        "anon_id",
+        "license",
+        "schema",
+        "source_version",
+        "task"
+      ],
+      "include_unqualified": true,
+      "item_id_policy": "hmac_sha256_anon_id",
+      "presentation_order": "anon_id_ascending",
+      "schema": "pm-int3/release-policy/v1"
+    },
+    "release_policy_sha256": "f4db6b601fb93900b771d65ea0cdee94e11eabe799417fc21164444da103b9cc",
+    "release_sha256": "70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528",
+    "run_config_sha256": "81ad212dd7752385d3f3eb4479aeb69845410ab9fb526c25b0df0058e921c9fc"
+  },
+  "blind_tool_version": "pm-blind-tools/0.1.0",
+  "cross_arm_overlap": {
+    "note": "两组在同一题上的有序候选相同的题数。容易的题上诚实的两组也会相同，所以只供复核人参考，不影响完整性结论。",
+    "pairs": {
+      "A_vs_B": {
+        "all_answered_in_both_identical": false,
+        "identical_candidates_and_usage_numbers": 0,
+        "identical_ordered_candidates": 0,
+        "items_with_candidates_in_both": 7
+      },
+      "A_vs_C": {
+        "all_answered_in_both_identical": false,
+        "identical_candidates_and_usage_numbers": 0,
+        "identical_ordered_candidates": 0,
+        "items_with_candidates_in_both": 7
+      },
+      "B_vs_C": {
+        "all_answered_in_both_identical": false,
+        "identical_candidates_and_usage_numbers": 0,
+        "identical_ordered_candidates": 3,
+        "items_with_candidates_in_both": 8
+      }
+    },
+    "role": "review_signal_not_a_rejection"
+  },
+  "integrity_issues": [],
+  "integrity_ok": true,
+  "items": [
+    {
+      "anon_id": "q-277c277b5311202c00e6",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 20,
+          "billed_tokens": 37,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 34,
+          "billed_tokens": 54,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 46,
+          "billed_tokens": 66,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-3948e58da70a7950d019",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 100,
+          "billed_tokens": 32,
+          "not_measured_fields": [],
+          "status": "timeout",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 32,
+          "billed_tokens": 50,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 44,
+          "billed_tokens": 62,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-3f57bb783db4dd58efa5",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 23,
+          "billed_tokens": 41,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 32,
+          "billed_tokens": 50,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 44,
+          "billed_tokens": null,
+          "not_measured_fields": [
+            "tokens_used"
+          ],
+          "status": "answered",
+          "tokens_estimated": 46,
+          "usage_measurement_status": "not_measured"
+        }
+      }
+    },
+    {
+      "anon_id": "q-4d354683bc00fc717bea",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 23,
+          "billed_tokens": 41,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 22,
+          "billed_tokens": 34,
+          "not_measured_fields": [],
+          "status": "refused",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 44,
+          "billed_tokens": 62,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-50f7556cf00a3d82ffe4",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 23,
+          "billed_tokens": 41,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 37,
+          "billed_tokens": 58,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 49,
+          "billed_tokens": 70,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-7797a7d56219078a95d9",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 26,
+          "billed_tokens": 45,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 2,
+          "billed_ms": 47,
+          "billed_tokens": 74,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 47,
+          "billed_tokens": 66,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-9e857d38982918255568",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 23,
+          "billed_tokens": 41,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 37,
+          "billed_tokens": 58,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 49,
+          "billed_tokens": 70,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-c096617423d86a0b23ad",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 20,
+          "billed_tokens": 37,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 34,
+          "billed_tokens": 54,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 46,
+          "billed_tokens": 66,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-e38f76f22a985b3d2677",
+      "arms": {
+        "A": {
+          "attempts": 1,
+          "billed_ms": 29,
+          "billed_tokens": 49,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 43,
+          "billed_tokens": 66,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 40,
+          "billed_tokens": 54,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    },
+    {
+      "anon_id": "q-f9ec2ce55234c8487d2a",
+      "arms": {
+        "A": {
+          "attempts": null,
+          "billed_ms": null,
+          "billed_tokens": null,
+          "not_measured_fields": [
+            "usage"
+          ],
+          "status": "error",
+          "tokens_estimated": null,
+          "usage_measurement_status": "not_measured"
+        },
+        "B": {
+          "attempts": 1,
+          "billed_ms": 42,
+          "billed_tokens": 66,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        },
+        "C": {
+          "attempts": 1,
+          "billed_ms": 54,
+          "billed_tokens": 78,
+          "not_measured_fields": [],
+          "status": "answered",
+          "tokens_estimated": null,
+          "usage_measurement_status": "simulated"
+        }
+      }
+    }
+  ],
+  "per_item_scope": {
+    "aggregates": "partial_information_about_answers",
+    "aggregates_note": "各组的命中数与类别计数由答案算出；全部命中、零命中或某个计数只有一题对得上时，能由它们定位到题。",
+    "outcomes_and_ranks": "custodian_report_only",
+    "public_fields": "arm_reported_status_and_usage_only",
+    "reason": "一组知道自己每个名次写的是什么；逐题公开对错或首个正确名次，就等于把那道题的答案告诉它。"
+  },
+  "question_count": 10,
+  "release_leak_check": {
+    "counts_by_category": {},
+    "ok": true,
+    "scope": "arm_inputs_rebuilt_from_custody"
+  },
+  "report_sha256": "21143cf7b215eeb5844cf337309e3f6fa21d28ef7c56c0efc856baa931397118",
+  "run_config": {
+    "arms": {
+      "A": {
+        "description": "规则模拟臂：单条规则，每题一条候选",
+        "model_id": "synthetic-rule-sim-a-v1",
+        "system_id": "syn-sim-arm-a"
+      },
+      "B": {
+        "description": "规则模拟臂：四条规则依次出候选，不去重",
+        "model_id": "synthetic-rule-sim-b-v1",
+        "system_id": "syn-sim-arm-b"
+      },
+      "C": {
+        "description": "规则模拟臂：同 B 的规则，先过拒绝规则，另计复核开销",
+        "model_id": "synthetic-rule-sim-c-v1",
+        "system_id": "syn-sim-arm-c"
+      }
+    },
+    "billing_rule": "pm-int3/billing/v1",
+    "k": 3,
+    "max_candidates": 4,
+    "paid_model_calls": false,
+    "parallelism": 1,
+    "per_case_time_cap_ms": 100,
+    "per_case_token_cap": 120,
+    "schema": "pm-int3/run-config/v1",
+    "seed": 400725,
+    "status": "synthetic_offline_only",
+    "study_id": "int3-synthetic-sample-v1",
+    "three_arm_config_schema": "proofmesh/three-arm-synthetic-replay/v1",
+    "total_arm_time_cap_ms": 1000,
+    "total_arm_token_cap": 1200
+  },
+  "schema": "pm-int3/deidentified-report/v1",
+  "statement": "本报告由冻结的规则模拟输出回放得到，没有调用任何模型。数字只说明适配链路能区分各类结果，不代表任何模型或系统的能力，也不能用来比较三组的优劣。",
+  "status": "synthetic_offline_only",
+  "three_arm_paired_top1": {
+    "A_vs_B": {
+      "a_only_valid": 1,
+      "b_only_valid": 1,
+      "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+      "paired_n": 9,
+      "rates_and_intervals": "omitted_for_synthetic_offline_only",
+      "status": "synthetic_offline_only"
+    },
+    "A_vs_C": {
+      "a_only_valid": 0,
+      "b_only_valid": 4,
+      "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+      "paired_n": 8,
+      "rates_and_intervals": "omitted_for_synthetic_offline_only",
+      "status": "synthetic_offline_only"
+    },
+    "B_vs_C": {
+      "a_only_valid": 0,
+      "b_only_valid": 4,
+      "denominator_rule": "three_arm_observed_excludes_unmeasurable",
+      "paired_n": 8,
+      "rates_and_intervals": "omitted_for_synthetic_offline_only",
+      "status": "synthetic_offline_only"
+    },
+    "note": "成对计数，直接由 #47 的函数给出；合成回放下只是流程数据，不给差值。",
+    "source": "research.three_arm_replay.paired"
+  },
+  "tool_version": "pm-int3-bridge/0.1.0"
+}

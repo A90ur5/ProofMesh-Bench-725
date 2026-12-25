@@ -1,0 +1,47 @@
+{
+  "arm": "B",
+  "cache_namespace": "int3-cache-bfbb941401493abc",
+  "entries": [
+    {
+      "anon_id": "q-277c277b5311202c00e6",
+      "goal_sha256": "b12baeda79af89cfb261ab067746da0aa211ce80201c0804236afd258b79fa45"
+    },
+    {
+      "anon_id": "q-3948e58da70a7950d019",
+      "goal_sha256": "bc7fba4853edd397ac7f3be70ffdda687cdf80996f449a19750ed9f9d6bba22b"
+    },
+    {
+      "anon_id": "q-3f57bb783db4dd58efa5",
+      "goal_sha256": "b905a341e66c1243aad8e60304087edb487412c7370a93ee6d7b3798147548ae"
+    },
+    {
+      "anon_id": "q-4d354683bc00fc717bea",
+      "goal_sha256": "21b825d1e4fc2691345afd49306ea62036af7ecd7e653dc52cd8d2661def5106"
+    },
+    {
+      "anon_id": "q-50f7556cf00a3d82ffe4",
+      "goal_sha256": "b6fb6a60c048016b88eaacaf4035e2bae5ec1ffbcf5e29ca35194719cad463f1"
+    },
+    {
+      "anon_id": "q-7797a7d56219078a95d9",
+      "goal_sha256": "5885d421c9c8ec39d7569975de49df11d9b28508c4c3e8c3b493a5c93f331e8e"
+    },
+    {
+      "anon_id": "q-9e857d38982918255568",
+      "goal_sha256": "70d3c0a8dd728f54e298e432fb003ca494c9d88cc24fc5dfaca01b53acb4430b"
+    },
+    {
+      "anon_id": "q-c096617423d86a0b23ad",
+      "goal_sha256": "f7a722348396ce47736d94c7d6e77ce632d88ea2e4eef692ab9114e1928fb6da"
+    },
+    {
+      "anon_id": "q-e38f76f22a985b3d2677",
+      "goal_sha256": "dda2ded70b91529bfd9d52b4d98122c19fa5b667a519f2fdbca4ed72986ad209"
+    },
+    {
+      "anon_id": "q-f9ec2ce55234c8487d2a",
+      "goal_sha256": "60d5d3b59a525ad9c2eb7215899feff05a3cc29d315a1d94a2f94570abd89355"
+    }
+  ],
+  "schema": "pm-int3/arm-cache/v1"
+}

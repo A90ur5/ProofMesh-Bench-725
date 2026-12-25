@@ -1,0 +1,159 @@
+{
+  "arm_pack_sha256": "09150b051c69fa7461936d33417399f356925c339ba13106e4dc10a59b30864e",
+  "items": [
+    {
+      "anon_id": "q-277c277b5311202c00e6",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_loop_4 (hR : R) : R"
+        ],
+        "goal": "theorem syn_goal_4 : R",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-3948e58da70a7950d019",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_fact_Q : Q"
+        ],
+        "goal": "theorem syn_goal_9 (hP : P) (hQ : Q) : Y",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-3f57bb783db4dd58efa5",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_fact_U : U"
+        ],
+        "goal": "theorem syn_goal_6 (hP : P) (hU : U) : V",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-4d354683bc00fc717bea",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_fact_Q : Q"
+        ],
+        "goal": "theorem syn_goal_1 (hP : P) (hQ : Q) : R",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-50f7556cf00a3d82ffe4",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_fact_Q : Q"
+        ],
+        "goal": "theorem syn_goal_7 (hP : P) : Z",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-7797a7d56219078a95d9",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_fact_Q : Q",
+          "theorem syn_fact_S : S"
+        ],
+        "goal": "theorem syn_goal_2 (hP : P) (hQ : Q) (hS : S) : T",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-9e857d38982918255568",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_equiv_8 : P ↔ R"
+        ],
+        "goal": "theorem syn_goal_8 (hP : P) : R",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-c096617423d86a0b23ad",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P"
+        ],
+        "goal": "theorem syn_goal_3 (hP : P) : R",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-e38f76f22a985b3d2677",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_fact_Q : Q",
+          "theorem syn_mid_5 (hP : P) : Q",
+          "theorem syn_finish_5 (hQ : Q) : W"
+        ],
+        "goal": "theorem syn_goal_5 (hP : P) : W",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    },
+    {
+      "anon_id": "q-f9ec2ce55234c8487d2a",
+      "license": "MIT",
+      "schema": "pm-int3/arm-item/v1",
+      "source_version": "synthetic-fixture-0",
+      "task": {
+        "context": [
+          "theorem syn_fact_P : P",
+          "theorem syn_special_10 (hP : P) (hExtra : X) : R"
+        ],
+        "goal": "theorem syn_goal_10 (hP : P) : R",
+        "question": "给定下列可见上下文与目标 G。请判断 G 能否由上下文推出：\n- 若能（verdict=derivable）：给出关键桥接引理，bridge.premises 列出它的全部前提（逐条，写法与上下文中出现的陈述保持一致），bridge.conclusion 给出它的结论；\n- 若不能（verdict=not_derivable）：给出原因代码 reason_code，取值为 missing_premise、equivalence_bypass、circular、cross_version、invalid_generalization、other 之一。\n- 题面里写作 `?` 的前提是缺失条件：请补全使陈述可证的那一条，并把它与其余前提一起列进 bridge.premises。\n不得引用上下文中没有出现的声明名。作答格式见 benchmarks/blind/schema/response.schema.json。",
+        "question_id": "bridge-v1"
+      }
+    }
+  ],
+  "question_count": 10,
+  "schema": "pm-int3/arm-pack/v1",
+  "split": "synthetic"
+}

@@ -1,0 +1,42 @@
+{
+  "anon_map_commitment_sha256": "42d5afc9311f027481472d5103814e8bb422311f1c2a0b9810fa6e29d1fabf56",
+  "arm_pack_sha256": "09150b051c69fa7461936d33417399f356925c339ba13106e4dc10a59b30864e",
+  "arms": {
+    "A": {
+      "cache_namespace": "int3-cache-bc38fc99e9a9dd7c",
+      "model_version_sha256": "4f62c03f4d67c2aeb678e0f29a9b42126759e7ccd6fbcbfeaaacb004db3f2d49"
+    },
+    "B": {
+      "cache_namespace": "int3-cache-bfbb941401493abc",
+      "model_version_sha256": "d45813af4d4ff8ea4e5ae52b4b731d73dd2b3b460d674453ba438c190e3dcbaf"
+    },
+    "C": {
+      "cache_namespace": "int3-cache-d8dd4bcb88bbf233",
+      "model_version_sha256": "7c335fcbb74fe73cf7ad3d909fd35e6a2570b4e9630ff1c7ff55e0d7cc2671c1"
+    }
+  },
+  "blind_commitment": {
+    "order_commitment_sha256": "68d7abbe31b111e81c4ee57368a39423ce261c5782cdbd11ab8720ec79aacac0",
+    "set_commitment_sha256": "f6821dfb39b1b8605290aa41e867035c70b3970f841f81a433c935599b583133"
+  },
+  "question_count": 10,
+  "release_policy": {
+    "arm_visible_item_fields": [
+      "anon_id",
+      "license",
+      "schema",
+      "source_version",
+      "task"
+    ],
+    "include_unqualified": true,
+    "item_id_policy": "hmac_sha256_anon_id",
+    "presentation_order": "anon_id_ascending",
+    "schema": "pm-int3/release-policy/v1"
+  },
+  "release_policy_sha256": "f4db6b601fb93900b771d65ea0cdee94e11eabe799417fc21164444da103b9cc",
+  "release_sha256": "70849a26e20e20b52ee602d013302ede0421b4b7b004da7d9a551c581fbb5528",
+  "run_config_sha256": "81ad212dd7752385d3f3eb4479aeb69845410ab9fb526c25b0df0058e921c9fc",
+  "schema": "pm-int3/release/v1",
+  "split": "synthetic",
+  "status": "synthetic_offline_only"
+}
