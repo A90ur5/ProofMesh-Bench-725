@@ -2,11 +2,11 @@
  "schema": "pm725.assembly.gates/v1",
  "snapshot": {
   "checked_on": "2026-12-25",
-  "source": "按 2026-12-25（UTC 08:40 前后）读到的 GitHub 公开状态整理，取代 2026-12-23 的快照。读法：只读的 gh 命令（gh pr view、gh issue view、gh pr list），逐条读了本文件引用的 PR（#43、#44、#47、#56、#58、#63、#75、#76、#77、#78）的 state、reviewDecision、mergedAt 与合并提交，issue（#35、#36、#37、#38、#40、#59、#60、#61、#62）的 state，以及 #62 的评论。读的是写入这份文件的自动化会话（AI 代理），不是维护者，所以 confirmed 仍是 false。没有重新读的：各 PR 复审意见的正文、CI 结果、其余 issue 的评论，以及仓外的事实（预算授权、保管人、Staging）；这些条目的 delivered / missing 文字沿用 2026-12-23 快照的说法，只核对了它们引用的 PR 与 issue 的状态没有变。判定工具不联网，不会自己更新这份文件。",
+  "source": "按 2026-12-25（UTC 10:27 前后）读到的 GitHub 公开状态整理，取代同一天 UTC 08:40 前后的那一份（那一份之后 PR #78、#43、#58 相继合入，issue #35、#37、#60 关闭，dev 从 84fbd75 走到 2dafc3e）。读法：只读的 gh 命令（gh pr view、gh issue view、gh pr list）和 git ls-remote。这一次重读了：PR #43、#58、#63、#78 的 state、reviewDecision、mergedAt、合并提交与各复审人最近一次复审的结论；issue #35、#36、#37、#38、#40、#59、#60、#61、#62 的 state；#62 的全部评论；open 的 PR 列表（空）；dev 的头（2dafc3e）。上一份里已经是 merged 的 PR（#44、#47、#56、#75、#76、#77）这次没有重读。读的是写入这份文件的自动化会话（AI 代理），不是维护者，所以 confirmed 仍是 false。没有读的：各 PR 复审意见的正文（#78 除外：只有一条批准，没有行内意见）、CI 结果、其余 issue 的评论，以及仓外的事实（预算授权、保管人、Staging）；#36、#38、#40 三条的 delivered / missing 文字沿用 2026-12-23 快照的说法，只核对了它们引用的 PR 与 issue 的状态没有变。#62 评论里别人自报的运行结果只是转述，没有拿到那份报告，也没有核对。判定工具不联网，不会自己更新这份文件。",
   "confirmed": false,
   "confirmed_on": null,
   "max_age_days": 0,
-  "note": "这是带日期的快照，不是实时状态。它是自动化会话在 2026-12-25 用只读的 gh 命令读 GitHub 公开状态写成的（读了什么、没有重读什么见 source），没有经过任何人确认。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD，不早于 checked_on）。max_age_days 取 0 到 7。未确认或过期时，任何场次都不会得到 go。"
+  "note": "这是带日期的快照，不是实时状态（同一天里已经重读过一次：dev 当天还在动）。它是自动化会话在 2026-12-25 用只读的 gh 命令读 GitHub 公开状态写成的（读了什么、没有重读什么见 source），没有经过任何人确认。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD，不早于 checked_on）。max_age_days 取 0 到 7。未确认或过期时，任何场次都不会得到 go。"
  },
  "gates": {
   "int_modules_merged_same_sha": {
@@ -17,14 +17,15 @@
     "INT-1（#59）：PR #76 已合入 dev（合并提交 3afc29f，2026-12-25）",
     "INT-2（#60）：PR #63 已合入 dev（合并提交 8e16c9b，2026-12-25）",
     "INT-3（#61）：PR #75 已合入 dev（合并提交 4b694d3，2026-12-25）",
-    "总装工具 INT-4（#62）：PR #77 已合入 dev（合并提交 84fbd75，2026-12-25）；它是读快照时合入 dev 的最后一个 PR，三个模块与总装工具同在 dev@84fbd75 上"
+    "总装工具 INT-4（#62）：PR #77 已合入 dev（合并提交 84fbd75，2026-12-25），它的修复 PR #78 随后合入（合并提交 3219a9a，2026-12-25）；三个模块与总装工具同在 dev 上，读快照时 dev 的头是 2dafc3e（84fbd75 之后还合入了 #43、#57、#58 和三个直接提交 b984a45、92fc235、2dafc3e）"
    ],
    "missing": [
-    "总装（验收运行）与独立复跑都还没有在合入后的同一个 dev SHA 上执行",
-    "没有人确认 dev_sha：确认人还没有把合入后的 SHA 写进本文件",
-    "dev@84fbd75 上本单的测试文件有 1 条失败（门控清单缺 #66 新增的一条硬链接用例），修复在 PR #78，未合入；合入后 dev 的 SHA 会变，dev_sha 以执行总装时的为准"
+    "独立复跑还没有在合入后的同一个 dev SHA 上执行；本单总装负责人一侧的验收运行也没有执行",
+    "issue #62 上另一位贡献者 2026-12-25 的评论自报在 dev@92fc235 上跑了一遍总装（Windows；26 步里 24 步 passed、2 步 failed，两步都落在 INT-3 同一条目录清理用例上；四个场次的 decide 都是 no_go），并在招募复跑者。那份报告不在仓里，这里没有拿到也没有核对；有步骤 failed 的一遍不能当作通过的总装；dev 在那之后又进了 2dafc3e（改的正是那条用例）",
+    "没有人确认 dev_sha：确认人还没有把合入后的 SHA 写进本文件；dev 还在往前走，dev_sha 以执行总装时的为准",
+    "本单在 84fbd75、3219a9a 之后的改动（门控清单完整性改在总装时核对、对齐 INT-3、合入后的复核修复）还在集成分支上，没有合入 dev"
    ],
-   "evidence": ["PR #76 merged 2026-12-25 (3afc29f)", "PR #63 merged 2026-12-25 (8e16c9b)", "PR #75 merged 2026-12-25 (4b694d3)", "PR #77 merged 2026-12-25 (84fbd75)", "PR #78 open，尚无复审结论", "issue #59、#60、#61、#62 open", "issue #62 2026-12-25 的评论：验收运行还没有执行，三条验收一条都不能勾"],
+   "evidence": ["PR #76 merged 2026-12-25 (3afc29f)", "PR #63 merged 2026-12-25 (8e16c9b)", "PR #75 merged 2026-12-25 (4b694d3)", "PR #77 merged 2026-12-25 (84fbd75)", "PR #78 merged 2026-12-25T09:08:17Z (3219a9a)，APPROVED（一条批准，没有行内意见）", "git ls-remote：dev = 2dafc3e（2026-12-25 UTC 10:27 前后）", "issue #59、#61、#62 open；issue #60 closed（2026-12-25T09:50:12Z，completed）", "issue #62 共 3 条评论：总装负责人 2026-12-25T08:06Z 的评论（验收运行还没有执行，三条验收一条都不能勾）；另一位贡献者 2026-12-25T09:57Z 的评论（自报 dev@92fc235 上的一遍总装，24 passed / 2 failed，decide 四场次 no_go，招募复跑者）"],
    "needed_for_met": "三个 PR 全部合入 dev，总装与复跑在合入后的同一 SHA 上执行；确认人把这个 SHA 的完整 40 位写进 dev_sha",
    "dev_sha": null
   },
@@ -32,9 +33,9 @@
    "issue": 35,
    "title": "INT-1 的语义样例来源（#58）已合入，或维护者同意按现状验收",
    "status": "not_met",
-   "delivered": ["PR #58 已开", "INT-1 已按公开样例开发并合入 dev（PR #76，3afc29f）"],
-   "missing": ["PR #58 处于 CHANGES_REQUESTED，未合入 dev（2026-12-23 快照记的原因：build_semantic_graph 接受被篡改的 records 载荷；复审意见这次没有重读）", "INT-1 自报未过项 depends_on_unmerged_pr58"],
-   "evidence": ["PR #58 open, CHANGES_REQUESTED", "issue #35 open", "issue #59 open：先用公开样例开发，最终以合入版本验收"],
+   "delivered": ["PR #58 已合入 dev（合并提交 b955ed8，2026-12-25）", "INT-1 已按公开样例开发并合入 dev（PR #76，3afc29f）"],
+   "missing": ["INT-1 还没有按合入后的 #58 重新验收：INT-1 的代码在 #58 合入之后没有改过，它的输出里仍自报未过项 depends_on_unmerged_pr58，回执里 upstream_recheck_from_source 仍是 not_available", "没有维护者书面同意按公开样例验收的记录", "PR #58 的 reviewDecision 字段读到的仍是 CHANGES_REQUESTED：一位复审人 2026-12-24 的“要求修改”没有撤回，另一位在 2026-12-25T09:26:54Z 批准，随后合入。2026-12-23 快照记的那条意见（build_semantic_graph 接受被篡改的 records 载荷）在合入的版本里修了没有，这里没有核对"],
+   "evidence": ["PR #58 merged 2026-12-25T09:27:08Z (b955ed8)，reviewDecision = CHANGES_REQUESTED，各复审人最近一次复审：CHANGES_REQUESTED@2026-12-24、APPROVED@2026-12-25", "issue #35 closed（2026-12-25T09:48:54Z，completed）", "issue #59 open：先用公开样例开发，最终以合入版本验收"],
    "needed_for_met": "#58 合入后 INT-1 按合入版本重新验收，或维护者书面同意按公开样例验收"
   },
   "independent_rerunner": {
@@ -42,8 +43,8 @@
    "title": "独立复跑由第二个人完成",
    "status": "not_met",
    "delivered": ["总装负责人一侧已认领", "复跑要用的清单与工具已合入 dev（PR #77）"],
-   "missing": ["独立复跑者无人认领", "复跑没有执行，没有复跑报告", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
-   "evidence": ["issue #62 open，共 2 条评论，都出自总装负责人：2026-12-23 的认领评论（独立复跑者需要另一位同学认领，我不自跑自验）与 2026-12-25 的进展评论；没有别人认领复跑"],
+   "missing": ["独立复跑者无人认领", "复跑没有执行，没有复跑报告", "issue #62 上现在有两个人各自说到总装（原认领人，以及 2026-12-25 自报跑了一遍的另一位贡献者）：哪一份算总装、谁来复跑，要维护者定", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
+   "evidence": ["issue #62 open，共 3 条评论：总装负责人 2026-12-23 的认领评论（独立复跑者需要另一位同学认领，我不自跑自验）与 2026-12-25T08:06Z 的进展评论；另一位贡献者 2026-12-25T09:57Z 的评论自报跑了一遍总装（角色 assembler），并点名招募复跑者。读快照时没有人回复认领复跑"],
    "needed_for_met": "另一位贡献者认领并在干净环境完成复跑，维护者确认两份报告出自两个人，并把复跑报告的 report_sha256 写进 rerun_report_sha256",
    "rerun_report_sha256": null
   },
@@ -69,9 +70,9 @@
    "issue": 37,
    "title": "两轮运行的恢复",
    "status": "not_met",
-   "delivered": ["PR #43 已开"],
-   "missing": ["PR #43 处于 CHANGES_REQUESTED，未合入 dev", "超过截止时间才返回的派发仍被计为完成", "第一轮的否决没有持久化"],
-   "evidence": ["PR #43 open, CHANGES_REQUESTED", "issue #37 open"],
+   "delivered": ["PR #43 已合入 dev（合并提交 7c2886a，2026-12-25），APPROVED；issue #37 已关闭"],
+   "missing": ["此前复审指出的两处缺陷（超过截止时间才返回的派发仍被计为完成；第一轮的否决没有持久化）在合入的版本里是否已修复并有测试，这里没有核对：只读了 PR 与 issue 的状态，没有读复审正文，也没有对着这两条读代码", "没有维护者对这一条的确认"],
+   "evidence": ["PR #43 merged 2026-12-25T09:17:09Z (7c2886a)，reviewDecision = APPROVED", "issue #37 closed（2026-12-25T09:49:19Z，completed）"],
    "needed_for_met": "#37 的实现合入 dev，复审指出的两处缺陷已修复并有测试"
   },
   "issue38_dual_identity_receipts": {
