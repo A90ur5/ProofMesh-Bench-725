@@ -24,7 +24,11 @@ INT-2 的候选外形里没有位置的东西，都留在本层自己的文档�
 
 结构校验只有 INT-2 的这一套。它不再发布钉住的格式名、少了三个名字之一、或者对本层固定的一份小样给出
 与钉住的结论不同的结果（`_PROBE_*`）：报 `int2_interface_drift`，整次停下，不把它记到哪一组头上。
-小样只覆盖本层会写出的那几种写法，它之外的规则变动这里发现不了。
+小样的行由本层自己的组行函数（`snapshot_rows`）从一份固定的小输出组出来，再与写死的预期逐字比较，
+所以本层组行的写法变了，同样在这里停下，不会等到冻结或评分时算到哪一组头上。
+小样只覆盖本层会写出的那几种写法，它之外的规则变动这里发现不了；评分时另有一道（`scoring._score_arm`）：
+留存回执对上了另行留存的摘要、冻结目录里的输出就是回执钉住的那一份，而 INT-2 拒收由它重建的快照，
+那说明变的是 INT-2 或本层，同样报 `int2_interface_drift`。
 """
 
 from __future__ import annotations
@@ -71,48 +75,67 @@ CANDIDATE_NOT_FROZEN = "not_the_frozen_candidate"
 CANDIDATE_NOT_RELEASED = "item_not_in_release"
 
 
-def _probe_candidate(candidate_id: str, premises: list[str], conclusion: str) -> dict[str, Any]:
-    return {
-        "candidate_id": candidate_id,
-        "premises": premises,
-        "conclusion": conclusion,
-        "path_node_ids": [],
-        "v4_trivial_bridge": False,
-        "cross_slot_unaligned": False,
-    }
-
-
-# 接口自检用的固定小样（不是数据，也不进任何产物）：本层会写出的每一种写法各出现一次——
+# 接口自检用的固定小样（不是数据，也不进任何产物）。一份小的组输出，本层会写出的每一种写法各出现一次：
 # 有陈述的候选、两种保留标记（前提为空）、空答、拒答、超时、报错行写成的 `unmeasurable`、每行 `simple = null`。
-_PROBE_PACK = {"schema": "pm-int3/int2-interface-probe/v1", "items": [{"item_id": f"probe-{n}", "seed": 0} for n in range(1, 6)]}
-_PROBE_PARAMS = {"k": 2, "run_id": "int3/interface-probe", "model_id": "probe", "version_sha256": "0" * 64}
-_PROBE_ROWS = [
-    {
-        "item_id": "probe-1",
-        "seed": 0,
-        "status": "answered",
-        "candidates": [
-            _probe_candidate("c1", ["P"], "Q"),
-            _probe_candidate("c2", [], NOT_DERIVABLE_MARK),
-            _probe_candidate("c3", [], UNREPRESENTABLE_MARK),
-        ],
-        "simple": None,
-    },
-    *(
-        {"item_id": f"probe-{n}", "seed": 0, "status": status, "candidates": [], "simple": None}
-        for n, status in enumerate(("empty", "refused", "timeout", "unmeasurable"), start=2)
-    ),
+_PROBE_SEED = 0
+_PROBE_CANDIDATES = [
+    {"verdict": "derivable", "bridge": {"premises": ["P"], "conclusion": "Q"}, "reason_code": None, "explanation": ""},
+    {"verdict": "not_derivable", "bridge": None, "reason_code": "probe", "explanation": ""},
+    {"verdict": "derivable", "bridge": {"premises": [], "conclusion": " "}, "reason_code": None, "explanation": ""},
 ]
+_PROBE_OUTPUT = {
+    "arm": "A",
+    "seed": _PROBE_SEED,
+    "items": [
+        {"anon_id": "probe-1", "status": "answered", "candidates": _PROBE_CANDIDATES},
+        {"anon_id": "probe-2", "status": "answered", "candidates": []},
+        {"anon_id": "probe-3", "status": "refused", "candidates": []},
+        {"anon_id": "probe-4", "status": "timeout", "candidates": []},
+        {"anon_id": "probe-5", "status": "error", "candidates": []},
+    ],
+}
+_PROBE_PACK = {"schema": "pm-int3/int2-interface-probe/v1", "items": [{"item_id": f"probe-{n}", "seed": _PROBE_SEED} for n in range(1, 6)]}
+_PROBE_PARAMS = {"k": 2, "run_id": "int3/interface-probe", "model_id": "probe", "version_sha256": "0" * 64}
+# 上面那份小输出应当组出的行：逐字写死，不经 `snapshot_rows`。每条候选的 (前提, 结论)，以及每行的状态。
+_PROBE_STATEMENTS = ((["P"], "Q"), ([], NOT_DERIVABLE_MARK), ([], UNREPRESENTABLE_MARK))
+_PROBE_ROW_STATUSES = ("answered", "empty", "refused", "timeout", "unmeasurable")
+
+
+def _probe_rows() -> list[dict[str, Any]]:
+    """小样的预期行。候选标识按 `candidate_id_for` 现算（它是内容摘要，写死一串十六进制反而看不出对错）。"""
+    candidates = [
+        {
+            "candidate_id": candidate_id_for(n, candidate),
+            "premises": premises,
+            "conclusion": conclusion,
+            "path_node_ids": [],
+            "v4_trivial_bridge": False,
+            "cross_slot_unaligned": False,
+        }
+        for n, (candidate, (premises, conclusion)) in enumerate(zip(_PROBE_CANDIDATES, _PROBE_STATEMENTS), start=1)
+    ]
+    return [
+        {"item_id": f"probe-{n}", "seed": _PROBE_SEED, "status": status, "candidates": candidates if n == 1 else [], "simple": None}
+        for n, status in enumerate(_PROBE_ROW_STATUSES, start=1)
+    ]
 
 
 def _probe(real: Any) -> str | None:
-    """拿固定小样问一次：`freeze_ranked` 给出的还是不是钉住的那个快照外形，`validate` 还拒不拒收对不上题包的快照。
+    """拿固定小样问一次：本层组出的行还是不是钉住的那几行，`freeze_ranked` 给出的还是不是钉住的那个快照外形，
+    `validate` 还拒不拒收对不上题包的快照。
 
     返回 `None` 表示与钉住的一致；否则返回一句说明。
     """
-    expected = {"schema": INTERFACE, "pack_sha256": digest_obj(_PROBE_PACK), **_PROBE_PARAMS, "rows": _PROBE_ROWS}
+    rows = _probe_rows()
     try:
-        snapshot = real.freeze_ranked(_PROBE_PACK, _PROBE_ROWS, **_PROBE_PARAMS)
+        built = snapshot_rows(_PROBE_OUTPUT)
+    except Exception as exc:  # noqa: BLE001  自检里抛什么都算“结论变了”
+        return f"this adapter cannot build the pinned probe rows ({exc.__class__.__name__})"
+    if built != rows:
+        return "this adapter no longer builds the pinned probe rows"
+    expected = {"schema": INTERFACE, "pack_sha256": digest_obj(_PROBE_PACK), **_PROBE_PARAMS, "rows": rows}
+    try:
+        snapshot = real.freeze_ranked(_PROBE_PACK, built, **_PROBE_PARAMS)
         real.validate(_PROBE_PACK, expected)
     except Exception as exc:  # noqa: BLE001  自检里它抛什么都算“结论变了”，不让别人模块里的异常变成回溯
         return f"it rejects the pinned probe snapshot ({exc.__class__.__name__})"
@@ -134,7 +157,7 @@ def ranked_replay_freeze() -> Any:
 
     - 模块导入不了（改了名、被删、它自己的导入失败、这个解释器读不了它的语法）；
     - 它不再发布钉住的格式名 `SCHEMA`，或没有 `validate`、`freeze_ranked`；
-    - 它对固定小样的结论与钉住的不同（`_probe`）。
+    - 它对固定小样的结论与钉住的不同，或者本层自己由小样组出的行已经不是钉住的那几行（`_probe`）。
 
     每次调用都重新核对（小样只有 5 行，代价可以不计）：测试会把这个模块换成替身，不能记住上一次的结论。
     """
@@ -155,6 +178,22 @@ def ranked_replay_freeze() -> Any:
     if problem is not None:
         raise Int3Error("int2_interface_drift", f"research.ranked_replay.freeze: {problem}; this adapter is pinned to {pin}")
     return real
+
+
+def drift_at_score(arm: str, rejection: str) -> Int3Error:
+    """评分或复算时，INT-2 拒收了由“留存回执钉住的那份输出”重建的快照：变的是 INT-2 或本层，不是这一组。
+
+    调用方（`scoring._score_arm`）先确认两件事：留存回执对上了另行留存的摘要；冻结目录里这一组的输出和题包视图
+    就是回执钉住的那一份。同一份输入在冻结时组出了快照（回执里有它的摘要），现在却被拒收，所以不记到这一组头上。
+    工具分辨不了的另一种可能也写在细节里：回执不是本工具的 `freeze` 做的。两种情况下都什么也不评。
+    """
+    return Int3Error(
+        "int2_interface_drift",
+        f"research.ranked_replay.freeze now rejects the snapshot rebuilt from arm {arm}'s frozen output, although that output is "
+        "exactly what the anchored freeze receipt binds: INT-2 or this adapter is not what the freeze ran with "
+        "(or the receipt was not made by this tool's freeze); nothing is scored; "
+        f"this adapter is pinned to {INTERFACE_PIN['commit'][:7]}. It said: {rejection}",
+    )
 
 
 def validator_label() -> str:
@@ -286,10 +325,10 @@ def row_status(item: dict[str, Any]) -> str:
     return _STATUS_MAP[item["status"]]
 
 
-def build_snapshot(arm_output: dict[str, Any], *, pack_view: dict[str, Any], run_config: dict[str, Any]) -> dict[str, Any]:
-    """一组的冻结快照，严格符合 `pm725.ranked-replay/frozen/v1`。调用前输出文档必须已通过 `validate_arm_output`。"""
+def snapshot_rows(arm_output: dict[str, Any]) -> list[dict[str, Any]]:
+    """一组输出在 INT-2 快照里的行：本层自己的组行规则（状态映射、候选投影、`simple = null`）。接口自检也走这里。"""
     arm = arm_output["arm"]
-    rows = [
+    return [
         {
             "item_id": item["anon_id"],
             "seed": arm_output["seed"],
@@ -300,13 +339,20 @@ def build_snapshot(arm_output: dict[str, Any], *, pack_view: dict[str, Any], run
         }
         for item in arm_output["items"]
     ]
+
+
+def build_snapshot(arm_output: dict[str, Any], *, pack_view: dict[str, Any], run_config: dict[str, Any]) -> dict[str, Any]:
+    """一组的冻结快照，严格符合 `pm725.ranked-replay/frozen/v1`。调用前输出文档必须已通过 `validate_arm_output`。"""
+    arm = arm_output["arm"]
+    # 接口自检放在最前面：它连本层自己的组行函数一起核对，不过就整次停下；过了之后再碰这一组的输出。
+    real = ranked_replay_freeze()
+    rows = snapshot_rows(arm_output)
     params = {
         "k": arm_output["k"],
         "run_id": run_id_for(arm_output["status"], run_config["study_id"], arm),
         "model_id": arm_output["model_id"],
         "version_sha256": model_version_digest(run_config, arm),
     }
-    real = ranked_replay_freeze()
     _STRUCTURAL_CHECK_CALLS[CHECKER_KEY] += 1
     try:
         return real.freeze_ranked(pack_view, rows, **params)

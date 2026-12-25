@@ -3651,6 +3651,139 @@ class TestInt2Binding(_Staged):
             self.assertEqual(tree_files(run / "frozen"), tree_files(self.frozen / "frozen"))
         self.assertIs(int2_binding.ranked_replay_freeze(), ranked_freeze)  # 替身撤掉之后用的还是仓里的那一个
 
+    def test_int2_rejecting_what_the_anchored_receipt_binds_stops_the_run_instead_of_blaming_the_arms(self):
+        # INT-2 多了一条固定小样碰不到的规则（小样里的候选最多一条前提）：接口自检照过，三组的快照却都被拒收。
+        # 冻结目录里的输出就是回执钉住的那一份，所以变的不是哪一组。回执对上另行留存的摘要时整次停下；
+        # 没给摘要时工具分辨不了，照旧记到各组头上，保管端的原文里写明这一点。
+        from unittest import mock
+
+        from research.blind_three_arm import cli, scoring
+
+        def stricter(pack, frozen):
+            ranked_freeze.validate(pack, frozen)
+            for row in frozen["rows"]:
+                if any(len(candidate["premises"]) > 1 for candidate in row["candidates"]):
+                    raise ValueError("too many premises (a rule added after the freeze)")
+
+        anchor, release = self.freeze_result["freeze_receipt_sha256"], self.published["release_sha256"]
+        with mock.patch.dict(sys.modules, _fake_ranked_replay(validate=stricter)):
+            self.assertEqual(int2_binding.validator_label(), int2_binding.VALIDATOR_LABEL)  # 小样没有碰到这条规则
+            run = self.copy("frozen")
+            err = self.assertCode("int2_interface_drift", pipeline.score_phase, run, expected_freeze_sha256=anchor)
+            self.assertIn("exactly what the anchored freeze receipt binds", str(err))
+            self.assertIn("too many premises (a rule added after the freeze)", str(err))
+            self.assertIn("pinned to 8e16c9b", str(err))
+            self.assertFalse((run / "report").exists())  # 没有把三组记成 tampered 的报告留下
+            self.assertFalse((run / "custodian" / "custodian_report.json").exists())
+            self.assertEqual(sorted(_environment_records(run)), ["freeze"])
+            # 复算同理（两种范围、写不写盘都一样）。
+            for custody_only in (False, True):
+                run = self.copy("scored")
+                before = tree_files(run)
+                self.assertCode(
+                    "int2_interface_drift", pipeline.verify_phase, run, custody_only=custody_only,
+                    expected_freeze_sha256=anchor, expected_release_sha256=release,
+                )
+                self.assertEqual(tree_files(run), before)
+            # 命令行：退出码 3，带 error_code 的 JSON。
+            run = self.copy("frozen")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(cli.main(["score", "--run-dir", str(run), "--expected-freeze-sha256", anchor]), 3)
+            self.assertEqual(json.loads(out.getvalue())["error_code"], "int2_interface_drift")
+            self.assertFalse((run / "report").exists())
+            # 给错了摘要：仍然是摘要对不上，不评分，也不说成接口变了。
+            self.assertCode("expected_freeze_digest_mismatch", pipeline.score_phase, self.copy("frozen"), expected_freeze_sha256="0" * 64)
+            # 没给摘要：照旧记到各组头上（留存回执可以连输出一起被重做，工具分辨不了）。
+            run = self.copy("frozen")
+            result = pipeline.score_phase(run)
+            self.assertEqual(result["out_of_band_freeze_digest"], "not_supplied")
+            self.assertEqual(_codes(result["integrity_issues"]), {"int2_snapshot_invalid"})
+            custodian = read_json(run / "custodian" / "custodian_report.json")
+            for arm in ARMS:
+                arm_code = custodian["arms"][arm]["arm_code"]
+                # 组名只出现一次（此前是 `int2_snapshot_invalid: A: A: …`）。
+                self.assertTrue(arm_code.startswith(f"int2_snapshot_invalid: {arm}: too many premises"), arm_code)
+                self.assertTrue(arm_code.endswith(scoring.NOT_ANCHORED_HINT), arm_code)
+                self.assertEqual(_report(run)["arms"][arm]["tamper_code"], "int2_snapshot_invalid")
+            # 公开侧只有代码和组，不带这句说明。
+            self.assertEqual(_report(run)["integrity_issues"], [f"int2_snapshot_invalid: {arm}" for arm in ARMS])
+            self.assertNotIn("out-of-band", (run / "report" / "deidentified_report.json").read_text(encoding="utf-8"))
+            # 没给摘要的复算同样不停下。
+            verified = pipeline.verify_phase(run, write=False, custody_only=True)
+            self.assertEqual((verified["ok"], verified["anchored"]), (False, False))
+            self.assertIn("int2_snapshot_invalid", _codes(verified["issues"]))
+
+        # 反过来：冻结之后被改过的输出不是回执钉住的那一份。INT-2 拒收由它重建的快照时，记到这一组头上，
+        # 有没有锚都不说成接口变了；另两组照常评分。
+        def no_marker(pack, frozen):
+            ranked_freeze.validate(pack, frozen)
+            for row in frozen["rows"]:
+                if any("added-after-the-freeze" in candidate["conclusion"] for candidate in row["candidates"]):
+                    raise ValueError("a conclusion INT-2 does not accept")
+
+        run = self.copy("frozen")
+
+        def edit(doc):
+            item = next(it for it in doc["items"] if it["candidates"] and it["candidates"][0]["verdict"] == "derivable")
+            item["candidates"][0]["bridge"]["conclusion"] += " added-after-the-freeze"
+
+        _edit(_output(run, "B", "frozen"), edit)
+        with mock.patch.dict(sys.modules, _fake_ranked_replay(validate=no_marker)):
+            result = pipeline.score_phase(run, expected_freeze_sha256=anchor)
+        self.assertEqual(result["out_of_band_freeze_digest"], "matched")
+        self.assertEqual(_codes(result["integrity_issues"]), {"int2_snapshot_invalid"})
+        report = _report(run)
+        self.assertEqual([report["arms"][arm]["tamper_code"] for arm in ARMS], [None, "int2_snapshot_invalid", None])
+        arm_code = read_json(run / "custodian" / "custodian_report.json")["arms"]["B"]["arm_code"]
+        self.assertEqual(arm_code, "int2_snapshot_invalid: B: a conclusion INT-2 does not accept")
+        self.assertIsNotNone(report["arms"]["A"]["rank1_blind_verdict_counts"])
+
+    def test_the_interface_self_check_runs_this_adapters_own_row_builder(self):
+        # 小样的行由本层的组行函数组出来，再与写死的预期比：本层组行的写法变了，在自检这里就停下，
+        # 不会等到冻结时把三组都拒收，或评分时把三组都记成 tampered。
+        from unittest import mock
+
+        rows = int2_binding._probe_rows()
+        self.assertEqual(int2_binding.snapshot_rows(int2_binding._PROBE_OUTPUT), rows)
+        self.assertEqual([row["status"] for row in rows], ["answered", "empty", "refused", "timeout", "unmeasurable"])
+        self.assertEqual(
+            [(c["premises"], c["conclusion"]) for c in rows[0]["candidates"]],
+            [(["P"], "Q"), ([], "pm-int3/no-statement/v1:not_derivable"), ([], "pm-int3/no-statement/v1:unrepresentable")],
+        )
+        self.assertTrue(all(row["simple"] is None and row["seed"] == 0 for row in rows))
+        regressions = {
+            "a_status_is_mapped_differently": mock.patch.dict(int2_binding._STATUS_MAP, {"error": "error"}),
+            "a_marker_is_spelled_differently": mock.patch.object(int2_binding, "NOT_DERIVABLE_MARK", "not derivable"),
+            "a_row_gains_a_key": mock.patch.object(int2_binding, "row_status", lambda item: None),
+            "the_builder_raises": mock.patch.object(int2_binding, "project_candidate", side_effect=KeyError("bridge")),
+        }
+        for name, patched in regressions.items():
+            with self.subTest(case=name), patched:
+                err = self.assertCode("int2_interface_drift", int2_binding.ranked_replay_freeze)
+                self.assertIn("this adapter", str(err))
+                self.assertIn("pinned probe rows", str(err))
+                staged = self.copy("staged")
+                self.assertCode("int2_interface_drift", pipeline.freeze_phase, staged, now=NOW, record_arm_rejections=True)
+                self.assertFalse((staged / "frozen").exists())  # 没有把三组记成冻结时被拒收
+                self.assertCode("int2_interface_drift", pipeline.score_phase, self.copy("frozen"))
+        self.assertIs(int2_binding.ranked_replay_freeze(), ranked_freeze)
+        # 小样碰不到的组行变动（只在前提多于一条时才走样）：冻结时分辨不了，照旧是对那一组的拒收；
+        # 评分时回执对上了另行留存的摘要、输出没变，就整次停下，不记到三组头上。
+        real_distinct = int2_binding._distinct_nonblank
+
+        def duplicates_when_several(values):
+            kept = real_distinct(values)
+            return kept + kept[:1] if len(kept) > 1 else kept
+
+        with mock.patch.object(int2_binding, "_distinct_nonblank", duplicates_when_several):
+            self.assertIs(int2_binding.ranked_replay_freeze(), ranked_freeze)
+            err = self.assertCode("int2_snapshot_invalid", pipeline.freeze_phase, self.copy("staged"), now=NOW)
+            self.assertIn("invalid premises", str(err))
+            run = self.copy("frozen")
+            anchor = self.freeze_result["freeze_receipt_sha256"]
+            self.assertCode("int2_interface_drift", pipeline.score_phase, run, expected_freeze_sha256=anchor)
+            self.assertFalse((run / "report").exists())
+
     def test_adapter_rejects_every_tamper_case_through_the_real_validator(self):
         # 镜像删除之前这张表由两个用例守着：镜像给出表里的结论；真实校验函数与镜像逐条一致。
         # 现在只有真实校验函数。它必须给出表里的结论；经适配层调用时，它拒收的快照一律是 int2_snapshot_invalid，
@@ -3828,6 +3961,12 @@ class TestInt2Binding(_Staged):
         self.assertEqual(_codes(result["integrity_issues"]), {"int2_snapshot_invalid", "int2_binding_mismatch"})
         self.assertIn("int2_snapshot_invalid: A", result["integrity_issues"])
         self.assertNotIn("int2_frozen_mismatch", _codes(result["integrity_issues"]))
+        # 这份围着坏快照做的回执就算对上了另行留存的摘要，结论也不变，不会被读成“接口变了”：
+        # 由冻结输出重建的快照 INT-2 照样接受，对不上的是回执里的绑定。
+        forged = read_json(run / "custodian" / "freeze_receipt.json")["freeze_receipt_sha256"]
+        anchored = pipeline.score_phase(run, expected_freeze_sha256=forged)
+        self.assertEqual(anchored["out_of_band_freeze_digest"], "matched")
+        self.assertEqual(anchored["integrity_issues"], result["integrity_issues"])
         # 种子必须是整数：True == 1 在 Python 里成立，但布尔值不是种子。
         pack = {"items": [{"item_id": "t-1", "seed": 1}]}
         rows = [{"item_id": "t-1", "seed": 1, "status": "answered", "simple": None, "candidates": [

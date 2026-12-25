@@ -592,7 +592,7 @@ def score_phase(out_dir: str | Path, *, expected_freeze_sha256: str | None = Non
     anchor = anchor_state(expected_freeze_sha256, held.get("freeze_receipt_sha256") if isinstance(held, dict) else None)
     if anchor["state"] == "mismatch":
         raise Int3Error("expected_freeze_digest_mismatch", "custodian-held receipt differs from the digest given out of band; nothing was scored")
-    derived = derive_scores(custody, held, load_frozen(out, custody, rejected_arms(held)))
+    derived = derive_scores(custody, held, load_frozen(out, custody, rejected_arms(held)), anchored=anchor["state"] == "matched")
     envrecord.drop_previous(out, envrecord.STAGE_SCORE)  # 先删上一次的环境记录，再重写评分产物
     for rel, doc in derived["files"].items():
         dump_json(out / rel, doc)
@@ -786,7 +786,7 @@ def verify_phase(
         )
 
     frozen = load_frozen(out, custody, rejected_arms(held))
-    derived = derive_scores(custody, held, frozen)
+    derived = derive_scores(custody, held, frozen, anchored=anchors["freeze_receipt_sha256"]["state"] == "matched")
     isolation = [i for i in derived["issues"] if issue_code(i) in ISOLATION_CODES]
     int2_issues = [i for i in derived["issues"] if issue_code(i) in INT2_CODES]
     record("frozen_outputs_isolated_ok", isolation)
