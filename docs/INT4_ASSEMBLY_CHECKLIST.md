@@ -30,7 +30,7 @@
 1. INT-1、INT-2、INT-3 的 PR 都已合入 `dev`，#58（INT-1 的语义样例来源）已合入或维护者书面同意按现状验收。
 2. 总装负责人与独立复跑者检出**同一个** `dev` SHA，工作树干净（`git status --porcelain` 为空），并且各自 `git fetch` 过，本地的 `origin/dev` 就是这个 SHA。报告记录 `git.head_sha`、`git.base_sha`（`--git-base` 解析出的提交）、`git.head_on_base`、`git.dirty`，这些都参与对齐；判定时 `head_sha` 与 `base_sha` 都必须等于维护者写进门禁文件的 `dev_sha`。
 3. 三个二进制各自从这个 SHA 构建（第 4 节）；槽位 Lean 已安装（第 5 节）。
-4. Python 3.10 及以上。总装工具本身在 3.9 上能跑，但它要调用的几条仓内命令用到 3.10 才有的写法（`research/relation_evidence` 的命令行与 `export_candidates`，以及 INT-2 `research.ranked_replay`）。在低于 3.10 的解释器上，第 8、9、10 步和第 18 至 22 步记 `not_available`（`python_too_old`），不去启动；INT-2 测试文件里的用例报错时同样记 `not_available`（`python_too_old`），不算 INT-2 的失败。这样的报告不能用于判定。
+4. Python 3.10 及以上。总装工具本身在 3.9 上能跑，但它要调用的几条仓内命令用到 3.10 才有的写法（`research/relation_evidence` 的命令行与 `export_candidates`，以及 INT-2 `research.ranked_replay`）。在低于 3.10 的解释器上，第 8、9、10 步和第 18 至 22 步记 `not_available`（`python_too_old`），不去启动；INT-2 测试文件里的用例报错时同样记 `not_available`（`python_too_old`），不算 INT-2 的失败。另有一条已知的限制：`tests/test_swarm_review_packet.py` 的硬链接用例（#66）调用 `Path.hardlink_to`，这个接口 3.10 才有，3.9 上它报 `AttributeError`。第 11 步只认这一句报错原文、只在低于 3.10 的解释器上认，把这一条记 `not_available`（`python_too_old`），不把整个测试文件放过（同一个文件里别的报错照旧是 `failed`）；第 4 步的全量单测里它照样是一条报错，3.9 上那一步连同 INT-2 的用例报错本来就是 `failed`。这样的报告不能用于判定。
 5. 本清单与 `research/assembly/` 的期望值若因合入而需要调整（第 6 节的“期望”一列、门控测试清单、矩阵、INT-2 的拒绝方式），先以单独提交改好并复核，再执行。
 
 ## 3. 环境记录
@@ -106,6 +106,7 @@ Lean 的查找沿用 `research/relation_evidence/lean_slot.py` 的 `lean_command
 ```sh
 python3 -m research.assembly.cli run --out-dir <新目录> --role assembler
 python3 -m research.assembly.cli list          # 只打印步骤与命令，不执行
+python3 -m research.assembly.cli check-catalogue   # 只静态核对门控清单是否完整，不执行测试（第 7 节）
 ```
 
 - 输出目录必须是新的或空的，并且放在仓库之外（放在仓库里会让工作树变脏，报告的 `git.dirty_at_end` 会记下来，第 8 步也可能因此跑不了）。报告写到 `<新目录>/assembly-report.json` 与 `assembly-report.md`，每步的标准输出和标准错误在 `<新目录>/logs/`。
@@ -124,7 +125,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 | `skipped` | 有意没跑或只跑了一部分：未被 `--only` 选中，或测试步骤里有用例被跳过（`tests_skipped:<数>`、`tests_not_run:<数>`） |
 | `not_available` | 在这个环境或这个 SHA 上跑不了：缺二进制、缺 Lean、模块不在本 SHA、解释器太旧、前一步没通过 |
 
-非 `passed` 的步骤都带一个机器可读的原因代码和一句说明。常见代码：`binary_missing:PM_ATLAS_BIN`、`lean_unavailable`、`module_not_on_this_sha:research.ranked_replay`、`python_too_old`、`dependency_not_passed:<步骤>`、`symlink_not_permitted`、`platform_not_supported`、`permission_bits_not_enforced`、`silent_gate_unmet:<条件>`、`checkout_dirty:research`、`nonzero_exit:<码>`、`timeout`、`output_unparseable`、`digest_missing:<字段>`、`unmet_list_unreadable:<字段>`、`refusal_not_recognised`、`unittest_summary_inconsistent`、`test_id_not_found`。
+非 `passed` 的步骤都带一个机器可读的原因代码和一句说明。常见代码：`binary_missing:PM_ATLAS_BIN`、`lean_unavailable`、`module_not_on_this_sha:research.ranked_replay`、`python_too_old`、`dependency_not_passed:<步骤>`、`symlink_not_permitted`、`platform_not_supported`、`permission_bits_not_enforced`、`silent_gate_unmet:<条件>`、`checkout_dirty:research`、`nonzero_exit:<码>`、`timeout`、`output_unparseable`、`digest_missing:<字段>`、`unmet_list_unreadable:<字段>`、`refusal_not_recognised`、`unittest_summary_inconsistent`、`test_id_not_found`、`gated_catalogue_incomplete:<数>`、`hardlink_not_supported`。
 
 候选链各跳（第 17 步）、`int1.atlas_check`、`int1.score_replay` 的摘要比较要求两边都是 64 位十六进制且相等；`int1.export_inputs`、`int2.verify`、`int3.run` 要求该给的摘要都在。两边都缺（都是 `null`）不算一致：缺就是 `failed`。
 
@@ -144,7 +145,7 @@ python3 -m research.assembly.cli list          # 只打印步骤与命令，不�
 | 8 | `candidates.compare` | `{python} -m research.relation_evidence.export_candidates --amplifier-root . --amplifier-commit {head} --atlas {out}/kb_atlas.json --out {out}/e1-candidates.json`，随后与冻结候选集逐条比较 | 重新导出的 23 例 115 候选与冻结集逐条相同 | `research/` 有未提交改动：`checkout_dirty:research`；解释器低于 3.10：`python_too_old`；集合有变化：`failed`（`candidate_set_changed`），并另报共同样本 |
 | 9 | `relation_evidence.corpus` | `{python} -m research.relation_evidence.cli corpus --out-dir {out}/re-corpus` | `report_sha256 = 5518348ba7c7b8cbb7d81d6ddee61eb7d4ca508dc0f5c5d62b5274f3f9017912`；遮蔽原候选 115 条 `supported = 0`；`reconstruction_successes = 0` | 退出码 3：`lean_unavailable`；解释器低于 3.10：`python_too_old` |
 | 10 | `relation_evidence.k3` | `{python} -m research.relation_evidence.cli check --request research/relation_evidence/examples/heath-brown-k3.request.json --out-dir {out}/re-k3` | `result_sha256 = 1ebb8fc1c634cb2786754756901efc2e83676aa9f78dd16f2dd7cadf16118d20`；11 条查询：1 支持、5 冲突、5 证据不足 | 同上 |
-| 11 | `tests.gated` | `{python} -m research.assembly.unittest_probe --start-dir tests --json-out {out}/gated-tests.json <第 7 节的全部测试编号>` | 每条都执行且通过，并且真实分支确实跑了（第 7 节的静默门控） | 逐条给出结果与原因；有任何一条没跑：`skipped`（`tests_not_run:<数>`）；测试文件在而编号找不到：`failed`（该条 `test_id_not_found`） |
+| 11 | `tests.gated` | `{python} -m research.assembly.unittest_probe --start-dir tests --json-out {out}/gated-tests.json <第 7 节的全部测试编号>`；另在进程内静态扫描本检出的 `tests/test_*.py`，核对门控清单是否完整（第 7 节，不执行测试） | 每条都执行且通过，并且真实分支确实跑了（第 7 节的静默门控）；扫描的结论是清单完整（`outputs.catalogue_scan.complete = true`） | 逐条给出结果与原因；有任何一条没跑：`skipped`（`tests_not_run:<数>`）；测试文件在而编号找不到：`failed`（该条 `test_id_not_found`，整步 `tests_failed:<数>`）；清单不完整：`failed`（`gated_catalogue_incomplete:<数>`），即使清单里的用例全部通过。清单里的用例另有失败时原因代码是 `tests_failed:<数>`，扫描结果照样在输出里；探针本身没跑成时同样。扫描做不了（清单的例外写得不成形、测试目录不在）：`failed`（`output_unparseable`） |
 | 12 | `int1.run` | `{python} -m research.multi_premise.cli run --out-dir {out}/int1` | 退出码 0（现场内核重跑、校准自检全过、与已提交产物逐字节一致）。`run-status.json` 里报未过项的两个字段 `unmet_items`、`issue_acceptance` 必须在、并且是列表。INT-1 输出里的 `fixed_source_recheck`（公开样例的回执执行到哪、本次运行另外核对了什么）和 `hb-full` 的计分所依据的回执状态原样转录，工具不改判；只拿 INT-1 自己的两处说法互相对一下：`fixed_source_recheck.receipt_status` 要与 `hb-full` 计分里的回执状态是同一个词，`fixed_source_recheck.atlas_entries_binding_this_run.status` 只能是 `passed` 或 `not_run`（固定在 `catalog.INT1_ATLAS_THIS_RUN_STATUSES`） | `module_not_on_this_sha:research.multi_premise`；退出码 3：`lean_unavailable`。未过项的字段缺失、是 `null` 或不是列表：`failed`（`unmet_list_unreadable:<字段>`），读不出不当成“没有”。INT-1 自己报图谱核对 `failed`、两处回执状态不同，或 `fixed_source_recheck` 整块不在：`failed`（`expectation_mismatch:fixed_source_recheck.<字段>`） |
 | 13 | `int1.atlas_check` | `{python} -m research.multi_premise.cli atlas-check` | 退出码 0，重新索引的 `atlas_entries_sha256` 是 64 位十六进制且与样例声称的一致 | `PM_ATLAS_BIN` 未提供：`binary_missing:PM_ATLAS_BIN`（工具自己先查，不启动命令）。二进制在而命令仍以 3 退出：`failed`（`nonzero_exit:3`） |
 | 14 | `int1.recheck` | `{python} -m research.multi_premise.cli recheck --out {out}/int1-recheck.json` | 退出码 0，内核导出取自现场，并且回执的状态与工具逐项读到的内容相符。工具把回执里的子项逐项读一遍：`checks` 列表里的，加上顶层按名字单列的（清单固定的两个附加项 `catalog.INT1_ADDITIONAL_CHECKS`、回执顶层四份清单里点到的、顶层任何带 `status` 的对象）。两种写法各读各的：一个编号在 `checks` 里读到了，顶层同名的那一份照样读、照样算一项，两处的状态都进入下面的推算；顶层有这个名字却不是带状态的对象，算读不出。**期望的状态由读到的内容推出，不取自回执顶层的清单**：读到的每一项都是 `passed`、没有读不出的，才能是 `passed`；只要有一项不是 `passed`（没有执行、不适用、别的词）或读不出，就只能是 `required_checks_passed`（必过项全过，**不是整体通过**）。两个值固定在 `catalog.INT1_RECEIPT_STATUS`。另外逐条核对：7 个必过项（`catalog.INT1_REQUIRED_CHECKS`，加上回执自己声明的）逐项 `passed`；逐项里没有 `failed`；每一项的状态都是清单里的词（`passed`、`failed`、`not_run`、`not_available`、`not_applicable`）；点了名的子项都读得出状态；同一个编号不读到两次（`checks` 里写两遍算，`checks` 里一份、顶层又单列一份也算：一个子项只用一种写法）；逐项读到的未执行项（连同状态）、不适用项、已执行项，分别与回执顶层的 `unexecuted_checks`、`not_applicable_checks`、`executed_checks` 是同一批。INT-1 输出的 `fixed_source_recheck` 原样转录，并与回执对一下：它转述的 `receipt_status` 要等于回执的状态，本次运行的图谱核对只能是 `passed` 或 `not_run`。回执顶层的四份清单原样记在 `receipt_coverage`，工具逐项读到的条数、通过数、不是 `passed` 的子项、读不出的子项和读到不止一次的编号记在 `receipt_checks`；都不改判。这一步通过而回执不是整体通过时，判定另记一条待签认项，编号写在 Markdown 报告的回执一节（第 13 节）。带不适用项的回执在这里不能是 `passed`：公开样例的记录带图谱摘要，INT-1 `b820c9c` 对它不会给出不适用项，将来若有，先改 `catalog` 并复核 | 退出码 3 且内核导出取自证据包文件（`committed_artifact`、`supplied_bundle_file`）：`lean_unavailable`。内核导出取自现场而仍以 3 退出（回执是 `not_run`）：`failed`（`nonzero_exit:3`）。回执写 `passed` 而逐项读到的不全是 `passed`（不论顶层清单怎么写），或状态是 `failed`、`not_run`：`failed`（`expectation_mismatch:receipt_status`）；必过项没过或不在回执里：`failed`（`expectation_mismatch:required_checks_not_passed`）；子项的状态是清单之外的词：`failed`（`expectation_mismatch:receipt_items_unknown_status`）；附加项被拿掉或不是带状态的对象：`failed`（`expectation_mismatch:receipt_items_unreadable`）；同一个编号读到两次（`checks` 里两遍，或 `checks` 与顶层各一份）：`failed`，对不上的期望里有 `receipt_items_duplicated`（原因代码取第一条对不上的期望；顶层那一份没有执行或失败而回执写 `passed` 时，原因代码是 `expectation_mismatch:receipt_status`）；顶层清单与逐项读到的不是同一批：`failed`（`expectation_mismatch:unexecuted_checks_listed`、`not_applicable_checks_listed`、`executed_checks_listed`）；回执没有执行范围清单：`failed`（`output_unparseable`） |
@@ -218,7 +219,44 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 
 **静默门控。** 有些用例缺条件时不跳过，而是改走替身分支或提前返回，unittest 照样报 `ok`。只看“有没有跳过”会把它们当成真实分支已执行。清单里用 `silent_gates` 标出这类条件（三个二进制的环境变量名，或 `symlink`）；条件不满足时，工具把这条用例记 `not_available`（`silent_gate_unmet:<条件>`），不算通过。符号链接权限由 `env.capture` 在输出目录里实测。
 
-清单是否完整由测试守着：`tests/test_int4_assembly.py` 扫描 `tests/` 下所有测试文件的源码，凡是用例本身、它调用的辅助函数、所在类的装饰器或 `setUp` 里出现 `skipTest`/`skipIf`/`skipUnless`、`symlink`/`symlink_to` 或三个二进制的环境变量名的，都必须在清单里；碰到二进制或符号链接的，清单里必须声明对应的门控。有两种写法不算碰到二进制：文档字符串里提到变量名；只为把变量拿掉的引用（`os.environ.pop("PM_ATLAS_BIN", …)`、`k != "PM_ATLAS_BIN"`）。INT-1 的命令行测试默认把 `PM_ATLAS_BIN` 拿掉，好让结果不随本机装的 pm-atlas 而变；只有显式要求留着本机二进制的调用（`ambient_pm_atlas=True`）才算碰到。拿掉的那一句套在扫描看不懂的条件里时，照旧算门控迹象。INT-1/2/3 合入后它们的测试文件也在扫描范围内。扫描会看到四条不是门控的用例（三条自己把环境变量改掉来测解析逻辑，或只把二进制当占位参数；一条是 INT-1 专测“默认不读本机的 pm-atlas”的用例），在测试里逐条列为例外。另有一条 INT-1 用例把变量指向自己写的替身脚本：它按平台门控收在清单里，这一项二进制迹象单独豁免。扫描看不到的门控形式（例如通过别的模块间接读环境变量）仍然可能漏掉，所以第 4 步的 `uncatalogued_skips` 检查照旧保留。
+**清单是否完整，在总装时核对，不由仓库的单测守着。** 第 11 步在补跑清单里的用例之外，另做一遍静态扫描（`research/assembly/gate_scan.py`）：读被总装的这个检出里 `tests/test_*.py` 的源码，只用 `ast` 解析，不导入、不执行任何测试，也不看本机有没有二进制、Lean 或符号链接权限，所以同一个检出在哪台机器上扫出来的都一样。凡是用例本身、它调用的辅助函数、所在类的装饰器或 `setUp`/`setUpClass` 里出现 `skipTest`/`skipIf`/`skipUnless`、`symlink`/`symlink_to` 或三个二进制的环境变量名的，都算带门控迹象。有两种写法不算碰到二进制：文档字符串里提到变量名；只为把变量拿掉的引用（`os.environ.pop("PM_ATLAS_BIN", …)`、`k != "PM_ATLAS_BIN"`）。INT-1 的命令行测试默认把 `PM_ATLAS_BIN` 拿掉，好让结果不随本机装的 pm-atlas 而变；只有显式要求留着本机二进制的调用（`ambient_pm_atlas=True`）才算碰到。拿掉的那一句套在扫描看不懂的条件里时，照旧算门控迹象。这些规则与 `0.7.0` 及之前写在测试文件里的扫描器相同，只是换了地方。
+
+扫描结果与清单对照，写进报告确定性段的 `steps[tests.gated].outputs.catalogue_scan`（几个计数另在 `totals.gated_catalogue_scan`；第 11 步没有执行时后者是 `null`，Markdown 写“未运行……清单是否完整没有核对”）：
+
+| 字段 | 含义 | 有条目时 |
+| :--- | :--- | :--- |
+| `uncatalogued` | 扫描看到门控迹象、清单里却没有的用例（清单过期）。每条带它的迹象 | 清单不完整 |
+| `undeclared_signs` | 清单按编号收了这条用例，但它碰到的二进制或符号链接没有写在 `gate` 或 `silent_gates` 里（静默门控漏标）。会跳过本身不用声明；整类收录的条目没有逐条的 `gate`，不核对 | 清单不完整 |
+| `ids_not_found` | 清单里的编号所在的测试文件在这个检出上，文件里却没有这个类名或方法名（改名或删除）。只在这个文件里找名字，方法定义在同一个文件的基类里也算在；测试文件不在的编号不查 | 清单不完整 |
+| `unreadable_files` | 读不了或解析不了的测试文件：里面有没有带门控的用例，不知道 | 清单不完整 |
+| `stale_exceptions` | 例外清单里对不上的条目（见下） | 只记录、只提示 |
+
+另有 `complete`（前四份都是空的才是 `true`）、`files_scanned`、`files_excluded`、`gated_tests_seen`、`catalogue_entries`、`exceptions`（三份例外各几条）和 `seen_sha256`（扫描看到的全部用例及其迹象的摘要）。列表都按编号或文件名排序，不含路径。两份报告的扫描结果不同，`compare` 会在这些字段上报不一致；两边缺的是同一批时字段一致，但第 11 步两边都是 `failed`，结论是 `match_with_gaps`，不是 `match`。
+
+- 清单不完整（`complete = false`）时，第 11 步 `failed`，原因代码 `gated_catalogue_incomplete:<条数>`，**即使清单里的用例全部执行并通过**：清单外的带门控用例，真实分支跑没跑，这一步没有逐条核对过。`run` 因此以退出码 1 结束；判定里有 `step_failed:tests.gated`（负面事实），不完整的每一条另外点名（第 13 节）。
+- 清单里的用例本身有失败时，这一步的原因代码仍是 `tests_failed:<数>`（例如编号找不到，那一条是 `test_id_not_found`）；扫描结果照样写在输出里，判定照样逐条点名。`ids_not_found` 是静态的预检，逐条的结论仍以探针为准。
+- 清单不完整、清单里的用例又有没跑的：原因代码是 `gated_catalogue_incomplete:<条数>`（失败压过“没跑”），没跑的逐条在 `outputs.tests` 里。
+
+**例外是数据，写在 `gated_tests.json` 的 `scan_exceptions` 里，逐条带理由**（此前写死在测试文件里）。三份：`excluded_files` 是不扫描的测试文件，现在只有本单自己的 `test_int4_assembly.py`（它的门控只在 `RealStepTests`，清单里按整类收录；其余用例用假进程和写在字符串里的样本，源码里的变量名与 `symlink` 字样不是门控）；`seen_but_not_gated` 是扫描看得到迹象但不是门控的用例，现在四条（三条自己把环境变量改掉来测解析逻辑，或只把二进制当占位参数；一条是 INT-1 专测“默认不读本机的 pm-atlas”的用例）；`stand_in_binary` 是已经按别的门控收在清单里、所碰的二进制变量指向用例自带替身脚本的用例，现在一条（INT-1 的，按平台门控收录），`signs` 写明豁免的是哪一项。没有理由、写得不成形的例外是错误，不当成“没有例外”：第 11 步 `failed`（`output_unparseable`），`check-catalogue` 以 2 退出。
+
+**对不上的例外只提示，不让这一步失败。** 例外清单里的条目对不上时（它点名的用例所在的文件在，扫描在这个编号上却看不到迹象：改名、删除，或不再碰门控；`stand_in_binary` 豁免的迹象已经看不到；或它点名的编号清单里没有按编号收录），报告在 `stale_exceptions` 里逐条记下，Markdown 的“门控测试”一节和 `check-catalogue` 逐条打印，第 11 步的状态不变，判定也不把它算作阻塞项。测试文件不在本检出上的例外不算对不上。这样定的理由：
+
+1. 例外按编号逐条匹配。对不上的条目在这个检出上豁免不了任何用例，所以“扫描看到的带门控用例都在清单里”对这个 SHA 照样成立；把它记成失败，等于对被总装的代码说了一句不属实的话，四个场次还会因此 `no_go`。
+2. 让它失败会把这次拆掉的耦合原样装回来：别人给一条本来就不是门控的用例改个名，总装就失败，而要改的只是本单的一份 JSON。
+3. 它留下的风险是：以后有人用同一个编号新写一条真带门控的用例，会被这条旧例外放过。这个风险不是过期才有的：例外按编号、不按内容，没过期的例外在用例改了内容之后同样会放过它。守这一类的是复核人看例外清单里每条的理由，以及缺条件的环境里第 4 步的 `uncatalogued_skips`（只有真跳过时才看得到）。
+4. 只提示不等于看不见：它在确定性段里，两份报告在这里不同，`compare` 报不一致。清单的维护者看到之后把条目删掉或改正。
+
+**`check-catalogue`：给清单维护者的静态检查。**
+
+```sh
+python3 -m research.assembly.cli check-catalogue [--tests-dir 目录] [--catalogue 文件] [--json]
+```
+
+它做的就是第 11 步里的那一遍扫描，不执行任何测试，不启动子进程，不写报告（在作者的机器上约一秒）。默认对着本检出的 `tests/` 和 `research/assembly/gated_tests.json`；逐条打印上表的五份清单（`UNCATALOGUED`、`UNDECLARED`、`ID-NOT-FOUND`、`UNREADABLE`、`STALE-EXCEPTION`）和一行结论，`--json` 打印与报告里 `outputs.catalogue_scan` 同形的 JSON。退出码：`0` 清单完整，`1` 不完整，`2` 用法错误，或测试目录、清单文件不可用。对不上的例外只打印，不影响退出码。别的模块新增、改名或删除带门控的用例之后，先跑它，把清单改到退出码 0，再总装。
+
+**为什么不放在单测里。** `0.7.0` 及之前，这项检查是 `tests/test_int4_assembly.py` 里的一条用例，对着仓库里所有测试文件断言；旁边另一条断言清单里的编号都在测试文件里。于是任何人在任何测试文件里新增一条会跳过的用例，或者给清单里的一条用例改名，整个仓库的单测就变红，直到有人来改本单的清单；合入前的预演里遇到过两次，`dev@84fbd75` 上又遇到一次（第 16 节）。清单是否完整是“这一次总装核对了哪些带门控的用例”的性质，应当由总装对着被总装的 SHA 回答。现在单测只在合成的测试树上验证扫描、第 11 步、报告、对齐、判定和 `check-catalogue` 的行为，另核对清单文件自己的形状（分组、推断的 6 + 1、编号不重复、例外带理由）；它们不读别人的测试文件。`RealStepTests` 里有一条对真实的 `tests/` 跑 `check-catalogue`，只核对命令跑得通、两遍输出相同、退出码与打印的结论一致，**不断言清单完整**。
+
+扫描看不到的门控形式（例如通过别的模块间接读环境变量，或硬链接、目录权限位这类没有固定写法的条件）仍然可能漏掉，所以第 4 步的 `uncatalogued_skips` 检查照旧保留。
 
 规则：
 
@@ -228,6 +266,8 @@ issue 写的是“补跑本次 6 个 pm-atlas 相关跳过和 1 个符号链接�
 - `test_m1_atlas_and_amplifier` 的两条在找不到 pm-atlas 时是报错（`FileNotFoundError`），不是跳过。只有在 `PM_ATLAS_BIN` 确实未设置且报错信息是找不到二进制时，才记 `not_available`（`binary_missing:PM_ATLAS_BIN`）；其它报错一律 `failed`。
 - 第 4 步的全量测试会另外列出所有被跳过的用例。其中不在本清单里的，报告在 `totals.uncatalogued_skips` 单列，判定时算缺项；应当把它们补进清单。
 - 报告的 `totals.gated_tests` 同时给出执行数、跳过数、不可用数，并把推断的 6 + 1 单独汇总。
+- 报告的 `totals.gated_catalogue_scan` 给出清单完整性扫描的结论与各份清单的条数；逐条在第 11 步的 `outputs.catalogue_scan`，Markdown 的“合计”一节有一行，“门控测试”一节逐条列出。
+- #66 的硬链接用例在文件系统不支持硬链接时跳过，原因代码 `hardlink_not_supported`。它的跳过原文后面跟着操作系统的报错和临时路径，所以这个关键词排在最前，路径里碰巧有“Lean”“pm-atlas”这类字样时不会被认成缺 Lean 或缺二进制。INT-3 那几条“不能创建符号链接或硬链接”的跳过仍记 `symlink_not_permitted`。
 
 ## 8. 23 例 115 候选的复跑与共同样本
 
@@ -433,6 +473,8 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 | `step_skipped:<步骤>`、`step_not_available:<步骤>`、`step_missing:<步骤>` | 步骤没执行，或报告里没有这一步 |
 | `matrix_row_not_available:<行>` | 矩阵有行取不到实际值 |
 | `uncatalogued_skip:<用例>` | 全量测试里有清单之外的跳过 |
+| `gated_test_uncatalogued:<用例>`、`gated_sign_undeclared:<用例>`、`gated_catalogue_id_not_found:<编号>`、`gated_scan_file_unreadable:<文件>` | 第 11 步的门控清单完整性扫描里不完整的每一条（第 7 节）。这时第 11 步自己是 `failed`，另有负面事实 `step_failed:tests.gated`；这几条只是把缺的是什么点出来 |
+| `gated_catalogue_scan_unreadable` | 第 11 步执行了，报告里却没有成形的扫描结果（`0.8.0` 之前的工具出的报告，或这一块被改过、`complete` 与清单对不上）。读不出不等于清单完整。第 11 步没有执行时不记这一条，那时已有步骤自己的阻塞项 |
 | `partial_run`、`nested_run`、`report_not_from_assembler` | 报告带 `--only`、出自嵌套运行、或不是 `assembler` 的 |
 | `no_git_head`、`worktree_dirty`、`head_moved_during_run` | 没有 HEAD、开始或结束时工作树不干净、运行中 HEAD 变了 |
 | `git_base_unresolved`、`head_not_on_git_base` | 基线引用解析不到；HEAD 不在基线分支上（合入前的分支、临时合并） |
@@ -466,7 +508,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 
 1. 报告来自 `assembler`，不带 `--only`，工作树自始至终干净，第 6 节的 26 步全部 `passed`。
 2. 报告的基线引用是默认的 `origin/dev`，HEAD 在基线分支上，HEAD 与基线提交都等于门禁 `int_modules_merged_same_sha` 里登记的 `dev_sha`。
-3. 矩阵每行与预期一致；`totals.uncatalogued_skips` 为空；确定性段没有被替换的路径。
+3. 矩阵每行与预期一致；`totals.uncatalogued_skips` 为空；第 11 步的门控清单完整性扫描读得出，结论是完整；确定性段没有被替换的路径。
 4. 模块报未过项的四个字段都读得出，编号没有重复，未过项全部由维护者点名签认；固定源复核回执不是整体通过时，判定另记的那一条也已签认。
 5. 给了复跑报告，对齐结论是 `match`，角色是一份 `assembler`、一份 `rerunner`，不是同一次运行的副本，并且它的 `report_sha256` 等于门禁 `independent_rerunner` 里登记的 `rerun_report_sha256`。
 6. 门禁快照的 `snapshot.confirmed = true`，`confirmed_on` 不早于 `checked_on`，也不早于判定日期减去 `max_age_days`（默认 0，即当天确认；最多 7）；判定日期是今天。
@@ -502,7 +544,7 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 1. 双方的 `dev` SHA（应相同）、基线提交、HEAD 是否在基线上，以及工作树状态。
 2. 环境：操作系统、Python、cargo 与 rustc 版本、Lean 版本与 githash、三个二进制的构建命令与各自的散列。
 3. 每一步的命令、退出码、状态、原因代码、耗时。
-4. 执行数与跳过数并列：步骤（通过、失败、跳过、不可用各多少），全量测试，门控测试（含推断的 6 + 1）。每个没跑的都有原因。
+4. 执行数与跳过数并列：步骤（通过、失败、跳过、不可用各多少），全量测试，门控测试（含推断的 6 + 1）。每个没跑的都有原因。门控清单完整性扫描的结论（扫描了几个文件、看到几条带门控迹象的用例、清单是否完整）；不完整时逐条列出，对不上的例外也列出。
 5. 23/115 一节的全部字段；集合若变化，另报共同样本。
 6. 矩阵七类的预期与实际；偏离的行与退回的责任模块。
 7. 候选 `hb-full` 的六跳摘要；固定源复核回执的状态（`required_checks_passed` 不写成“通过”）、INT-1 列出的已执行与未执行项、逐项检查的条数与通过数。
@@ -553,6 +595,8 @@ python3 -m research.assembly.cli decide --report <总装报告> --gates <门禁�
 提交之前又有一轮自动复核（第四轮，由另一个模型做，见“复核中发现并已处理的问题”里讲第四轮的那一段），之后工具版本升为 `0.7.0`。模块在不在本 SHA 上改为只看检出目录；`run` 在所有步骤之前核对子进程只从本检出导入 `research`，不是就以退出码 2 结束、不出报告（第 3 节）。报告的确定性段多了 `child_imports`（两个字段），`local` 段多了同名的一块，所以 `0.7.0` 的 `deterministic_sha256` 与 `0.6.0` 的不同。步骤、期望、门控清单和判定规则都没有改。下面各小节和前三次合并预演的读数都是在 `0.6.0` 或更早的版本上量的，没有在 `0.7.0` 上重跑；`0.7.0` 上的读数只在“第四次合并预演”和“第五次合并预演”里。
 
 `0.7.0` 之后工具版本没有再升。INT-1 在又一轮复核之后有改动（`b820c9c` 变为 `4f24c2e`；INT-3 仍是 `914ae11`，PR #63 仍是 `353b662`），本分支跟着改了一处：`bde09dc` 给门控清单补上 INT-1 新增的两条要槽位 Lean 的用例（43 项变 45 项，展开后 62 条变 64 条），并把代码注释里写的 INT-1 提交号改成新的。工具的期望、步骤和失败方向都没有改，测试文件没有改，报告也没有多出工具自己的字段，所以版本号没有动。同是 `0.7.0`，`bde09dc` 之前的门控清单是 43 项，之后是 45 项，`tests.gated` 的用例数和命令行因此不同，`deterministic_sha256` 也不同。这之后的读数只在“第五次合并预演”里。
+
+2026-12-25 工具版本升为 `0.8.0`（见下面“门控清单的完整性改在总装时核对”）。第 11 步多做一遍门控清单的完整性扫描，报告的确定性段多了 `steps[tests.gated].outputs.catalogue_scan` 与 `totals.gated_catalogue_scan`，所以 `0.8.0` 的 `deterministic_sha256` 与 `0.7.0` 的不同；同一份 `0.7.0` 的报告（第 11 步执行过的）在 `0.8.0` 的 `decide` 下多一条证据缺口 `gated_catalogue_scan_unreadable`。`python_too_old` 的说明文字多了半句，新增原因代码 `gated_catalogue_incomplete:<数>` 与 `hardlink_not_supported`。步骤仍是 26 步，顺序、原有的期望、报告字段、状态和退出码都没有改。本文此前各小节的读数都是在 `0.7.0` 或更早的版本上量的，没有在 `0.8.0` 上重跑。
 
 **本分支，三个二进制与槽位 Lean 齐备，Python 3.13.18。** 退出码 3，162 秒。
 
@@ -848,6 +892,34 @@ INT-1 改动之后，工具有一处没有跟上，在本分支改了；它不�
 
 - INT-1 `4f24c2e` 在自己的报告（`limits`，现在 15 条）和说明文档里写明还有一类会误收的自由陈述没有处理：隐式参数与实例参数指向某条前提时，打印出来的文本不留记号，两条不同的陈述会被当成同一条。按 INT-1 的说明，已提交的语料里没有真实样例：证据包里的 48 条声明在内核里查过（隐式参数与实例参数也算在内），0 条是这种情形。这一条只写在 `limits` 里，不在 `unmet_items` 或 `issue_acceptance` 里；工具只转录后两个字段，所以它**不在**本工具的报告里，也不进判定。要不要把它算作开测之前的阻塞项，由维护者看 INT-1 的文档决定，工具不替人判断。
 - 第三次预演记下的其它事项没有变化：#58 合入之前 INT-1 的三处（`depends_on_unmerged_pr58`、回执里的 `upstream_recheck_from_source = not_available`、`fixed_source_recheck_not_fully_executed`）一直在；PR #63 仍是 `353b662`，README 里的 F 不受测试保护，拒绝方式是未捕获的 `ValueError`。
+
+### 门控清单的完整性改在总装时核对（2026-12-25）
+
+**这一小节记的是工具的一次改动和它的起因，不是验收运行，也不是独立复跑。** 本小节写入时，还没有在带这次改动的提交上跑过 26 步，读数不记在这里。
+
+起因：本单经 #77 合入之后，`dev@84fbd75` 上本单的测试文件失败 1 条，`test_every_gate_seen_in_the_test_tree_is_in_the_catalogue`。它扫描仓库里所有的 `tests/test_*.py`；#66 合入的 `test_swarm_review_packet.ReviewPacketTests.test_linked_copy_rejected` 靠硬链接，文件系统不支持时跳过，门控清单里没有它。#77 的 CI 是在 #66 合入之前跑的，所以合入前没有发现。`4b352d6` 把这一条补进清单（45 项变 46 项），那条用例恢复通过。
+
+这是同一件事第三次发生：第三次、第五次合并预演里（`1a3fb45`、`adefddf`），别的模块新增带门控的用例之后，也是这条用例失败、补清单了事。前两次在合入前的预演分支上，只有本单的作者看得到；这一次在 `dev` 上，表现为整个仓库的单测变红，而红的原因是别人的 PR 里一条写得没有问题的用例。旁边的 `test_gated_catalogue_lists_the_inferred_six_plus_one_and_its_ids_exist` 是反方向的同一种耦合：别人给清单里的一条用例改名，仓库的单测同样变红。补清单治不了这个：只要这两条断言还对着整棵测试树，下一个新增或改名带门控用例的 PR 还会遇到。
+
+改动（工具版本 `0.8.0`，规则见第 7 节）：
+
+- 扫描器从测试文件移到 `research/assembly/gate_scan.py`，扫描规则没有改。测试里写死的两份例外（“看得到但不是门控”四条、“替身二进制”一条）和“不扫描本单自己的测试文件”移进 `gated_tests.json` 的 `scan_exceptions`，逐条带理由。
+- 第 11 步对着被总装的检出做这遍扫描，结果写进报告的确定性段。清单不完整时这一步 `failed`（`gated_catalogue_incomplete:<数>`），`run` 以 1 退出，判定到不了 `go`。清单里的编号在文件里找不到，原有的行为不变（探针报 `test_id_not_found`，整步 `tests_failed:<数>`），扫描另在 `ids_not_found` 里静态地列出来。对不上的例外只记录和提示（理由见第 7 节）。
+- 新增子命令 `check-catalogue`：只做这遍静态扫描，不执行测试；清单完整退出码 0，不完整 1，用法或输入不可用 2。
+- `decide` 新增五个证据缺口代码（第 13 节）：四类不完整的条目各一个，逐条点名；第 11 步执行了而报告里读不出扫描结果时一个（`0.8.0` 之前的工具出的报告就是这样）。
+- 单测不再读别人的测试文件：上面两条用例改写为在合成的测试树上验证扫描与对照、第 11 步的四种情形（完整、清单外的用例、没有声明的门控、对不上的例外）、报告、对齐、判定和 `check-catalogue`；清单文件自己的形状（推断的 6 + 1、分组、编号不重复、例外带理由、`RealStepTests` 整类收录）仍在单测里核对。本单的测试文件从 98 条变为 118 条。
+- 顺带处理对 `4b352d6` 的两条复核意见。其一，硬链接用例的跳过原文（`filesystem lacks hard links: …`，后面是操作系统的报错和临时路径）此前归不了类，记 `skip_reason_unclassified`；路径里碰巧有“Lean”“pm-atlas”字样时还会被认成 `lean_unavailable` 或 `binary_missing:PM_ATLAS_BIN`。现在有专门的原因代码 `hardlink_not_supported`，关键词排在最前。其二，这条用例调用 `Path.hardlink_to`（3.10 才有），3.9 上报 `AttributeError`，第 11 步此前记 `failed`（`test_error`）；现在只认这一句报错原文、只在低于 3.10 的解释器上认，记 `not_available`（`python_too_old`），没有把整个测试文件列进 `catalog.MODERN_PYTHON_TEST_MODULES`（那样会连别的报错一起放过）。第 4 步的全量单测在 3.9 上照旧失败（第 2 节）。
+
+没有改的：26 步及其顺序与编号；原有的报告字段、四种状态、各子命令原有的退出码；原有的原因代码（只有 `python_too_old` 的说明文字多了半句）；门控清单的 46 项；矩阵、候选链、对齐和四个场次的最低门禁。
+
+提交之前在工作树上核对过的（都不是验收结果）：对真实的 `tests/`，`check-catalogue` 退出码 0，扫描 37 个文件（本单的测试文件按清单不扫描），看到带门控迹象的用例 63 条，Python 3.13 与 3.9 上 `seen_sha256` 相同；把 `tests/` 复制到仓库之外、加一个带 `PM_ATLAS_BIN` 跳过的测试文件，对着那份副本 `check-catalogue` 退出码 1，`UNCATALOGUED` 一行点名那条用例。
+
+仍然如实留着的：
+
+- 扫描是静态的，只认第 7 节列的那几种迹象。靠硬链接、目录权限位、别的模块间接读环境变量的门控，扫描看不到；这次的 #66 用例是因为它会 `skipTest` 才被看到。这类漏网的要等第 4 步在缺条件的环境里真的跳过，才出现在 `uncatalogued_skips` 里。
+- 完整性从“每次推送都查”变成“总装时查，或有人跑 `check-catalogue` 时查”。两次总装之间清单可以是过期的，没有任何东西会提醒；过期的清单会让下一次总装的第 11 步失败。这是有意的取舍。
+- 例外按编号，不按内容：被例外放过的用例以后改成真带门控，扫描不会发现（第 7 节）。
+- 本文第 0 节与本节开头“今天的状态”写的仍是合入之前的情形，这次没有改写。
 
 ### 复核中发现并已处理的问题
 
