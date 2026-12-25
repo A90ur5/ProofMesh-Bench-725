@@ -1,6 +1,6 @@
 """冻结回执：评分之前，把三组的有序输出与当时的发布、配置一起钉死。
 
-每组绑定：匿名题号及其顺序、逐条候选摘要（有序）、用量摘要、k、种子、模型与版本摘要、
+每组绑定：匿名题号及其顺序、逐条候选摘要（有序）、用量摘要、没有作答的行自报的原因的摘要、k、种子、模型与版本摘要、
 运行配置摘要、三组可见包摘要、发布策略、输出目录的文件清单，以及 INT-2 冻结快照的绑定
 （`int2_binding`：快照摘要 `frozen_sha256` 和每条候选的元组索引，见 `int2_binding.py`）。
 回执写两份：`frozen/freeze_receipt.json`（评测方）和 `custodian/freeze_receipt.json`（保管端留存）。
@@ -200,6 +200,10 @@ def _candidate_signature(arm_freeze: dict[str, Any]) -> str:
     return digest_obj([[it["anon_id"], it["status"], it["candidate_sha256s"]] for it in arm_freeze["items"]])
 
 
+# 没有自报原因的行在回执里记的摘要（`arm_io.item_content_digests` 对 `null` 求的摘要）。
+_NO_STATUS_REASON_SHA256 = digest_obj(None)
+
+
 def compare_with_held(arm: str, recomputed: dict[str, Any], held_receipt: dict[str, Any]) -> tuple[str | None, dict[str, str]]:
     """把“由冻结目录现存输出重算的冻结记录”与保管端留存的回执逐项比对。
 
@@ -235,12 +239,18 @@ def compare_with_held(arm: str, recomputed: dict[str, Any], held_receipt: dict[s
             per_item[item["anon_id"]] = "candidate_order_changed" if same_set else "candidates_changed_after_freeze"
         elif item["status"] != want["status"]:
             per_item[item["anon_id"]] = "status_changed_after_freeze"
-        else:
+        elif item["status_reason_sha256"] != want.get("status_reason_sha256", _NO_STATUS_REASON_SHA256):
+            # 自报的原因在冻结后被改、被去掉，或冻结时没有而后来加上。
+            # 留存条目里没有这一项的，是加这个字段之前的版本做的回执：那时的输出不可能带原因，按“没有原因”比。
+            per_item[item["anon_id"]] = "status_reason_changed_after_freeze"
+        elif item["usage_sha256"] != want["usage_sha256"]:
             per_item[item["anon_id"]] = "usage_changed_after_freeze"
+        # 其余：这一题的内容逐项相同，只是两边条目的键不一样（回执是别的版本做的）。不记到这一题头上，
+        # 由下面的组级判断处理：那里一定给出一个组级代码，这一组照样整组记 tampered。
     if not per_item:
         if recomputed["int2_binding"] != held["int2_binding"]:
             # 输出逐题都没变，但回执里记的 INT-2 绑定不是这些输出给出的那一份
-            # （回执是按别的题包视图、别的冻结格式版本做的，或者绑定被单独改过）。
+            # （回执是按别的题包视图、别的冻结格式版本或别的接口提交做的，或者绑定被单独改过）。
             return f"int2_binding_mismatch: {arm}", {}
         # 逐题内容都一致，但文档别处或缓存文件变了（例如冻结后往 cache/ 里塞了文件）。
         return f"output_files_changed_after_freeze: {arm}", {}

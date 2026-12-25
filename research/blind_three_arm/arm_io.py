@@ -2,6 +2,7 @@
 
 输入：`arms/<组>/input/` 是 `public/` 的逐字节副本，内容不含组标签，所以三份目录摘要相同。
 输出：`arms/<组>/output/arm_output.json`（每个匿名题号一行、候选有序）外加可选的 `cache/` 文件。
+没有作答的行（超时、报错、拒答）可以带一项 `status_reason`：这一组自己写的原因，原样保留，不参与判分和计费。
 
 目录布局（`check_arms_layout`）：`arms/` 下只能有三个组目录，每个组目录下只能有 `input/` 与 `output/`。
 
@@ -52,6 +53,11 @@ _DOC_KEYS = {
     "items",
 }
 _ITEM_KEYS = {"anon_id", "status", "candidates", "usage"}
+# 可选键：没有作答的行（`timeout` / `error` / `refused`）自报的原因。不给就不写这个键，或写 `null`；两种写法等价。
+STATUS_REASON_KEY = "status_reason"
+_ITEM_OPTIONAL_KEYS = {STATUS_REASON_KEY}
+# 原因是一组自己写的自由文本，要有上限：按 UTF-8 编码后的字节数算。
+STATUS_REASON_MAX_BYTES = 1024
 _CANDIDATE_KEYS = {"verdict", "bridge", "reason_code", "explanation"}
 _USAGE_KEYS = {"model_id", "tokens_used", "tokens_estimated", "duration_ms", "attempts", "overhead"}
 # 输出侧不扫 answer_text：答对的候选本来就会写出答案里的结论。
@@ -125,7 +131,7 @@ def validate_arm_output(
     want_ids = [it["anon_id"] for it in arm_pack["items"]]
     got_ids = []
     for item in doc["items"]:
-        require_keys(item, _ITEM_KEYS, set(), "arm_output_schema", f"{arm} item")
+        require_keys(item, _ITEM_KEYS, _ITEM_OPTIONAL_KEYS, "arm_output_schema", f"{arm} item")
         got_ids.append(item["anon_id"])
     if any(not isinstance(i, str) or not ANON_ID_RE.match(i) for i in got_ids):
         raise Int3Error("item_set_mismatch", f"{arm}: output contains ids that are not anonymous ids")
@@ -148,6 +154,7 @@ def validate_arm_output(
             raise Int3Error("status_candidates_inconsistent", f"{where}: status {item['status']} cannot carry candidates")
         if len(item["candidates"]) > run_config["max_candidates"]:
             raise Int3Error("too_many_candidates", f"{where}: more than max_candidates={run_config['max_candidates']}")
+        _validate_status_reason(where, item)
         for rank, candidate in enumerate(item["candidates"], start=1):
             require_keys(candidate, _CANDIDATE_KEYS, set(), "candidate_schema", f"{where} rank {rank}")
             errors = validate_instance(candidate_as_response(item["anon_id"], candidate), "response.schema.json")
@@ -157,8 +164,33 @@ def validate_arm_output(
     return doc
 
 
+def status_reason_of(item: dict[str, Any]) -> str | None:
+    """这一行自报的原因；没有这个键和写成 `null` 是一回事，都返回 `None`。"""
+    return item.get(STATUS_REASON_KEY)
+
+
+def _validate_status_reason(where: str, item: dict[str, Any]) -> None:
+    """`status_reason`：只许出现在没有作答的行上；非空白的字符串，UTF-8 编码后不超过 `STATUS_REASON_MAX_BYTES` 字节。
+
+    调用前这一行已经过了“编得成 UTF-8”的检查（`arm_output_not_encodable`），所以这里编码不会失败。
+    不许空白串：没有原因就不写这个键（或写 `null`），不拿空串充数。
+    """
+    reason = status_reason_of(item)
+    if reason is None:
+        return
+    if not isinstance(reason, str) or not reason.strip():
+        raise Int3Error("arm_output_schema", f"{where}: {STATUS_REASON_KEY} must be a non-blank string or null")
+    if len(reason.encode("utf-8")) > STATUS_REASON_MAX_BYTES:
+        raise Int3Error("arm_output_schema", f"{where}: {STATUS_REASON_KEY} is longer than {STATUS_REASON_MAX_BYTES} UTF-8 bytes")
+    if item["status"] == "answered":
+        raise Int3Error("status_reason_inconsistent", f"{where}: an answered row cannot carry {STATUS_REASON_KEY}")
+
+
 def item_content_digests(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    """逐题内容摘要（有序候选逐条摘要 + 用量摘要），冻结回执与跨组重放检查共用。"""
+    """逐题内容摘要（有序候选逐条摘要 + 用量摘要 + 自报原因的摘要），冻结回执用。
+
+    `status_reason_sha256` 每行都有：没给原因的行是 `null` 的摘要，这样“冻结后加上一条原因”和“改掉、去掉原因”都对不上。
+    """
     out = []
     for item in doc["items"]:
         candidate_digests = [digest_obj(c) for c in item["candidates"]]
@@ -170,6 +202,7 @@ def item_content_digests(doc: dict[str, Any]) -> list[dict[str, Any]]:
                 "candidate_sha256s": candidate_digests,
                 "ordered_candidates_sha256": digest_obj(candidate_digests),
                 "usage_sha256": digest_obj(item["usage"]),
+                "status_reason_sha256": digest_obj(status_reason_of(item)),
             }
         )
     return out

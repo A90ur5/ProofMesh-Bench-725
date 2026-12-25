@@ -2,6 +2,7 @@
 
 每个模拟臂只读自己的输入目录（`arm_pack.json`、`run_config.json`、`release.json`），用几条字符串规则
 从题面拼出有序候选，再按“呈现位置”套用固定的事件脚本（超时、报错、拒答、重试、缺用量、空答）。
+超时、报错、拒答这三种行另带一条 `status_reason`，写明它是脚本里排好的合成事件，不是真的出了什么故障。
 规则由看过合成母版的作者手写，目的是让各种结果类别都出现一次；命中数没有任何含义。
 用量数字是由题面长度算出来的假数，只用于演示计费与上限校验。输出格式里只有 `tokens_used`、`duration_ms`
 这些字段可填，假数就填在那里；整份输出标着 `synthetic_offline_only`，计费口径据此把这些数记成 `simulated`，
@@ -15,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .arm_io import CACHE_SCHEMA, OUTPUT_FILE, OUTPUT_SCHEMA
+from .arm_io import CACHE_SCHEMA, OUTPUT_FILE, OUTPUT_SCHEMA, STATUS_REASON_KEY
 from .common import ARMS, SIMULATION_STATUS, Int3Error, digest_obj, dump_json, read_bytes, read_json, sha256_hex
 from .custody import PUBLIC_FILES
 from .runconfig import cache_namespace, run_config_digest
@@ -139,6 +140,11 @@ def _usage(arm: str, model_id: str, task: dict[str, Any], n_candidates: int, eve
     return usage
 
 
+def synthetic_status_reason(status: str, position: int) -> str:
+    """模拟臂给没有作答的行写的原因：明说是脚本排好的合成事件。只含状态和呈现位置，与题目内容和答案无关。"""
+    return f"synthetic scripted event: {status} at presentation position {position} (rule-simulated arm, no model was called)"
+
+
 def simulate_arm(arm_input_dir: Path, arm: str, output_dir: Path) -> dict[str, Any]:
     """只读 `arm_input_dir`，写出 `output_dir/arm_output.json` 与 `output_dir/cache/parsed_goals.json`。"""
     if arm not in ARMS:
@@ -165,7 +171,10 @@ def simulate_arm(arm_input_dir: Path, arm: str, output_dir: Path) -> dict[str, A
         elif event == "empty_answer":
             candidates = []
         usage = None if event == "error" else _usage(arm, model_id, task, len(candidates), event, run_config)
-        items.append({"anon_id": item["anon_id"], "status": status, "candidates": candidates, "usage": usage})
+        row = {"anon_id": item["anon_id"], "status": status, "candidates": candidates, "usage": usage}
+        if status != "answered":
+            row[STATUS_REASON_KEY] = synthetic_status_reason(status, position)
+        items.append(row)
         cache_entries.append({"anon_id": item["anon_id"], "goal_sha256": sha256_hex(task["goal"].encode("utf-8"))})
     doc = {
         "schema": OUTPUT_SCHEMA,
