@@ -4706,12 +4706,32 @@ class TestEnvironmentRecord(_Staged):
         records = [run / rel for rel in envrecord.ENVIRONMENT_FILES]
         self.assertEqual(len(records), 4)  # 三份写出来的，加默认运行不写的 verify_custody_only.json
 
+        def _make_writable(path: Path) -> None:
+            if not path.is_symlink() and path.exists():
+                try:
+                    os.chmod(path, 0o700 if path.is_dir() else 0o600)
+                except OSError:
+                    pass
+
+        def _rmtree_writable(target: Path) -> None:
+            if not target.exists() and not target.is_symlink():
+                return
+            for cur_root, dirs, files in os.walk(target, followlinks=False):
+                rp = Path(cur_root)
+                _make_writable(rp)
+                for name in files:
+                    _make_writable(rp / name)
+                for name in dirs:
+                    _make_writable(rp / name)
+            shutil.rmtree(target)
+
         def replace_each(make) -> None:
             for path in records:
                 if path.is_symlink() or path.is_file():
+                    _make_writable(path)
                     path.unlink()
                 elif path.is_dir():
-                    shutil.rmtree(path)
+                    _rmtree_writable(path)
                 make(path)
 
         def unreadable(path: Path) -> None:
@@ -4764,29 +4784,31 @@ class TestEnvironmentRecord(_Staged):
         planted = [run / env / name / "extra.json" for name in ("0-first", "hidden", "zz-last")]
 
         def plant(path: Path) -> None:
-            path.parent.mkdir()
+            path.parent.mkdir(exist_ok=True)
             path.write_bytes(b"{}\n")
 
         for name, target in {"symlink_into_unsearchable_directory": locked / "inner" / "x", "symlink_with_overlong_target": "a" * 300}.items():
             with self.subTest(shape=name):
-                plant(planted[0])
                 try:
-                    replace_each(lambda path: os.symlink(target, path))
-                except (OSError, NotImplementedError) as exc:
-                    self.skipTest(f"本机不能创建符号链接，无法构造这一种情况：{exc.__class__.__name__}")
-                for path in planted[1:]:
-                    plant(path)
-                with _spy_on_reads() as read_paths:
-                    manifest = sample.tree_manifest(run)
-                    got = sample.compare_with_expected(run)
-                self.assertEqual(got, [f"unexpected: {env}/{path.parent.name}/extra.json" for path in planted])
-                self.assertEqual(manifest["file_count"], 94)
-                self.assertEqual([p for p in read_paths if p in {os.path.abspath(path) for path in records}], [])
-                for path in planted:
-                    shutil.rmtree(path.parent)
+                    plant(planted[0])
+                    try:
+                        replace_each(lambda path: os.symlink(target, path))
+                    except (OSError, NotImplementedError) as exc:
+                        self.skipTest(f"本机不能创建符号链接，无法构造这一种情况：{exc.__class__.__name__}")
+                    for path in planted[1:]:
+                        plant(path)
+                    with _spy_on_reads() as read_paths:
+                        manifest = sample.tree_manifest(run)
+                        got = sample.compare_with_expected(run)
+                    self.assertEqual(got, [f"unexpected: {env}/{path.parent.name}/extra.json" for path in planted])
+                    self.assertEqual(manifest["file_count"], 94)
+                    self.assertEqual([p for p in read_paths if p in {os.path.abspath(path) for path in records}], [])
+                finally:
+                    for path in planted:
+                        _rmtree_writable(path.parent)
                 self.assertEqual((sample.tree_manifest(run), sample.compare_with_expected(run)), (committed, []))
         # 跳过的只是那四个路径。`environment` 本身被换成符号链接，和树里别的符号链接一样拒收，不顺着进去。
-        shutil.rmtree(run / env)
+        _rmtree_writable(run / env)
         try:
             (run / env).symlink_to(run / "custodian", target_is_directory=True)
         except (OSError, NotImplementedError) as exc:
