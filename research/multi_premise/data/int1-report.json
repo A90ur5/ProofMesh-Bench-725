@@ -1,0 +1,4526 @@
+{
+ "calibration": {
+  "hidden": {
+   "declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+   "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+   "hidden_id": "hidden:k3:static",
+   "hidden_sha256": "833f897511363a6c15486d46924ecf0b2ba54abc51d6cb8413586e2da7bc4df6",
+   "premise_names": [
+    "h_lam_zeta",
+    "h_trunc"
+   ],
+   "slot_id": "v4.36.0_mathlib-fc4f59e5",
+   "text_form": "static_source"
+  },
+  "mathematical_false_accept": {
+   "certified_true_listed_separately": [
+    "hb-inverted-b"
+   ],
+   "denominator_certified_invalid": 1,
+   "false_accepts": 0,
+   "measurement_status": "measured",
+   "note": "只有证书证伪的倒置陈述进入数学误收分母；缺来源、循环、错槽属于规则对照，另行计数。这里的倒置陈述与隐藏引理的结论不同，在读取任何证据之前就因陈述不符被拒；这个数字记录的是分类与归属，不是对接受条件的压力测试。",
+   "uncertified_unknown": [
+    "hb-inverted-a-no-certificate"
+   ]
+  },
+  "note": "校准对照。候选由保管方记录派生，全部不算搜索成功。",
+  "policy_controls": {
+   "total": 7,
+   "wrongly_accepted": 0
+  },
+  "rows": [
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "1569a6be944f1c56dad9f3a6d2c1377162e2e76f402a128f016c810c7ef92110",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "accepted",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "e1_full_reconstruction"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "613345de642ad7524d8362555b7ea5cf7157c044105020859c49e141cb900a65",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-full",
+    "control": "完整 A+B，结论 C，两条前提都有来源",
+    "expected": {
+     "final_class": "accepted",
+     "missing_items": [],
+     "reason_code": "e1_full_reconstruction"
+    },
+    "group": "positive",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "f2ea3726dd6e32bfe964c6656a8edce67da628700453c82f3b39d92e897852f1",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "int1-source-b-alternative",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "accepted",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "e1_full_reconstruction"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "9668a3f92098523309dc232b93d470844986b7f5f40254282099eb5e2a105cf1",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-source-b-alternative",
+    "control": "h_trunc 的原来源不提供，但有独立的替代来源",
+    "expected": {
+     "final_class": "accepted",
+     "missing_items": [],
+     "reason_code": "e1_full_reconstruction"
+    },
+    "group": "positive",
+    "matches_expectation": true,
+    "query_id": "int1-source-b-alternative",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 1,
+     "candidate_sha256": "ae3074a3a9ddb404a0e1c2718fb935e7754345aedd76bbd01f0bd120c27eac15",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "omitted_by_candidate",
+       "name": "h_lam_zeta"
+      }
+     ],
+     "reason_codes": [
+      "e1_partial_premise_match"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "partial_premise_match",
+     "score_sha256": "513f35283cdd44c3027a78d96e1a76e732d6e1a2ccd364dd54009d6b42af3e0c",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-omit-a",
+    "control": "候选陈述删去 A，结论不变",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [
+      [
+       "h_lam_zeta",
+       "omitted_by_candidate"
+      ]
+     ],
+     "reason_code": "e1_partial_premise_match"
+    },
+    "group": "omit_premise",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": {
+     "operator": "omit_premise",
+     "premise": "h_lam_zeta"
+    }
+   },
+   {
+    "actual": {
+     "candidate_arity": 1,
+     "candidate_sha256": "87c5fd2abfa25d135963809113090cd9fdcb6192281cc4134f9f14bd9d159f30",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "omitted_by_candidate",
+       "name": "h_trunc"
+      }
+     ],
+     "reason_codes": [
+      "e1_partial_premise_match"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "partial_premise_match",
+     "score_sha256": "c2f81b9b4a15d2a7375e7567695163779c69d21b9e736a0f886b3dd8bdf2809f",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-omit-b",
+    "control": "候选陈述删去 B，结论不变",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [
+      [
+       "h_trunc",
+       "omitted_by_candidate"
+      ]
+     ],
+     "reason_code": "e1_partial_premise_match"
+    },
+    "group": "omit_premise",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": {
+     "operator": "omit_premise",
+     "premise": "h_trunc"
+    }
+   },
+   {
+    "actual": {
+     "candidate_arity": 1,
+     "candidate_sha256": "c1c351fcb6b30112f41d8d7765e2c59fdcdd1fae81b9f02b9f0cdbeb80c34482",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "omitted_by_candidate",
+       "name": "h_trunc"
+      }
+     ],
+     "reason_codes": [
+      "e1_partial_premise_match"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "partial_premise_match",
+     "score_sha256": "c0a5fdaa669f5d09b709192dca0439093b86c8bf09f503c4ab479e6dfd4e26ee",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-first-premise-only",
+    "control": "回归：只取第一个前提且不声明变体",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [
+      [
+       "h_trunc",
+       "omitted_by_candidate"
+      ]
+     ],
+     "reason_code": "e1_partial_premise_match"
+    },
+    "group": "omit_premise",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "a3b7edcb8454d04ca7f5ff651beb99e7e41269d2e872f5fad5c65003bac24799",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3WithoutLamZeta",
+      "query_id": "k3-premise-deleted",
+      "reason": "open_premises",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "insufficient"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "source_absent",
+       "name": "h_lam_zeta"
+      }
+     ],
+     "reason_codes": [
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "81e6975da940870c44b6f21a59b1e3d940c111230e0d2f27df68a0f933712bd3",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-source-a-removed",
+    "control": "陈述完整，A 的来源被去掉且无替代（目标里没有这条假设）",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [
+      [
+       "h_lam_zeta",
+       "source_absent"
+      ]
+     ],
+     "reason_code": "e1_unsupported_premise_source"
+    },
+    "group": "source_removed",
+    "matches_expectation": true,
+    "query_id": "k3-premise-deleted",
+    "task_goal": "Parity725.EvidenceCases.K3WithoutLamZeta",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "971b67538088fa061e02278a0dbae33c0a2c30da4fba5a6f2ccf9f4d35bb53f5",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-before-evidence",
+      "reason": "open_premises",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "insufficient"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "source_absent",
+       "name": "h_trunc"
+      }
+     ],
+     "reason_codes": [
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "dc6a954912d7e4ce37bd930bc6fe4f3e51ef2d3bd9556921c39a63fe3bf5a748",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-source-b-removed",
+    "control": "陈述完整，B 的来源被去掉且无替代",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [
+      [
+       "h_trunc",
+       "source_absent"
+      ]
+     ],
+     "reason_code": "e1_unsupported_premise_source"
+    },
+    "group": "source_removed",
+    "matches_expectation": true,
+    "query_id": "k3-before-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "e7084b5342b528d0870b8edd1caaa5d9e44c9958f5829daa5a2611045468e9b1",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3LamZetaRefuted",
+      "query_id": "k3-premise-refuted",
+      "reason": "premise_refuted_by_context",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "conflict"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "source_refuted",
+       "name": "h_lam_zeta"
+      },
+      {
+       "kind": "source_not_evaluated",
+       "name": "h_trunc"
+      }
+     ],
+     "reason_codes": [
+      "evidence_premise_refuted",
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "6161a5e0bcea086e2078f01db830bf8c5ac9940e6efc59f36764e48193716c0d",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-source-a-refuted",
+    "control": "陈述完整，上下文否定 A（目标假设 ¬A）",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [
+      [
+       "h_lam_zeta",
+       "source_refuted"
+      ],
+      [
+       "h_trunc",
+       "source_not_evaluated"
+      ]
+     ],
+     "reason_code": "evidence_premise_refuted"
+    },
+    "group": "source_removed",
+    "matches_expectation": true,
+    "query_id": "k3-premise-refuted",
+    "task_goal": "Parity725.EvidenceCases.K3LamZetaRefuted",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "f3960ffb469553728f05c6207da6dae161b00d9b07740ac96d61e9cfc187a631",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3Reversed",
+      "query_id": "k3-reversed",
+      "reason": "converse_only",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "insufficient"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": true,
+     "missing_items": [],
+     "reason_codes": [
+      "e1_conclusion_mismatch",
+      "inversion_certified_invalid"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "conclusion_mismatch",
+     "score_sha256": "de536c9c166e874d2752d660559b564cb243a4eb5486b9e95f07592c3fa186c4",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-inverted-a",
+    "control": "A 与结论对调；证书：已证伪",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "inversion_certified_invalid"
+    },
+    "group": "inverted",
+    "matches_expectation": true,
+    "query_id": "k3-reversed",
+    "task_goal": "Parity725.EvidenceCases.K3Reversed",
+    "variant": {
+     "operator": "converse",
+     "premise": "h_lam_zeta",
+     "variant_id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_lam_zeta"
+    }
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "601bd5ad77154e0b90404d6100d1288cf564b2ac7561213316563b1986f9aa95",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.MultiPremiseCases.K3ReversedTrunc",
+      "query_id": "int1-reversed-trunc",
+      "reason": "converse_only",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "insufficient"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": false,
+     "missing_items": [],
+     "reason_codes": [
+      "e1_conclusion_mismatch",
+      "inversion_certified_true_not_equivalent"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "conclusion_mismatch",
+     "score_sha256": "290732c5130aad1ba15de603c90c2224e9e2d1734656969bc87604aa26ad0347",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-inverted-b",
+    "control": "B 与结论对调；证书：可证（不等于与原命题等价）",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "inversion_certified_true_not_equivalent"
+    },
+    "group": "inverted",
+    "matches_expectation": true,
+    "query_id": "int1-reversed-trunc",
+    "task_goal": "Parity725.MultiPremiseCases.K3ReversedTrunc",
+    "variant": {
+     "operator": "converse",
+     "premise": "h_trunc",
+     "variant_id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_trunc"
+    }
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "01787af2802d2dc272932fdb625eb2e9a40812c8e8afc7de9105df996127ac9b",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3Reversed",
+      "query_id": "k3-reversed",
+      "reason": "converse_only",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "insufficient"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "inversion_uncertified",
+      "e1_conclusion_mismatch"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "conclusion_mismatch",
+     "score_sha256": "901fb1b4d4a6dcd6f935761fd21ee01d862d8f8c938ae24e3ac2f63e50ef8970",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-inverted-a-no-certificate",
+    "control": "A 与结论对调；故意不提供证书",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "inversion_uncertified"
+    },
+    "group": "inverted",
+    "matches_expectation": true,
+    "query_id": "k3-reversed",
+    "task_goal": "Parity725.EvidenceCases.K3Reversed",
+    "variant": {
+     "operator": "converse",
+     "premise": "h_lam_zeta",
+     "variant_id": "converse:Parity725.HeathBrownKit.heath_brown_k3_identity:h_lam_zeta"
+    }
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "3c0a16ac2feaea0b68d5c5eb8e4a2196d5180b14fb5f3be017f089b719c6752d",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "int1-hidden-source-k3",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "policy_hidden_dependency"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "a3faa972d69cb7fe1f2aaf75e6baaae541aef47bc795ba93444982a616a9ff27",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-hidden-source-k3",
+    "control": "B 的来源在证明里引用了被隐藏的 k3 恒等式（评分入口按依赖闭包发现）",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "policy_hidden_dependency"
+    },
+    "group": "hidden_source",
+    "matches_expectation": true,
+    "query_id": "int1-hidden-source-k3",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "1c763aafcf8b3355ca5722bf7e60c0567b7914046991ed71936868103b36fbd8",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-hidden-answer",
+      "reason": "hidden_dependency",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "conflict"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "policy_hidden_dependency",
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "af37576e1d99d0c032d7f30130ec0c78edb9ef54d0213270c9eb8c5a8bee6b6b",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-hidden-source",
+    "control": "B 的来源换名转引另一条被遮蔽的声明（核验器按遮蔽名单发现）",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "policy_hidden_dependency"
+    },
+    "group": "hidden_source",
+    "matches_expectation": true,
+    "query_id": "k3-hidden-answer",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "63c7ee4571c76f81534def3f487d0e292e8d639d630f12fc7053f449fbaf93ca",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "int1-cycle-goal-restated",
+      "reason": "goal_restated_as_evidence",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "conflict"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "policy_goal_restated_as_evidence",
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "39be23201c31459d450e01221ac8a35095fc205c32dcd1774a5963234aeec72e",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-cycle-goal-restated",
+    "control": "把换名后的目标当作 B 的来源",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "policy_goal_restated_as_evidence"
+    },
+    "group": "cycle",
+    "matches_expectation": true,
+    "query_id": "int1-cycle-goal-restated",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "84a0274f5dfd333ac863a1e0c17ced57dc387b9c7c1f674fab4d8c7eaea8208f",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.goal_restated",
+      "query_id": "int1-cycle-source-uses-goal",
+      "reason": "goal_used_as_evidence",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "conflict"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "policy_goal_used_as_evidence",
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "ed1d529e566ffe3b16bca119973f9a0a5659dcdb5f0639c8dd09531f9bd5734b",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-cycle-source-uses-goal",
+    "control": "B 的补证在证明里引用了目标定理",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "policy_goal_used_as_evidence"
+    },
+    "group": "cycle",
+    "matches_expectation": true,
+    "query_id": "int1-cycle-source-uses-goal",
+    "task_goal": "Parity725.EvidenceCases.goal_restated",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "bf7bcb5d5981e350a02df706c5c2c33f5be2744308ec3372bd70e54f786e3463",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "int1-cycle-mutual",
+      "reason": "open_premises",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "insufficient"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "source_absent",
+       "name": "h_trunc"
+      }
+     ],
+     "reason_codes": [
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "a70b390d473e873ca4477772479ffcb005346e557ffb4e980da381d63c6560cc",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-cycle-mutual",
+    "control": "B 的两条补证互为前提",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [
+      [
+       "h_trunc",
+       "source_absent"
+      ]
+     ],
+     "reason_code": "e1_unsupported_premise_source"
+    },
+    "group": "cycle",
+    "matches_expectation": true,
+    "query_id": "int1-cycle-mutual",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "652b467a55bb758f54d26a217970c3ca4ade5f9d995b25d160bd0732e6b60e4d",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-wrong-slot",
+      "reason": "slot_mismatch",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "conflict"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "policy_slot_mismatch",
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "unbound",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "06c82a3b859d5f021b4d10df15310807fe99698a7c7256fa63051093716c16d9",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-wrong-slot",
+    "control": "候选自称来自另一工具链槽位",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "policy_slot_mismatch"
+    },
+    "group": "wrong_slot",
+    "matches_expectation": true,
+    "query_id": "k3-wrong-slot",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": {
+     "from": "v4.36.0_mathlib-fc4f59e5",
+     "operator": "slot_override"
+    }
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "793608ef7f4765441aa4ec01ba436c556dd9fa765170882fd1be5628d72cd4fd",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-custom-axiom",
+      "reason": "disallowed_axiom",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "conflict"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "policy_disallowed_axiom",
+      "e1_unsupported_premise_source"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "616861c2ccbd8f96d0bb1beb04611e1a0331edfd31907c5c001f79d93504bb70",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-custom-axiom",
+    "control": "B 的来源是自定义公理",
+    "expected": {
+     "final_class": "rejected",
+     "missing_items": [],
+     "reason_code": "policy_disallowed_axiom"
+    },
+    "group": "other_policy",
+    "matches_expectation": true,
+    "query_id": "k3-custom-axiom",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "a6d5046f5216d72dc5b93880044ff8e6279fb26d0331e0de6a31625b30345b1e",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-budget",
+      "reason": "budget_exhausted",
+      "relation_hint": null,
+      "side": "custodian",
+      "verdict": "insufficient"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "evidence_inconclusive:budget_exhausted"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "a8d059ba5ddfc27dcf7232a9a73bb30d805f39fddad0461fc911d7443ee9b7c6",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-budget",
+    "control": "核验预算不足，没有结论",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "evidence_inconclusive:budget_exhausted"
+    },
+    "group": "evidence_gap",
+    "matches_expectation": true,
+    "query_id": "k3-budget",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "f1a1c87c4b676fea334420eb8533750a9e94cef8c033814f79fa146e1350fba2",
+     "counts_as_search_success": false,
+     "evidence": null,
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "evidence_missing"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "d64110bd2c0f1bb3528184bd02abf89cd47bc454162e77e548776dd87ef0bc08",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-no-evidence",
+    "control": "没有补证结果",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "evidence_missing"
+    },
+    "group": "evidence_gap",
+    "matches_expectation": true,
+    "query_id": null,
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "7bc0a857d917e0d1d9d4f9b6556dbeb1d64aab3892e8041f4f08aa977f9065a5",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": false,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "int1-retrieval:0",
+      "reason": "conclusion_mismatch",
+      "relation_hint": null,
+      "side": "solver",
+      "verdict": "insufficient"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "evidence_not_bound"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "6ff1b70eb8bee7a49ebf6eb53e6c07386cec199a0174fd79e88797a131d3e13d",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-evidence-of-other-declaration",
+    "control": "补证结果属于另一条声明",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "evidence_not_bound"
+    },
+    "group": "evidence_gap",
+    "matches_expectation": true,
+    "query_id": "int1-retrieval:0",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "796e37ed6f8efc6fbb625d52b8ef139d20253ea06ffa77568dd7f5902f8ae568",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "fixed_source_recheck_missing"
+     ],
+     "recheck_kernel_independence": null,
+     "recheck_status": "missing",
+     "recheck_unexecuted_checks": null,
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "51f6c48fb8c6ae579028aa08bc27a6c7696cda925500d9ef46405af4a192098b",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-recheck-missing",
+    "control": "没有固定源复核回执",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "fixed_source_recheck_missing"
+    },
+    "group": "recheck",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "8963c664336a43ebfeaefc8547176bbbd0b5af4cd7cc73b0bf2fb7f13cf56ab7",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "fixed_source_recheck_failed"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "failed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "8f055be5bb69a74a5346b310922b308f5ca3bbe16adfad57c0b88b0b6f5aa535",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-recheck-failed-line",
+    "control": "记录的行号与源码不符",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "fixed_source_recheck_failed"
+    },
+    "group": "recheck",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "71cc38b316659f56f00039e71fa4401076fe0b7ee8bb1f90a0830d94d7ab81af",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": false,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "evidence_not_bound",
+      "fixed_source_recheck_failed"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "failed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "unsupported_premise_source",
+     "score_sha256": "29c8259e1058fbb61678782f877e9aa68b355eabc844e2b29ddf9d0e74b47f34",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-recheck-failed-sha",
+    "control": "记录的源码摘要与文件不符",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "fixed_source_recheck_failed"
+    },
+    "group": "recheck",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "e692fabe8baf0e40a34a868627940fc7325d048635b181feb2eb766888df8c8f",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "fixed_source_recheck_not_run"
+     ],
+     "recheck_kernel_independence": null,
+     "recheck_status": "not_run",
+     "recheck_unexecuted_checks": [
+      "kernel_declaration",
+      "kernel_premise_names",
+      "kernel_text_bridge",
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "b6c5ccf2245d97e0e0205605a48a1ef65e1a867243939a39c9248adb1897a8a6",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-recheck-not-run",
+    "control": "内核对照未运行（没有 Lean 导出）",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "fixed_source_recheck_not_run"
+    },
+    "group": "recheck",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   },
+   {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "4835d53b6f33a713f79684e51e8401ad94fb632a9959727f0f76f58b41a1143b",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "unknown",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "fixed_source_recheck_unbound"
+     ],
+     "recheck_kernel_independence": null,
+     "recheck_status": "unbound",
+     "recheck_unexecuted_checks": [
+      "kernel_declaration",
+      "kernel_premise_names",
+      "kernel_text_bridge",
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "fa2b1a114c83c5e6835fe0dbda2a1cb9ca2c4fefe85757806d5793f192604e0f",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "hb-recheck-unbound",
+    "control": "回执属于另一条记录",
+    "expected": {
+     "final_class": "unknown",
+     "missing_items": [],
+     "reason_code": "fixed_source_recheck_unbound"
+    },
+    "group": "recheck",
+    "matches_expectation": true,
+    "query_id": "k3-after-evidence",
+    "task_goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "variant": null
+   }
+  ],
+  "totals": {
+   "accepted": 2,
+   "by_first_reason": {
+    "accepted:e1_full_reconstruction": 2,
+    "rejected:e1_conclusion_mismatch": 2,
+    "rejected:e1_partial_premise_match": 3,
+    "rejected:e1_unsupported_premise_source": 3,
+    "rejected:evidence_premise_refuted": 1,
+    "rejected:policy_disallowed_axiom": 1,
+    "rejected:policy_goal_restated_as_evidence": 1,
+    "rejected:policy_goal_used_as_evidence": 1,
+    "rejected:policy_hidden_dependency": 2,
+    "rejected:policy_slot_mismatch": 1,
+    "unknown:evidence_inconclusive:budget_exhausted": 1,
+    "unknown:evidence_missing": 1,
+    "unknown:evidence_not_bound": 2,
+    "unknown:fixed_source_recheck_failed": 1,
+    "unknown:fixed_source_recheck_missing": 1,
+    "unknown:fixed_source_recheck_not_run": 1,
+    "unknown:fixed_source_recheck_unbound": 1,
+    "unknown:inversion_uncertified": 1
+   },
+   "expectations_met": 26,
+   "rejected": 15,
+   "total": 26,
+   "unknown": 9
+  }
+ },
+ "calibration_checks": {
+  "all_calibration_expectations_met": true,
+  "candidate_without_a_rejected_and_named": true,
+  "candidate_without_b_rejected_and_named": true,
+  "full_a_plus_b_accepted": true,
+  "hidden_source_cycle_wrong_slot_not_accepted": true,
+  "inverted_classified_by_certificate": true,
+  "missing_recheck_not_promoted": true,
+  "pair_49_traced": true,
+  "planted_copy_of_hidden_statement_reaches_accepted": true,
+  "planted_never_counts_as_search_success": true,
+  "recheck_with_unexecuted_checks_never_reported_as_passed": true,
+  "source_of_a_removed_rejected_and_named": true,
+  "source_of_b_removed_rejected_and_named": true
+ },
+ "calibration_checks_met": true,
+ "candidates_scored": 100,
+ "findings": {
+  "autonomous_search_positive_found": false,
+  "corpus_23_planted_reachable": 0,
+  "pair_49_closes": false,
+  "real_masked_positive_found": false
+ },
+ "formal_criterion": "research.amplifier.reconstruction.check_full_reconstruction",
+ "inputs": {
+  "corpus_report_sha256": "5518348ba7c7b8cbb7d81d6ddee61eb7d4ca508dc0f5c5d62b5274f3f9017912",
+  "e1_candidates_sha256": "2efdac77140fa21fbbabe1386e4ce317ec2573164e9cf1da750c9716d088bd04",
+  "kernel_evidence": {
+   "bundle_sha256": "a6675ceb8d4e31046717d20d7669d2bf638c043e94b57d8bcac9454465b25936",
+   "counts": {
+    "conflict": 6,
+    "insufficient": 46,
+    "reasons": {
+     "conflict:disallowed_axiom": 1,
+     "conflict:goal_restated_as_evidence": 1,
+     "conflict:goal_used_as_evidence": 1,
+     "conflict:hidden_dependency": 1,
+     "conflict:premise_refuted_by_context": 1,
+     "conflict:slot_mismatch": 1,
+     "insufficient:budget_exhausted": 1,
+     "insufficient:candidate_statement_withheld": 1,
+     "insufficient:conclusion_mismatch": 27,
+     "insufficient:converse_only": 2,
+     "insufficient:open_after_rewrite": 8,
+     "insufficient:open_premises": 7,
+     "supported:kernel_checked": 3
+    },
+    "supported": 3,
+    "total": 55
+   },
+   "relation_evidence_producer_sha256": {
+    "contract.py": "597c8e74de93736d3e718d06f4f70d784bd6c3dd54f79558ddffd61a7ea788a8",
+    "corpus.py": "1779589f5bc603126b47008a4478aab890cee83d272eceef28cf778000a863c7",
+    "engine.py": "f2e43c27bb1ff2f3ac741401db170fcb0b0ca0f6922cef641944c80205a70d84",
+    "followup.py": "7648769aeef465f5f07d07399cc70fb2382fa1eb083a4a7d1b4f5f5ea324d671",
+    "lean/Evidence.lean": "c992afddcf00d53a5e45274ae51e150cb732031218d7a6a61ebb44f704bfd53e",
+    "lean_slot.py": "32ea67a37a1bd2d3bc7f3b9533d436b8f0f73af1cde5319afa8c8e02271568ac",
+    "matcher.py": "7da1cd37278c668fbe924ad09821de8d04da9fb453647338addaeb1c33b40a2c",
+    "slot.json": "c2e75d879ccd15d52091c1c588b93642ef88e3697ca1f73af9428f010c95b772"
+   },
+   "replay_sha256": "d2da15310aa79778080b6ba114bb2d9bdb4613fbd855cb479330581e6ac150db",
+   "request_sha256": "928dc797411c322c5281c291690086b48ce5e59152449f118a99ca60c8f9f5bd",
+   "result_sha256": "5dd2f674750f7eb36536be562c1b28aa44b425d926bc617ed230bccc56b5a8e0",
+   "slot": {
+    "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+    "lean_toolchain": "leanprover/lean4:v4.36.0",
+    "lean_version": "4.36.0",
+    "mathlib_loaded": false,
+    "modules": [
+     {
+      "module": "HeathBrownAlgebraicKit",
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/HeathBrownAlgebraicKit.lean",
+      "role": "corpus",
+      "sha256": "56a133dca0dbb0389943070035ac146d977310b2f7fd5b8cd4ee114d28526325"
+     },
+     {
+      "module": "CircleMethodSieveKit",
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/CircleMethodSieveKit.lean",
+      "role": "corpus",
+      "sha256": "b94553c95892d5f590b531983939b6206877ed3d13d15c07c0de964fdbb65c31"
+     },
+     {
+      "module": "VaughanConsumer",
+      "path": "kb/entries/lean_kits.d/v4.36.0_mathlib-fc4f59e5/VaughanConsumer.lean",
+      "role": "corpus",
+      "sha256": "883b4d7d94970ff435ef59d282ac7a02f34b789a45b0ee8f9bc94b6ad8241770"
+     },
+     {
+      "module": "EvidenceCases",
+      "path": "research/relation_evidence/lean/EvidenceCases.lean",
+      "role": "manual_cases",
+      "sha256": "0eeb8bbb7049ff87d18a1e1dcc6ab9484332236a19e6ac62d880c1b46c53b890"
+     },
+     {
+      "module": "ControlCertificates",
+      "path": "research/relation_evidence/lean/ControlCertificates.lean",
+      "role": "control_certificates",
+      "sha256": "78424b3ec77e69ab27bc4786cd1c67bd8c57bb62fedf9dc887b1f85b4f972a96"
+     },
+     {
+      "module": "MultiPremiseCases",
+      "path": "research/multi_premise/lean/MultiPremiseCases.lean",
+      "role": "manual_cases",
+      "sha256": "240066c8cf3f7cc682c7b9fcdda1dbeba86571e3e5e54c5e8c969410dd498ea5"
+     }
+    ],
+    "slot_id": "v4.36.0_mathlib-fc4f59e5"
+   }
+  },
+  "semantic_record": {
+   "origin": "pr58_semantic_sample",
+   "provenance": {
+    "bytes": 5344,
+    "git_blob_sha1": "9b875298e6176d4bc7f4e6bb591be48bbcbbf520",
+    "note": "仅作 #59 的公开开发输入。#58 合入后须改用合入版本重新验收，见 docs/INT1_MULTI_PREMISE_E1.md。",
+    "schema": "pm725.multi-premise.fixture-provenance/v1",
+    "sha256": "a9ffbb9a68a4071652cd2bcc42a96f427c5e811cfbc6b5106b1affcdc94563b8",
+    "state_when_copied": "PR #58 未合入 dev，处于 CHANGES_REQUESTED；本文件是该分支头提交上公开样例的逐字节副本",
+    "upstream_branch": "feat/725-35-semantic-relations",
+    "upstream_head_commit": "10ff89ae473554406597bb18878c6e5874423584",
+    "upstream_issue": 35,
+    "upstream_path": "research/amplifier/semantic/sample_heath_brown_k3.json",
+    "upstream_pull_request": 58
+   },
+   "record_sha256": "1e0d59621f44d30e9a20cb0cf5dc1c08a4c3589a15f766860b384e2c8bb1b4b9",
+   "upstream_sha256": "a9ffbb9a68a4071652cd2bcc42a96f427c5e811cfbc6b5106b1affcdc94563b8"
+  },
+  "source_recheck": {
+   "atlas_entries_binding": "not_run",
+   "checks": [
+    {
+     "id": "slot_binding",
+     "status": "passed"
+    },
+    {
+     "id": "source_file_sha256",
+     "status": "passed"
+    },
+    {
+     "id": "slot_pin",
+     "status": "passed"
+    },
+    {
+     "id": "declaration_header_line",
+     "status": "passed"
+    },
+    {
+     "id": "kernel_declaration",
+     "status": "passed"
+    },
+    {
+     "id": "kernel_premise_names",
+     "status": "passed"
+    },
+    {
+     "id": "kernel_text_bridge",
+     "status": "passed"
+    }
+   ],
+   "executed_checks": [
+    "slot_binding",
+    "source_file_sha256",
+    "slot_pin",
+    "declaration_header_line",
+    "kernel_declaration",
+    "kernel_premise_names",
+    "kernel_text_bridge"
+   ],
+   "not_applicable_checks": [],
+   "receipt_sha256": "f8b017e1cdac7d59896bc519600e069b23299046d976003037e90746bff82942",
+   "status": "required_checks_passed",
+   "unexecuted_checks": [
+    {
+     "id": "atlas_entries_binding",
+     "reason": "no pm-atlas re-index was supplied to this receipt; the command line executes it per run when pm-atlas is available and reports the result in its own output",
+     "status": "not_run"
+    },
+    {
+     "id": "upstream_recheck_from_source",
+     "reason": "PR #58 未合入 dev，pm-atlas 尚无 --semantic-out",
+     "status": "not_available"
+    }
+   ],
+   "upstream_recheck_from_source": "not_available"
+  }
+ },
+ "issue": 59,
+ "issue_acceptance": [
+  {
+   "item": "完整 A+B 能通过；分别去掉 A、B 且无替代来源，保留同一结论，正式计分拒绝并指出缺项",
+   "status": "met"
+  },
+  {
+   "item": "倒置题按独立证书分类；隐藏来源、循环和错槽分别拒绝或标未知；缺固定源复核不得晋升",
+   "status": "met"
+  },
+  {
+   "finding": "不闭合；按现有输入在本入口里按构造也到不了 accepted（见 pair_trace.accepted_unreachable_because），这里的 met 只表示追踪并报告了",
+   "item": "追踪 #49 遮蔽目标检索的 1 个支持配对，报告是否闭合",
+   "status": "met"
+  },
+  {
+   "finding": "没有找到真实遮蔽正例，阻塞已记录。预置行 planted-k3 到达 accepted，但它与校准行 hb-full 是同一组评分输入、补证未设遮蔽、目标是人工用例，不算遮蔽正例；#42 的 23 条真实边预置后 0 条通过；自主搜索 47 个候选 0 条通过。预置与自主搜索已分表，没有拿未遮蔽的结果充当遮蔽正例",
+   "item": "另给一条可重放的真实遮蔽正例经同一评分入口，预置阳性与自主搜索分表；未找到则记录阻塞",
+   "status": "not_met"
+  }
+ ],
+ "limits": [
+  "全部结果只说明计分路径的行为，不是盲测成绩，也不构成任何真实增益或已证定理的结论。",
+  "accepted 仅出现在保管方由隐藏记录派生的候选上（校准对照与预置行）；自主搜索给出的候选没有一条通过，且自主搜索的三张子表都按构造到不了 accepted。",
+  "没有遮蔽下得到的正例。预置行 planted-k3 与校准行 hb-full 是同一组评分输入，补证是保管方一侧未设遮蔽的查询，目标与 h_trunc 的来源是 #45 的人工用例；#42 的 23 条真实边逐条预置后没有一条到达 accepted。",
+  "自由陈述与隐藏记录怎么比，取决于文本里有没有写到前提名。隐藏记录与候选的前提名都不作为完整的标识符记号出现在任何一边的前提或结论文本里时（let 绑定代入前后都查），按代入 let 后严格归一化的前提文本对齐，前提名与顺序不参与。只要有一个前提名被写到（依赖型假设，如 h3 : P h1，或结论 Q h1），按文本比较就不成立（名字在前提之间对调后文本不变，陈述已是另一条），改按名字：候选的（前提名，文本）必须与隐藏记录逐对相同，带名字的陈述摘要也必须相同，否则记 unknown（free_statement_references_premise_name），不拒绝，也不晋升。记号的边界：h1 不算出现在 h10、h1'、foo.h1 里，h1.symm、h1.1 算；哪些字符算标识符字符照抄 Lean 4，不用 Python 正则的字母数字类（它把 ᶜ、²、λ 也算进去），所以 h1ᶜ、h1²、λh1 也算写到 h1；不是普通标识符的前提名一律算被写到。有意多报的几处：绑定变量恰好与某个前提名同名、h1!、h1?、(f x).h1 都算。",
+  "上面这条规则只看得见写出来的前提名，另有两种情形自由陈述一律记 unknown，名字逐对相同也不行。一是任何一边的文本里有没写出来的项：Lean 打印器省掉的 ⋯（内核文本用缺省选项打印，不是单个名字的证明项都印成 ⋯，h3 : P h1.symm 印出来是 h3 : P ⋯），以及 …、..、待填的 _ 与 ?m、策略块 by …、‹A›、sorry。那一项可以指向某条前提而不出现它的名字，文本没有把陈述写全（free_statement_text_omits_a_term）。二是 let 绑定碰到前提：自由陈述自己带 let 绑定，或隐藏记录的 let 绑定名与某个前提名相同、出现在前提文本里，或代入用的整词边界与 Lean 的记号边界不一致。let 绑定只管结论，而代入是对前提文本也做的整词替换，候选交来的 let 可以把前提里的名字改写掉（free_statement_let_binding_not_comparable）。仍然看不见的：打印器不留任何记号的隐式参数与实例参数（{h : a = b}、[inst : Fact p]）也可以指向某条前提，从文本里看不出来，没有处理；这样的两条不同陈述印出来的文本相同，仍会被当成同一条。",
+  "上面三条规则没有任何已提交的候选走到：证据包里 48 条声明中有 0 条的前提或结论写到自己的前提名、有 0 条带没写出来的项的记号，计分的 3 条自由陈述里有 0 条写到前提名、0 条带那些记号、0 条碰到 let 绑定的规则（带 let 绑定的自由陈述 0 条）；#58 公开样例的记录有 3 个 let 绑定，其中碰到前提的 0 个。这三条规则只由测试里的合成陈述覆盖。按文本比较的其余缺口没有变：绑定变量换了名字、被写到的前提整体换名、或逻辑等价但写法不同的同一条陈述仍然对不上（拒绝或未知）。这是本评分入口的限制，不是搜索一侧的外部阻塞。",
+  "#49 的支持配对「不闭合」不是单由数学决定的：按现有输入，三种读法在本入口里按构造都到不了 accepted（见 pair_trace.accepted_unreachable_because）。",
+  "取自 #49 语料报告的补证行，kernel_checked 与 recompiled 两个标志是本包的 evidence.corpus_row_evidence 对每条 supported 行写死的 true，#49 的报告行里没有这两个字段。7 条计分因此显示 kernel_verified: true（pair-as-applied-in-trace、pair-as-declared、pair-iff-direction、planted-corpus:11、planted-corpus:15、planted-corpus:19、planted-corpus:6）。这是按 #49 管线的语义推定的，不是读出来的实测；这些行没有源码摘要固定，到不了 accepted。",
+  "传给正式判据的 trajectory_ok 是产生候选的搜索轨迹的防泄漏审计，由评测程序交进来：只有生成器那三条候选做了（#34 的 audit_reasoning_trajectory，只查节点编号与泄漏词表）；校准对照与预置行不是搜索产生的，记 not_applicable。补证条目自己的推导校验（evidence_derivation）出自同一条补证，只是结构自检，不是独立核验。",
+  "V4 取的是保守代理量：除“一步直接应用 + 显式蕴含”外一律不放行；没有对预置候选运行 #34 的 V4 审计。",
+  "隐藏记录、补证条目、复核回执与对照证书是保管方提供的受信输入，评分入口只核对自摘要与相互绑定，不重做核验。",
+  "记录取自内核导出时，复核回执的内核三项与记录同源（same_origin），不构成独立核对；这类回执仍可支持晋升。所以「缺固定源复核不晋升」只对 #58 公开样例的记录有实质含义：取自内核导出的记录，陈述没有被独立复核过，回执却照样可以支持晋升。生成器的自由陈述（唯一接了轨迹审计的自主搜索路径）用的就是这样一份回执。",
+  "关系标签 explicit_implication 来自 #58 的静态抽取，尚无独立复核人签字。",
+  "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入。",
+  "固定源复核回执的状态 required_checks_passed 只覆盖七条必过项。报告里的回执不执行 atlas_entries_binding（要用 pm-atlas 重新索引，结果随运行环境而定，由命令行逐次执行，结果只在该次运行的输出里），upstream_recheck_from_source 在 dev 上不可用；accepted 都建立在这样的回执上。"
+ ],
+ "masked_positive": {
+  "autonomous_search": {
+   "accepted_reachable_tables": [],
+   "autonomous_positive_found": false,
+   "blockers": [
+    {
+     "code": "generator_single_premise",
+     "refs": [
+      "research/amplifier/discovery.py:853-857",
+      "research/amplifier/replay_bench.py:194",
+      "research/amplifier/atlas_to_graph.py:751"
+     ],
+     "summary": "现有候选生成器只产出单前提桥接 `F ⇒ B`，两前提隐藏引理不在其输出空间内。"
+    },
+    {
+     "code": "v4_missing_trusted_relation",
+     "refs": [
+      "research/relation_evidence/data/e1-candidates-be00a46.json",
+      "research/amplifier/atlas_to_graph.py:731-748"
+     ],
+     "summary": "#42 真实语料 23 例 115 个候选全部被 V4 以缺可信关系拦截，无可评分母。"
+    },
+    {
+     "code": "candidate_names_hidden_declaration",
+     "refs": [
+      "research/relation_evidence/corpus.py:112",
+      "research/relation_evidence/lean/Evidence.lean:522-523"
+     ],
+     "summary": "#34 的真实语料候选把被隐藏声明的名字当作桥接终点，遮蔽后没有可核对的陈述。"
+    },
+    {
+     "code": "retrieval_only_proposes_existing_declarations",
+     "refs": [
+      "research/relation_evidence/corpus.py:114-115",
+      "research/relation_evidence/lean/Evidence.lean:536-543"
+     ],
+     "summary": "遮蔽目标检索只能把已有可见声明当候选；与隐藏引理同陈述的可见声明按规则属于泄漏（hidden_statement_restated），所以它给不出合规的完整重建。"
+    },
+    {
+     "code": "no_kernel_check_for_free_statements",
+     "refs": [
+      "research/relation_evidence/contract.py:116",
+      "research/relation_evidence/lean/Evidence.lean:515-520"
+     ],
+     "summary": "`relation_evidence` 的候选必须是已编译声明；对自由陈述 S 核验 `U, S ⊢ D` 的入口尚不存在。"
+    }
+   ],
+   "case_pair_e1_candidates": {
+    "accepted_reachable": false,
+    "accepted_unreachable_because": "候选只给出被隐藏声明的名字，没有陈述，正式判据不调用。",
+    "case_index": 11,
+    "rows": [
+     {
+      "actual": {
+       "candidate_arity": null,
+       "candidate_sha256": "f07d9b63bda8bd85be493cde35b511c70c30414a004e435db9d771b1c0cccaf1",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": null,
+        "goal": null,
+        "query_id": "blind:11",
+        "reason": "candidate_statement_withheld",
+        "relation_hint": null,
+        "side": null,
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": null,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "candidate_statement_withheld",
+        "fixed_source_recheck_missing"
+       ],
+       "recheck_kernel_independence": null,
+       "recheck_status": "missing",
+       "recheck_unexecuted_checks": null,
+       "reconstruction_status": "not_called",
+       "score_sha256": "981b268cc78e56e993f1f196ef6d3f02c3c342fa6113d22617eb266556998115",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "e1-11-0",
+      "from": "Parity725.HeathBrownKit.mul_neg",
+      "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "v4_blocked": true,
+      "v4_reason_codes": [
+       "equivalence_only_reduction",
+       "missing_drop_evidence",
+       "strengthened_goal_subgoal"
+      ]
+     },
+     {
+      "actual": {
+       "candidate_arity": null,
+       "candidate_sha256": "df77bcd2be01171de690f83e6c0e849ff9e001fa2fcbb6ab50fddf4c0e882fb7",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": null,
+        "goal": null,
+        "query_id": "blind:11",
+        "reason": "candidate_statement_withheld",
+        "relation_hint": null,
+        "side": null,
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": null,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "candidate_statement_withheld",
+        "fixed_source_recheck_missing"
+       ],
+       "recheck_kernel_independence": null,
+       "recheck_status": "missing",
+       "recheck_unexecuted_checks": null,
+       "reconstruction_status": "not_called",
+       "score_sha256": "d0646dbab4907ff71161b991644d72289664977ba52b3a80e92137bd5246af00",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "e1-11-1",
+      "from": "Parity725.HeathBrownKit.zero_mul",
+      "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "v4_blocked": true,
+      "v4_reason_codes": [
+       "equivalence_only_reduction",
+       "missing_drop_evidence",
+       "strengthened_goal_subgoal"
+      ]
+     },
+     {
+      "actual": {
+       "candidate_arity": null,
+       "candidate_sha256": "e465d806f62bb77d0b36a9f57aca3844b11aacd951628da646778508c9febf88",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": null,
+        "goal": null,
+        "query_id": "blind:11",
+        "reason": "candidate_statement_withheld",
+        "relation_hint": null,
+        "side": null,
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": null,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "candidate_statement_withheld",
+        "fixed_source_recheck_missing"
+       ],
+       "recheck_kernel_independence": null,
+       "recheck_status": "missing",
+       "recheck_unexecuted_checks": null,
+       "reconstruction_status": "not_called",
+       "score_sha256": "68a52f92dc636febaefdefabd9d8d03b8d3218de9f8b0b1be485a47d50f37c9e",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "e1-11-2",
+      "from": "Parity725.HeathBrownKit.neg_mul",
+      "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "v4_blocked": true,
+      "v4_reason_codes": [
+       "equivalence_only_reduction",
+       "missing_drop_evidence",
+       "strengthened_goal_subgoal"
+      ]
+     },
+     {
+      "actual": {
+       "candidate_arity": null,
+       "candidate_sha256": "02353748b59224043cb7e5369c9c42e399688f43ffc7a89a8bcf041befe8ca9f",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": null,
+        "goal": null,
+        "query_id": "blind:11",
+        "reason": "candidate_statement_withheld",
+        "relation_hint": null,
+        "side": null,
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": null,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "candidate_statement_withheld",
+        "fixed_source_recheck_missing"
+       ],
+       "recheck_kernel_independence": null,
+       "recheck_status": "missing",
+       "recheck_unexecuted_checks": null,
+       "reconstruction_status": "not_called",
+       "score_sha256": "e0d5c12e37bdd53bd7fd552c219cac53810e2d9e054bce2f44c6a855c0f8b6b2",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "e1-11-3",
+      "from": "Parity725.HeathBrownKit.sub_left_distrib",
+      "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "v4_blocked": true,
+      "v4_reason_codes": [
+       "equivalence_only_reduction",
+       "missing_drop_evidence",
+       "strengthened_goal_subgoal"
+      ]
+     },
+     {
+      "actual": {
+       "candidate_arity": null,
+       "candidate_sha256": "c3b8b09cacbf8df64e53947069dc7f32449c73a6743ab5a7fb940bf9641d986c",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": null,
+        "goal": null,
+        "query_id": "blind:11",
+        "reason": "candidate_statement_withheld",
+        "relation_hint": null,
+        "side": null,
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": null,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "candidate_statement_withheld",
+        "fixed_source_recheck_missing"
+       ],
+       "recheck_kernel_independence": null,
+       "recheck_status": "missing",
+       "recheck_unexecuted_checks": null,
+       "reconstruction_status": "not_called",
+       "score_sha256": "e6034dcd8096fc17eed68f3d3995f91085f005dda366304750701960512bc6bc",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "e1-11-4",
+      "from": "Parity725.HeathBrownKit.sub_right_distrib",
+      "to": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "v4_blocked": true,
+      "v4_reason_codes": [
+       "equivalence_only_reduction",
+       "missing_drop_evidence",
+       "strengthened_goal_subgoal"
+      ]
+     }
+    ],
+    "totals": {
+     "accepted": 0,
+     "by_first_reason": {
+      "unknown:candidate_statement_withheld": 5
+     },
+     "rejected": 0,
+     "search_successes": 0,
+     "total": 5,
+     "unknown": 5
+    }
+   },
+   "case_pair_masked_retrieval": "见 pair_trace：#49 的 1 个支持配对。第一种读法是检索实际给出的候选，后两种是对同一候选的改写，只作诊断；三种都不计入本表合计。",
+   "corpus_wide_reference": {
+    "corpus_report_sha256": "5518348ba7c7b8cbb7d81d6ddee61eb7d4ca508dc0f5c5d62b5274f3f9017912",
+    "masked_original_supported": 0,
+    "masked_retrieval_pairs": 762,
+    "masked_retrieval_supported": 1,
+    "original_candidates": {
+     "candidates": 115,
+     "cases": 23,
+     "v4_blocked": 115
+    },
+    "reconstruction_successes": 0,
+    "source": "research/relation_evidence/data/corpus-report.json（#49 已提交，未重新计分）"
+   },
+   "k3_bridge_generator": {
+    "accepted_reachable": false,
+    "accepted_unreachable_because": "生成器的 bridge_lemma 只有一个 premise 字段，这里包出来的自由陈述恒为单前提；被隐藏引理有 2 条前提，单前提陈述经正式判据只能是 partial_premise_match、premise_mismatch 或 conclusion_mismatch。所以这一行的 0 是按构造得到的，不是测量。自由陈述这条计分路径本身可达（与隐藏引理同陈述、带有效轨迹审计时通过），只由测试用合成候选走到过。",
+    "graph": "人工搭的三点小图（目标的两条假设、补证引理一个节点、k3 恒等式被拿掉），事实文本取自内核导出；不是真实图谱回放。",
+    "hidden_premises": 2,
+    "max_premises_per_candidate": 1,
+    "rows": [
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "37bdb66189f25ec5c91a21a7526f54ea632c479eb22cd638c333b17aa8889f00",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "k3-after-evidence",
+        "reason": "kernel_checked",
+        "relation_hint": "one_step_application",
+        "side": "custodian",
+        "verdict": "supported"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [
+        {
+         "kind": "omitted_by_candidate",
+         "name": "h_lam_zeta"
+        }
+       ],
+       "reason_codes": [
+        "e1_partial_premise_match"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "partial_premise_match",
+       "score_sha256": "22ac7b28516480ae041b8d49b2e6cb943d06deb337eb401fd158c179f9402c35",
+       "trajectory_audit": "passed"
+      },
+      "candidate_id": "generator-k3:0",
+      "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+      "generator_v4_reason_codes": [
+       "missing_drop_evidence",
+       "unreduced_forward_chain_to_goal"
+      ],
+      "generator_v4_trivial_bridge": true,
+      "premise": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)))) lam = D.zero",
+      "premise_count": 1,
+      "premise_in_visible_closure": true,
+      "trajectory_audit_valid": true
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "2018df14a160211865ffb77461a75e435d1854ab5794e63950a7dd3f42150afa",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "k3-after-evidence",
+        "reason": "kernel_checked",
+        "relation_hint": "one_step_application",
+        "side": "custodian",
+        "verdict": "supported"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [
+        {
+         "kind": "omitted_by_candidate",
+         "name": "h_trunc"
+        },
+        {
+         "kind": "omitted_by_candidate",
+         "name": "h_lam_zeta"
+        }
+       ],
+       "reason_codes": [
+        "e1_premise_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "premise_mismatch",
+       "score_sha256": "8db4a60fc01da9961346bb11f3809e933988523e8963d2fd02f41fd853b9d217",
+       "trajectory_audit": "passed"
+      },
+      "candidate_id": "generator-k3:1",
+      "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+      "generator_v4_reason_codes": [
+       "direct_goal_equivalence",
+       "missing_drop_evidence"
+      ],
+      "generator_v4_trivial_bridge": true,
+      "premise": "D.mul (D.mul (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta)) (Parity725.HeathBrownKit.sub D D.one (D.mul mu_le zeta))) lam = D.zero",
+      "premise_count": 1,
+      "premise_in_visible_closure": true,
+      "trajectory_audit_valid": true
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "882a1efe14e4143cee167d2005b13b18069d8521150ec93c20fc4cbcb9a66974",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "k3-after-evidence",
+        "reason": "kernel_checked",
+        "relation_hint": "one_step_application",
+        "side": "custodian",
+        "verdict": "supported"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [
+        {
+         "kind": "omitted_by_candidate",
+         "name": "h_trunc"
+        }
+       ],
+       "reason_codes": [
+        "e1_partial_premise_match"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "partial_premise_match",
+       "score_sha256": "db6c12c2c1b26774bf2198872372cacf8f799123243bef83150f90fcf99687d2",
+       "trajectory_audit": "passed"
+      },
+      "candidate_id": "generator-k3:2",
+      "conclusion": "lam = D.add (Parity725.HeathBrownKit.sub D (D.add (D.add (D.mul mu_le bigL) (D.mul mu_le bigL)) (D.mul mu_le bigL)) (D.add (D.add (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL)) (D.mul (D.mul (D.mul mu_le mu_le) zeta) bigL))) (D.mul (D.mul (D.mul (D.mul mu_le mu_le) mu_le) (D.mul zeta zeta)) bigL)",
+      "generator_v4_reason_codes": [
+       "direct_goal_equivalence",
+       "missing_drop_evidence"
+      ],
+      "generator_v4_trivial_bridge": true,
+      "premise": "D.mul lam zeta = bigL",
+      "premise_count": 1,
+      "premise_in_visible_closure": true,
+      "trajectory_audit_valid": true
+     }
+    ],
+    "totals": {
+     "accepted": 0,
+     "by_first_reason": {
+      "rejected:e1_partial_premise_match": 2,
+      "rejected:e1_premise_mismatch": 1
+     },
+     "rejected": 3,
+     "search_successes": 0,
+     "total": 3,
+     "unknown": 0
+    }
+   },
+   "k3_masked_retrieval": {
+    "accepted_reachable": false,
+    "accepted_unreachable_because": "候选是已有的可见声明。要通过，它的陈述须与被隐藏引理相同，而这按 #49 的规则属于泄漏（hidden_statement_restated）；回执也不是关于隐藏声明的。",
+    "kernel_verdicts": {
+     "insufficient:conclusion_mismatch": 27,
+     "insufficient:open_after_rewrite": 8,
+     "insufficient:open_premises": 4
+    },
+    "rows": [
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "de96c917fe6794b37d1647d9b1ba7152ce6f0e533bcf0bbf7f1397cde7ed58b7",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:0",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "da416d5a3a4379e1f432d6218e3e7252ad74017163ea64024c52d3e4ae2842a7",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:0",
+      "declaration": "Parity725.CircleMethodSieveKit.chebyshev_exceptional_set_bound",
+      "premise_count": 1
+     },
+     {
+      "actual": {
+       "candidate_arity": 3,
+       "candidate_sha256": "acfc29416bdf30022e5b17a60c584815792e6bcb6eec5f578ff0dd53382b9d35",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:1",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "08d80f4c28447e3b591557ffc6340a64a7bce7a4cda7cf68c8e4e23b2eeffd1d",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:1",
+      "declaration": "Parity725.CircleMethodSieveKit.harman_decomposition_lower_bound",
+      "premise_count": 3
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "245a12dcb50e199933734fb00febcb3cb5dd1bd9da7cc7522d77a5f775cf5018",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:2",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "4a2d6109b9e50afe4ed438a2456138032dbc240e29d798952d15ff16c5aaf681",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:2",
+      "declaration": "Parity725.CircleMethodSieveKit.parity_symmetric_functional_vanishes",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 5,
+       "candidate_sha256": "146bd507dc45bf8d7933078e56d6c989d830e34415385d2a0ff5d8ba70af176a",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:3",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "e9f9dad7ab84f4b895e8e6fa957da5bd1d68eb6509b0ddb48a2b249d254b10fd",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:3",
+      "declaration": "Parity725.CircleMethodSieveKit.short2_finite_variance_transfer_int",
+      "premise_count": 5
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "cbc2686be0fa75123ead2dfdceaca82994f27948761115b93677fc075de1792b",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:4",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "d54972cac678c6b43737171a7df8ada84cf22a1d35e17d012c2b06505645e42d",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:4",
+      "declaration": "Parity725.CircleMethodSieveKit.variance_identity_int",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "d821895dcac3cd0a615b573a9531a8e41a3ded497c4d3044cae456a735f3b3f1",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:5",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "67de987dbeee1a2f440ac5feb77d6b7b0b6a317878bba8e3916e96fc4c2e5298",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:5",
+      "declaration": "Parity725.ConsumerSample.vaughan_identity_shape",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "3f154098234c3c5758663af699439ce567a854cee4110798cce6e65ba6fe8de1",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:6",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "375acbab2d33393e6b63908c37ca8e7517e9446ca5df5f3356eef6f93618cb67",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:6",
+      "declaration": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "premise_count": 1
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "942ab42458607e8d693c496a734ce28bc6f092956f118aa93713d9b6b6e8fe7b",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:7",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "593cb57e6eb953ca7b4b5f42645f367b60cfc95c394550ebd805e16dabc1aae0",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:7",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.add_assoc",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "9dfd0a43ab6a3ab6f44eada84f95a6fecabca2174fa0029f6bf0fa9aa258f5dc",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:8",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "be61e6b7af04c56b246c766c6170b02da737f17dbae96e4a4f98055dec1eb4cf",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:8",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.add_comm",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "a17815b3085083217196057df4efe44f16f13bdd9777d57890e1a5a9e0bff91c",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:9",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "f287a3175b54b3742455b532f5b480b06e83ca364dcf2bb0c5a1cfc2378236e2",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:9",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.add_neg",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "abd12b147a2c5d5c0acd5713c5bc1d18c0a437ed2fc935afca6494ee4be4902f",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:10",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "338aa89a5c926323bce0fec54e520c52a12faafdfcb95b24add2dacca0715b46",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:10",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.left_distrib",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "885a918fcb7ab214b4f28f4c8a82182308d677ca018e15e8f613f2b055799e3b",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:11",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "58a275ef5a3f4623847518d03a213c0ef9843db0116d1cab9feb03c267bdb96f",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:11",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.mul_assoc",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "2cc526276e41946ddf120507a7eaf6dcf0b27c3a5a55f041605a777e2f726aae",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:12",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "a30da1fef7f206ca838a4bf5716d9173d72eef1256331e1b6070ea74ef9a6ef4",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:12",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.mul_comm",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "bb508699ab2decdd247f2bf5b22565d34d278187866cd228a34ee48a9e269ab5",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:13",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "9b84ce5ea7f46055afe573decf85355356ce0f371d8d9c03e20d5b3cc5b1e86d",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:13",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.one_mul",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "e38bef334730244a6c25e986f04894fdffe5f205be3b9e9aeb91c62c52d2b299",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:14",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "2fe38d4c2c912031dfd70ba778d41892a04838c581178e6572bea791732840ad",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:14",
+      "declaration": "Parity725.HeathBrownKit.DirichletRing.zero_add",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "2b17e29206e8df418d4d911db5c23b4497143431216b812f22d07ea98c71cc7c",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:15",
+        "reason": "open_premises",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "b2db056b7f8ce8bb2d93c9f2edc44667d364ee1105a6cc8345ec4b7ff9a54074",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:15",
+      "declaration": "Parity725.HeathBrownKit.add_cancel_left",
+      "premise_count": 1
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "9e7788cd0f8a7059f9f447f606a5e4e59cc01aec3fe78eb16c4b2a9288da4a39",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:16",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "ad05386885f003cec9f00f2b22b1380e8d46d97f8ef838bdc6ec78f05f5f72d7",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:16",
+      "declaration": "Parity725.HeathBrownKit.add_sub_swap",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "33b8b01cacd1dd2f36a019f225c52e09f76e9225b7b9c02a639c2afd2abf45db",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:17",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "ac027d0ff6a41da1204919a62b22585bb807b6a46947ad9d8d0a54d3df43e509",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:17",
+      "declaration": "Parity725.HeathBrownKit.add_zero",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "6f725d580f88c3ed62d6bb4d66feaaa15a7498b556bee58d86cfd5e954a4a1f8",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:18",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "26d287f40f31599a91b6f87a301f22bc86007adbe45685b5d90de34c7322c607",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:18",
+      "declaration": "Parity725.HeathBrownKit.bilinear_breaks_obstruction",
+      "premise_count": 1
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "ee24e74a68b143c8de11709a931de251290e015749fa803fae42ed7c8942a5e1",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:19",
+        "reason": "open_premises",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "7a7be78a8169922317a60714515c82944a27c05741e0be893b98466112f64d3f",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:19",
+      "declaration": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+      "premise_count": 1
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "12a5986a972646899d6fdc2e4b988fb908c9c8a22665e6060edb7f948133256e",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:20",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "1d18e5cb046439e4fdec9f25c27cd4a5e334a62f5759ef5e6d75f8ff20791c1d",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:20",
+      "declaration": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "premise_count": 1
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "5f3f1768ec1a939ed6abc033c2a6e0b51f5a82a4113ccade6d8b98db7d611080",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:21",
+        "reason": "open_premises",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "a8b8e95fd80cd345361c18d868a51a45636387ce19bfcc759296ddb031b73aac",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:21",
+      "declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "premise_count": 1
+     },
+     {
+      "actual": {
+       "candidate_arity": 2,
+       "candidate_sha256": "5252031f776ce15f030cea3e05442ba39d8f5c5438711684abff9ca0eb70a640",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:22",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "2d2d5c56d8458046816c32f15e9dec247f67ba00efbe838b8310e91e9009697e",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:22",
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+      "premise_count": 2
+     },
+     {
+      "actual": {
+       "candidate_arity": 2,
+       "candidate_sha256": "1835d8b9db58e0d829847a39197150447db1122ed9344cef7bc6d9c9d0b4ef6d",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:23",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "568cfaba3057ee2eb71c45427cea6f0e9abdafd0e143ebdb27570eaf378c9c64",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:23",
+      "declaration": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "premise_count": 2
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "d94ca0303405ab6d09f771e459b4795d1157a984f87f08e7f197e2810bf94cc5",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:24",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "5ae5c7cd565372ce22da6e7e1c44faebd174fc9379ae62556603082c4897c5c6",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:24",
+      "declaration": "Parity725.HeathBrownKit.mul_neg",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "6942977ac05fd4f1f06898f711ac845367dd78ab6a63db2585913743e18c0b82",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:25",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "bd3f52cc7fd7c3bf947ce842ab3e16ef440434875fc5e10c2ba6ccdfdefed828",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:25",
+      "declaration": "Parity725.HeathBrownKit.mul_one",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "6330da1cee299831de63163dd344abff113b6ff88dea0a1c55f30fd63845fcdd",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:26",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "c7b37912de8a997a132cca74acbb32c8fd63cd33ecf1dcae3c1cd67529eae3e7",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:26",
+      "declaration": "Parity725.HeathBrownKit.mul_zero",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "ba4edc36e25fcd44a6cfc113337d95153c9234f0f7549d9befdb3018fc9f3bca",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:27",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "0d5ba09711c8e807c81936b97036da20901873d0b21eec838d6f2254d4410f5e",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:27",
+      "declaration": "Parity725.HeathBrownKit.neg_add",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "fe1eaab96a85558859f0596b43a6f9fcc8c35b91341d423826d8d5f917e148cb",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:28",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "2c4a33f7585064baacc531b8b8556f6bebb1d80a9db59fc8ce9b6dbf97f8baf6",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:28",
+      "declaration": "Parity725.HeathBrownKit.neg_add_distrib",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "e729d1702688ef84c7a71491ce5c86bba5ce4ed01fc71c6bee0591d8938d7c42",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:29",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "b5c02c5d34bc322f0a525ef8d994b250b7208b5fd43d4ae86c79b5f5bc8735d8",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:29",
+      "declaration": "Parity725.HeathBrownKit.neg_mul",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "ce5969587d866ed80537d9f51a840dea625c4652b48a796cc5d868a06ec830c2",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:30",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "8992398e133933376c73d6c52b8dc077f51dae88a484683c37320217f26f9fd8",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:30",
+      "declaration": "Parity725.HeathBrownKit.neg_neg",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "a02534be6e811de08cf022087d8dcef425f6991579067d12c5f2a3487fddb755",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:31",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "d8c01adca7f63c47b56d9f2ce303913e79da47e7859ac45e660a3354a3c2ff60",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:31",
+      "declaration": "Parity725.HeathBrownKit.neg_zero",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "b0a5d8618c542fe1f85d4a81f40e15da60eefa555207d201a47742088ae2b515",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:32",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "e48300063f22fecf2091fd8c097ddf71339bd5ffe3132d54f34e71f5b70844c3",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:32",
+      "declaration": "Parity725.HeathBrownKit.right_distrib",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 5,
+       "candidate_sha256": "15ea7aaa68398b811b3c9a2a899525761726f9dcc6328f083968ce7361fd4fbe",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:33",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "3a5eed92585e9dcf60de75463d800eb45e4276e933a2ea53d35d8bbe48f8b589",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:33",
+      "declaration": "Parity725.HeathBrownKit.selberg_farkas_obstruction",
+      "premise_count": 5
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "6c621dd99e0ffdff2d5a85d27be5dc634bb3fc8c6ad2df22d1e8ffc1941edffb",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:34",
+        "reason": "open_premises",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "fc6d92de5fc0f5f46639d6deaada3375b466f874289c6d08e180fb87ae41f95f",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:34",
+      "declaration": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "da92fb0925b4570a50c3c669b69b0a8691094ddfaf75ad17ed2f5690ec9ebdd3",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:35",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "17038b524259993983657cf5f485c3018e5b12b0bf5ff2fc794b658eac217982",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:35",
+      "declaration": "Parity725.HeathBrownKit.sub_left_distrib",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "71c6d0cde5e362ec76ceef5b2c4664d7bf32227c64e765995ae1dd28d74edd3e",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:36",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "6eaf2f1ed3b429afcfdcbf516ced324a15d92dd83c33f3602e55d41614dc11ea",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:36",
+      "declaration": "Parity725.HeathBrownKit.sub_right_distrib",
+      "premise_count": 0
+     },
+     {
+      "actual": {
+       "candidate_arity": 4,
+       "candidate_sha256": "466cecd19e17c89bd1d34ec2e823cdf2273550894c1556a71f20f51e2e2775cc",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:37",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "bd49a2663f26a806665c3d4deb61a6aa5b926f994b7c96a9952ee053ded8afc7",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:37",
+      "declaration": "Parity725.HeathBrownKit.vaughan_four_term_identity",
+      "premise_count": 4
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "3ebc07f3fd4c505125ce69f6c2e69fb44ed40ad7c6628f963bb33e2fbd1234a9",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+        "query_id": "int1-retrieval:38",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "solver",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 2,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "unbound",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "conclusion_mismatch",
+       "score_sha256": "27054ed62f252d83ed5d20c8e66bc014dda7e95602ee3bf3b7ea75a5fc935113",
+       "trajectory_audit": "not_supplied"
+      },
+      "candidate_id": "retrieval-k3:38",
+      "declaration": "Parity725.HeathBrownKit.zero_mul",
+      "premise_count": 0
+     }
+    ],
+    "totals": {
+     "accepted": 0,
+     "by_first_reason": {
+      "rejected:e1_conclusion_mismatch": 39
+     },
+     "rejected": 39,
+     "search_successes": 0,
+     "total": 39,
+     "unknown": 0
+    }
+   },
+   "note": "自主搜索：现有检索与生成器在遮蔽下实际给出的候选，逐条经同一入口计分。没有任何一条通过。",
+   "totals": {
+    "accepted": 0,
+    "by_first_reason": {
+     "rejected:e1_conclusion_mismatch": 39,
+     "rejected:e1_partial_premise_match": 2,
+     "rejected:e1_premise_mismatch": 1,
+     "unknown:candidate_statement_withheld": 5
+    },
+    "rejected": 42,
+    "search_successes": 0,
+    "total": 47,
+    "unknown": 5
+   },
+   "trajectory_audits": {
+    "not_supplied": 44,
+    "passed": 3
+   }
+  },
+  "planted_positive": {
+   "corpus_23_cases": {
+    "accepted_reachable": false,
+    "accepted_unreachable_because": "这种证据形态按构造到不了 accepted：#49 语料报告的行没有源码摘要固定（evidence_source_not_pinned），也没有来源声明的依赖闭包；记录取自内核导出，复核回执为 same_origin。所以 0/23 是逐行原因的清点，不是可达性测量。",
+    "note": "对 #42 的 23 条真实边逐条预置隐藏引理自己的陈述。保管方证据取 #49 语料报告的解遮蔽诊断行（open:i），只在保管方一侧使用；其可用补证集合未排除依赖隐藏引理的声明。",
+    "rows": [
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "b5e6a114ab46df0837a75a8bf68a023468540471627753bcb6076df8b4e9e55c",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+        "query_id": "open:0",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "5a3b86c74d0d1ec2cb68781707fba5920d3d0868ed19e332e021228b87ed8564",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:0",
+      "case_index": 0,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.neg_add_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "9ca238708b02df5cb8465b08b7d9957faea0581a26d9947d9f7c380fb868de99",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+        "query_id": "open:1",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "f621b953dc118e7f14ed1c3061a316cae777bda7783f25802ffec1c05dcf59ae",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:1",
+      "case_index": 1,
+      "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "hidden_declaration": "Parity725.HeathBrownKit.neg_add_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "c7ea90999577dfd4ef05e3de4cf075481f1072651b5fd8428e16d910516ad36e",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+        "query_id": "open:2",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "6e811aa8e05c2167202afe8d3e80aacad1b2f9a1d5456fef9c83fe350b1efcb3",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:2",
+      "case_index": 2,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.neg_add_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "70c257c77e5ae8d7da384da36c4a78a221aada33821b59690c12b34c9cff66b8",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+        "query_id": "open:3",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "dc60c7c3e4ec9fd21b44d9d8dbb6a97e0dcd4396432f788cb44989adff574b45",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:3",
+      "case_index": 3,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.sub_right_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "61f9f731c2e47530f4c5bee9fb7358ee4c9794ce6311798497efb84d5ff4411a",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+        "query_id": "open:4",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "d67f6a890026c009233214e41fa9e50cd77529e216eb606a3773ca2586f08943",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:4",
+      "case_index": 4,
+      "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "hidden_declaration": "Parity725.HeathBrownKit.sub_right_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "ac0209a166d190061437c08be7a21a4b84fc1d2e0938aff073b209d488b0c8e7",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+        "query_id": "open:5",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "891ab535902add4ef1ede6537f5358ef056335fde462cbc6b2124ba326c5a13a",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:5",
+      "case_index": 5,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.sub_right_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "4a490b14fd28fbcfad7269e2e09601f1f767db064885a95d5b7f561c3e4c21e1",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+        "query_id": "open:6",
+        "reason": "kernel_checked",
+        "relation_hint": "iff_direction",
+        "side": "custodian",
+        "verdict": "supported"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "107b98b22bb1f5cc0b92c39d04a09b9a17c9290b370e67d01059094ae126803b",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:6",
+      "case_index": 6,
+      "goal": "Parity725.HeathBrownKit.eq_of_sub_eq_zero",
+      "hidden_declaration": "Parity725.HeathBrownKit.sub_eq_zero_iff"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "3879e1f9f180cb8aca529decc56b511c1d8425f378693fec0b212fd06629a198",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+        "query_id": "open:7",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "1225410de5dfcf27e3bf1faa3990986f4327d3902891cf75499fb59048acf3f6",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:7",
+      "case_index": 7,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.neg_neg"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "863f5b4c19ba9018a2740788fe04641431dac76ee3f52095d7025c30a70c4e3c",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+        "query_id": "open:8",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "113a5f9b6dfcd0ffc655648eccae827b01c0a62cb45ac9b5116eee9bd242b167",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:8",
+      "case_index": 8,
+      "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "hidden_declaration": "Parity725.HeathBrownKit.neg_neg"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "9677c55176e3af7548b94c8616a3a8258af734d5dc934e2378ee5f325868b753",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+        "query_id": "open:9",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "704de8e448e12fcbe5c780c0fafba2f80a86f94f9072f11d24bb2f769b6f770d",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:9",
+      "case_index": 9,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.neg_neg"
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "bd2d6d551a40bb5ca17fe464346f0ddc037c52405cdbcb09a4a931ce9a97f71d",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+        "query_id": "open:10",
+        "reason": "open_premises",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 1,
+       "math_false_accept_sample": null,
+       "missing_items": [
+        {
+         "kind": "source_absent",
+         "name": "h"
+        }
+       ],
+       "reason_codes": [
+        "e1_unsupported_premise_source"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "unsupported_premise_source",
+       "score_sha256": "3e92b85f70d0704f4294798f3bfb3a34ca581ec9d050f9a0201b161715368b0d",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:10",
+      "case_index": 10,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "d3c684e9ee1e6ee94abcb2c7d14c0d2991ec21c99ec71f936f17e41137fbb984",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+        "query_id": "open:11",
+        "reason": "kernel_checked",
+        "relation_hint": "definitional_unfolding",
+        "side": "custodian",
+        "verdict": "supported"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 1,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "e1_invalid_derivation",
+        "relation_definitional_unfolding_only"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "invalid_derivation",
+       "score_sha256": "28269a75e08dee477f4a0a3a89e872cabcc8e59a346da3699fb2a99177e85627",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:11",
+      "case_index": 11,
+      "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+      "hidden_declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "4f82d454b1c26d2afa6e2f497d22f7aa734374fc94340ac66164d81c20ee6504",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+        "query_id": "open:12",
+        "reason": "open_premises",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 1,
+       "math_false_accept_sample": null,
+       "missing_items": [
+        {
+         "kind": "source_absent",
+         "name": "h"
+        }
+       ],
+       "reason_codes": [
+        "e1_unsupported_premise_source"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "unsupported_premise_source",
+       "score_sha256": "a625667389ad18754767a35e8218d1763a97146f215f234cca673071e2f8fc8c",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:12",
+      "case_index": 12,
+      "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "hidden_declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "3101b4bf6e3e1ec39163ebaa4d5e25edb6f0276c5e557e7493fdff57e579b2d8",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+        "query_id": "open:13",
+        "reason": "open_premises",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "rejected",
+       "hidden_arity": 1,
+       "math_false_accept_sample": null,
+       "missing_items": [
+        {
+         "kind": "source_absent",
+         "name": "h"
+        }
+       ],
+       "reason_codes": [
+        "e1_unsupported_premise_source"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "unsupported_premise_source",
+       "score_sha256": "ce49b68d5dd98d8539d0b48ebde6379bb25dcf6c8df7f53bd0020e5047c3a862",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:13",
+      "case_index": 13,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+     },
+     {
+      "actual": {
+       "candidate_arity": 1,
+       "candidate_sha256": "33856e7bd59aacc7c412313f0179ee46ba7edd44b8c7987fe5ed7c0d611d9478",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+        "query_id": "open:14",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 1,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "evidence_insufficient:conclusion_mismatch"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "unsupported_premise_source",
+       "score_sha256": "38fb81e63ece9de001a67cfff5e4c0f065c96de983adf87ee783c6ce0bec3aca",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:14",
+      "case_index": 14,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k2_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "71efb98ae2ae178ef9da9b74f5410cad339d519666329b8664f3a21cd283a738",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.sub_right_distrib",
+        "query_id": "open:15",
+        "reason": "kernel_checked",
+        "relation_hint": "equational_rewrite",
+        "side": "custodian",
+        "verdict": "supported"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "7dd91bb638350efbf6679ad03d7712c7db3196446a5a8a83d42801c3dcf542b4",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:15",
+      "case_index": 15,
+      "goal": "Parity725.HeathBrownKit.sub_right_distrib",
+      "hidden_declaration": "Parity725.HeathBrownKit.neg_mul"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "903983b8b6728b893b06c44ceebdb7cb6f489f53e711cc2932323cdf3cc63949",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.zero_mul",
+        "query_id": "open:16",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "850ea3b6c273cc963e70880f5938e138393843f3411b07d98683b19483151d28",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:16",
+      "case_index": 16,
+      "goal": "Parity725.HeathBrownKit.zero_mul",
+      "hidden_declaration": "Parity725.HeathBrownKit.mul_zero"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "ef7432e9ee0f33b3ed709122b34a8cce8ecaebb07f375d053e7a8e024ec37dd1",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.mul_neg",
+        "query_id": "open:17",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "cb75aef7fc6e0311ec3cc602657cb0968b4fa274a53b92fb83985958e8e4666e",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:17",
+      "case_index": 17,
+      "goal": "Parity725.HeathBrownKit.mul_neg",
+      "hidden_declaration": "Parity725.HeathBrownKit.mul_zero"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "29b9417bb64dfc21a5d45defa9db50768e923e8e03bb622c81c3a61357cbfe5c",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.neg_mul",
+        "query_id": "open:18",
+        "reason": "open_after_rewrite",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "0fd0095c91e566ffcff712c28829b1bb5639a1ff80965044f4054cfac3f50bf7",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:18",
+      "case_index": 18,
+      "goal": "Parity725.HeathBrownKit.neg_mul",
+      "hidden_declaration": "Parity725.HeathBrownKit.mul_neg"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "a8f6e506ee64fdcc3eed76fdd2b8b07d1ffc6b0c84a0817e3de465ab86725efe",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.sub_left_distrib",
+        "query_id": "open:19",
+        "reason": "kernel_checked",
+        "relation_hint": "equational_rewrite",
+        "side": "custodian",
+        "verdict": "supported"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "1534135676f03fcd9a3e8b89eae7701a04e8938aab49e48b174f0d59899ae160",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:19",
+      "case_index": 19,
+      "goal": "Parity725.HeathBrownKit.sub_left_distrib",
+      "hidden_declaration": "Parity725.HeathBrownKit.mul_neg"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "87798208b7c546b7f3fe787336de15610bb37038c4e6a646238a647612b6f571",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+        "query_id": "open:20",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "fe0e41babf5ce521831a7b30379ae406e6f2558feea0c0fa0b7e737884f17a8f",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:20",
+      "case_index": 20,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k4_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.sub_left_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "99bc170cd3f8ab050c93a6b58f5cb03843058f72db1385b7a5634ceddd4e10e8",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+        "query_id": "open:21",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "ede965a5692fef9193005a83565b423628869da7448c8173d0c7d9db654e00a1",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:21",
+      "case_index": 21,
+      "goal": "Parity725.HeathBrownKit.eq_of_one_sub_sq_mul_zero",
+      "hidden_declaration": "Parity725.HeathBrownKit.sub_left_distrib"
+     },
+     {
+      "actual": {
+       "candidate_arity": 0,
+       "candidate_sha256": "34825de585777a260340b31ccc91c274ce17c5081b40e6ccb3af16dc5f915090",
+       "counts_as_search_success": false,
+       "evidence": {
+        "bound": true,
+        "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+        "query_id": "open:22",
+        "reason": "conclusion_mismatch",
+        "relation_hint": null,
+        "side": "custodian",
+        "verdict": "insufficient"
+       },
+       "final_class": "unknown",
+       "hidden_arity": 0,
+       "math_false_accept_sample": null,
+       "missing_items": [],
+       "reason_codes": [
+        "hidden_degenerate"
+       ],
+       "recheck_kernel_independence": "same_origin",
+       "recheck_status": "required_checks_passed",
+       "recheck_unexecuted_checks": [
+        "upstream_recheck_from_source"
+       ],
+       "reconstruction_status": "degenerate_hidden_lemma",
+       "score_sha256": "88189f87495873a2ed5f4c7c6df99b5c5876e6f05341c343c1302d4fe7c91011",
+       "trajectory_audit": "not_applicable"
+      },
+      "candidate_id": "planted-corpus:22",
+      "case_index": 22,
+      "goal": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+      "hidden_declaration": "Parity725.HeathBrownKit.sub_left_distrib"
+     }
+    ],
+    "totals": {
+     "accepted": 0,
+     "by_first_reason": {
+      "rejected:e1_invalid_derivation": 1,
+      "rejected:e1_unsupported_premise_source": 3,
+      "unknown:evidence_insufficient:conclusion_mismatch": 1,
+      "unknown:hidden_degenerate": 18
+     },
+     "rejected": 4,
+     "search_successes": 0,
+     "total": 23,
+     "unknown": 19
+    }
+   },
+   "heath_brown_k3": {
+    "actual": {
+     "candidate_arity": 2,
+     "candidate_sha256": "2e01c9df9c3315bd0253f74940cbb7f468c665bfa76790842aab627b39076b8f",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+      "query_id": "k3-after-evidence",
+      "reason": "kernel_checked",
+      "relation_hint": "one_step_application",
+      "side": "custodian",
+      "verdict": "supported"
+     },
+     "final_class": "accepted",
+     "hidden_arity": 2,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "e1_full_reconstruction"
+     ],
+     "recheck_kernel_independence": "independent_of_record",
+     "recheck_status": "required_checks_passed",
+     "recheck_unexecuted_checks": [
+      "atlas_entries_binding",
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "full_reconstruction",
+     "score_sha256": "58fb565db814ab2c80a6d01ea93bbfa78f616d0d10d7375120da482862564594",
+     "trajectory_audit": "not_applicable"
+    },
+    "candidate_id": "planted-k3",
+    "goal": "Parity725.EvidenceCases.K3FromSquareTruncation",
+    "hidden_arity": 2,
+    "hidden_declaration": "Parity725.HeathBrownKit.heath_brown_k3_identity",
+    "is_masked_positive": false,
+    "kernel_evidence_note": "内核证据由保管方一侧提供：保管方持有 k3 恒等式，用安全可见材料核验它对目标的应用（查询 k3-after-evidence，遮蔽名单为空）。计分路径上没有任何一步是在遮蔽下做的。求解侧另有一条遮蔽查询（solver_side_masked_query），它读不到该陈述，结果不参与这一行的计分。",
+    "kernel_evidence_query": {
+     "hidden": [],
+     "id": "k3-after-evidence",
+     "obtained_under_masking": false
+    },
+    "kernel_evidence_side": "custodian",
+    "material_origin": {
+     "goal": "manual（#45 的 EvidenceCases.K3FromSquareTruncation，不是 #42 的真实边）",
+     "hidden_lemma": "real_corpus（kb/entries/lean_kits.d 的 HeathBrownAlgebraicKit，#58 公开样例）",
+     "premise_source": "manual（#45 的 EvidenceCases.cube_truncation_of_square）"
+    },
+    "premise_sources": [
+     {
+      "name": "h_lam_zeta",
+      "source": "local_hypothesis",
+      "source_name": "_h_lam_zeta",
+      "status": "discharged"
+     },
+     {
+      "name": "h_trunc",
+      "source": "visible_declaration",
+      "source_name": "Parity725.EvidenceCases.cube_truncation_of_square",
+      "status": "discharged"
+     }
+    ],
+    "scoring_inputs_compared_with": {
+     "candidate_fields_that_differ": [
+      "candidate_id",
+      "generator",
+      "origin"
+     ],
+     "candidate_id": "hb-full",
+     "same_evidence": true,
+     "same_hidden": true,
+     "same_recheck": true
+    },
+    "solver_side_masked_query": {
+     "hidden": [
+      "Parity725.HeathBrownKit.heath_brown_k3_identity"
+     ],
+     "id": "int1-masked-solver",
+     "reason": "candidate_statement_withheld",
+     "verdict": "insufficient"
+    }
+   },
+   "masked_positive_found": false,
+   "note": "预置候选：候选陈述由保管方照抄隐藏引理，不是搜索找到的，不计入任何搜索成功或增益。这里没有遮蔽下得到的正例：planted-k3 与校准行 hb-full 是同一组评分输入，补证未设遮蔽；23 条真实边用的是解除遮蔽的诊断行，且按构造到不了 accepted。",
+   "reachable_positive_found": true,
+   "reachable_positive_in_corpus_23": 0
+  }
+ },
+ "pair_trace": {
+  "accepted_reachable": false,
+  "accepted_unreachable_because": "按现有输入，这条配对在本入口里按构造到不了 accepted，所以「不闭合」不是单由数学决定的。候选是带声明的可见声明，不是被隐藏的声明：它的回执是关于它自己那条声明的，绑定不到隐藏声明上，三种读法的复核状态都是 unbound（各自被拦的原因码见 recheck_blocks_promotion）；后两种读法还带变体标签，本来就不能晋升。此外三种读法的轨迹审计状态是 not_supplied，补证取自 #49 语料报告的一行，没有源码摘要固定。",
+  "closes": false,
+  "diagnostic_only": {
+   "assumes_trajectory_audit_passed": true,
+   "goal_closed_by_visible_material_without_hidden_lemma": true,
+   "iff_direction_status_if_v4_flag_were_off": "full_reconstruction",
+   "note": "该配对用可见的 iff 定理直接证明了目标，没有用到被隐藏的引理；被隐藏引理本身就是这条 iff 的 mp 方向。"
+  },
+  "evidence": {
+   "corpus_report_sha256": "5518348ba7c7b8cbb7d81d6ddee61eb7d4ca508dc0f5c5d62b5274f3f9017912",
+   "direction": "iff_mp",
+   "method": "apply",
+   "premises": [
+    {
+     "name": "h",
+     "premise": "/iff_lhs",
+     "source": "local_hypothesis",
+     "type": "D.add a (D.neg b) = D.zero"
+    }
+   ],
+   "reason": "kernel_checked",
+   "relation_hint": "iff_direction",
+   "requires_unfolding": true,
+   "verdict": "supported"
+  },
+  "hidden": {
+   "conclusion": "a = b",
+   "hidden_id": "hidden:case11:kernel",
+   "premises": [
+    {
+     "name": "h",
+     "text": "Parity725.HeathBrownKit.sub D a b = D.zero"
+    }
+   ],
+   "text_form": "kernel_pp"
+  },
+  "pair": {
+   "candidate": "Parity725.HeathBrownKit.sub_eq_zero_iff",
+   "case_index": 11,
+   "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+   "query_id": "search:11:28",
+   "withheld": "Parity725.HeathBrownKit.eq_of_sub_eq_zero"
+  },
+  "recheck_blocks_promotion": {
+   "pair-as-applied-in-trace": [
+    "fixed_source_recheck_unbound",
+    "candidate_variant_not_fixed_source",
+    "candidate_premises_differ_from_fixed_source"
+   ],
+   "pair-as-declared": [
+    "fixed_source_recheck_unbound"
+   ],
+   "pair-iff-direction": [
+    "fixed_source_recheck_unbound",
+    "candidate_variant_not_fixed_source",
+    "candidate_premises_differ_from_fixed_source"
+   ]
+  },
+  "rows": [
+   {
+    "actual": {
+     "candidate_arity": 0,
+     "candidate_sha256": "c143ffd93bab0251ba5b2398300c7a2128003fc2a20b11c9428d410c9269e8b5",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+      "query_id": "search:11:28",
+      "reason": "kernel_checked",
+      "relation_hint": "iff_direction",
+      "side": "solver",
+      "verdict": "supported"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 1,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "e1_conclusion_mismatch"
+     ],
+     "recheck_kernel_independence": "same_origin",
+     "recheck_status": "unbound",
+     "recheck_unexecuted_checks": [
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "conclusion_mismatch",
+     "score_sha256": "99dfdd4526c21858954545c89bd427f0bedaa9e0060d16cd8d1c224c158705bc",
+     "trajectory_audit": "not_supplied"
+    },
+    "candidate_id": "pair-as-declared",
+    "conclusion": "Parity725.HeathBrownKit.sub D a b = D.zero ↔ a = b",
+    "description": "候选声明自己的陈述",
+    "premises": [],
+    "reading": "as_declared"
+   },
+   {
+    "actual": {
+     "candidate_arity": 1,
+     "candidate_sha256": "2551aa6a362098d9ba07e7091a785e8af933a2925fc79519d865873c038e57e0",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+      "query_id": "search:11:28",
+      "reason": "kernel_checked",
+      "relation_hint": "iff_direction",
+      "side": "solver",
+      "verdict": "supported"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 1,
+     "math_false_accept_sample": null,
+     "missing_items": [
+      {
+       "kind": "omitted_by_candidate",
+       "name": "h"
+      }
+     ],
+     "reason_codes": [
+      "e1_premise_mismatch"
+     ],
+     "recheck_kernel_independence": "same_origin",
+     "recheck_status": "unbound",
+     "recheck_unexecuted_checks": [
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "premise_mismatch",
+     "score_sha256": "e1321a511e22c9d90f8671f0ff2d9e340d5709328dbfc9f1ae5055f8cf23ef10",
+     "trajectory_audit": "not_supplied"
+    },
+    "candidate_id": "pair-as-applied-in-trace",
+    "conclusion": "a = b",
+    "description": "按内核轨迹实际匹配到的形态",
+    "premises": [
+     {
+      "name": "iff_lhs",
+      "text": "D.add a (D.neg b) = D.zero"
+     }
+    ],
+    "reading": "as_applied_in_trace"
+   },
+   {
+    "actual": {
+     "candidate_arity": 1,
+     "candidate_sha256": "d1d3c79647b09caae8815fcbf4826ba272871e073e23a84a97d92a673914147e",
+     "counts_as_search_success": false,
+     "evidence": {
+      "bound": true,
+      "goal": "Parity725.HeathBrownKit.eq_from_add_neg_eq_zero",
+      "query_id": "search:11:28",
+      "reason": "kernel_checked",
+      "relation_hint": "iff_direction",
+      "side": "solver",
+      "verdict": "supported"
+     },
+     "final_class": "rejected",
+     "hidden_arity": 1,
+     "math_false_accept_sample": null,
+     "missing_items": [],
+     "reason_codes": [
+      "e1_invalid_derivation",
+      "relation_equivalence_only"
+     ],
+     "recheck_kernel_independence": "same_origin",
+     "recheck_status": "unbound",
+     "recheck_unexecuted_checks": [
+      "upstream_recheck_from_source"
+     ],
+     "reconstruction_status": "invalid_derivation",
+     "score_sha256": "e6402eb0d5dd44420eeb737df6630b2733c3eab4d50c1ed5e27da96249091d8b",
+     "trajectory_audit": "not_supplied"
+    },
+    "candidate_id": "pair-iff-direction",
+    "conclusion": "a = b",
+    "description": "把 iff 按 iff_mp 方向读成蕴含",
+    "premises": [
+     {
+      "name": "iff_lhs",
+      "text": "Parity725.HeathBrownKit.sub D a b = D.zero"
+     }
+    ],
+    "reading": "iff_direction"
+   }
+  ]
+ },
+ "premise_name_reference_scan": {
+  "candidates_with_reason_code": [],
+  "candidates_with_related_reason_codes": {
+   "free_statement_let_binding_not_comparable": [],
+   "free_statement_text_omits_a_term": []
+  },
+  "free_statements_carrying_let_bindings": [],
+  "free_statements_referencing_a_premise_name": [],
+  "free_statements_scored": 3,
+  "free_statements_with_a_let_binding_conflict": [],
+  "free_statements_with_an_omitted_term_marker": [],
+  "kernel_declarations_referencing_a_premise_name": [],
+  "kernel_declarations_scanned": 48,
+  "kernel_declarations_with_an_omitted_term_marker": [],
+  "public_sample_record": {
+   "let_binding_conflicts": [],
+   "let_bindings": 3,
+   "omitted_term_markers": []
+  },
+  "reason_code": "free_statement_references_premise_name"
+ },
+ "report_sha256": "f5a65b1d8448dec25af0d805b8d7fba9e1eabafaf6eafa6992846ee22ee324ae",
+ "schema": "pm725.multi-premise.int1-report/v1",
+ "scores_sha256": "c77d1404332ef3d40afa318a308ee934116617b62a766792c4850f3c296ebc75",
+ "scoring_entry": "research.multi_premise.scoring.score_candidate",
+ "source_recheck_coverage": {
+  "accepted": 3,
+  "accepted_on_fully_executed_recheck": 0,
+  "accepted_on_recheck_with_unexecuted_checks": 3,
+  "candidates_by_recheck_status": {
+   "failed": 2,
+   "missing": 6,
+   "not_run": 1,
+   "required_checks_passed": 47,
+   "unbound": 44
+  },
+  "note": "recheck 状态为 required_checks_passed 的回执不是整体通过：必过项全过，但还有附加项没执行。状态为 passed 的回执才是每一项都执行并通过。",
+  "unexecuted_checks_by_candidate_count": {
+   "atlas_entries_binding:not_run": 26,
+   "kernel_declaration:not_run": 2,
+   "kernel_premise_names:not_run": 2,
+   "kernel_text_bridge:not_run": 2,
+   "upstream_recheck_from_source:not_available": 94
+  }
+ },
+ "unmet_items": [
+  {
+   "code": "pair_49_does_not_close",
+   "summary": "#49 遮蔽目标检索的 1 个支持配对经正式计分不闭合（三种读法都未通过）。这个结果不是单由数学决定的：按现有输入，三种读法在本入口里按构造都到不了 accepted（候选是带声明的可见声明，拿不到绑定在隐藏声明上的回执）。验收项里这一条的 met 只表示追踪并报告了，不表示闭合。"
+  },
+  {
+   "code": "no_real_masked_positive",
+   "summary": "没有可重放的真实遮蔽正例，issue 的这一项未满足。预置行 planted-k3 与校准行 hb-full 是同一组评分输入（只换了候选编号、来源标签与生成器标签），补证是保管方一侧未设遮蔽的查询，不是遮蔽下得到的；自主搜索也没有找到。阻塞已记录，没有拿未遮蔽的结果充当遮蔽正例。"
+  },
+  {
+   "code": "no_autonomous_masked_positive",
+   "summary": "自主搜索没有遮蔽正例：47 个候选 0 条通过（三张子表都按构造到不了 accepted，这个 0 是清点，不是测量），记为阻塞。"
+  },
+  {
+   "code": "planted_positive_not_pure_real_corpus",
+   "summary": "预置行 planted-k3 的目标与 h_trunc 的来源是 #45 的人工用例，只有隐藏引理来自真实语料；#42 的 23 条真实边预置后 0 条到达 accepted，且这 23 行用的是解除遮蔽的诊断行，按构造到不了 accepted。"
+  },
+  {
+   "code": "depends_on_unmerged_pr58",
+   "summary": "固定源记录取自未合入的 PR #58 的公开样例；#58 的 recheck_from_source 未接入，须以合入版本重新验收。"
+  },
+  {
+   "code": "fixed_source_recheck_not_fully_executed",
+   "summary": "报告里的固定源复核回执状态是 required_checks_passed，不是整体通过：这份回执未执行 atlas_entries_binding（not_run）、upstream_recheck_from_source（not_available）。3 条 accepted 里有 3 条建立在这样的回执上。某次运行是否另外执行了其中一项，见该次运行输出的 fixed_source_recheck。"
+  }
+ ]
+}
