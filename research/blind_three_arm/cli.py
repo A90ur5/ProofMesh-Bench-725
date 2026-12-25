@@ -23,14 +23,11 @@
 记进回执；退出码仍是 3（`error_code = arm_rejected_at_freeze`），输出里照常有回执摘要，另有 `arm_rejections`。
 之后的 `score`、`verify` 照常出报告，被拒收的组不判分，退出码同样是 3。
 
-`freeze`、`score`、`verify`、`run` 的输出里有 `int2_validator`（这次用的是哪套 INT-2 结构校验）和
-`environment_record(s)`（同一件事写进了运行目录的哪个文件、写成没有）。那几个文件在 `environment/` 下，
-随环境而变，不进任何摘要，也没有哪个阶段读它们（见 `envrecord.py`）；`run` 最后算 `tree_sha256`、与仓内样例比对时
-同样不打开它们（`sample.tree_manifest` 在求摘要之前就按路径跳过）。
-
-`run` 和 `freeze` 的输出里另有 `int2_validator_stdout_only`，值与 `int2_validator` 相同。这是加环境记录之前的
-旧键名，留着是因为 INT-4（#62）的装配步骤读 `run` 输出里的这个键；键名里的“只打印”已不成立（同一个值现在
-也写进了环境记录）。新代码读 `int2_validator`；#62 改读新键之后再删旧键。
+`freeze`、`score`、`verify`、`run` 的输出里有 `int2_validator`（INT-2 结构校验的标签，现在只有
+`research.ranked_replay.freeze` 这一套）和 `environment_record(s)`（这一阶段实际调用了它几次，写进了运行目录的哪个文件、
+写成没有）。那几个文件在 `environment/` 下，不进任何摘要，也没有哪个阶段读它们（见 `envrecord.py`）；
+`run` 最后算 `tree_sha256`、与仓内样例比对时同样不打开它们（`sample.tree_manifest` 在求摘要之前就按路径跳过）。
+旧键 `int2_validator_stdout_only` 已删除（它是 `int2_validator` 的同值别名，为 INT-4 的装配步骤保留过一段时间）。
 """
 
 from __future__ import annotations
@@ -44,17 +41,6 @@ from typing import Any
 from . import envrecord, int2_binding, pipeline, sample, sim_arms
 from .common import ARMS, EXIT_ERROR, EXIT_INTEGRITY, EXIT_NOT_ANCHORED, EXIT_OK, SIMULATION_STATUS, BlindError, Int3Error, read_json
 from .freeze import REJECTION_ISSUE
-
-
-# 旧键名：加环境记录之前 `run` / `freeze` 用它打印校验标签。INT-4（#62）的装配步骤读 `run` 输出里的这个键，
-# 所以与新键 `int2_validator` 并排保留、值相同；#62 改读新键之后再删。
-LEGACY_VALIDATOR_KEY = "int2_validator_stdout_only"
-
-
-def _validator_keys() -> dict[str, str]:
-    """`run` / `freeze` 输出里的校验标签：新键和旧键各一份，取自同一次查询，值必然相同。"""
-    label = envrecord.current_validator()
-    return {"int2_validator": label, LEGACY_VALIDATOR_KEY: label}
 
 
 class UsageError(Exception):
@@ -119,7 +105,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         raise UsageError("usage_needs_simulate", "--exclude-unqualified / --run-config need --simulate or --arm-outputs")
     defaults = not (args.simulate or args.exclude_unqualified or args.run_config or args.arm_outputs or args.now or args.order_seed)
     # INT-2 接口是否还是钉住的那个：在写出任何东西之前先问一次，变了就此停下（int2_interface_drift）。
-    int2_binding.real_freeze_module()
+    int2_binding.ranked_replay_freeze()
     result = sample.run_sample(
         args.out_dir,
         simulate=args.simulate,
@@ -140,14 +126,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
             "release_sha256": result["published"]["release_sha256"],
             "arm_input_sha256": result["published"]["arm_input_sha256"],
             "freeze_receipt_sha256": result["frozen"]["freeze_receipt_sha256"],
-            # INT-2（PR #63 @ 353b662）绑定元组的第一项：三份冻结快照的摘要，另行留存用。
+            # INT-2 绑定元组的第一项：三份冻结快照的摘要，另行留存用。
             "int2_frozen_sha256": result["frozen"]["int2_frozen_sha256"],
             "int2_pack_sha256": result["frozen"]["int2_pack_sha256"],
-            # 用了哪套结构校验（#63 未合入时是本地镜像）；随环境而变。除了打印在这里，三个阶段各自把它写进了
-            # environment/<阶段>.json（environment_records 说写在哪、写成没有）。那几个文件不进 tree_sha256，
-            # 也没有哪个阶段读它们，下面算清单和比对样例时也不打开；file_count 数的是进了摘要的文件。
-            # 旧键 int2_validator_stdout_only 同值并排给出。
-            **_validator_keys(),
+            # INT-2 结构校验的标签（只有 research.ranked_replay.freeze 这一套）。除了打印在这里，三个阶段各自把它
+            # 连同实际调用次数写进了 environment/<阶段>.json（environment_records 说写在哪、写成没有）。那几个文件
+            # 不进 tree_sha256，也没有哪个阶段读它们，下面算清单和比对样例时也不打开；file_count 数的是进了摘要的文件。
+            "int2_validator": envrecord.current_validator(),
             "environment_records": result["environment_records"],
             "report_sha256": result["scored"]["report_sha256"],
             "integrity_issues": result["scored"]["integrity_issues"],
@@ -193,7 +178,7 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
 
 def _cmd_freeze(args: argparse.Namespace) -> int:
     _require_run_dir(args.run_dir)
-    int2_binding.real_freeze_module()  # 接口变了就在写出任何东西之前停下
+    int2_binding.ranked_replay_freeze()  # 接口变了就在写出任何东西之前停下
     result = pipeline.freeze_phase(
         args.run_dir,
         now=args.now,
@@ -202,9 +187,9 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
     )
     if result["arm_rejections"]:
         # 冻结写成了，但有一组（或几组）是作为“被拒收”记进回执的：不算通过，退出码与拒收相同。
-        _emit({**result, **_validator_keys(), "ok": False, "error_code": REJECTION_ISSUE})
+        _emit({**result, "int2_validator": envrecord.current_validator(), "ok": False, "error_code": REJECTION_ISSUE})
         return EXIT_INTEGRITY
-    _emit({**result, **_validator_keys()})
+    _emit({**result, "int2_validator": envrecord.current_validator()})
     return EXIT_OK
 
 
