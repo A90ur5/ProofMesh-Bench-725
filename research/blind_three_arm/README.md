@@ -24,7 +24,7 @@ python3 -m unittest tests.test_int3_blind_three_arm -v
 | `arm_io.py` | 三组输入输出的格式与隔离检查、`arms/` 目录布局、跨组缓存检查、泄漏扫描、跨组重合信号；没有作答的行可选的自报原因 `status_reason`（有上限，只进保管端报告，文档第 5 节） |
 | `billing.py` | 计费口径：调度、重试、复核一并计费；缺的数保留 `null`（`not_measured`）；合成模拟运行里数字齐全的用量记 `simulated`，不记 `measured`，与“已实测”的小计分列 |
 | `freeze.py` | 冻结回执，以及与保管端留存回执的逐项比对；冻结时被拒收的组在回执里的条目（`freeze --record-arm-rejections`，默认是整次停下） |
-| `int2_binding.py` | 与 INT-2（#60）的对接，钉在 PR #63 合入 dev 的提交 8e16c9b：题包视图、每组一份 `pm725.ranked-replay/frozen/v1` 快照、绑定元组 `(frozen_sha256, item_id, seed, slot, candidate_id)` 的生成与解析。快照的组装和结构校验直接调用 `research.ranked_replay.freeze`（`freeze_ranked`、`validate`），本包不再带镜像；它拒收的快照报 `int2_snapshot_invalid`，它的接口变了（格式名、三个名字、对一份固定小样的结论）报 `int2_interface_drift`，都不以回溯结束。只取冻结格式、绑定和信任锚规则，不取判分 |
+| `int2_binding.py` | 与 INT-2（#60）的对接，钉在 PR #63 合入 dev 的提交 8e16c9b：题包视图、每组一份 `pm725.ranked-replay/frozen/v1` 快照、绑定元组 `(frozen_sha256, item_id, seed, slot, candidate_id)` 的生成与解析。快照的组装和结构校验直接调用 `research.ranked_replay.freeze`（`freeze_ranked`、`validate`），本包不再带镜像；它拒收的快照报 `int2_snapshot_invalid`，它的接口变了（格式名、三个名字、对一份固定小样的结论；小样的行由本包自己的组行函数组出来，所以本包组行的写法变了也在这里停下）报 `int2_interface_drift`，都不以回溯结束。评分、复算时它拒收的若正是留存回执钉住的那份输出，而回执对上了 `--expected-freeze-sha256`，同样报 `int2_interface_drift`、什么也不评；没给摘要时工具分辨不了，照旧记到各组头上。只取冻结格式、绑定和信任锚规则，不取判分 |
 | `int2_standin.py` | #36 桥接题的 Top-1 / Top-k 暂定汇总（输入是 pm-blind 的逐名次判定）。它不是 #63 的口径：#63 的判分只对合成 E1 蕴含图有定义。见文档 9.6 |
 | `scoring.py` | 逐名次投影成 pm-blind 作答文件，调用 pm-blind 冻结、评分、复算；出两份报告。脱敏报告逐题只有各组自己交上来的状态与用量，逐题的对错与首个正确名次只进保管端报告（文档第 8 节，含汇总数仍会透露什么） |
 | `pipeline.py` | 分阶段流程：发布（先过泄漏检查再写出）、冻结、评分、保管端复算（报告里写明对着哪些另行留存的摘要核对过、跳过了哪些检查） |
