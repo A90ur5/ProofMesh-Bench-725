@@ -2,11 +2,11 @@
  "schema": "pm725.assembly.gates/v1",
  "snapshot": {
   "checked_on": "2026-12-25",
-  "source": "按 2026-12-25（UTC 10:27 前后）读到的 GitHub 公开状态整理，取代同一天 UTC 08:40 前后的那一份（那一份之后 PR #78、#43、#58 相继合入，issue #35、#37、#60 关闭，dev 从 84fbd75 走到 2dafc3e）。读法：只读的 gh 命令（gh pr view、gh issue view、gh pr list）和 git ls-remote。这一次重读了：PR #43、#58、#63、#78 的 state、reviewDecision、mergedAt、合并提交与各复审人最近一次复审的结论；issue #35、#36、#37、#38、#40、#59、#60、#61、#62 的 state；#62 的全部评论；open 的 PR 列表（空）；dev 的头（2dafc3e）。上一份里已经是 merged 的 PR（#44、#47、#56、#75、#76、#77）这次没有重读。读的是写入这份文件的自动化会话（AI 代理），不是维护者，所以 confirmed 仍是 false。没有读的：各 PR 复审意见的正文（#78 除外：只有一条批准，没有行内意见）、CI 结果、其余 issue 的评论，以及仓外的事实（预算授权、保管人、Staging）；#36、#38、#40 三条的 delivered / missing 文字沿用 2026-12-23 快照的说法，只核对了它们引用的 PR 与 issue 的状态没有变。#62 评论里别人自报的运行结果只是转述，没有拿到那份报告，也没有核对。判定工具不联网，不会自己更新这份文件。",
+  "source": "按 2026-12-25（UTC 11:49 前后）读到的 GitHub 公开状态整理，取代同一天 UTC 10:27 前后的那一份（那一份之后 dev 从 2dafc3e 走到 97631da，issue #62 从 3 条评论变成 6 条）。读法：只读的 gh 命令（gh issue view、gh pr view、gh pr list、gh api 读 dev 分支与提交）和 git ls-remote。这一次重读了：dev 的头（97631da，父提交 2dafc3e，只改 docs/FIRST_E1_MULTI_PERSON_EXPERIMENT.md 的一个直接提交）；open 的 PR 列表（空）；issue #35、#36、#37、#38、#40、#59、#60、#61、#62 的 state；#62 的全部 6 条评论；PR #43、#58 的 state、reviewDecision、mergedAt。上一份里已经是 merged 的其余 PR（#44、#47、#56、#63、#75、#76、#77、#78）这次没有重读。读的是写入这份文件的自动化会话（AI 代理），不是维护者，所以 confirmed 仍是 false。没有读的：各 PR 复审意见的正文、CI 结果（#62 评论里提到的那次 GitHub Actions 运行没有去核对）、其余 issue 的评论，以及仓外的事实（预算授权、保管人、Staging）；#36、#38、#40 三条的 delivered / missing 文字沿用 2026-12-23 快照的说法，只核对了它们引用的 PR 与 issue 的状态没有变。#62 评论里两份自报的运行结果（一份 Windows 上的 assembler，一份 Linux 上的 rerunner）只是转述：两份报告文件都不在仓里，另一位贡献者的那一份这里没有拿到；没有对这两份跑 compare 或 decide，评论里的数字和摘要一个都没有核对。判定工具不联网，不会自己更新这份文件。",
   "confirmed": false,
   "confirmed_on": null,
   "max_age_days": 0,
-  "note": "这是带日期的快照，不是实时状态（同一天里已经重读过一次：dev 当天还在动）。它是自动化会话在 2026-12-25 用只读的 gh 命令读 GitHub 公开状态写成的（读了什么、没有重读什么见 source），没有经过任何人确认。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD，不早于 checked_on）。max_age_days 取 0 到 7。未确认或过期时，任何场次都不会得到 go。"
+  "note": "这是带日期的快照，不是实时状态（同一天里已经重读过两次：dev 和 issue #62 当天都还在动）。它是自动化会话在 2026-12-25 用只读的 gh 命令读 GitHub 公开状态写成的（读了什么、没有重读什么见 source），没有经过任何人确认。做判定的人须在判定当天逐条核对，改好 status 与 evidence，再把 confirmed 设为 true 并填 confirmed_on（YYYY-MM-DD，不早于 checked_on）。max_age_days 取 0 到 7。未确认或过期时，任何场次都不会得到 go。"
  },
  "gates": {
   "int_modules_merged_same_sha": {
@@ -17,15 +17,17 @@
     "INT-1（#59）：PR #76 已合入 dev（合并提交 3afc29f，2026-12-25）",
     "INT-2（#60）：PR #63 已合入 dev（合并提交 8e16c9b，2026-12-25）",
     "INT-3（#61）：PR #75 已合入 dev（合并提交 4b694d3，2026-12-25）",
-    "总装工具 INT-4（#62）：PR #77 已合入 dev（合并提交 84fbd75，2026-12-25），它的修复 PR #78 随后合入（合并提交 3219a9a，2026-12-25）；三个模块与总装工具同在 dev 上，读快照时 dev 的头是 2dafc3e（84fbd75 之后还合入了 #43、#57、#58 和三个直接提交 b984a45、92fc235、2dafc3e）"
+    "总装工具 INT-4（#62）：PR #77 已合入 dev（合并提交 84fbd75，2026-12-25），它的修复 PR #78 随后合入（合并提交 3219a9a，2026-12-25）；三个模块与总装工具同在 dev 上，读快照时 dev 的头是 97631da（84fbd75 之后还合入了 #43、#57、#58 和四个直接提交 b984a45、92fc235、2dafc3e、97631da）"
    ],
    "missing": [
-    "独立复跑还没有在合入后的同一个 dev SHA 上执行；本单总装负责人一侧的验收运行也没有执行",
-    "issue #62 上另一位贡献者 2026-12-25 的评论自报在 dev@92fc235 上跑了一遍总装（Windows；26 步里 24 步 passed、2 步 failed，两步都落在 INT-3 同一条目录清理用例上；四个场次的 decide 都是 no_go），并在招募复跑者。那份报告不在仓里，这里没有拿到也没有核对；有步骤 failed 的一遍不能当作通过的总装；dev 在那之后又进了 2dafc3e（改的正是那条用例）",
+    "一对结论为 match 的总装与复跑还没有在合入后的同一个 dev SHA 上执行：issue #62 上针对 dev@97631da 有两份自报的运行（下两条），两份的 deterministic_sha256 不同",
+    "issue #62 上另一位贡献者 2026-12-25T10:50Z 的评论自报在 dev@97631da 上跑了一遍总装（角色 assembler，Windows）：deterministic_sha256 = 638c96cb0ee3915b6646f54d43ccd2a1052340d3a5ca23655eb099c3339aefcb；26 步里 24 步 passed，第 4、11 两步没有通过。第 4 步是 unittest_summary_inconsistent，而评论里 unittest 自己的结论是 Ran 906 tests、OK (skipped=20)、失败 0、报错 0；第 11 步合计 89 条（68 通过、20 跳过、1 不可用），清单展开是 83 条。这两处出自总装工具按测试方法记跳过的缺陷（子测试的跳过 unittest 按次数报），不说明有用例失败；修复在集成分支上（工具 0.11.0），没有合入 dev，修复之后也没有人在 Windows 上重跑过。有步骤没有通过的一遍不能当作通过的总装。那份报告不在仓里，这里没有拿到也没有核对",
+    "本单作者的账号 2026-12-25T11:33Z 的评论自报在同一个 SHA 上以 rerunner 角色跑了一遍（Linux x86_64，工具 0.7.0）：26 步全部 passed，deterministic_sha256 = 637ca6d46558f87a909f97dd8f7324920849e6af8dd8e7223f0054606493a59a，report_sha256 = 10049ba59e4072efc5f83d8dfda6fca5b15d152e6f1505476feb6287afcd616c。这一遍由自动化会话（AI 代理）执行，账号属于总装工具的作者；它算不算独立复跑由维护者定。compare 没有跑（复跑一方没有总装报告的文件）；两份的 deterministic_sha256 不同，这一对到不了 match",
+    "两份报告都是工具 0.7.0 写出的。集成分支合入之后工具版本是 0.11.0，INT-3 的样例摘要也变了，dev 的 SHA 也不再是 97631da：两份都不再对应 dev，总装与复跑要在新的 SHA 上各重跑一遍",
     "没有人确认 dev_sha：确认人还没有把合入后的 SHA 写进本文件；dev 还在往前走，dev_sha 以执行总装时的为准",
-    "本单在 84fbd75、3219a9a 之后的改动（门控清单完整性改在总装时核对、对齐 INT-3、合入后的复核修复）还在集成分支上，没有合入 dev"
+    "本单在 84fbd75、3219a9a 之后的改动（门控清单完整性改在总装时核对、对齐 INT-3、合入后的复核修复、跳过次数与用例数分开计的修复）还在集成分支上，没有合入 dev"
    ],
-   "evidence": ["PR #76 merged 2026-12-25 (3afc29f)", "PR #63 merged 2026-12-25 (8e16c9b)", "PR #75 merged 2026-12-25 (4b694d3)", "PR #77 merged 2026-12-25 (84fbd75)", "PR #78 merged 2026-12-25T09:08:17Z (3219a9a)，APPROVED（一条批准，没有行内意见）", "git ls-remote：dev = 2dafc3e（2026-12-25 UTC 10:27 前后）", "issue #59、#61、#62 open；issue #60 closed（2026-12-25T09:50:12Z，completed）", "issue #62 共 3 条评论：总装负责人 2026-12-25T08:06Z 的评论（验收运行还没有执行，三条验收一条都不能勾）；另一位贡献者 2026-12-25T09:57Z 的评论（自报 dev@92fc235 上的一遍总装，24 passed / 2 failed，decide 四场次 no_go，招募复跑者）"],
+   "evidence": ["PR #76 merged 2026-12-25 (3afc29f)", "PR #63 merged 2026-12-25 (8e16c9b)", "PR #75 merged 2026-12-25 (4b694d3)", "PR #77 merged 2026-12-25 (84fbd75)", "PR #78 merged 2026-12-25T09:08:17Z (3219a9a)，APPROVED（一条批准，没有行内意见）", "git ls-remote：dev = 97631da（2026-12-25 UTC 11:49 前后）；gh api：97631da 的父提交是 2dafc3e，提交时间 2026-12-25T10:34:25Z", "issue #59、#61、#62 open；issue #60 closed（2026-12-25T09:50:12Z，completed）", "issue #62 共 6 条评论：总装工具作者 2026-12-23 的认领评论与 2026-12-25T08:06Z 的进展评论；另一位贡献者 09:57Z（dev@92fc235 上的一遍，24 passed / 2 failed）与 10:50Z（dev@97631da 上的一遍，角色 assembler，24 步 passed）两条评论；总装工具作者的账号 11:23Z 认领 rerunner、11:33Z 自报复跑结果的两条评论"],
    "needed_for_met": "三个 PR 全部合入 dev，总装与复跑在合入后的同一 SHA 上执行；确认人把这个 SHA 的完整 40 位写进 dev_sha",
    "dev_sha": null
   },
@@ -42,9 +44,9 @@
    "issue": 62,
    "title": "独立复跑由第二个人完成",
    "status": "not_met",
-   "delivered": ["总装负责人一侧已认领", "复跑要用的清单与工具已合入 dev（PR #77）"],
-   "missing": ["独立复跑者无人认领", "复跑没有执行，没有复跑报告", "issue #62 上现在有两个人各自说到总装（原认领人，以及 2026-12-25 自报跑了一遍的另一位贡献者）：哪一份算总装、谁来复跑，要维护者定", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
-   "evidence": ["issue #62 open，共 3 条评论：总装负责人 2026-12-23 的认领评论（独立复跑者需要另一位同学认领，我不自跑自验）与 2026-12-25T08:06Z 的进展评论；另一位贡献者 2026-12-25T09:57Z 的评论自报跑了一遍总装（角色 assembler），并点名招募复跑者。读快照时没有人回复认领复跑"],
+   "delivered": ["复跑要用的清单与工具已合入 dev（PR #77）", "issue #62 上 2026-12-25T11:23Z 有一条认领 rerunner 的评论，11:33Z 有一份自报的复跑结果（dev@97631da，Linux x86_64，工具 0.7.0，26 步全部 passed，report_sha256 = 10049ba59e4072efc5f83d8dfda6fca5b15d152e6f1505476feb6287afcd616c）"],
+   "missing": ["那一份复跑由自动化会话（AI 代理）执行，账号属于总装工具的作者；总装一方在 issue 上写的是复跑“必须由外部真人独立完成”。它算不算独立复跑由维护者定，这份快照不替维护者认定", "总装一份（Windows，638c96cb…）与复跑一份（Linux，637ca6d4…）的 deterministic_sha256 不同，对齐结论到不了 match；compare 没有跑，差在哪里是按评论里公布的数字推的，不是逐字段比出来的", "两份报告都是工具 0.7.0 写出的，集成分支合入之后都过期，总装与复跑要在新的 SHA 上各重跑一遍", "rerun_report_sha256 没有填：要等维护者确认两份报告出自两个人之后由确认人填", "工具只能核对角色标记，是否真是第二个人须由维护者确认"],
+   "evidence": ["issue #62 open，共 6 条评论。第 4 条（另一位贡献者，2026-12-25T10:50Z）：dev@97631da 上的一遍总装，角色 assembler，并写明复跑须由外部真人独立完成；第 5 条（总装工具作者的账号，11:23Z）：认领 rerunner，写明这个账号的工作由自动化会话执行、自己是这套工具的作者、算不算数由维护者定；第 6 条（同一账号，11:33Z）：自报复跑结果与两份摘要不一致"],
    "needed_for_met": "另一位贡献者认领并在干净环境完成复跑，维护者确认两份报告出自两个人，并把复跑报告的 report_sha256 写进 rerun_report_sha256",
    "rerun_report_sha256": null
   },
