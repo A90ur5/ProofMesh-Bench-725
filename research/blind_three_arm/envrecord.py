@@ -1,15 +1,15 @@
 """环境记录：冻结、评分、复算各自跑完后，把“这一阶段是在什么环境下跑的”写到运行目录的 `environment/<阶段>.json`。
 
-现在只记一件事：INT-2 冻结快照的结构校验这一阶段用的是哪一套（本地镜像，还是 PR #63 的
-`research.ranked_replay.freeze` 加本地镜像），两套各被调用了几次。此前这一项只打印在标准输出里，
-只拿到运行目录的人无从得知。
+现在只记一件事：INT-2 冻结快照的结构校验（`research.ranked_replay.freeze`）在这一阶段实际被调用了几次，
+以及这一刻问得到问不到它（接口变了时标签是 `not_available`）。PR #63 合入 dev 之前，本层另带一份本地镜像，
+这份记录那时记的是“用了镜像，还是镜像加 #63 的 `freeze`”；镜像已经删掉，现在只有一套，标签是常量。
 
-这份记录随环境而变：同一份输入，在没有 `research.ranked_replay` 的 dev 上和在它可导入的检出上，
-记录不同，其余产物逐字节相同。所以它与其余产物分开对待：
+它说的是“这一次运行里发生了什么”，不是输入的函数：同一份输入，快照文件对不上留存的锚时调用次数就少，
+换一个 `research.ranked_replay.freeze` 变了的检出，标签就是 `not_available`。所以它仍与其余产物分开对待：
 
 - **不进任何摘要。** 发布回执、冻结回执、两份报告、两份复算报告都不引用它；样例清单的 `tree_sha256`
-  按 `ENVIRONMENT_FILES` 逐个路径把它排除在外（`sample.tree_manifest`；在求摘要之前就跳过，不打开）。否则仓内样例在 #63 合入前后
-  就不能逐字节复现。排除的是这几个确切的路径，不是整个目录：`environment/` 下多出来的别的文件照样进清单。
+  按 `ENVIRONMENT_FILES` 逐个路径把它排除在外（`sample.tree_manifest`；在求摘要之前就跳过，不打开）。
+  排除的是这几个确切的路径，不是整个目录：`environment/` 下多出来的别的文件照样进清单。
 - **没有哪个阶段读它。** 本模块只写、只删（删的是本阶段自己上一次的记录），没有读取；评分和复算的任何结论
   都不取自它。`run` 汇总时算样例清单的那一步也不打开它（上一条）。把它删掉、改掉、换成别的东西，判定、报告字节和退出码都不变（有测试守着）。
 - **写不出来不算失败。** 路径被换成了符号链接、目录被换成了文件、磁盘写不进：不写，也不顺着符号链接写，
@@ -65,7 +65,7 @@ def relative_path(stage: str) -> str:
 
 
 def current_validator() -> str:
-    """这一刻用的是哪套结构校验；问不出来（接口变了）时写 `not_available`，不抛错。"""
+    """结构校验的标签（只有 `research.ranked_replay.freeze` 这一套）；接口变了、问不出来时写 `not_available`，不抛错。"""
     try:
         return int2_binding.validator_label()
     except Int3Error:
@@ -75,8 +75,8 @@ def current_validator() -> str:
 def build(stage: str, *, calls_before: dict[str, int], freeze_receipt_sha256: str | None) -> dict[str, Any]:
     """一个阶段的环境记录。`calls_before` 是阶段开始时 `int2_binding.structural_check_calls()` 的值。
 
-    `int2_structural_check_calls` 是这一阶段里实际发生的调用次数（不是推断）：标签说“这个环境里选哪一套”，
-    次数说“这一阶段真的跑了几次”。快照文件对不上留存的锚时不会走到结构校验，次数就会比干净的运行少。
+    `int2_structural_check_calls` 是这一阶段里 INT-2 的 `validate` / `freeze_ranked` 实际被调用的次数（不是推断；
+    接口自检的小样不算）。快照文件对不上留存的锚时不会走到结构校验，次数就会比干净的运行少。
     """
     calls_now = int2_binding.structural_check_calls()
     return {
@@ -84,8 +84,6 @@ def build(stage: str, *, calls_before: dict[str, int], freeze_receipt_sha256: st
         "tool_version": TOOL_VERSION,
         "stage": stage,
         "int2_validator": current_validator(),
-        "int2_validator_choices": [int2_binding.MIRROR_LABEL, int2_binding.REAL_LABEL],
-        "int2_real_package_present": int2_binding.real_package_present(),
         "int2_structural_check_calls": {name: calls_now[name] - calls_before.get(name, 0) for name in sorted(calls_now)},
         "int2_interface_pin": dict(int2_binding.INTERFACE_PIN),
         # 这一阶段处理的是哪一份冻结回执。只为对上是哪一次运行，不是绑定：这份记录不在任何摘要里。
@@ -95,7 +93,7 @@ def build(stage: str, *, calls_before: dict[str, int], freeze_receipt_sha256: st
         "in_any_digest": False,
         "read_by_any_stage": False,
         "authenticated": False,
-        "note": "环境记录，随环境而变。不进任何摘要，没有哪个阶段读它，没有摘要保护；评分和复算的结论不取自它。",
+        "note": "环境记录，记的是这一次运行，不是输入的函数。不进任何摘要，没有哪个阶段读它，没有摘要保护；评分和复算的结论不取自它。",
     }
 
 

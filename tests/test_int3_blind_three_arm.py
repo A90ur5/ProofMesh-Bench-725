@@ -28,7 +28,6 @@ from benchmarks.blind.blindlib import publish as blind_publish  # noqa: E402
 from benchmarks.blind.blindlib.validate import validate_instance  # noqa: E402
 from research.blind_three_arm import arm_io, billing, custody, envrecord, int2_binding, int2_standin, pipeline, runconfig, sample, scoring, sim_arms  # noqa: E402
 from research.blind_three_arm import freeze as freeze_mod  # noqa: E402
-from research.blind_three_arm import ranked_replay_mirror as mirror  # noqa: E402
 from research.blind_three_arm.common import (  # noqa: E402
     ARMS,
     SIMULATION_STATUS,
@@ -40,6 +39,7 @@ from research.blind_three_arm.common import (  # noqa: E402
     tree_files,
     with_digest,
 )
+from research.ranked_replay import freeze as ranked_freeze  # noqa: E402  （INT-2 的真实模块：测试直接拿它对照；被测的包只经 int2_binding 用它）
 from research.three_arm_replay import CONFIG as THREE_ARM_CONFIG  # noqa: E402
 
 NOW = sample.SAMPLE_NOW
@@ -181,7 +181,8 @@ def _ranked_replay_modules() -> list[str]:
 def _extra_research_root(root: Path):
     """把 `root` 放到 `sys.path` 最前面：`root/research/` 成为命名空间包 `research` 的第一段。
 
-    用来在临时目录里摆出“检出过 PR #63 又切回来留下的空目录”或“`freeze` 模块改了名的 `research/ranked_replay/`”，
+    用来在临时目录里摆出“只剩 `__pycache__` 的残留目录”或“`freeze` 模块改了名、导入不了、接口变了的
+    `research/ranked_replay/`”（带 `__init__.py` 的目录排在前面时，导入系统取它而不取仓里的真包），
     不往仓库里写任何东西。退出时把 `sys.modules` 和 `research.ranked_replay` 这个属性恢复原样。
     """
     import importlib
@@ -207,10 +208,12 @@ def _extra_research_root(root: Path):
         importlib.invalidate_caches()
 
 
-def _fake_ranked_replay(schema: str, validate) -> dict:
-    """一份放进 `sys.modules` 的假 `research.ranked_replay`：格式名和校验函数由调用方给。
+def _fake_ranked_replay(schema: str = ranked_freeze.SCHEMA, validate=ranked_freeze.validate, *, freeze_ranked=None, without: tuple = ()) -> dict:
+    """一份放进 `sys.modules` 的替身 `research.ranked_replay`，用来摆出“INT-2 的接口变了”的各种样子。
 
-    `validate` 给镜像的校验函数时，它就是“与钉住的规则一致的真包在场”这一种环境，不需要 PR #63 的代码。
+    不给参数时，它的三个名字都转给仓里真实的 `freeze`：模块对象换了，规则没变。
+    给了 `validate` 而没给 `freeze_ranked` 时，`freeze_ranked` 用真实的组装函数，再过一遍给定的 `validate`。
+    `without` 列出要从替身里去掉的名字。
     """
     import types
 
@@ -220,12 +223,14 @@ def _fake_ranked_replay(schema: str, validate) -> dict:
     module.SCHEMA = schema
     module.validate = validate
 
-    def freeze_ranked(pack, rows, **kw):
-        snapshot = mirror.freeze_ranked(pack, rows, **kw)
+    def default_freeze_ranked(pack, rows, **kw):
+        snapshot = ranked_freeze.freeze_ranked(pack, rows, **kw)
         validate(pack, snapshot)
         return snapshot
 
-    module.freeze_ranked = freeze_ranked
+    module.freeze_ranked = freeze_ranked or default_freeze_ranked
+    for name in without:
+        delattr(module, name)
     package.freeze = module
     return {"research.ranked_replay": package, "research.ranked_replay.freeze": module}
 
@@ -761,11 +766,13 @@ class TestSampleAndRerun(_Staged):
             self.assertEqual(diagnostic["role"], "diagnostic_only_not_a_score")
             self.assertEqual(diagnostic["items_with_a_correct_candidate_at_any_frozen_rank"], any_rank)
             self.assertEqual(entry["top1"]["verification_unresolved"], {"count": None, "status": "not_applicable_in_standin"})
-            # 判分不取自 INT-2：绑定里写明了，冻结格式钉在 PR #63 的那个提交上。
+            # 判分不取自 INT-2：绑定里写明了，冻结格式钉在 PR #63 合入 dev 的那个提交上。
             self.assertEqual(entry["int2_binding"]["judging"], "pm_blind_score_run_not_int2")
             self.assertEqual(entry["int2_binding"]["interface"], "pm725.ranked-replay/frozen/v1")
-            self.assertEqual(entry["int2_binding"]["interface_pin"]["commit"], "353b662f27813138d7ca23ffbe23e670967dfe74")
-            self.assertEqual(entry["int2_binding"]["interface_pin"]["state_when_pinned"], "open_unreviewed_unmerged")
+            self.assertEqual(
+                entry["int2_binding"]["interface_pin"],
+                {"issue": 60, "pull_request": 63, "commit": "8e16c9b26cf35914ff2b3155e83e4154dfff3cca", "state_when_pinned": "merged"},
+            )
             self.assertNotIn("rows", entry["int2_binding"])
         # syn-010 在 B 组第 4 名才对：超出 k=3，Top-k 记零命中，只在诊断项里出现。
         row = self.item_row(self.scored, "B", "syn-010")
@@ -2024,6 +2031,7 @@ class TestUsageAndOutcomes(_Staged):
             strip(doc)
             for item in doc["items"]:
                 item["status"] = "answered"  # 原来超时、报错的两行改成“已作答、候选为空”
+                item.pop("status_reason", None)  # 作答了的行不许带自报的原因
 
         _edit(_output(run, "A"), strip)
         _edit(_output(run, "B"), strip_and_answer)
@@ -2101,6 +2109,7 @@ class TestUsageAndOutcomes(_Staged):
         def all_wrong(doc):
             for item in doc["items"]:
                 item["status"] = "answered"
+                item.pop("status_reason", None)  # 作答了的行不许带自报的原因
                 item["candidates"] = [
                     {"verdict": "derivable", "bridge": {"premises": [], "conclusion": f"NoSuchStatement{rank}"}, "reason_code": None, "explanation": ""}
                     for rank in (1, 2, 3, 4)
@@ -2148,6 +2157,7 @@ class TestUsageAndOutcomes(_Staged):
         def hedge(doc):
             for item in doc["items"]:
                 item["status"] = "answered"
+                item.pop("status_reason", None)  # 作答了的行不许带自报的原因
                 item["candidates"] = [
                     {"verdict": "derivable", "bridge": {"premises": ["X"], "conclusion": "Y"}, "reason_code": None, "explanation": ""},
                     *({"verdict": "not_derivable", "bridge": None, "reason_code": code, "explanation": ""}
@@ -2171,6 +2181,11 @@ class TestUsageAndOutcomes(_Staged):
         wrong = {"verdict": "wrong", "detail": "wrong_reason"}
         outcome = int2_standin.classify([false_accept, hit], 3, None, ["derivable", "not_derivable"])
         self.assertEqual((outcome["topk"], outcome["topk_hit_after_false_accept"], outcome["topk_hit_with_mixed_verdicts"]), ("hit", True, True))
+        # PR #63 的作者答复里举的例子（文档 9.7 第 11 条）：第 1 名误收、第 2 名命中，k = 2。
+        # Top-1 不中，Top-2 命中，并带“首个正确名次之前有误收”的标记。
+        outcome = int2_standin.classify([false_accept, hit], 2, None, ["derivable", "not_derivable"])
+        self.assertEqual((outcome["top1"], outcome["topk"], outcome["first_correct_rank"]), ("zero_hit", "hit", 2))
+        self.assertTrue(outcome["topk_hit_after_false_accept"])
         outcome = int2_standin.classify([wrong, hit], 3, None, ["not_derivable", "not_derivable"])
         self.assertEqual((outcome["topk"], outcome["topk_hit_after_false_accept"], outcome["topk_hit_with_mixed_verdicts"]), ("hit", False, False))
         outcome = int2_standin.classify([hit, false_accept], 3, None, ["not_derivable", "derivable"])
@@ -2295,7 +2310,7 @@ class TestFreezeBinding(_Staged):
             self.assertTrue(all(len(it["candidate_sha256s"]) == it["candidate_count"] for it in entry["items"]))
             binding = entry["int2_binding"]
             snapshot = read_json(run / "frozen" / "int2" / f"{arm}.json")
-            self.assertEqual(binding["interface"], mirror.SCHEMA)
+            self.assertEqual(binding["interface"], ranked_freeze.SCHEMA)
             self.assertEqual(binding["frozen_sha256"], digest_obj(snapshot))
             self.assertEqual(binding["frozen_sha256"], self.freeze_result["int2_frozen_sha256"][arm])
             self.assertEqual(binding["tuple_fields"], ["frozen_sha256", "item_id", "seed", "slot", "candidate_id"])
@@ -2952,7 +2967,7 @@ class TestArmRejectionAtFreeze(_Staged):
         def reject(pack, frozen):
             raise ValueError("a rule this adapter does not know")
 
-        with mock.patch.dict(sys.modules, _fake_ranked_replay(mirror.SCHEMA, reject)):
+        with mock.patch.dict(sys.modules, _fake_ranked_replay(validate=reject)):
             run = self.copy("staged")
             err = self.assertCode("int2_interface_drift", pipeline.freeze_phase, run, now=NOW, record_arm_rejections=True)
             self.assertFalse(hasattr(err, "rejectable_arms"))
@@ -2965,7 +2980,7 @@ class TestArmRejectionAtFreeze(_Staged):
         self.assertEqual(result["freeze_receipt_sha256"], self.freeze_result["freeze_receipt_sha256"])
         self.assertEqual(tree_files(run / "frozen"), tree_files(self.frozen / "frozen"))
         self.assertEqual((run / "custodian" / "freeze_receipt.json").read_bytes(), (self.frozen / "custodian" / "freeze_receipt.json").read_bytes())
-        self.assertEqual(result["freeze_receipt_sha256"], "34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4")  # 文档里的样例值
+        self.assertEqual(result["freeze_receipt_sha256"], "92eede02650469c0bec4007b26750c112f6f5d554ec001851990f7a55c74e024")  # 文档里的样例值
         run = self.copy("staged")
         rc, out = self._cli("freeze", "--run-dir", run, "--now", NOW, "--record-arm-rejections")
         self.assertEqual((rc, out["arm_rejections"], out["freeze_receipt_sha256"]), (0, {}, result["freeze_receipt_sha256"]))
@@ -2979,7 +2994,8 @@ class TestArmRejectionAtFreeze(_Staged):
         self.assertEqual((rc, out["ok"], out["error_code"]), (3, False, "arm_rejected_at_freeze"))
         self.assertEqual((out["arm_rejections"]["A"]["code"], out["arm_rejections"]["A"]["evidence_copied"]), ("budget_exceeded", True))
         self.assertIn("per-case budget exceeded", out["arm_rejections"]["A"]["detail"])
-        self.assertEqual(out["int2_validator"], out["int2_validator_stdout_only"])
+        self.assertEqual(out["int2_validator"], int2_binding.VALIDATOR_LABEL)
+        self.assertNotIn("int2_validator_stdout_only", out)
         digest = out["freeze_receipt_sha256"]
         self.assertEqual(read_json(run / "custodian" / "freeze_receipt.json")["freeze_receipt_sha256"], digest)
         rc, out = self._cli("score", "--run-dir", run, "--expected-freeze-sha256", digest)
@@ -3054,8 +3070,9 @@ def _valid_simple(frozen: dict) -> dict:
 
 
 # `(名字, 改法(pack, frozen), 改完之后是否仍应被接受)`。每一条都从一份合规的样例快照出发，只改一处。
-# 这张表是 PR #63 @ 353b662 `freeze.validate` 规则的逐条对照：镜像必须给出表里的结论，
-# `research.ranked_replay` 可导入时真实校验函数也必须给出同样的结论。
+# 这张表是 `research.ranked_replay.freeze.validate` 规则的逐条对照（PR #63，合入 dev 时与 353b662 逐字节相同）：
+# 真实校验函数必须给出表里的结论；经适配层调用时，每一种拒收都是 `int2_snapshot_invalid`。
+# 镜像删除之前，同一张表另由镜像给出过一遍结论，两边逐条一致（文档 9.5 的记录）。
 SNAPSHOT_TAMPER_CASES = [
     ("untouched", lambda p, f: None, True),
     ("simple_may_be_a_candidate", lambda p, f: _answered(f).update(simple=_valid_simple(f)), True),
@@ -3137,10 +3154,10 @@ def _tampered(pack: dict, frozen: dict, mutate) -> tuple[dict, dict]:
 
 
 class TestInt2Binding(_Staged):
-    """与 INT-2（#60）的对接：冻结格式、绑定元组、信任锚规则取自 PR #63 @ 353b662（未复核、未合入）。
+    """与 INT-2（#60）的对接：冻结格式、绑定元组、信任锚规则取自 `research.ranked_replay.freeze`（PR #63，已合入 dev）。
 
-    判分不取自它：逐名次判定仍是 pm-blind 的 `score_run`。`research.ranked_replay` 不在 dev 上，
-    所以结构规则另有一份本地镜像；最后两个用例在它可导入时拿真实校验函数对照，不可导入时跳过。
+    判分不取自它：逐名次判定仍是 pm-blind 的 `score_run`。结构校验直接调用它的 `validate` / `freeze_ranked`，
+    本包不再带镜像；它的接口变了时整次停下（`int2_interface_drift`），它拒收的快照报 `int2_snapshot_invalid`。
     """
 
     def _snapshot(self, run: Path, arm: str) -> dict:
@@ -3178,7 +3195,7 @@ class TestInt2Binding(_Staged):
                     self.assertIs(candidate["cross_slot_unaligned"], False)
                     self.assertTrue(candidate["conclusion"].strip())
                     self.assertEqual(len(set(candidate["premises"])), len(candidate["premises"]))
-            mirror.validate(pack_view, snapshot)
+            ranked_freeze.validate(pack_view, snapshot)
             int2_binding.validate_snapshot(pack_view, snapshot)
             # 快照里没有本层或 #56 的字段（判定、原因代码、说明、用量、名次、分数），也没有自带摘要。
             text = json.dumps(snapshot)
@@ -3214,7 +3231,7 @@ class TestInt2Binding(_Staged):
         snapshot = self._snapshot(run, "A")
         for other in (blind_pack, arm_pack):
             with self.assertRaises(ValueError):
-                mirror.validate(other, {**snapshot, "pack_sha256": digest_obj(other)})
+                ranked_freeze.validate(other, {**snapshot, "pack_sha256": digest_obj(other)})
         # 视图里没有题面、原题号或答案。
         text = json.dumps(pack_view, ensure_ascii=False)
         for item in _master()["items"]:
@@ -3265,7 +3282,7 @@ class TestInt2Binding(_Staged):
         self.assertEqual(int2_binding.resolve(snapshot, expected_sha256=self._anchor(run, "B"), item_id=row["item_id"], seed=row["seed"],
                                               slot="candidates", candidate_id=moved)["rank"], 2)
         row["candidates"][0], row["candidates"][1] = row["candidates"][1], row["candidates"][0]
-        mirror.validate(self._pack_view(run), snapshot)  # 结构仍然合规：光靠结构校验发现不了换序
+        ranked_freeze.validate(self._pack_view(run), snapshot)  # 结构仍然合规：光靠结构校验发现不了换序
         self.assertCode("int2_frozen_mismatch", int2_binding.resolve, snapshot, expected_sha256=self._anchor(run, "B"),
                         item_id=row["item_id"], seed=row["seed"], slot="candidates", candidate_id=moved)
         self.assertEqual(int2_binding.resolve(snapshot, expected_sha256=digest_obj(snapshot), item_id=row["item_id"], seed=row["seed"],
@@ -3411,7 +3428,7 @@ class TestInt2Binding(_Staged):
         run = self.scored
         pack_view, snapshot = self._pack_view(run), self._snapshot(run, "C")
         params = {k: snapshot[k] for k in ("k", "run_id", "model_id", "version_sha256")}
-        self.assertEqual(mirror.freeze_ranked(pack_view, snapshot["rows"], **params), snapshot)
+        self.assertEqual(ranked_freeze.freeze_ranked(pack_view, snapshot["rows"], **params), snapshot)
 
         def rows(change):
             out = copy.deepcopy(snapshot["rows"])
@@ -3431,7 +3448,7 @@ class TestInt2Binding(_Staged):
         for name, change in cases.items():
             with self.subTest(name=name):
                 with self.assertRaises(ValueError):
-                    mirror.freeze_ranked(pack_view, rows(change), **params)
+                    ranked_freeze.freeze_ranked(pack_view, rows(change), **params)
                 self.assertCode("int2_snapshot_invalid", int2_binding.validate_snapshot, pack_view, {**snapshot, "rows": rows(change)})
         # 管线里：一组少交一题、换了题序，冻结阶段就拒收（本层自己的检查先于快照组装）。
         staged = self.copy("staged")
@@ -3456,6 +3473,7 @@ class TestInt2Binding(_Staged):
                 # 本层的原状态（含 #63 词表里没有的 error）和用量摘要在冻结回执里。
                 self.assertEqual(frozen_item["status"], item["status"])
                 self.assertEqual(frozen_item["usage_sha256"], digest_obj(item["usage"]))
+                self.assertEqual(frozen_item["status_reason_sha256"], digest_obj(item.get("status_reason")))
                 if item["status"] == "error":
                     self.assertEqual(row["status"], "unmeasurable")
                 if item["status"] == "answered" and not item["candidates"]:
@@ -3530,7 +3548,7 @@ class TestInt2Binding(_Staged):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 names = []
                 if isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                    # 只看绝对导入；包内相对导入（例如本地镜像 ranked_replay_mirror）不是 #63 的代码。
+                    # 只看绝对导入：#63 的代码只能这样进来。
                     names = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
                 elif isinstance(node, ast.Import):
                     names = [alias.name for alias in node.names]
@@ -3539,6 +3557,22 @@ class TestInt2Binding(_Staged):
                         imported.setdefault(path.name, set()).add(name)
         # 整个包里只有 int2_binding.py 导入 #63 的东西，而且只导入 freeze（格式与结构校验）。
         self.assertEqual(imported, {"int2_binding.py": {"research.ranked_replay", "research.ranked_replay.freeze"}})
+        # 也没有绕开语法树的导入写法，没有留下镜像文件：包里不再有第二套结构规则。
+        for path in sorted(package.glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            for banned in ("import_module", "__import__", "ranked_replay.score", "ranked_replay.public_e1"):
+                self.assertNotIn(banned, text, path.name)
+        self.assertFalse((package / "ranked_replay_mirror.py").exists())
+        # 在一个干净的解释器里走一遍命令行入口的导入和接口自检：那个包里被加载的只有 freeze 一个模块
+        # （它的判分 score.py、合成 E1 生成入口 public_e1.py 都没有被连带加载）。
+        probe = (
+            "import sys; import research.blind_three_arm.cli; from research.blind_three_arm import int2_binding; "
+            "int2_binding.ranked_replay_freeze(); "
+            "print(sorted(name for name in sys.modules if name.startswith('research.ranked_replay')))"
+        )
+        done = subprocess.run([sys.executable, "-c", probe], cwd=REPO_ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.strip(), str(["research.ranked_replay", "research.ranked_replay.freeze"]))
         # 逐名次的判定文档都是 pm-blind 的：schema 是 pm-blind 的，run_id 是本层给 pm-blind 用的那个。
         score_report = read_json(self.scored / "custodian" / "blind" / "B" / "rank1" / "score_report.json")
         self.assertEqual(score_report["schema"], "pm-blind/score-report/v1")
@@ -3558,19 +3592,45 @@ class TestInt2Binding(_Staged):
         def reject(pack, frozen):
             raise ValueError("a rule this adapter does not know")
 
-        # 可导入但已不是钉住的那个格式：直接报接口变了。
-        with mock.patch.dict(sys.modules, fake("pm725.ranked-replay/frozen/v2", mirror.validate)):
-            self.assertCode("int2_interface_drift", int2_binding.validate_snapshot, pack_view, snapshot)
-            self.assertCode("int2_interface_drift", int2_binding.validator_label)
-        # 格式名没变，但它拒收了钉住的规则接受的快照：同样是接口变了，不是哪一组的问题。
-        with mock.patch.dict(sys.modules, fake(mirror.SCHEMA, reject)):
-            self.assertCode("int2_interface_drift", int2_binding.validate_snapshot, pack_view, snapshot)
-            run = self.copy("frozen")
-            self.assertCode("int2_interface_drift", pipeline.score_phase, run)
-            self.assertFalse((run / "report").exists())  # 没有把三组记成 tampered 的报告留下
-            self.assertEqual(sorted(_environment_records(run)), ["freeze"])  # 停下的阶段也不写环境记录
-            self.assertCode("int2_interface_drift", pipeline.freeze_phase, self.copy("staged"), now=NOW)
-            # 快照文件不在时，文件比对那一步不会走到 #63 的校验函数；接口变了要到逐组重建快照时才暴露。
+        def other_arguments(pack):
+            return None
+
+        def breaks(pack, frozen):
+            raise RuntimeError("an exception type this adapter has no rule for")
+
+        def reshaped(pack, rows, **kw):
+            return {**ranked_freeze.freeze_ranked(pack, rows, **kw), "frozen_sha256": "0" * 64}
+
+        drifted = {
+            # 可导入但已不是钉住的那个格式名，或三个名字少了一个。
+            "schema_renamed": fake("pm725.ranked-replay/frozen/v2"),
+            "schema_gone": fake(without=("SCHEMA",)),
+            "validate_gone": fake(without=("validate",)),
+            "freeze_ranked_gone": fake(without=("freeze_ranked",)),
+            # 名字都在，但对固定小样的结论变了：拒收钉住的规则接受的快照、什么都接受、参数变了、组装出的外形变了。
+            "validate_rejects_what_the_pinned_rules_accept": fake(validate=reject),
+            "validate_accepts_anything": fake(validate=lambda pack, frozen: None, freeze_ranked=ranked_freeze.freeze_ranked),
+            "validate_takes_other_arguments": fake(validate=other_arguments),
+            "validate_raises_something_else": fake(validate=breaks),
+            "freeze_ranked_returns_another_shape": fake(freeze_ranked=reshaped),
+        }
+        for name, modules in drifted.items():
+            with self.subTest(case=name), mock.patch.dict(sys.modules, modules):
+                err = self.assertCode("int2_interface_drift", int2_binding.ranked_replay_freeze)
+                self.assertIn("pinned to 8e16c9b", str(err))
+                self.assertCode("int2_interface_drift", int2_binding.validate_snapshot, pack_view, snapshot)
+                self.assertCode("int2_interface_drift", int2_binding.validator_label)
+                self.assertEqual(envrecord.current_validator(), envrecord.NOT_AVAILABLE)  # 环境记录问不出标签时不抛错
+                # 接口变了不是哪一组的问题：冻结、评分都整次停下，不把三组记成 tampered。
+                run = self.copy("frozen")
+                self.assertCode("int2_interface_drift", pipeline.score_phase, run)
+                self.assertFalse((run / "report").exists())  # 没有把三组记成 tampered 的报告留下
+                self.assertEqual(sorted(_environment_records(run)), ["freeze"])  # 停下的阶段也不写环境记录
+                staged = self.copy("staged")
+                self.assertCode("int2_interface_drift", pipeline.freeze_phase, staged, now=NOW)
+                self.assertFalse((staged / "frozen").exists())
+        with mock.patch.dict(sys.modules, drifted["validate_rejects_what_the_pinned_rules_accept"]):
+            # 快照文件不在时，文件比对那一步不会走到 INT-2 的校验函数；接口变了要到逐组重建快照时才暴露。
             # 这时同样是整次评分停下，而不是三组各记一个 tamper_code = int2_interface_drift。
             run = self.copy("frozen")
             for arm in ARMS:
@@ -3581,53 +3641,87 @@ class TestInt2Binding(_Staged):
             run = self.copy("scored")
             (run / "frozen" / "int2" / "B.json").unlink()
             self.assertCode("int2_interface_drift", pipeline.verify_phase, run, write=False)
-        # 与钉住的规则一致的实现在场时，产物逐字节不变（所以样例不随 #63 合入与否而变）。
-        with mock.patch.dict(sys.modules, fake(mirror.SCHEMA, mirror.validate)):
-            self.assertEqual(int2_binding.validator_label(), int2_binding.REAL_LABEL)
+        # 换了一个模块对象、规则没变：产物逐字节不变。
+        with mock.patch.dict(sys.modules, fake()):
+            self.assertIsNot(int2_binding.ranked_replay_freeze(), ranked_freeze)
+            self.assertEqual(int2_binding.validator_label(), int2_binding.VALIDATOR_LABEL)
             run = self.copy("staged")
             frozen = pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"])
             self.assertEqual(frozen, self.freeze_result)
             self.assertEqual(tree_files(run / "frozen"), tree_files(self.frozen / "frozen"))
+        self.assertIs(int2_binding.ranked_replay_freeze(), ranked_freeze)  # 替身撤掉之后用的还是仓里的那一个
 
-    def test_mirror_gives_the_expected_verdict_on_every_tamper_case(self):
+    def test_adapter_rejects_every_tamper_case_through_the_real_validator(self):
+        # 镜像删除之前这张表由两个用例守着：镜像给出表里的结论；真实校验函数与镜像逐条一致。
+        # 现在只有真实校验函数。它必须给出表里的结论；经适配层调用时，它拒收的快照一律是 int2_snapshot_invalid，
+        # 不是回溯，也不是 int2_interface_drift（那说的是接口变了，不是这一份快照有问题）。
         pack_view = self._pack_view(self.scored)
         names = [name for name, _, _ in SNAPSHOT_TAMPER_CASES]
         self.assertEqual(len(set(names)), len(names))
+        self.assertEqual((len(names), sum(1 for _, _, accept in SNAPSHOT_TAMPER_CASES if accept)), (58, 6))
+        calls_before = int2_binding.structural_check_calls()[int2_binding.CHECKER_KEY]
+        compared, causes = 0, {}
         for arm in ARMS:
             for name, mutate, accept in SNAPSHOT_TAMPER_CASES:
                 with self.subTest(arm=arm, case=name):
                     pack, frozen = _tampered(pack_view, self._snapshot(self.scored, arm), mutate)
-                    self.assertEqual(_accepts(mirror.validate, pack, frozen), accept)
-                    # 镜像的拒收一律是 ValueError，不会以别的异常结束。
-                    if not accept:
-                        with self.assertRaises(ValueError):
-                            mirror.validate(pack, frozen)
+                    self.assertEqual(_accepts(ranked_freeze.validate, pack, frozen), accept)
+                    if accept:
+                        int2_binding.validate_snapshot(pack, frozen)  # 抛异常即失败
+                    else:
+                        err = self.assertCode("int2_snapshot_invalid", int2_binding.validate_snapshot, pack, frozen)
+                        self.assertIsInstance(err.__cause__, _REJECTIONS)
+                        self.assertNotIsInstance(err.__cause__, Int3Error)
+                        causes.setdefault(type(err.__cause__).__name__, set()).add(name)
+                    compared += 1
+        self.assertEqual(compared, 3 * len(SNAPSHOT_TAMPER_CASES))
+        # 每一次都确实走到了 INT-2 的校验函数（调用即计数）。
+        self.assertEqual(int2_binding.structural_check_calls()[int2_binding.CHECKER_KEY] - calls_before, compared)
+        # INT-2 自己的拒收是 ValueError；这张表里目前没有哪一种是靠它的代码走不下去才被拒的。
+        self.assertEqual(sorted(causes), ["ValueError"])
+        # 表之外、形状不对到它的代码走不下去的输入（它抛的不是 ValueError）：同样是 int2_snapshot_invalid，不是回溯。
+        snapshot = self._snapshot(self.scored, "A")
+        shapeless = {
+            "snapshot_is_null": (pack_view, None),
+            "snapshot_is_a_number": (pack_view, 7),
+            "rows_is_a_number": (pack_view, {**snapshot, "rows": 7}),
+            "a_row_is_a_string": (pack_view, {**snapshot, "rows": ["row", *snapshot["rows"][1:]]}),
+            "version_digest_is_a_number": (pack_view, {**snapshot, "version_sha256": 7}),
+            "pack_is_null": (None, snapshot),
+            "pack_items_is_a_number": ({**pack_view, "items": 7}, {**snapshot, "pack_sha256": digest_obj({**pack_view, "items": 7})}),
+        }
+        other_than_value_error = set()
+        for name, (pack, frozen) in shapeless.items():
+            with self.subTest(case=name):
+                err = self.assertCode("int2_snapshot_invalid", int2_binding.validate_snapshot, pack, frozen)
+                self.assertIsInstance(err.__cause__, _REJECTIONS)
+                if type(err.__cause__) is not ValueError:
+                    other_than_value_error.add(name)
+                    self.assertIn(type(err.__cause__).__name__, err.detail)  # 这种拒收的细节里带异常类名
+        self.assertTrue(other_than_value_error)  # 这一组里确实有不是 ValueError 的拒收，上面那条兜底才算被测到
+        # 组装快照那一步同理：行不合规时是 int2_snapshot_invalid，带组名。
+        output = read_json(_output(self.staged, "B"))
+        output["items"] = output["items"][:-1]
+        err = self.assertCode("int2_snapshot_invalid", int2_binding.build_snapshot, output, pack_view=pack_view, run_config=_config())
+        self.assertTrue(err.detail.startswith("B: "))
 
-    def test_a_leftover_ranked_replay_directory_is_not_mistaken_for_the_package(self):
-        # 检出过 PR #63、跑过它的测试、再切回本分支：research/ranked_replay/ 只剩 __pycache__，git status 看不出来，
-        # Python 却把它当成命名空间包。它不算“#63 在”，流程照常用镜像跑，不以 ImportError 结束。
-        present_before = int2_binding.real_package_present()
+    def test_a_leftover_ranked_replay_directory_does_not_shadow_the_package(self):
+        # 路径上排在前面的地方有一个只剩 __pycache__ 的 research/ranked_replay/（没有 __init__.py，Python 把它当命名空间包的一段）。
+        # #63 合入之前，这样一个残留目录曾被当成“包在”；现在包随仓提交，导入系统取的是带 __init__.py 的真包，流程照常。
         root = self.tmp / "leftover"
         cache = root / "research" / "ranked_replay" / "__pycache__"
         cache.mkdir(parents=True)
         (cache / "freeze.cpython-313.pyc").write_bytes(b"")
         with _extra_research_root(root):
-            import importlib.util
-
-            spec = importlib.util.find_spec("research.ranked_replay")
-            if not present_before:
-                self.assertIsNotNone(spec)  # 导入系统确实看得见这个残留目录
-                self.assertIsNone(spec.origin)
-            self.assertEqual(int2_binding.real_package_present(), present_before)
-            self.assertEqual(int2_binding.real_freeze_module() is not None, present_before)
-            self.assertEqual(int2_binding.validator_label(), int2_binding.REAL_LABEL if present_before else int2_binding.MIRROR_LABEL)
+            real = int2_binding.ranked_replay_freeze()
+            self.assertEqual(Path(real.__file__).resolve(), (REPO_ROOT / "research" / "ranked_replay" / "freeze.py").resolve())
+            self.assertEqual(int2_binding.validator_label(), int2_binding.VALIDATOR_LABEL)
             run = self.copy("staged")
             frozen = pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"])
             self.assertEqual(frozen, self.freeze_result)
             self.assertTrue(pipeline.score_phase(run)["integrity_ok"])
-        self.assertEqual(int2_binding.real_package_present(), present_before)
 
-    def test_a_present_package_without_a_usable_freeze_module_is_interface_drift(self):
+    def test_an_unusable_freeze_module_is_interface_drift_not_a_traceback(self):
         from research.blind_three_arm import cli
 
         def package(name: str, files: dict) -> Path:
@@ -3638,28 +3732,33 @@ class TestInt2Binding(_Staged):
                 (base / rel).write_text(text, encoding="utf-8")
             return root
 
-        mirror_source = (REPO_ROOT / "research" / "blind_three_arm" / "ranked_replay_mirror.py").read_text(encoding="utf-8")
-        self.assertIn("from .common import", mirror_source)
-        standalone = mirror_source.replace("from .common import", "from research.blind_three_arm.common import")
+        def changed(source: str, old: str, new: str) -> str:
+            self.assertEqual(source.count(old), 1, old)
+            return source.replace(old, new)
+
+        # 仓里真实的 freeze.py 的源码：它只有绝对导入，拷到别处照样能用。
+        real_source = (REPO_ROOT / "research" / "ranked_replay" / "freeze.py").read_text(encoding="utf-8")
         cases = {
             # freeze 模块改了名（包还在，别的文件也在）
-            "renamed": {"__init__.py": "", "frozen.py": standalone},
+            "renamed": {"__init__.py": "", "frozen.py": real_source},
             # freeze 在，但它自己的导入失败
             "broken_import": {"__init__.py": "", "freeze.py": "import pm_int3_no_such_module_for_this_test\n"},
+            # freeze 在，但这个解释器读不了它（例如用了更新的语法）
+            "syntax_error": {"__init__.py": "", "freeze.py": "def (:\n"},
+            # freeze 导入得了，但格式名变了，或三个名字少了一个
+            "schema_renamed": {"__init__.py": "", "freeze.py": changed(real_source, "pm725.ranked-replay/frozen/v1", "pm725.ranked-replay/frozen/v2")},
+            "validate_renamed": {"__init__.py": "", "freeze.py": changed(real_source, "def validate(", "def check(")},
+            "freeze_ranked_renamed": {"__init__.py": "", "freeze.py": changed(real_source, "def freeze_ranked(", "def freeze(")},
         }
-        if not int2_binding.real_package_present():
-            # 没有 __init__.py 的包目录里有别的 .py，但没有 freeze。这一种只在仓里没有真的 research/ranked_replay/ 时摆得出来：
-            # 真包（带 __init__.py）在时，导入系统取真包，不看这个没有 __init__.py 的目录。
-            cases["namespace_without_freeze"] = {"score.py": "X = 1\n"}
         for name, files in cases.items():
             with self.subTest(case=name), _extra_research_root(package(name, files)):
-                self.assertTrue(int2_binding.real_package_present())
-                err = self.assertCode("int2_interface_drift", int2_binding.real_freeze_module)
-                self.assertIn("353b662", str(err))
+                err = self.assertCode("int2_interface_drift", int2_binding.ranked_replay_freeze)
+                self.assertIn("pinned to 8e16c9b", str(err))
                 self.assertCode("int2_interface_drift", int2_binding.validator_label)
+                self.assertEqual(envrecord.current_validator(), envrecord.NOT_AVAILABLE)
                 self.assertCode("int2_interface_drift", pipeline.freeze_phase, self.copy("staged"), now=NOW)
                 self.assertCode("int2_interface_drift", pipeline.score_phase, self.copy("frozen"))
-                # 命令行：退出码 3，而且在写出任何东西之前就停下（不是退出码 1 加一棵半截目录）。
+                # 命令行：退出码 3，而且在写出任何东西之前就停下（不是回溯，也不是退出码 1 加一棵半截目录）。
                 out_dir = self.tmp / f"cli-{name}"
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(cli.main(["run", "--out-dir", str(out_dir)]), 3)
@@ -3670,13 +3769,14 @@ class TestInt2Binding(_Staged):
                     self.assertEqual(cli.main(["freeze", "--run-dir", str(staged), "--now", NOW]), 3)
                 self.assertEqual(json.loads(out.getvalue())["error_code"], "int2_interface_drift")
                 self.assertFalse((staged / "frozen").exists())
-        # 一份与钉住的规则一致、名字也对的 freeze 模块在场时照常用它（这里拿镜像的源码充当）。
-        with _extra_research_root(package("matching", {"__init__.py": "", "freeze.py": standalone})):
-            real = int2_binding.real_freeze_module()
+        # 一份内容相同、名字也对的 freeze 模块排在前面时照常用它。
+        with _extra_research_root(package("matching", {"__init__.py": "", "freeze.py": real_source})):
+            real = int2_binding.ranked_replay_freeze()
             self.assertEqual(Path(real.__file__).parent.parent.parent, self.tmp / "matching")
-            self.assertEqual(int2_binding.validator_label(), int2_binding.REAL_LABEL)
+            self.assertEqual(int2_binding.validator_label(), int2_binding.VALIDATOR_LABEL)
             run = self.copy("staged")
             self.assertEqual(pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"]), self.freeze_result)
+        self.assertIs(int2_binding.ranked_replay_freeze(), ranked_freeze)
 
     def test_pack_view_deletion_binding_category_invalid_anchor_and_boolean_seed(self):
         digests = {"expected_freeze_sha256": self.freeze_result["freeze_receipt_sha256"], "expected_release_sha256": self.published["release_sha256"]}
@@ -3722,7 +3822,7 @@ class TestInt2Binding(_Staged):
         _edit(run / "frozen" / "int2" / "A.json", break_snapshot)
         broken = self._snapshot(run, "A")
         with self.assertRaises(ValueError):
-            mirror.validate(self._pack_view(run), broken)
+            ranked_freeze.validate(self._pack_view(run), broken)
         relock_held(run, "A", lambda binding: binding.update(frozen_sha256=digest_obj(broken)))
         result = pipeline.score_phase(run)
         self.assertEqual(_codes(result["integrity_issues"]), {"int2_snapshot_invalid", "int2_binding_mismatch"})
@@ -3732,27 +3832,33 @@ class TestInt2Binding(_Staged):
         pack = {"items": [{"item_id": "t-1", "seed": 1}]}
         rows = [{"item_id": "t-1", "seed": 1, "status": "answered", "simple": None, "candidates": [
             {"candidate_id": "c-1", "premises": [], "conclusion": "R", "path_node_ids": [], "v4_trivial_bridge": False, "cross_slot_unaligned": False}]}]
-        tiny = mirror.freeze_ranked(pack, rows, k=1, run_id="r", model_id="m", version_sha256="0" * 64)
+        tiny = ranked_freeze.freeze_ranked(pack, rows, k=1, run_id="r", model_id="m", version_sha256="0" * 64)
         good = {"expected_sha256": digest_obj(tiny), "item_id": "t-1", "slot": "candidates", "candidate_id": "c-1"}
         self.assertEqual(int2_binding.resolve(tiny, seed=1, **good)["rank"], 1)
         self.assertCode("int2_tuple_unresolved", int2_binding.resolve, tiny, seed=True, **good)
         self.assertCode("int2_tuple_unresolved", int2_binding.resolve, tiny, seed=1.0, **good)
 
-    def _real_freeze(self):
-        # 包在而接口变了时这里抛 int2_interface_drift，用例以报错结束并带原因，不会被当成“#63 不在”跳过。
-        real = int2_binding.real_freeze_module()
-        if real is None:
-            self.skipTest(
-                "research.ranked_replay 不可导入：PR #63（#60）未合入 dev。本用例要拿它的 freeze.validate 对照本地镜像，"
-                "合入后自动执行；在此之前由 test_mirror_gives_the_expected_verdict_on_every_tamper_case 覆盖镜像自身。"
-            )
-        return real
-
     def test_real_ranked_replay_validator_accepts_the_sample_snapshots(self):
-        real = self._real_freeze()
-        self.assertEqual(real.SCHEMA, mirror.SCHEMA)
-        self.assertEqual(set(real.STATUSES), set(mirror.STATUSES))
-        self.assertEqual(int2_binding.validator_label(), int2_binding.REAL_LABEL)
+        # #63 合入之前这个用例在 dev 上跳过（包不在）；现在包随仓提交，没有跳过分支。
+        real = int2_binding.ranked_replay_freeze()
+        self.assertIs(real, ranked_freeze)
+        self.assertEqual(Path(real.__file__).resolve(), (REPO_ROOT / "research" / "ranked_replay" / "freeze.py").resolve())
+        self.assertEqual((real.SCHEMA, int2_binding.INTERFACE), ("pm725.ranked-replay/frozen/v1",) * 2)
+        self.assertEqual(set(real.STATUSES), {"answered", "empty", "refused", "timeout", "unmeasurable", "verification_pending"})
+        self.assertEqual(int2_binding.validator_label(), int2_binding.VALIDATOR_LABEL)
+        self.assertEqual(
+            int2_binding.INTERFACE_PIN,
+            {"issue": 60, "pull_request": 63, "commit": "8e16c9b26cf35914ff2b3155e83e4154dfff3cca", "state_when_pinned": "merged"},
+        )
+        # 直接调用给出的三份快照摘要，就是删镜像之前（镜像与真实校验函数并排跑的那一版，4b352d6）样例里的三个值：
+        # 换成直接调用没有改变快照的任何一个字节。题包视图的摘要同理。
+        before_the_mirror_was_removed = {
+            "A": "709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c",
+            "B": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
+            "C": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
+        }
+        self.assertEqual(self.freeze_result["int2_frozen_sha256"], before_the_mirror_was_removed)
+        self.assertEqual(self.freeze_result["int2_pack_sha256"], "fcc77ac99ef74d68bd14dd732016929d998c4e2fe89df696375e5096aaf457f5")
         for source in (sample.SAMPLE_EXPECTED / "frozen" / "int2", self.scored / "frozen" / "int2"):
             pack_view = read_json(source / pipeline.INT2_PACK_FILE)
             for arm in ARMS:
@@ -3764,51 +3870,35 @@ class TestInt2Binding(_Staged):
                 )
                 self.assertEqual(rebuilt, snapshot)
                 self.assertEqual(digest_obj(rebuilt), self._anchor(self.scored, arm))
-                self.assertEqual(real.trial_id(pack_view["items"][0]), mirror.trial_id(pack_view["items"][0]))
-        # 真包在场时的一次默认运行：产物与仓内样例逐字节相同，环境记录写的是带真实校验函数的那个标签，
-        # 而且真实校验函数确实被调用了（次数与镜像相同，不是 0）。
-        run = self.tmp / "with-real-package"
+                self.assertEqual(digest_obj(rebuilt), before_the_mirror_was_removed[arm])
+                self.assertEqual(real.trial_id(pack_view["items"][0]), (pack_view["items"][0]["item_id"], _config()["seed"]))
+        # 一次默认运行：产物与仓内样例逐字节相同，环境记录写的是这一个标签，
+        # 而且 INT-2 的校验函数确实被调用了（冻结 3 次，评分、复算各 6 次，不是 0）。
+        run = self.tmp / "direct-call"
         result = sample.run_sample(run)
         self.assertTrue(result["verify_ok"], result["verify_issues"])
         self.assertEqual(sample.compare_with_expected(run), [])
         records = _environment_records(run)
         self.assertEqual(sorted(records), ["freeze", "score", "verify"])
-        for stage, record in records.items():
-            self.assertEqual(record["int2_validator"], int2_binding.REAL_LABEL, stage)
-            self.assertIs(record["int2_real_package_present"], True, stage)
-            calls = record["int2_structural_check_calls"]
-            self.assertEqual(calls[int2_binding.CHECKER_REAL], calls[int2_binding.CHECKER_MIRROR], stage)
-            self.assertGreater(calls[int2_binding.CHECKER_REAL], 0, stage)
-        # 命令行打印的标签，新键旧键都是带真实校验函数的那个。INT-4（#62）的装配步骤在 INT-2 可导入时，
-        # 按旧键核对的就是这个字面值。
+        for stage, calls in (("freeze", 3), ("score", 6), ("verify", 6)):
+            self.assertEqual(records[stage]["int2_validator"], "research.ranked_replay.freeze", stage)
+            self.assertEqual(records[stage]["int2_structural_check_calls"], {"research_ranked_replay_freeze": calls}, stage)
+        # 命令行打印的标签就是这个字面值（INT-4 的装配步骤按字面值核对）；旧键已经没有了。
         from research.blind_three_arm import cli
 
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            rc = cli.main(["run", "--out-dir", str(self.tmp / "with-real-package-cli")])
+            rc = cli.main(["run", "--out-dir", str(self.tmp / "direct-call-cli")])
         summary = json.loads(out.getvalue())
         self.assertEqual((rc, summary["ok"], summary["matches_committed_sample"]), (0, True, True))
-        self.assertEqual(
-            (summary["int2_validator"], summary.get("int2_validator_stdout_only")), ("research.ranked_replay.freeze+local_mirror",) * 2
-        )
-
-    def test_mirror_and_real_ranked_replay_validator_agree_on_every_tamper_case(self):
-        real = self._real_freeze()
-        pack_view = self._pack_view(self.scored)
-        compared = 0
-        for arm in ARMS:
-            for name, mutate, accept in SNAPSHOT_TAMPER_CASES:
-                with self.subTest(arm=arm, case=name):
-                    pack, frozen = _tampered(pack_view, self._snapshot(self.scored, arm), mutate)
-                    self.assertEqual(_accepts(real.validate, pack, frozen), accept)
-                    self.assertEqual(_accepts(real.validate, pack, frozen), _accepts(mirror.validate, pack, frozen))
-                    compared += 1
-        self.assertEqual(compared, 3 * len(SNAPSHOT_TAMPER_CASES))
+        self.assertEqual(summary["int2_validator"], "research.ranked_replay.freeze")
+        self.assertNotIn("int2_validator_stdout_only", summary)
+        self.assertEqual(summary["int2_frozen_sha256"], before_the_mirror_was_removed)
 
 
 class TestEnvironmentRecord(_Staged):
-    """环境记录 `environment/<阶段>.json`：记下每个阶段用了哪套 INT-2 结构校验。
+    """环境记录 `environment/<阶段>.json`：记下每个阶段实际调用了几次 INT-2 的结构校验（标签现在只有一个）。
 
-    它随环境而变，所以不进任何摘要（样例在 #63 合入前后都要能逐字节复现）；没有哪个阶段读它；
+    它是自报的、没有摘要保护的记录，不进任何摘要；没有哪个阶段读它；
     删掉、改掉、换成别的东西，判定、报告字节和退出码都不变。
     """
 
@@ -3831,23 +3921,24 @@ class TestEnvironmentRecord(_Staged):
         return {"path": f"environment/{stage}.json", "written": False, "reason": reason, "older_record": older_record, "in_tree_sha256": False}
 
     def test_each_stage_leaves_a_record_of_the_validator_it_ran(self):
-        # 这个用例不挑环境：真包在不在都跑，按当前环境该用的那一套去核对。两条分支各自的用例在下面。
-        real_here = int2_binding.real_freeze_module() is not None
-        label = int2_binding.REAL_LABEL if real_here else int2_binding.MIRROR_LABEL
+        label = int2_binding.VALIDATOR_LABEL
         freeze_digest = self.freeze_result["freeze_receipt_sha256"]
 
-        def check(record: dict, stage: str, mirror_calls: int) -> None:
+        def check(record: dict, stage: str, calls: int) -> None:
+            # 键集合钉住：镜像删除之后没有了 int2_validator_choices（两个标签）和 int2_real_package_present。
+            self.assertEqual(
+                set(record),
+                {
+                    "schema", "tool_version", "stage", "int2_validator", "int2_structural_check_calls", "int2_interface_pin",
+                    "about_freeze_receipt_sha256", "recorded_at", "in_tree_sha256", "in_any_digest", "read_by_any_stage",
+                    "authenticated", "note",
+                },
+            )
             self.assertEqual((record["schema"], record["stage"]), (envrecord.SCHEMA, stage))
             self.assertEqual(record["int2_validator"], label, stage)
-            self.assertEqual(record["int2_validator_choices"], [int2_binding.MIRROR_LABEL, int2_binding.REAL_LABEL])
-            self.assertIs(record["int2_real_package_present"], real_here)
-            # 次数是这一阶段里实际发生的调用，不是推断：真包不在时它的次数就是 0。
-            self.assertEqual(
-                record["int2_structural_check_calls"],
-                {int2_binding.CHECKER_MIRROR: mirror_calls, int2_binding.CHECKER_REAL: mirror_calls if real_here else 0},
-                stage,
-            )
-            self.assertEqual(record["int2_interface_pin"]["commit"], mirror.MIRRORED_COMMIT)
+            # 次数是这一阶段里实际发生的调用，不是推断；只有 INT-2 的校验函数这一项。
+            self.assertEqual(record["int2_structural_check_calls"], {int2_binding.CHECKER_KEY: calls}, stage)
+            self.assertEqual(record["int2_interface_pin"], int2_binding.INTERFACE_PIN)
             self.assertEqual(record["about_freeze_receipt_sha256"], freeze_digest)
             self.assertEqual(record["recorded_at"], "not_recorded")
             for flag in ("in_tree_sha256", "in_any_digest", "read_by_any_stage", "authenticated"):
@@ -3886,24 +3977,24 @@ class TestEnvironmentRecord(_Staged):
             if rel in envrecord.ENVIRONMENT_FILES:
                 continue
             text = (run / rel).read_text(encoding="utf-8")
-            for needle in (int2_binding.MIRROR_LABEL, int2_binding.REAL_LABEL, "int2_validator", "environment"):
+            for needle in (label, "local_mirror", "int2_validator", "environment"):
                 self.assertNotIn(needle, text, rel)
         # 一个阶段没走到结构校验时，次数如实变少：三份快照都被删，评分只剩逐组重建的那三次。
         run = self.copy("frozen")
         for arm in ARMS:
             (run / "frozen" / "int2" / f"{arm}.json").unlink()
         self.assertEqual(_codes(pipeline.score_phase(run)["integrity_issues"]), {"int2_frozen_mismatch"})
-        self.assertEqual(_environment_records(run)["score"]["int2_structural_check_calls"][int2_binding.CHECKER_MIRROR], 3)
+        self.assertEqual(_environment_records(run)["score"]["int2_structural_check_calls"], {int2_binding.CHECKER_KEY: 3})
 
-    def test_both_validator_branches_give_the_same_artifacts_and_differ_only_in_the_record(self):
-        from unittest import mock
-
+    def test_two_default_runs_agree_on_every_file_and_only_the_records_stay_outside_the_manifest(self):
+        # 镜像删除之前，这个用例拿“只有镜像”和“镜像加真实校验函数”两条分支各跑一次：其余产物逐字节相同，只有环境记录不同。
+        # 现在只有一条分支，标签是常量，调用次数只取决于这一次运行：两次默认运行连三份环境记录也逐字节相同。
+        # 记录仍然不进清单（它是自报的、没有摘要保护的记录，规矩没有变）。
         committed = read_json(sample.SAMPLE_EXPECTED / "tree_manifest.json")
         stages = ("freeze", "score", "verify")
+        label = int2_binding.VALIDATOR_LABEL
         runs, summaries, rechecks = {}, {}, {}
-
-        def exercise(name: str, label: str) -> None:
-            self.assertEqual(int2_binding.validator_label(), label)
+        for name in ("first", "second"):
             runs[name] = self.tmp / f"{name}-api"
             result = sample.run_sample(runs[name])
             self.assertTrue(result["verify_ok"], result["verify_issues"])
@@ -3916,59 +4007,38 @@ class TestEnvironmentRecord(_Staged):
             )
             self.assertEqual(rc, 0, name)
 
-        # 分支一：只有本地镜像。dev 上本来就是这样；在 `research.ranked_replay` 可导入的检出上，
-        # 这里把“包在不在”的判据按成不在，走的是同一条分支。
-        with mock.patch.object(int2_binding, "real_package_present", return_value=False):
-            exercise("mirror", int2_binding.MIRROR_LABEL)
-        # 分支二：一份与钉住的规则一致的 `research.ranked_replay.freeze` 在场（校验函数借镜像的，不需要 PR #63 的代码）。
-        with mock.patch.dict(sys.modules, _fake_ranked_replay(mirror.SCHEMA, mirror.validate)):
-            exercise("real", int2_binding.REAL_LABEL)
-
-        # 两条分支的产物都与仓内样例逐字节相同，清单（含 tree_sha256）也相同。
+        # 两次的产物都与仓内样例逐字节相同，清单（含 tree_sha256）也相同；盘上比清单多出来的只有三份环境记录。
         files = {}
         for name, run in runs.items():
             self.assertEqual(sample.compare_with_expected(run), [], name)
             self.assertEqual(sample.tree_manifest(run), committed, name)
             files[name] = tree_files(run)
+            self.assertEqual(set(files[name]) - set(committed["files"]), {f"environment/{stage}.json" for stage in stages}, name)
             self.assertEqual(len(files[name]), committed["file_count"] + len(stages), name)
-        # 整棵目录里两条分支不同的文件只有三份环境记录。
-        self.assertEqual(set(files["mirror"]), set(files["real"]))
-        self.assertEqual(
-            {rel for rel in files["mirror"] if files["mirror"][rel] != files["real"][rel]},
-            {f"environment/{stage}.json" for stage in stages},
-        )
+        self.assertEqual(files["first"], files["second"])
         expected_calls = {"freeze": 3, "score": 6, "verify": 6}
         for stage in stages:
-            ours, theirs = _environment_records(runs["mirror"])[stage], _environment_records(runs["real"])[stage]
-            n = expected_calls[stage]
-            self.assertEqual(ours["int2_validator"], int2_binding.MIRROR_LABEL)
-            self.assertEqual(theirs["int2_validator"], int2_binding.REAL_LABEL)
-            self.assertEqual(ours["int2_structural_check_calls"], {int2_binding.CHECKER_MIRROR: n, int2_binding.CHECKER_REAL: 0})
-            self.assertEqual(theirs["int2_structural_check_calls"], {int2_binding.CHECKER_MIRROR: n, int2_binding.CHECKER_REAL: n})
-            self.assertEqual((ours["int2_real_package_present"], theirs["int2_real_package_present"]), (False, True))
-            self.assertEqual(
-                {key for key in ours if ours[key] != theirs[key]},
-                {"int2_validator", "int2_real_package_present", "int2_structural_check_calls"},
-            )
-        # 命令行：两条分支打印的摘要相同，只有 int2_validator 不同；记录写在哪也打印出来。
-        for name, label in (("mirror", int2_binding.MIRROR_LABEL), ("real", int2_binding.REAL_LABEL)):
+            record = _environment_records(runs["first"])[stage]
+            self.assertEqual(record["int2_validator"], label)
+            self.assertEqual(record["int2_structural_check_calls"], {int2_binding.CHECKER_KEY: expected_calls[stage]})
+        # 命令行：两次打印的摘要相同（只有耗时不同）；记录写在哪也打印出来；旧键已经没有了。
+        for name in runs:
             summary = summaries[name]
             self.assertTrue(summary["ok"] and summary["matches_committed_sample"], name)
             self.assertEqual((summary["tree_sha256"], summary["file_count"]), (committed["tree_sha256"], committed["file_count"]))
             self.assertEqual(summary["int2_validator"], label)
+            self.assertNotIn("int2_validator_stdout_only", summary)
             self.assertEqual(summary["environment_records"], [self._written(stage) for stage in stages])
-            # 旧键还在、值与新键相同：INT-4（#62）的装配步骤读的是 `run` 输出里的这个键。
-            self.assertEqual(summary["int2_validator_stdout_only"], label)
             self.assertEqual(rechecks[name]["int2_validator"], label)
             self.assertEqual(rechecks[name]["environment_record"], self._written("verify_custody_only"))
             written = read_json(self.tmp / f"{name}-cli" / "environment" / "verify_custody_only.json")
             self.assertEqual((written["stage"], written["int2_validator"]), ("verify_custody_only", label))
 
         def stable(doc: dict) -> dict:
-            return {k: v for k, v in doc.items() if k not in ("int2_validator", "int2_validator_stdout_only", "elapsed_ms_stdout_only")}
+            return {k: v for k, v in doc.items() if k != "elapsed_ms_stdout_only"}
 
-        self.assertEqual(stable(summaries["mirror"]), stable(summaries["real"]))
-        self.assertEqual(stable(rechecks["mirror"]), stable(rechecks["real"]))
+        self.assertEqual(stable(summaries["first"]), stable(summaries["second"]))
+        self.assertEqual(rechecks["first"], rechecks["second"])
 
     def test_deleting_or_tampering_with_the_record_changes_no_verdict(self):
         base = self.tmp / "base"
@@ -3977,7 +4047,7 @@ class TestEnvironmentRecord(_Staged):
         cli_digests = ("--expected-freeze-sha256", digests["expected_freeze_sha256"], "--expected-release-sha256", digests["expected_release_sha256"])
         env = envrecord.ENVIRONMENT_DIR
         truthful = int2_binding.validator_label()
-        other = int2_binding.MIRROR_LABEL if truthful == int2_binding.REAL_LABEL else int2_binding.REAL_LABEL
+        other = "some_other_validator_that_never_ran"
         watched = (
             "custodian/freeze_receipt.json", "custodian/custodian_report.json", "custodian/verify_report.json",
             "frozen/freeze_receipt.json", "report/deidentified_report.json", "report/verify_summary.json",
@@ -4003,7 +4073,7 @@ class TestEnvironmentRecord(_Staged):
             return result, [statuses["score"], statuses["verify_with_digests"]]
 
         def lie(run: Path) -> None:
-            # 把每份记录改成另一套校验，并塞进一堆“都通过了”的说法。
+            # 把每份记录改成说用了另一套校验，并塞进一堆“都通过了”的说法。
             for path in sorted((run / env).glob("*.json")):
                 _edit(path, lambda d: d.update(
                     int2_validator=other, authenticated=True, in_any_digest=True, read_by_any_stage=True,
@@ -4050,7 +4120,7 @@ class TestEnvironmentRecord(_Staged):
         cases = {
             "deleted_directory": (lambda run: shutil.rmtree(run / env), None, []),
             "deleted_one_record": (lambda run: (run / env / "verify.json").unlink(), None, []),
-            "rewritten_to_name_the_other_validator": (lie, None, []),
+            "rewritten_to_name_another_validator": (lie, None, []),
             "garbage_bytes": (garbage, None, []),
             "extra_file_in_the_directory": (lambda run: (run / env / "notes.txt").write_text("x\n", encoding="utf-8"), None, ["unexpected: environment/notes.txt"]),
             "directory_becomes_file": (directory_becomes_file, envrecord.REASON_DIR_NOT_PLAIN, ["unexpected: environment"]),
@@ -4119,47 +4189,49 @@ class TestEnvironmentRecord(_Staged):
         self.assertEqual((rc, doc["ok"], doc["conclusion"]), (3, False, pipeline.CONCLUSION_FAILED))
         self.assertEqual(self._cli("verify", "--run-dir", run, "--no-write")[0], 3)
 
-    def test_run_and_freeze_still_print_the_old_stdout_key_for_int4(self):
-        # 加环境记录之前，`run` / `freeze` 用 `int2_validator_stdout_only` 打印校验标签。INT-4（#62）的装配步骤
-        # 读的是 `run` 输出里的这个键，而且在 INT-2 可导入时要求它等于下面第二个字面值。所以旧键与新键并排保留。
-        from unittest import mock
-
+    def test_the_legacy_stdout_key_is_gone_and_the_label_is_one_pinned_literal(self):
+        # 加环境记录之前，`run` / `freeze` 用 `int2_validator_stdout_only` 打印校验标签；之后它作为 `int2_validator` 的
+        # 同值别名为 INT-4（#62）的装配步骤保留过一段时间。#63 合入、镜像删除时一并删掉：四个子命令都只给 `int2_validator`。
         from research.blind_three_arm import cli
 
-        self.assertEqual(cli.LEGACY_VALIDATOR_KEY, "int2_validator_stdout_only")
-        # 两个标签按字面钉住：别的分支拿字面值来比，改了要让这里先红。
-        self.assertEqual(int2_binding.MIRROR_LABEL, "local_mirror_of_pr63_at_353b662")
-        self.assertEqual(int2_binding.REAL_LABEL, "research.ranked_replay.freeze+local_mirror")
+        self.assertFalse(hasattr(cli, "LEGACY_VALIDATOR_KEY"))
+        # 标签按字面钉住：INT-4 拿字面值来比，改了要让这里先红。镜像时代的两个标签已经没有了。
+        label = "research.ranked_replay.freeze"
+        self.assertEqual(int2_binding.VALIDATOR_LABEL, label)
+        self.assertEqual(int2_binding.CHECKER_KEY, "research_ranked_replay_freeze")
+        for gone in ("MIRROR_LABEL", "REAL_LABEL", "CHECKER_MIRROR", "CHECKER_REAL", "real_package_present", "real_freeze_module"):
+            self.assertFalse(hasattr(int2_binding, gone), gone)
 
-        def exercise(name: str, label: str) -> None:
-            run = self.tmp / f"{name}-run"
-            rc, summary = self._cli("run", "--out-dir", run)
-            self.assertEqual(rc, 0, name)
-            # INT-4 的读法：`doc.get("int2_validator_stdout_only")`。
-            self.assertEqual(summary.get("int2_validator_stdout_only"), label, name)
-            self.assertEqual(summary["int2_validator"], label, name)
-            staged = self.tmp / f"{name}-staged"
-            shutil.copytree(self.staged, staged)
-            rc, frozen = self._cli("freeze", "--run-dir", staged, "--now", NOW, "--expected-release-sha256", self.published["release_sha256"])
-            self.assertEqual(rc, 0, name)
-            self.assertEqual((frozen["int2_validator"], frozen["int2_validator_stdout_only"]), (label, label), name)
-            self.assertEqual(frozen["freeze_receipt_sha256"], self.freeze_result["freeze_receipt_sha256"])
-            # 旧键只在原来就有它的两个子命令里；`score`、`verify` 从来没有过，只给新键。
-            rc, scored = self._cli("score", "--run-dir", staged)
-            self.assertEqual((rc, scored["int2_validator"]), (0, label), name)
-            self.assertNotIn("int2_validator_stdout_only", scored)
-            rc, verified = self._cli("verify", "--run-dir", staged, "--no-write", "--expected-freeze-sha256", frozen["freeze_receipt_sha256"])
-            self.assertEqual((rc, verified["int2_validator"]), (0, label), name)
-            self.assertNotIn("int2_validator_stdout_only", verified)
+        def cli_text(*argv):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = cli.main([str(a) for a in argv])
+            return rc, out.getvalue()
 
-        with mock.patch.object(int2_binding, "real_package_present", return_value=False):
-            exercise("mirror", int2_binding.MIRROR_LABEL)
-        with mock.patch.dict(sys.modules, _fake_ranked_replay(mirror.SCHEMA, mirror.validate)):
-            exercise("real", int2_binding.REAL_LABEL)
+        run = self.tmp / "run"
+        staged = self.tmp / "staged"
+        shutil.copytree(self.staged, staged)
+        digest = self.freeze_result["freeze_receipt_sha256"]
+        commands = {
+            "run": ("run", "--out-dir", run),
+            "freeze": ("freeze", "--run-dir", staged, "--now", NOW, "--expected-release-sha256", self.published["release_sha256"]),
+            "score": ("score", "--run-dir", staged),
+            "verify": ("verify", "--run-dir", staged, "--no-write", "--expected-freeze-sha256", digest),
+        }
+        for name, argv in commands.items():
+            rc, text = cli_text(*argv)
+            doc = json.loads(text)
+            self.assertEqual((rc, doc["int2_validator"]), (0, label), name)
+            self.assertNotIn("int2_validator_stdout_only", doc, name)
+            for stale in ("int2_validator_stdout_only", "local_mirror", "353b662"):
+                self.assertNotIn(stale, text, name)
+            if name == "freeze":
+                self.assertEqual(doc["freeze_receipt_sha256"], digest)
 
     def test_a_failed_record_write_leaves_no_temporary_file_and_no_stale_record(self):
-        # 场景：运行目录里的记录是在只有镜像的环境里写的；后来在真包在场的环境里重跑评分和复算，产物被重写，
-        # 记录却写不成。此时旧记录若留着，就是“新产物旁边躺着一份说另一套校验的旧记录”，目录里看不出它过期。
+        # 场景：运行目录里的记录是更早的一次运行写的；后来重跑评分和复算，产物被重写，记录却写不成。
+        # 此时旧记录若留着，就是“新产物旁边躺着一份更早的记录”，目录里看不出它过期。
+        # 镜像删除之前，旧记录和新记录靠标签分得出来（只有镜像 / 镜像加真实校验函数）；现在标签是常量，
+        # 所以这里给旧记录打上一个记号，用它来认“这一份是不是更早写的”。
         import errno
         from unittest import mock
 
@@ -4171,9 +4243,11 @@ class TestEnvironmentRecord(_Staged):
             "frozen/freeze_receipt.json", "report/deidentified_report.json", "report/verify_summary.json",
         )
         base = self.tmp / "base"
-        with mock.patch.object(int2_binding, "real_package_present", return_value=False):
-            sample.run_sample(base)
-        self.assertEqual({r["int2_validator"] for r in _environment_records(base).values()}, {int2_binding.MIRROR_LABEL})
+        sample.run_sample(base)
+        earlier, current = "written_by_an_earlier_run", int2_binding.VALIDATOR_LABEL
+        for path in sorted((base / env).glob("*.json")):
+            _edit(path, lambda d: d.update(int2_validator=earlier))
+        self.assertEqual({r["int2_validator"] for r in _environment_records(base).values()}, {earlier})
         real_open, real_replace, real_unlink = Path.open, os.replace, Path.unlink
 
         def in_env(path) -> bool:
@@ -4219,10 +4293,9 @@ class TestEnvironmentRecord(_Staged):
             return real_unlink(path, *args, **kwargs)
 
         def stages(run: Path):
-            """真包在场的环境里重跑评分和带摘要的复算：`{阶段: (退出码, 去掉 environment_record 的输出)}`、两份写入状态、关键产物字节。"""
-            with mock.patch.dict(sys.modules, _fake_ranked_replay(mirror.SCHEMA, mirror.validate)):
-                rc_score, score = self._cli("score", "--run-dir", run, "--expected-freeze-sha256", digests["expected_freeze_sha256"])
-                rc_verify, verify = self._cli("verify", "--run-dir", run, *cli_digests)
+            """重跑评分和带摘要的复算：`{阶段: (退出码, 去掉 environment_record 的输出)}`、两份写入状态、关键产物字节。"""
+            rc_score, score = self._cli("score", "--run-dir", run, "--expected-freeze-sha256", digests["expected_freeze_sha256"])
+            rc_verify, verify = self._cli("verify", "--run-dir", run, *cli_digests)
             statuses = {"score": score.pop("environment_record"), "verify": verify.pop("environment_record")}
             return {"score": (rc_score, score), "verify": (rc_verify, verify)}, statuses, {rel: (run / rel).read_bytes() for rel in watched}
 
@@ -4233,12 +4306,12 @@ class TestEnvironmentRecord(_Staged):
         shutil.copytree(base, healthy)
         want, statuses, want_bytes = stages(healthy)
         self.assertEqual((want["score"][0], want["verify"][0]), (0, 0))
-        self.assertEqual((want["score"][1]["int2_validator"], want["verify"][1]["int2_validator"]), (int2_binding.REAL_LABEL,) * 2)
+        self.assertEqual((want["score"][1]["int2_validator"], want["verify"][1]["int2_validator"]), (current,) * 2)
         self.assertEqual(statuses, {"score": self._written("score"), "verify": self._written("verify")})
-        # 写得成时，重跑过的两个阶段的记录换成了新环境的；没重跑的冻结那份还是当时的。
+        # 写得成时，重跑过的两个阶段的记录换成了这一次的；没重跑的冻结那份还是更早的。
         self.assertEqual(
             {stage: record["int2_validator"] for stage, record in _environment_records(healthy).items()},
-            {"freeze": int2_binding.MIRROR_LABEL, "score": int2_binding.REAL_LABEL, "verify": int2_binding.REAL_LABEL},
+            {"freeze": earlier, "score": current, "verify": current},
         )
 
         temporary = f".verify.json.{os.getpid()}.tmp"
@@ -4266,7 +4339,7 @@ class TestEnvironmentRecord(_Staged):
                 self.assertEqual(got, want)
                 self.assertEqual(got_bytes, want_bytes)
                 self.assertEqual(statuses, want_status)
-                # 没有留下临时文件；写不成的阶段也没有留下说“只有镜像”的旧记录。
+                # 没有留下临时文件；写不成的阶段也没有留下更早的那份记录。
                 self.assertEqual(listing(run), sorted(["freeze.json", *left, *(f"{s}.json" for s, st in want_status.items() if st["written"])]))
                 self.assertEqual(sample.compare_with_expected(run), [f"unexpected: {env}/{rel}" for rel in left])
                 if left:
@@ -4277,7 +4350,7 @@ class TestEnvironmentRecord(_Staged):
                 self.assertEqual((again, again_bytes), (want, want_bytes))
                 self.assertEqual(statuses, {"score": self._written("score"), "verify": self._written("verify")})
                 self.assertEqual(listing(run), ["freeze.json", "score.json", "verify.json"])
-                self.assertEqual(_environment_records(run)["verify"]["int2_validator"], int2_binding.REAL_LABEL)
+                self.assertEqual(_environment_records(run)["verify"]["int2_validator"], current)
                 self.assertEqual(sample.compare_with_expected(run), [])
 
         # 单看 `write`：前面没有 `drop_previous` 先删过，它自己写不成时也把更早的那份记录删掉。
@@ -4293,7 +4366,7 @@ class TestEnvironmentRecord(_Staged):
             self.assertEqual(read_json(run / env / "verify.json"), record)
 
         # 删不掉的情况如实报出来，不装作没事。目录里的东西一样都删不了、临时文件又写到一半失败：
-        # 旧记录还在原处（说的仍是只有镜像的那次运行），临时文件也留下了；两样都记在写入状态里。结论照旧。
+        # 旧记录还在原处（说的仍是更早的那次运行），临时文件也留下了；两样都记在写入状态里。结论照旧。
         with self.subTest(case="nothing_in_the_directory_can_be_removed"):
             run = self.tmp / "undeletable"
             shutil.copytree(base, run)
@@ -4305,7 +4378,7 @@ class TestEnvironmentRecord(_Staged):
                 {stage: self._not_written(stage, "write_failed_OSError_temporary_file_left", "left_in_place") for stage in ("score", "verify")},
             )
             self.assertEqual(listing(run), sorted([f".score.json.{os.getpid()}.tmp", temporary, "freeze.json", "score.json", "verify.json"]))
-            self.assertEqual(_environment_records(run)["verify"]["int2_validator"], int2_binding.MIRROR_LABEL)
+            self.assertEqual(_environment_records(run)["verify"]["int2_validator"], earlier)
 
         # 同一件事不靠替身：把 environment/ 设成只读目录（复核时的复现步骤）。目录项既加不了也删不了，旧记录留在原处。
         with self.subTest(case="directory_is_read_only"):
@@ -4326,7 +4399,7 @@ class TestEnvironmentRecord(_Staged):
                 statuses, {stage: self._not_written(stage, "write_failed_PermissionError", "left_in_place") for stage in ("score", "verify")}
             )
             self.assertEqual(listing(run), ["freeze.json", "score.json", "verify.json"])
-            self.assertEqual({r["int2_validator"] for r in _environment_records(run).values()}, {int2_binding.MIRROR_LABEL})
+            self.assertEqual({r["int2_validator"] for r in _environment_records(run).values()}, {earlier})
 
         # 阶段写产物写到一半就中断：上一次的记录在动手写产物之前已经删掉，留下的是“没有记录”，不是过期的记录。
         with self.subTest(case="stage_interrupted_while_writing_its_reports"):
@@ -4585,6 +4658,364 @@ class TestEnvironmentRecord(_Staged):
         self.assertEqual(self._cli("verify", "--run-dir", run, "--no-write", "--expected-freeze-sha256", summary["freeze_receipt_sha256"])[0], 0)
 
 
+class TestStatusReason(_Staged):
+    """没有作答的行自报的原因 `status_reason`。
+
+    PR #63 的作者对“报错行怎么写”的答复：执行失败、没有可判分的输出时，快照里写 `unmeasurable`、候选留空，
+    分母不变，原来的报错原因要留着；超时仍单列为 `timeout`。快照的格式里没有放原因的位置，所以它留在本层的输出里：
+    可选、有上限、只许出现在没有作答的行上；随逐题内容一起被冻结回执钉住；只进保管端报告；不影响判分、分母和计费。
+    """
+
+    REASON_TEXT = "synthetic scripted event: "
+
+    def _row(self, doc: dict, status: str) -> dict:
+        return next(it for it in doc["items"] if it["status"] == status)
+
+    def _anon(self, run: Path, arm: str, status: str) -> str:
+        return self._row(read_json(_output(run, arm)), status)["anon_id"]
+
+    def _freeze_and_score(self, run: Path) -> dict:
+        pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"])
+        return pipeline.score_phase(run)
+
+    def test_sample_arms_give_a_synthetic_reason_on_unanswered_rows_only(self):
+        seen = {}
+        for arm in ARMS:
+            doc = read_json(sample.SAMPLE_ARM_OUTPUTS / arm / "arm_output.json")
+            self.assertEqual(doc, read_json(_output(self.staged, arm)))
+            for position, item in enumerate(doc["items"]):
+                if item["status"] == "answered":
+                    self.assertNotIn("status_reason", item)  # 作答了的行不带这个键（空答也是作答了）
+                    continue
+                reason = item["status_reason"]
+                self.assertEqual(reason, sim_arms.synthetic_status_reason(item["status"], position))
+                # 明说是合成的：脚本排好的事件，没有调用模型；只含状态和呈现位置。
+                self.assertTrue(reason.startswith(self.REASON_TEXT + item["status"]), reason)
+                self.assertIn("no model was called", reason)
+                seen.setdefault(arm, []).append(item["status"])
+        self.assertEqual(seen, {"A": ["timeout", "error"], "B": ["refused"]})  # C 组没有不作答的行：样例里有键和没键的文档都有
+
+    def test_status_reason_is_optional_bounded_text_for_unanswered_rows(self):
+        self.assertEqual((arm_io.STATUS_REASON_KEY, arm_io.STATUS_REASON_MAX_BYTES), ("status_reason", 1024))
+        self.assertEqual(arm_io.OUTPUT_SCHEMA, "pm-int3/arm-output/v1")  # 加的是可选键，格式名没有变
+
+        def answered(doc: dict) -> dict:
+            return self._row(doc, "answered")
+
+        accepted = {
+            # 不带这个键的文档（加这个键之前写出的输出就是这样）照样合规。
+            "key_absent_everywhere": lambda d: [it.pop("status_reason", None) for it in d["items"]],
+            # 写成 null 与不写等价，哪一行都可以。
+            "explicit_null_on_every_row": lambda d: [it.update(status_reason=None) for it in d["items"]],
+            "exactly_at_the_limit": lambda d: self._row(d, "timeout").update(status_reason="x" * 1024),
+            "non_ascii_text": lambda d: self._row(d, "error").update(status_reason="上游返回 502；重试两次后放弃"),
+            "non_ascii_just_under_the_limit": lambda d: self._row(d, "error").update(status_reason="超" * 341),  # 1023 字节
+        }
+        for name, mutate in accepted.items():
+            with self.subTest(accepted=name):
+                run = self.copy("staged")
+                _edit(_output(run, "A"), mutate)
+                self.assertTrue(self._freeze_and_score(run)["integrity_ok"])
+        rejected = {
+            "a_number": ("arm_output_schema", lambda d: self._row(d, "timeout").update(status_reason=7)),
+            "a_boolean": ("arm_output_schema", lambda d: self._row(d, "timeout").update(status_reason=True)),
+            "a_list": ("arm_output_schema", lambda d: self._row(d, "timeout").update(status_reason=["x"])),
+            "an_object": ("arm_output_schema", lambda d: self._row(d, "timeout").update(status_reason={"code": "x"})),
+            # 没有原因就不写这个键；空串、空白串不算原因。
+            "an_empty_string": ("arm_output_schema", lambda d: self._row(d, "timeout").update(status_reason="")),
+            "a_blank_string": ("arm_output_schema", lambda d: self._row(d, "error").update(status_reason=" \n\t")),
+            "one_byte_over_the_limit": ("arm_output_schema", lambda d: self._row(d, "timeout").update(status_reason="x" * 1025)),
+            # 上限按 UTF-8 字节算，不按字符数：342 个字符，1026 字节。
+            "non_ascii_over_the_limit_in_bytes": ("arm_output_schema", lambda d: self._row(d, "error").update(status_reason="超" * 342)),
+            # 作答了的行不许带原因（包括一条候选都没有的空答：它的状态也是 answered）。
+            "on_an_answered_row": ("status_reason_inconsistent", lambda d: answered(d).update(status_reason="x")),
+            # 别的键照旧不许多。
+            "another_unknown_key": ("arm_output_schema", lambda d: self._row(d, "timeout").update(reason="x")),
+        }
+        for name, (code, mutate) in rejected.items():
+            with self.subTest(rejected=name):
+                run = self.copy("staged")
+                _edit(_output(run, "A"), mutate)
+                err = self.assertCode(code, pipeline.freeze_phase, run, now=NOW)
+                self.assertEqual(err.rejectable_arms, ("A",))  # 只牵涉这一组的输出
+                self.assertRegex(err.detail, r"^A(/q-[0-9a-f]{20}| item)")
+                self.assertFalse((run / "frozen").exists())
+        # 空答行（状态是 answered、没有候选）同样不许带。
+        run = self.copy("staged")
+        _edit(_output(run, "C"), lambda d: next(it for it in d["items"] if it["status"] == "answered" and not it["candidates"]).update(status_reason="x"))
+        self.assertCode("status_reason_inconsistent", pipeline.freeze_phase, run, now=NOW)
+        # 编不成 UTF-8 的原因：与候选里的同类文本一样，以带代码的拒收结束，不是回溯。
+        run = self.copy("staged")
+        doc = read_json(_output(run, "A"))
+        self._row(doc, "error")["status_reason"] = "broken \ud800 text"
+        _write_ascii_json(_output(run, "A"), doc)
+        err = self.assertCode("arm_output_not_encodable", pipeline.freeze_phase, run, now=NOW)
+        self.assertIn(f"A/{self._row(doc, 'error')['anon_id']}", str(err))
+        # 带 --record-arm-rejections 时，这样的输出只让这一组被拒收，代码记进回执。
+        run = self.copy("staged")
+        _edit(_output(run, "A"), rejected["on_an_answered_row"][1])
+        result = pipeline.freeze_phase(run, now=NOW, record_arm_rejections=True)
+        self.assertEqual({arm: entry["code"] for arm, entry in result["arm_rejections"].items()}, {"A": "status_reason_inconsistent"})
+
+    def test_status_reason_is_bound_by_the_freeze_receipt_and_kept_for_the_custodian_only(self):
+        run = self.scored
+        held = read_json(run / "custodian" / "freeze_receipt.json")
+        carried = 0
+        for arm in ARMS:
+            output = read_json(_output(run, arm, "frozen"))
+            rows = _custodian_rows(run, arm)
+            for item, frozen_item in zip(output["items"], held["arms"][arm]["items"]):
+                # 冻结回执逐题钉住：没给原因的行记的是 null 的摘要，所以“后来加上一条”也对不上。
+                self.assertEqual(frozen_item["status_reason_sha256"], digest_obj(item.get("status_reason")))
+                # 保管端报告的逐题行原样带着它；没给就是 null。
+                self.assertEqual(rows[item["anon_id"]]["status_reason"], item.get("status_reason"))
+                self.assertEqual(rows[item["anon_id"]]["status"], item["status"])
+                carried += item.get("status_reason") is not None
+            self.assertEqual(held["arms"][arm]["arm_output_sha256"], digest_obj(output))
+        self.assertEqual(carried, 3)
+        # 报错行：快照里是 unmeasurable、候选为空（INT-2 的词表里没有 error）；超时仍是 timeout。原状态和原因在本层。
+        anon_error, anon_timeout = self._anon(run, "A", "error"), self._anon(run, "A", "timeout")
+        snapshot_rows = {row["item_id"]: row for row in read_json(run / "frozen" / "int2" / "A.json")["rows"]}
+        self.assertEqual((snapshot_rows[anon_error]["status"], snapshot_rows[anon_error]["candidates"]), ("unmeasurable", []))
+        self.assertEqual((snapshot_rows[anon_timeout]["status"], snapshot_rows[anon_timeout]["candidates"]), ("timeout", []))
+        rows = _custodian_rows(run, "A")
+        self.assertEqual((rows[anon_error]["status"], rows[anon_error]["top1"]), ("error", "error"))
+        self.assertEqual(rows[anon_error]["status_reason"], sim_arms.synthetic_status_reason("error", 9))
+        self.assertEqual((rows[anon_timeout]["status"], rows[anon_timeout]["top1"]), ("timeout", "timeout"))
+        top1 = _report(run)["arms"]["A"]["top1"]
+        self.assertEqual((top1["denominator_fixed"], top1["outcomes"]["error"], top1["outcomes"]["timeout"]), (10, 1, 1))  # 分母还在
+        # 它只在三处：该组自己的输出（工作副本和冻结副本）、保管端报告。INT-2 快照里没有它的位置；
+        # 公开侧（public/、三组输入、脱敏报告、复算摘要）也没有：公开侧不回显由三组控制的文本。
+        holders = set()
+        for rel in tree_files(run):
+            text = (run / rel).read_text(encoding="utf-8")
+            if "status_reason" in text or self.REASON_TEXT in text:
+                holders.add(rel)
+        receipts = {"custodian/freeze_receipt.json", "frozen/freeze_receipt.json"}  # 只有摘要 status_reason_sha256，没有原文
+        self.assertEqual(
+            holders,
+            {"arms/A/output/arm_output.json", "arms/B/output/arm_output.json", "frozen/arms/A/arm_output.json", "frozen/arms/B/arm_output.json",
+             "custodian/custodian_report.json"} | receipts,
+        )
+        for rel in receipts:
+            self.assertNotIn(self.REASON_TEXT, (run / rel).read_text(encoding="utf-8"), rel)
+        self.assertNotIn("status_reason", scoring.PUBLIC_ITEM_KEYS)
+        self.assertEqual(_report(run)["per_item_scope"]["public_fields"], "arm_reported_status_and_usage_only")
+        for item in _report(run)["items"]:
+            for arm in ARMS:
+                self.assertEqual(sorted(item["arms"][arm]), sorted(scoring.PUBLIC_ITEM_KEYS))
+
+    def test_status_reason_changes_no_score_denominator_or_billing(self):
+        def strip(doc: dict) -> None:
+            for item in doc["items"]:
+                item.pop("status_reason", None)
+
+        def reword(doc: dict) -> None:
+            for n, item in enumerate(doc["items"]):
+                if item["status"] != "answered":
+                    item["status_reason"] = f"ZQ-DISTINCT-REASON {doc['arm']}-{n}: upstream said no"
+
+        base_report, base_held = _report(self.scored), read_json(self.scored / "custodian" / "freeze_receipt.json")
+        for name, mutate in (("stripped", strip), ("reworded", reword)):
+            with self.subTest(variant=name):
+                run = self.copy("staged")
+                for arm in ARMS:
+                    _edit(_output(run, arm), mutate)
+                self.assertTrue(self._freeze_and_score(run)["integrity_ok"])
+                report, held = _report(run), read_json(run / "custodian" / "freeze_receipt.json")
+                # 判分、分母、计费、逐题的公开行：全都不变。
+                self.assertEqual(report["items"], base_report["items"])
+                self.assertEqual(report["three_arm_paired_top1"], base_report["three_arm_paired_top1"])
+                self.assertEqual(report["cross_arm_overlap"], base_report["cross_arm_overlap"])
+                for arm in ARMS:
+                    for key in ("top1", "topk", "answer_selected_diagnostic", "billing", "rank1_blind_verdict_counts",
+                                "content_correct_at_rank1_but_unmeasured", "three_arm_summary", "output_leak", "tamper_code"):
+                        self.assertEqual(report["arms"][arm][key], base_report["arms"][arm][key], (arm, key))
+                    # INT-2 快照也不变（它没有放原因的位置），所以元组的第一项不变。
+                    self.assertEqual(held["arms"][arm]["int2_binding"], base_held["arms"][arm]["int2_binding"])
+                    # 保管端的逐题行：除了原因这一项，其余逐字相同。
+                    drop = lambda rows: {anon: {k: v for k, v in row.items() if k != "status_reason"} for anon, row in rows.items()}  # noqa: E731
+                    self.assertEqual(drop(_custodian_rows(run, arm)), drop(_custodian_rows(self.scored, arm)))
+                    self.assertEqual(
+                        {anon: row["status_reason"] for anon, row in _custodian_rows(run, arm).items()},
+                        {it["anon_id"]: it.get("status_reason") for it in read_json(_output(run, arm, "frozen"))["items"]},
+                    )
+                # 变了的只有钉住输出字节的那几项：有不作答行的 A、B 两组的冻结记录，进而是回执摘要。
+                changed = {arm for arm in ARMS if held["arms"][arm]["arm_freeze_sha256"] != base_held["arms"][arm]["arm_freeze_sha256"]}
+                self.assertEqual(changed, {"A", "B"})
+                self.assertNotEqual(held["freeze_receipt_sha256"], base_held["freeze_receipt_sha256"])
+                if name == "reworded":
+                    # 一组自己写的这段文字只出现在它自己的输出和保管端报告里；公开侧一个字都没有。
+                    holders = {rel for rel in tree_files(run) if "ZQ-DISTINCT-REASON" in (run / rel).read_text(encoding="utf-8")}
+                    self.assertEqual(
+                        holders,
+                        {"arms/A/output/arm_output.json", "arms/B/output/arm_output.json", "frozen/arms/A/arm_output.json",
+                         "frozen/arms/B/arm_output.json", "custodian/custodian_report.json"},
+                    )
+                    verified = pipeline.verify_phase(run, expected_freeze_sha256=held["freeze_receipt_sha256"],
+                                                     expected_release_sha256=self.published["release_sha256"])
+                    self.assertEqual((verified["ok"], verified["anchored"]), (True, True))
+                    self.assertFalse(any("ZQ-DISTINCT-REASON" in (run / "report" / n).read_text(encoding="utf-8") for n in ("deidentified_report.json", "verify_summary.json")))
+
+    def test_status_reason_changed_after_freeze_marks_that_item_tampered(self):
+        anon = self._anon(self.frozen, "A", "timeout")
+        digests = {"expected_freeze_sha256": self.freeze_result["freeze_receipt_sha256"], "expected_release_sha256": self.published["release_sha256"]}
+
+        def row(doc: dict) -> dict:
+            return next(it for it in doc["items"] if it["anon_id"] == anon)
+
+        cases = {
+            "reworded": lambda d: row(d).update(status_reason="rewritten after the freeze"),
+            "one_character_changed": lambda d: row(d).update(status_reason=row(d)["status_reason"] + "."),
+            "removed": lambda d: row(d).pop("status_reason"),
+            "set_to_null": lambda d: row(d).update(status_reason=None),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name):
+                run = self.copy("frozen")
+                _edit(_output(run, "A", "frozen"), mutate)
+                result = pipeline.score_phase(run)
+                self.assertFalse(result["integrity_ok"])
+                self.assertEqual(result["integrity_issues"], [f"status_reason_changed_after_freeze: A/{anon}"])
+                rows = _custodian_rows(run, "A")
+                self.assertEqual((rows[anon]["top1"], rows[anon]["topk"]), ("tampered", "tampered"))
+                # 只有这一题：A 组别的题、另两组都与没动过时相同；固定分母不变。
+                untouched = _custodian_rows(self.scored, "A")
+                self.assertEqual({a: r for a, r in rows.items() if a != anon}, {a: r for a, r in untouched.items() if a != anon})
+                report, base = _report(run), _report(self.scored)
+                top1 = report["arms"]["A"]["top1"]
+                self.assertEqual((top1["denominator_fixed"], top1["outcomes"]["tampered"], top1["outcomes"]["timeout"]), (10, 1, 0))
+                self.assertEqual(top1["hits"], base["arms"]["A"]["top1"]["hits"])
+                for arm in "BC":
+                    self.assertEqual(report["arms"][arm]["top1"], base["arms"][arm]["top1"])
+                self.assertEqual(report["integrity_issues"], [f"status_reason_changed_after_freeze: A/{anon}"])  # 公开侧只有代码和位置，没有原因的文字
+                # 这一题的逐名次判定不挂留存的元组（与换序、改用量同一条规矩）。
+                item_id = next(p["item_id"] for p in read_json(run / "custodian" / "anon_map.json")["pairs"] if p["anon_id"] == anon)
+                ranks = read_json(run / "custodian" / "custodian_report.json")["arms"]["A"]["ranks"]
+                self.assertEqual({entry["verdicts"][item_id]["int2_candidate_state"] for entry in ranks.values()}, {int2_binding.CANDIDATE_ITEM_TAMPERED})
+                # 带齐摘要的复算同样不过；把评测方那份回执整份重算也没用，保管端留存的那份对不上。
+                verified = pipeline.verify_phase(run, write=False, **digests)
+                self.assertEqual((verified["ok"], verified["anchored"]), (False, True))
+                self.assertFalse(verified["checks"]["frozen_outputs_untampered_ok"])
+                relocked = self.copy("frozen")
+                _edit(_output(relocked, "A", "frozen"), mutate)
+                forged = _relock_frozen_receipt(relocked)
+                self.assertEqual(freeze_mod.receipt_self_issues(forged), [])  # 攻击者的回执自洽
+                self.assertEqual(pipeline.score_phase(relocked)["integrity_issues"], [f"status_reason_changed_after_freeze: A/{anon}"])
+                reverified = pipeline.verify_phase(relocked, write=False, **digests)
+                self.assertFalse(reverified["ok"])
+                self.assertLessEqual({"status_reason_changed_after_freeze", "freeze_receipt_copy_mismatch"}, _codes(reverified["issues"]))
+        # 反过来：冻结时没有原因，冻结后加上一条。
+        run = self.copy("staged")
+        _edit(_output(run, "A"), lambda d: [it.pop("status_reason", None) for it in d["items"]])
+        pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"])
+        _edit(_output(run, "A", "frozen"), lambda d: row(d).update(status_reason="added after the freeze"))
+        self.assertEqual(pipeline.score_phase(run)["integrity_issues"], [f"status_reason_changed_after_freeze: A/{anon}"])
+        # 冻结之后给一条作答了的行加上原因：这已经不是合规的输出，按格式检查整组记 tampered（与别的格式问题同一条路）。
+        run = self.copy("frozen")
+        _edit(_output(run, "A", "frozen"), lambda d: self._row(d, "answered").update(status_reason="added after the freeze"))
+        result = pipeline.score_phase(run)
+        self.assertEqual(_codes(result["integrity_issues"]), {"status_reason_inconsistent"})
+        entry = _report(run)["arms"]["A"]
+        self.assertEqual((entry["tamper_code"], entry["top1"]["outcomes"]["tampered"], entry["top1"]["denominator_fixed"]), ("status_reason_inconsistent", 10, 10))
+        # 工作副本（arms/）里改，不改冻结副本：分数不变，照旧只报工作副本变了。
+        run = self.copy("frozen")
+        _edit(_output(run, "A"), cases["reworded"])
+        self.assertTrue(pipeline.score_phase(run)["integrity_ok"])
+        verified = pipeline.verify_phase(run, write=False, **digests)
+        self.assertEqual(_codes(verified["issues"]), {"arm_output_changed_after_freeze"})
+        # 比对函数本身：留存条目里没有这一项摘要的（加这个字段之前的版本做的回执），按“冻结时没有原因”比。
+        # 现在的输出在这一行带着原因，所以对不上；不会因为回执里缺这一项就当成没变。
+        held = read_json(self.frozen / "custodian" / "freeze_receipt.json")
+        recomputed = copy.deepcopy(held["arms"]["A"])
+        older = copy.deepcopy(held)
+        entry = older["arms"]["A"]
+        next(it for it in entry["items"] if it["anon_id"] == anon).pop("status_reason_sha256")
+        older["arms"]["A"] = with_digest(entry, "arm_freeze_sha256")
+        self.assertEqual(freeze_mod.compare_with_held("A", recomputed, older), (None, {anon: "status_reason_changed_after_freeze"}))
+        self.assertEqual(freeze_mod.compare_with_held("A", recomputed, held), (None, {}))
+
+    def test_a_run_frozen_before_status_reason_existed_is_refused_as_a_binding_mismatch(self):
+        # 上一版（#63 合入之前）冻结的运行目录：输出里没有原因，留存回执的逐题条目没有 status_reason_sha256，
+        # 回执里钉的接口提交是 PR 头 353b662。现在的代码不把它当成通过，也不把它说成“原因在冻结后被改”：
+        # 逐题内容对得上，对不上的是回执里的 INT-2 绑定（接口提交不同），三组各报 int2_binding_mismatch，整组 tampered。
+        run = self.copy("staged")
+        for arm in ARMS:
+            _edit(_output(run, arm), lambda d: [it.pop("status_reason", None) for it in d["items"]])
+        pipeline.freeze_phase(run, now=NOW, expected_release_sha256=self.published["release_sha256"])
+        old_pin = {"issue": 60, "pull_request": 63, "commit": "353b662f27813138d7ca23ffbe23e670967dfe74", "state_when_pinned": "open_unreviewed_unmerged"}
+
+        def as_the_previous_version_wrote_it(receipt: dict) -> None:
+            for arm in ARMS:
+                entry = receipt["arms"][arm]
+                for item in entry["items"]:
+                    del item["status_reason_sha256"]
+                entry["items_sha256"] = digest_obj(entry["items"])
+                entry["int2_binding"]["interface_pin"] = dict(old_pin)
+                receipt["arms"][arm] = with_digest(entry, "arm_freeze_sha256")
+                receipt["arm_freeze_sha256"][arm] = receipt["arms"][arm]["arm_freeze_sha256"]
+            receipt.update(with_digest(receipt, "freeze_receipt_sha256"))
+
+        for rel in ("custodian/freeze_receipt.json", "frozen/freeze_receipt.json"):
+            _edit(run / rel, as_the_previous_version_wrote_it)
+        held = read_json(run / "custodian" / "freeze_receipt.json")
+        self.assertEqual(freeze_mod.receipt_self_issues(held), [])  # 这份回执自洽，只是不是这一版做的
+        result = pipeline.score_phase(run)
+        self.assertFalse(result["integrity_ok"])
+        self.assertEqual(result["integrity_issues"], [f"int2_binding_mismatch: {arm}" for arm in ARMS])
+        report = _report(run)
+        for arm in ARMS:
+            self.assertEqual(report["arms"][arm]["tamper_code"], "int2_binding_mismatch")
+            self.assertEqual((report["arms"][arm]["top1"]["outcomes"]["tampered"], report["arms"][arm]["top1"]["denominator_fixed"]), (10, 10))
+        verified = pipeline.verify_phase(run, write=False, expected_freeze_sha256=held["freeze_receipt_sha256"])
+        self.assertEqual((verified["ok"], verified["anchored"]), (False, True))
+        self.assertFalse(verified["checks"]["int2_binding_ok"])
+        # 那样的回执配上一份现在才加了原因的输出：加了原因的那一题记在题上，不被组级的结论盖掉。
+        anon = self._anon(run, "A", "timeout")
+        _edit(_output(run, "A", "frozen"), lambda d: next(it for it in d["items"] if it["anon_id"] == anon).update(status_reason="added later"))
+        self.assertIn(f"status_reason_changed_after_freeze: A/{anon}", pipeline.score_phase(run)["integrity_issues"])
+
+    def test_a_leak_written_into_status_reason_is_found_by_the_output_scan(self):
+        # 原因是一组自己写的自由文本，和候选的说明、缓存文件一样过输出侧的泄漏扫描（隐藏声明名、原题号等）。
+        bundle = read_json(self.staged / "custodian" / "sealed_bundle.json")
+        decl = bundle["items"][0]["item"]["source"]["decl"]
+        original_id = read_json(self.staged / "custodian" / "anon_map.json")["pairs"][0]["item_id"]
+        for name, text, category in (
+            ("hidden_declaration_name", f"lookup failed near {decl}", None),
+            ("original_item_id", f"gave up on {original_id}", "original_item_id"),
+        ):
+            with self.subTest(case=name):
+                run = self.copy("staged")
+                _edit(_output(run, "A"), lambda d: self._row(d, "error").update(status_reason=text))
+                result = self._freeze_and_score(run)
+                self.assertFalse(result["integrity_ok"])
+                self.assertEqual(_codes(result["integrity_issues"]), {"leak_in_arm_output"})
+                report = _report(run)
+                self.assertEqual([report["arms"][arm]["output_leak"]["flagged"] for arm in ARMS], [True, False, False])
+                if category:
+                    self.assertIn(category, report["arms"]["A"]["output_leak"]["counts_by_category"])
+                findings = read_json(run / "custodian" / "custodian_report.json")["output_leak_findings"]["A"]
+                self.assertEqual({f["file"] for f in findings}, {"arm_output.json"})
+                # 脱敏报告只给类别计数，不回显这段文字。
+                self.assertNotIn(text, (run / "report" / "deidentified_report.json").read_text(encoding="utf-8"))
+        # 隐藏证明里的一行非 ASCII 文本，写成 \uXXXX 转义放进原因里：字节层面看不到，解码后再扫的那一遍查得到。
+        master = copy.deepcopy(_master())
+        secret_line = "intro h₁ h₂; exact ⟨h₁, h₂⟩ -- 隐藏证明行"
+        master["items"][0]["answer"]["proof_body"] += "\n  " + secret_line
+        run = self.tmp / "escaped"
+        _publish(run, master=master)
+        _simulate(run)
+        doc = read_json(_output(run, "A"))
+        self._row(doc, "timeout")["status_reason"] = f"last tool output before the timeout: {secret_line}"
+        _write_ascii_json(_output(run, "A"), doc)
+        self.assertNotIn("隐藏证明行", _output(run, "A").read_text(encoding="utf-8"))
+        pipeline.freeze_phase(run, now=NOW)  # 评测方没有答案，冻结照常
+        result = pipeline.score_phase(run)
+        self.assertEqual(result["integrity_issues"], ["leak_in_arm_output: A: proof_body x1"])
+        self.assertEqual(_report(run)["arms"]["A"]["output_leak"], {"flagged": True, "counts_by_category": {"proof_body": 1}})
+        self.assertNotIn("隐藏证明行", (run / "report" / "deidentified_report.json").read_text(encoding="utf-8"))
+
+
 class TestDetectionCodes(_Staged):
     """检测代码：文档列全，以及此前没有用例碰到的那些代码各自怎么触发。"""
 
@@ -4593,6 +5024,7 @@ class TestDetectionCodes(_Staged):
         [f"{prefix}_{suffix}" for prefix in ("public_release", "arm_input") for suffix in ("unexpected_file", "missing_file", "mismatch")]
         + [f"{field}_changed_after_freeze" for field in freeze_mod.ARM_LEVEL_FIELDS]
         + ["candidate_order_changed", "candidates_changed_after_freeze", "status_changed_after_freeze", "usage_changed_after_freeze"]
+        + ["status_reason_changed_after_freeze"]
         # 作为参数或默认值传入的代码
         + ["frozen_unexpected_file", "int2_unexpected_file", "file_unreadable"]
         # 写成常量的代码
@@ -4614,6 +5046,36 @@ class TestDetectionCodes(_Staged):
             for pattern in patterns:
                 found.update(pattern.findall(text))
         return found - {"missing", "unexpected", "changed"}  # sample.compare_with_expected 的差异标签，不是检测代码
+
+    def test_the_doc_and_readme_quote_the_digests_of_the_committed_sample(self):
+        # 文档第 1 节那张表是仓内样例“另行留存的摘要”；重新生成样例之后忘了改表，这里先红。
+        expected = sample.SAMPLE_EXPECTED
+        manifest = read_json(expected / "tree_manifest.json")
+        receipt = read_json(expected / "frozen" / "freeze_receipt.json")
+        report = read_json(expected / "report" / "deidentified_report.json")
+        release = read_json(expected / "public" / "release.json")
+        quoted = {
+            "tree_sha256": manifest["tree_sha256"],
+            "release_sha256": release["release_sha256"],
+            "freeze_receipt_sha256": receipt["freeze_receipt_sha256"],
+            "report_sha256": report["report_sha256"],
+            "int2_pack_sha256": digest_obj(read_json(expected / "frozen" / "int2" / pipeline.INT2_PACK_FILE)),
+            **{f"int2_frozen_sha256.{arm}": digest_obj(read_json(expected / "frozen" / "int2" / f"{arm}.json")) for arm in ARMS},
+        }
+        self.assertEqual(quoted["freeze_receipt_sha256"], self.freeze_result["freeze_receipt_sha256"])
+        self.assertEqual(quoted["release_sha256"], self.published["release_sha256"])
+        self.assertEqual(manifest["file_count"], 91)
+        doc = (REPO_ROOT / "docs" / "INT3_BLIND_THREE_ARM.md").read_text(encoding="utf-8")
+        for name, value in quoted.items():
+            self.assertIn(f"`{value}`", doc, name)
+        # 两处写着复算命令的地方，给的就是这两个摘要。
+        readme = (REPO_ROOT / "research" / "blind_three_arm" / "README.md").read_text(encoding="utf-8")
+        for text in (doc, readme):
+            self.assertIn(f"--expected-freeze-sha256 {quoted['freeze_receipt_sha256']}", text)
+            self.assertIn(f"--expected-release-sha256 {quoted['release_sha256']}", text)
+        # 文档里钉住的接口提交和标签，就是代码里的。
+        self.assertIn(f"`{int2_binding.INTERFACE_PIN['commit']}`", doc)
+        self.assertIn(f"`{int2_binding.VALIDATOR_LABEL}`", doc)
 
     def test_every_detection_code_is_listed_in_the_doc(self):
         doc = (REPO_ROOT / "docs" / "INT3_BLIND_THREE_ARM.md").read_text(encoding="utf-8")

@@ -45,7 +45,8 @@ EXPECTED_COPIES = (
 def tree_manifest(run_dir: Path) -> dict[str, Any]:
     """运行目录的摘要清单。环境记录（`envrecord.ENVIRONMENT_FILES` 列出的那几个确切路径）不进清单，也不进 `tree_sha256`：
 
-    它们记的是这次用了哪套 INT-2 结构校验，随环境而变；放进来的话，仓内样例在 #63 合入前后就不能逐字节复现。
+    它们记的是这一次运行里 INT-2 结构校验的标签和实际调用次数，是自报的、没有摘要保护的记录，不是输入的函数
+    （`envrecord.py`）；#63 合入之前它还随“有没有那个包”而变，那时放进来样例就不能在合入前后都逐字节复现。
     清单里的 `not_in_tree_sha256` 写明了排除的是哪几个路径和原因。排除按路径逐个比，`environment/` 下别的文件照样进清单。
     `file_count` 数的是进了摘要的文件。
 

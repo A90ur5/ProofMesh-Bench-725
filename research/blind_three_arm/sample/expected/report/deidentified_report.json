@@ -8,7 +8,7 @@
         "note": "看过答案后在全部已冻结候选里挑对的那一条；只用于判断“候选里有没有”，不计入任何成绩。",
         "role": "diagnostic_only_not_a_score"
       },
-      "arm_freeze_sha256": "d818dfadd29f02fbcf6121345cc0e386871ce19cddc8f7a091613968ac21c7ee",
+      "arm_freeze_sha256": "1d3f999a32869eee62ae087dc8c0f26e25e82c882250baf3380ca387d4303745",
       "billing": {
         "attempts_measured_subtotal": null,
         "attempts_measurement_status": "not_measured",
@@ -79,10 +79,10 @@
         "frozen_sha256": "709f00207cba4fa51a84cf3a03e892e38fdd25e7aafd08b3ad0b9fa60cb9e27c",
         "interface": "pm725.ranked-replay/frozen/v1",
         "interface_pin": {
-          "commit": "353b662f27813138d7ca23ffbe23e670967dfe74",
+          "commit": "8e16c9b26cf35914ff2b3155e83e4154dfff3cca",
           "issue": 60,
           "pull_request": 63,
-          "state_when_pinned": "open_unreviewed_unmerged"
+          "state_when_pinned": "merged"
         },
         "judging": "pm_blind_score_run_not_int2",
         "k": 3,
@@ -194,7 +194,7 @@
         "note": "看过答案后在全部已冻结候选里挑对的那一条；只用于判断“候选里有没有”，不计入任何成绩。",
         "role": "diagnostic_only_not_a_score"
       },
-      "arm_freeze_sha256": "cef1b376cbc8668253b9fa84373dec90df4423135df4e36762694c926d9f515c",
+      "arm_freeze_sha256": "660465b1422ed8b57d77c5145ed19f244f58807e7b62e71e121546876659d0b2",
       "billing": {
         "attempts_measured_subtotal": null,
         "attempts_measurement_status": "simulated",
@@ -265,10 +265,10 @@
         "frozen_sha256": "f1f04b729bf9f6b89fa29c74a8a7a8862f88479c1f8cd61cfd1d377770311d2e",
         "interface": "pm725.ranked-replay/frozen/v1",
         "interface_pin": {
-          "commit": "353b662f27813138d7ca23ffbe23e670967dfe74",
+          "commit": "8e16c9b26cf35914ff2b3155e83e4154dfff3cca",
           "issue": 60,
           "pull_request": 63,
-          "state_when_pinned": "open_unreviewed_unmerged"
+          "state_when_pinned": "merged"
         },
         "judging": "pm_blind_score_run_not_int2",
         "k": 3,
@@ -380,7 +380,7 @@
         "note": "看过答案后在全部已冻结候选里挑对的那一条；只用于判断“候选里有没有”，不计入任何成绩。",
         "role": "diagnostic_only_not_a_score"
       },
-      "arm_freeze_sha256": "77d9134f565c84b40ed62a9d0dfc70259dab51c22a0140204dfae8cd0d1edb35",
+      "arm_freeze_sha256": "5aef1c4af15c40d9e9c0f9258e34621c814c0b1b9a44a1f8d49268cdca50d39e",
       "billing": {
         "attempts_measured_subtotal": null,
         "attempts_measurement_status": "simulated",
@@ -451,10 +451,10 @@
         "frozen_sha256": "e836ee32f24c8950360e3a11ddbddb060b193458d669c2e91257ba6981919dff",
         "interface": "pm725.ranked-replay/frozen/v1",
         "interface_pin": {
-          "commit": "353b662f27813138d7ca23ffbe23e670967dfe74",
+          "commit": "8e16c9b26cf35914ff2b3155e83e4154dfff3cca",
           "issue": 60,
           "pull_request": 63,
-          "state_when_pinned": "open_unreviewed_unmerged"
+          "state_when_pinned": "merged"
         },
         "judging": "pm_blind_score_run_not_int2",
         "k": 3,
@@ -569,7 +569,7 @@
       "order_commitment_sha256": "68d7abbe31b111e81c4ee57368a39423ce261c5782cdbd11ab8720ec79aacac0",
       "set_commitment_sha256": "f6821dfb39b1b8605290aa41e867035c70b3970f841f81a433c935599b583133"
     },
-    "freeze_receipt_sha256": "34978e4449c9b190676aa5e060cb6ef3b85c8c30eb5d28e5bb414dcd4308faf4",
+    "freeze_receipt_sha256": "92eede02650469c0bec4007b26750c112f6f5d554ec001851990f7a55c74e024",
     "frozen_at": "2026-12-23T00:00:00Z",
     "release_policy": {
       "arm_visible_item_fields": [
@@ -954,7 +954,7 @@
     "ok": true,
     "scope": "arm_inputs_rebuilt_from_custody"
   },
-  "report_sha256": "21143cf7b215eeb5844cf337309e3f6fa21d28ef7c56c0efc856baa931397118",
+  "report_sha256": "67d8dba120cbb22bd32fb903b07ab769761a8b662b7664c8e92e06130dd11fb6",
   "run_config": {
     "arms": {
       "A": {

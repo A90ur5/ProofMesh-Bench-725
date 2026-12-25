@@ -32,12 +32,14 @@ from research.three_arm_replay import paired, summarize
 
 from . import int2_binding, int2_standin
 from .arm_io import (
+    STATUS_REASON_KEY,
     check_no_replay,
     cross_arm_overlap,
     leak_counts,
     replay_comparable,
     replayed_pairs,
     shared_artifacts,
+    status_reason_of,
     validate_arm_output,
 )
 from .billing import NOT_MEASURED, arm_billing, has_complete_usage
@@ -62,6 +64,8 @@ PER_ITEM_SCOPE = {
     "aggregates_note": "各组的命中数与类别计数由答案算出；全部命中、零命中或某个计数只有一题对得上时，能由它们定位到题。",
 }
 # 脱敏报告逐题行里允许出现的键：全部取自该组自己的冻结输出（经计费口径算出），与封存的答案无关。
+# `status_reason`（没有作答的行自报的原因）不在其中，只进保管端报告：它同样是该组自报、与答案无关，
+# 但它是由该组控制的自由文本，而公开侧不回显任何由三组控制的文本（`public_issue` 同一条规矩）。
 PUBLIC_ITEM_KEYS = (
     "status",
     "billed_tokens",
@@ -261,6 +265,8 @@ def _score_arm(
         rank: {r["item_id"]: r for r in docs["score_report"]["items"]} for rank, docs in result["ranks"].items()
     }
     bills = {r["anon_id"]: r for r in result["billing"]["rows"]} if result["billing"] else {}
+    # 各行自报的原因：与 `status` 同一个来历（冻结目录里现存、过了格式校验的输出）；输出被拒收时没有。
+    reasons = {it["anon_id"]: status_reason_of(it) for it in doc["items"]} if result["billing"] else {}
     submitted = {}
     if result["arm_code"] is None:
         submitted = {it["anon_id"]: [c["verdict"] for c in it["candidates"]] for it in doc["items"]}
@@ -279,6 +285,8 @@ def _score_arm(
                 "anon_id": anon,
                 # 这一行只进保管端报告；脱敏报告的逐题行由 `public_item_row` 从中取各组自报的那几项。
                 "status": bill["status"] if bill else None,
+                # 没有作答的行自报的原因，原样照抄；没给或输出被拒收时为 null。不参与判分、分母和计费，不进脱敏报告。
+                STATUS_REASON_KEY: reasons.get(anon),
                 "top1": outcome["top1"],
                 "topk": outcome["topk"],
                 "reason": outcome["reason"],
@@ -646,7 +654,7 @@ def int2_file_issues(custody: dict[str, Any], held: dict[str, Any], frozen: dict
             found.append(f"int2_frozen_mismatch: {arm}")
             continue
         try:
-            # 摘要对得上锚之后再做一遍结构校验（#63 的校验函数可导入时也用它）。
+            # 摘要对得上锚之后再做一遍结构校验（INT-2 的 `validate`）。
             int2_binding.validate_snapshot(custody["publication"]["int2_pack_view"], snapshot)
         except Int3Error as exc:
             if exc.code == "int2_interface_drift":

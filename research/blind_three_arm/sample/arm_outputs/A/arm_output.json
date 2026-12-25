@@ -37,6 +37,7 @@
       "anon_id": "q-3948e58da70a7950d019",
       "candidates": [],
       "status": "timeout",
+      "status_reason": "synthetic scripted event: timeout at presentation position 1 (rule-simulated arm, no model was called)",
       "usage": {
         "attempts": 1,
         "duration_ms": 100,
@@ -285,6 +286,7 @@
       "anon_id": "q-f9ec2ce55234c8487d2a",
       "candidates": [],
       "status": "error",
+      "status_reason": "synthetic scripted event: error at presentation position 9 (rule-simulated arm, no model was called)",
       "usage": null
     }
   ],
